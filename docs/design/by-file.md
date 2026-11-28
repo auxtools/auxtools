@@ -281,6 +281,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Strings returned to DM are truncated at a NUL](auxtools/0022-strings-returned-to-dm-are-truncated-at-a-nul.md): `byond_return`
 
+### `auxtools/src/byond_thread.rs`
+
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `record`, `assert_on_it`
+
 ### `auxtools/src/bytecode_manager.rs`
 
 - [Owning a proc's bytecode entry before modifying it](auxtools/0011-auxtools-writes-a-procs-code-entry-only-when-the-proc-owns-it.md): `State`, `new_entry`, `owned_entry`, `give_own_entry`, `own_code`, `copy_code`, `set_bytecode`, `remember_bytecode`, `bytecode_at`, `shutdown`
@@ -310,7 +314,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/hooks.rs`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `call_proc_by_id_entry`
-- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`, `GameThreadOnly`, `PROC_HOOKS`
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`, `GameThreadOnly`, `PROC_HOOKS`, `hook`, `Proc::hook`, `Proc::is_hooked`, `clear_hooks`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `call_proc_by_id_hook`, `proc_starting`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `calls_bypass_detour`, `RETURN_DOT`, `proc_starting`
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `call_proc_by_id_hook`, `proc_starting`
@@ -331,6 +335,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/lib.rs`
 
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `start_runs_new_code`
 - [Two-stage initialization and world-load deferral](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `init_on_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`

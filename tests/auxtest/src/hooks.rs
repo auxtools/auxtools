@@ -100,5 +100,39 @@ fn test_hooks() {
 		}
 	}
 
+	let hooked = Proc::find("/proc/auxtest_hooked_global").unwrap();
+	if !hooked.is_hooked() {
+		return Err(runtime!("test_hooks: a hooked proc did not report its hook"));
+	}
+	let id = hooked.id;
+	type CallWithId = fn(raw_types::procs::ProcId);
+	let off_thread: [(&str, CallWithId); 4] = [
+		("Proc::hook", |id| {
+			let _ = Proc::from_id(id).unwrap().hook(hooked_global);
+		}),
+		("Proc::is_hooked", |id| {
+			Proc::from_id(id).unwrap().is_hooked();
+		}),
+		("hooks::hook", |_| {
+			let _ = hooks::hook("/proc/auxtest_hooked_global", hooked_global);
+		}),
+		("clear_hooks", |_| hooks::clear_hooks())
+	];
+	let panic_hook = std::panic::take_hook();
+	std::panic::set_hook(Box::new(|_| {}));
+	let mut unchecked = vec![];
+	for (name, call) in off_thread {
+		if std::thread::spawn(move || call(id)).join().is_ok() {
+			unchecked.push(name);
+		}
+	}
+	std::panic::set_hook(panic_hook);
+	if !unchecked.is_empty() {
+		return Err(runtime!("test_hooks: called off BYOND's thread, {} did not panic", unchecked.join(", ")));
+	}
+	if !hooked.is_hooked() {
+		return Err(runtime!("test_hooks: calls off BYOND's thread removed a hook"));
+	}
+
 	Ok(Value::from(true))
 }
