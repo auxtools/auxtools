@@ -807,11 +807,16 @@ file after adding a note or changing an `## Applies to` list.
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `other_file` check in `Compiler::emit_expr`
 - [Emitting `PowSquare` for `x ** 2` and `x * x`](compiler/0017-multiplication-and-powsquare.md): `mul_lhs` field of `Compiler`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, exit rewriting in `compile_statements`, `safe_place` field
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `Compiler::emit_place`, `cached_values` field
 - [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `EvalKind::ListRef` and the parenthesis case in `Compiler::emit_expr`
 
 ### `dmasm/compiler/src/compiler/args.rs`
 
 - [Named arguments and list keys from source shape](compiler/0023-named-arguments-and-list-keys.md): `emit` (the plain-name test is `can_short_circuit(unroll(lhs))`)
+
+### `dmasm/compiler/src/compiler/assignment.rs`
+
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `emit_value_assignment`
 
 ### `dmasm/compiler/src/compiler/binary_ops.rs`
 

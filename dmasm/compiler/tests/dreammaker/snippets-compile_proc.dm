@@ -423,6 +423,21 @@ var/g
 // Guards: cmptext_with_more_than_two (compile_proc.rs)
 /proc/f(a)
 	return cmptext(a, "A", "b")
+// Guards: an_assignment_to_a_computed_target_keeps_its_value_with_push_top (compile_proc.rs)
+/datum/var/x
+/datum/proc/g()
+/proc/f(datum/a, list/l, c)
+	return a.g().x = c
+// Guards: an_assignment_to_a_computed_target_keeps_its_value_with_push_top (compile_proc.rs)
+/datum/var/x
+/datum/proc/g()
+/proc/f(datum/a, list/l, c)
+	return l[1].x = c
+// Guards: an_assignment_to_a_computed_target_keeps_its_value_with_push_top (compile_proc.rs)
+/datum/var/x
+/datum/proc/g()
+/proc/f(datum/a, list/l, c)
+	return a.x = c
 // Guards: chain_kept_after_call (compile_proc.rs)
 /datum/var/datum/m
 /datum/var/x

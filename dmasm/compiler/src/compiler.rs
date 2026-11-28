@@ -745,6 +745,11 @@ enum EvalKind {
     Field(ChainBuilder, Field),
 }
 
+struct Place {
+    kind: EvalKind,
+    computed: bool,
+}
+
 impl fmt::Display for EvalKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -781,6 +786,7 @@ struct Compiler<'a> {
     regroup_chain: bool,
     global_field: bool,
     call_sites: Vec<CallSite>,
+    cached_values: u32,
     other_file: bool,
     line_pending: bool,
     pub(super) read_on_pending: bool,
@@ -820,6 +826,7 @@ impl<'a> Compiler<'a> {
             regroup_chain: false,
             global_field: false,
             call_sites: vec![],
+            cached_values: 0,
             other_file: false,
             line_pending: false,
             read_on_pending: false,
@@ -853,6 +860,9 @@ impl<'a> Compiler<'a> {
                 return;
             }
             self.last_line = Some(line);
+        }
+        if ins == Instruction::SetVar(Variable::Cache) {
+            self.cached_values += 1;
         }
         procs::track_cache(&mut self.cache, &mut ins, &mut self.explicit_src);
         if matches!(
@@ -1538,9 +1548,13 @@ impl<'a> Compiler<'a> {
         &mut self,
         op: dreammaker::ast::AssignOp,
         expr: Expression,
-    ) -> Result<EvalKind, CompileError> {
+    ) -> Result<Place, CompileError> {
         self.place = op != dreammaker::ast::AssignOp::Assign;
-        self.emit_expr(expr)
+        let cached_values = self.cached_values;
+        let kind = self.emit_expr(expr)?;
+        let computed = self.cached_values != cached_values
+            || matches!(kind, EvalKind::Var(Variable::PtrDeref(_)));
+        Ok(Place { kind, computed })
     }
 
     fn emit_expr(&mut self, expr: Expression) -> Result<EvalKind, CompileError> {

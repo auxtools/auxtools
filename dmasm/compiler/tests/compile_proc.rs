@@ -1412,6 +1412,28 @@ fn builtin_const_not_folded() {
 }
 
 #[test]
+fn an_assignment_to_a_computed_target_keeps_its_value_with_push_top() {
+    let head = "/datum/var/x\n/datum/proc/g()\n/proc/f(datum/a, list/l, c)\n";
+    for (body, want) in [
+        (
+            "\treturn a.g().x = c\n",
+            "GetVar arg(2);PushTop;Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;SetVar cache[\"x\"];Ret;End",
+        ),
+        (
+            "\treturn l[1].x = c\n",
+            "GetVar arg(2);PushTop;GetVar arg(1);PushInt 1;ListGet;SetVar cache;SetVar cache[\"x\"];Ret;End",
+        ),
+        (
+            "\treturn a.x = c\n",
+            "GetVar arg(2);SetVarExpr cache = arg(0); cache[\"x\"];Ret;End",
+        ),
+    ] {
+        let code = compile(&format!("{head}{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
 fn chain_kept_after_call() {
     let code = compile(
         "/datum/var/datum/m\n/datum/var/x\n/datum/proc/g()\n/proc/f(datum/a)\n\ta.m.g()\n\ta.m.g()\n\t. = a.m.x\n\t. = a.m.x\n",
