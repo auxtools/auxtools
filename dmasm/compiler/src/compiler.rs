@@ -787,6 +787,7 @@ struct Compiler<'a> {
     global_field: bool,
     call_sites: Vec<CallSite>,
     cached_values: u32,
+    value_discarded: bool,
     other_file: bool,
     line_pending: bool,
     pub(super) read_on_pending: bool,
@@ -827,6 +828,7 @@ impl<'a> Compiler<'a> {
             global_field: false,
             call_sites: vec![],
             cached_values: 0,
+            value_discarded: false,
             other_file: false,
             line_pending: false,
             read_on_pending: false,
@@ -1162,6 +1164,7 @@ impl<'a> Compiler<'a> {
         let root = std::mem::take(&mut self.regroup_root);
         let place = std::mem::take(&mut self.place);
         let safe_place = std::mem::take(&mut self.safe_place);
+        let value_discarded = std::mem::take(&mut self.value_discarded);
         if let Some(line) = self.read_on_line(&expr).filter(|_| !place) {
             if self.read_to.is_some_and(|r| line < r) && self.last_line == self.read_to {
                 self.emit_ins(Instruction::DbgLine(line));
@@ -1216,12 +1219,14 @@ impl<'a> Compiler<'a> {
                         self.emit_ins(Instruction::DbgLine(line));
                     }
                 }
+                self.value_discarded = value_discarded;
                 let kind = self.emit_expr(*chosen)?;
                 self.emit_move_to_stack(kind)
             }
             Expression::TernaryOp { cond, if_, else_ } => ternary::emit(self, *cond, *if_, *else_),
             Expression::BinaryOp { op, lhs, rhs } => {
                 self.regroup_chain = root;
+                self.value_discarded = value_discarded;
                 binary_ops::emit(self, op, *lhs, *rhs)
             }
             Expression::AssignOp { op, lhs, rhs } => assignment::emit(self, op, *lhs, *rhs),
@@ -1251,6 +1256,7 @@ impl<'a> Compiler<'a> {
                     )),
                     follow,
                 };
+                self.value_discarded = value_discarded;
                 self.emit_expr(Expression::BinaryOp {
                     op: dreammaker::ast::BinaryOp::In,
                     lhs: Box::new(locate),
@@ -1281,6 +1287,7 @@ impl<'a> Compiler<'a> {
                     unreachable!()
                 };
                 let follow = inner_follow.iter().chain(follow.iter()).cloned().collect();
+                self.value_discarded = value_discarded;
                 self.emit_expr(Expression::Base {
                     term: inner_term,
                     follow,
@@ -1314,6 +1321,7 @@ impl<'a> Compiler<'a> {
                         )));
                         let ty = procs::declared_type(self, &decl.get().var_type);
                         self.global_field = true;
+                        self.value_discarded = value_discarded;
                         return follow::emit_typed(
                             self,
                             unspanned_follows[at + 1..].to_vec(),
@@ -1368,6 +1376,7 @@ impl<'a> Compiler<'a> {
                             }
                             _ => ty,
                         };
+                        self.value_discarded = value_discarded;
                         return follow::emit_typed(self, unspanned_follows[1..].to_vec(), kind, ty);
                     }
                     if let (Some(scope), Follow::ProcReference(name)) =
@@ -1378,6 +1387,7 @@ impl<'a> Compiler<'a> {
                             let found = (scope.proc_ref)(&path, name.as_str())
                                 .map_err(CompileError::BadProcReference)?;
                             self.emit_found_proc(found);
+                            self.value_discarded = value_discarded;
                             return follow::emit(
                                 self,
                                 unspanned_follows[1..].to_vec(),
@@ -1419,10 +1429,12 @@ impl<'a> Compiler<'a> {
                         let kind = self.emit_expr(args[0].clone())?;
                         self.emit_move_to_stack(kind)?;
                         self.emit_ins(Instruction::EmptyList);
+                        self.value_discarded = value_discarded;
                         return follow::emit_typed(self, unspanned_follows, EvalKind::Stack, ty);
                     }
                 }
                 let is_ident = matches!(term.elem, dreammaker::ast::Term::Ident(_));
+                self.value_discarded = value_discarded && unspanned_follows.is_empty();
                 let mut kind = term::emit(self, term.elem)?;
                 if is_ident
                     && !self.proc.ty.is_root()
@@ -1456,6 +1468,7 @@ impl<'a> Compiler<'a> {
                 }
                 self.list_elem_type = elem_ty;
                 self.safe_place = safe_place;
+                self.value_discarded = value_discarded;
                 let kind = follow::emit_after(self, unspanned_follows, kind, ty, after)?;
                 Ok(kind)
             }

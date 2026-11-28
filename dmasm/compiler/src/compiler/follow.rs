@@ -61,6 +61,7 @@ pub(super) fn emit_after<'a>(
     let mut ty = ty;
     let mut elem_ty = compiler.list_elem_type.take();
     let safe_place = std::mem::take(&mut compiler.safe_place);
+    let value_discarded = std::mem::take(&mut compiler.value_discarded);
 
     let mut field_buffer = vec![];
 
@@ -296,7 +297,11 @@ pub(super) fn emit_after<'a>(
                         }
                         let var = builder.get_leaf(callee);
                         let receiver_in_cache = !parked && receiver_in_cache(&var);
-                        compiler.emit_ins(Instruction::Call(var, count));
+                        if value_discarded && !parked && follow.as_slice().is_empty() {
+                            compiler.emit_ins(Instruction::CallStatement(var, count));
+                        } else {
+                            compiler.emit_ins(Instruction::Call(var, count));
+                        }
                         compiler.record_call(args_start, receiver_in_cache);
                     }
 

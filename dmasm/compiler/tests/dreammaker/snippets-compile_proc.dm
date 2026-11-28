@@ -8,6 +8,54 @@
 	var/const/k = 1000
 /proc/f()
 	return (7 && /datum/t::k)
+// Guards: a_discarded_call_is_a_call_statement (compile_proc.rs)
+/datum/var/datum/d
+/datum/var/x
+/datum/proc/g()
+/datum/proc/f(datum/a, list/l)
+	g().x
+// Guards: a_discarded_call_is_a_call_statement (compile_proc.rs)
+/datum/var/datum/d
+/datum/var/x
+/datum/proc/g()
+/datum/proc/f(datum/a, list/l)
+	a.g()
+// Guards: a_discarded_call_is_a_call_statement (compile_proc.rs)
+/datum/var/datum/d
+/datum/var/x
+/datum/proc/g()
+/datum/proc/f(datum/a, list/l)
+	(a.g())
+// Guards: a_discarded_call_is_a_call_statement (compile_proc.rs)
+/datum/var/datum/d
+/datum/var/x
+/datum/proc/g()
+/datum/proc/f(datum/a, list/l)
+	g()
+// Guards: a_discarded_call_is_a_call_statement (compile_proc.rs)
+/datum/var/datum/d
+/datum/var/x
+/datum/proc/g()
+/datum/proc/f(datum/a, list/l)
+	l[1].g()
+// Guards: a_discarded_call_is_a_call_statement (compile_proc.rs)
+/datum/var/datum/d
+/datum/var/x
+/datum/proc/g()
+/datum/proc/f(datum/a, list/l)
+	l[1].d.g()
+// Guards: a_discarded_call_is_a_call_statement (compile_proc.rs)
+/datum/var/datum/d
+/datum/var/x
+/datum/proc/g()
+/datum/proc/f(datum/a, list/l)
+	a.g().d.g()
+// Guards: a_discarded_call_is_a_call_statement (compile_proc.rs)
+/datum/var/datum/d
+/datum/var/x
+/datum/proc/g()
+/datum/proc/f(datum/a, list/l)
+	a.g().x
 // Guards: a_dropped_if_forgets_the_cache (compile_proc.rs)
 /datum/t
 	var/list/l = list(1)

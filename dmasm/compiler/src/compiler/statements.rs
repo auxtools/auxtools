@@ -2380,23 +2380,10 @@ fn emit_expr_statement_inner(
         }
 
         other => {
-            emit_value(compiler, other)?;
-            let n = compiler.nodes.len();
             let parenthesized = matches!(other, Expression::Base { term, follow }
                 if follow.is_empty() && matches!(term.elem, Term::Expr(_)));
-            let keep_call = parenthesized
-                || n >= 2
-                    && matches!(
-                        compiler.nodes[n - 2],
-                        Node::Instruction(Instruction::PopCache, _)
-                    );
-            if let Some(Node::Instruction(ins @ Instruction::Call(..), _)) =
-                compiler.nodes.last_mut().filter(|_| !keep_call)
-            {
-                if let Instruction::Call(var, count) = ins.clone() {
-                    *ins = Instruction::CallStatement(var, count);
-                }
-            }
+            compiler.value_discarded = !parenthesized;
+            emit_value(compiler, other)?;
             if !matches!(
                 compiler.nodes.last(),
                 Some(Node::Instruction(Instruction::Missile, _))

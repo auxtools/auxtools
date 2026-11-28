@@ -367,6 +367,7 @@ pub(super) fn emit_bare_call(
     compiler: &mut Compiler,
     ident: &str,
     args: Vec<dreammaker::ast::Expression>,
+    value_discarded: bool,
 ) -> Result<Option<EvalKind>, CompileError> {
     let ctx = &compiler.proc;
     if compiler.debugger {
@@ -376,11 +377,11 @@ pub(super) fn emit_bare_call(
     let tree = ctx.tree;
     if !ty.is_root() && ty.get_proc(ident).is_some_and(|p| !p.ty().is_root()) {
         let count = compiler.emit_call_args(args)?;
-        let var = call_var(Some(ty), ident);
-        compiler.emit_ins(Instruction::Call(
-            Variable::SetCache(Box::new(Variable::Src), Box::new(var)),
-            count,
-        ));
+        let var = Variable::SetCache(Box::new(Variable::Src), Box::new(call_var(Some(ty), ident)));
+        compiler.emit_ins(match value_discarded {
+            true => Instruction::CallStatement(var, count),
+            false => Instruction::Call(var, count),
+        });
         return Ok(Some(EvalKind::Stack));
     }
     if tree.root().get_proc(ident).is_some() {

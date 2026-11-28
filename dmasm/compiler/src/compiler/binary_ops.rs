@@ -152,6 +152,7 @@ pub(super) fn emit(
     rhs: Expression,
 ) -> Result<EvalKind, CompileError> {
     let mul_lhs = std::mem::take(&mut compiler.mul_lhs);
+    let value_discarded = std::mem::take(&mut compiler.value_discarded);
     let associative = matches!(
         op,
         BinaryOp::Add | BinaryOp::Mul | BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor
@@ -202,6 +203,7 @@ pub(super) fn emit(
                     compiler.cache = None;
                 }
                 let only = operands.pop().unwrap();
+                compiler.value_discarded = value_discarded;
                 let kind = compiler.emit_expr(only)?;
                 return compiler.emit_move_to_stack(kind);
             }

@@ -859,6 +859,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_safe_inner`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `Field` arm of the chain
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `Global` arm
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the method call arms of the chain
 
 ### `dmasm/compiler/src/compiler/known_bugs.rs`
 
@@ -888,7 +889,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, list type check
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
-- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch` and `Del` arms, `constant_value`, `in` case of `emit_expr_statement_inner`, `path_division`
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch` and `Del` arms, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
 

@@ -18,9 +18,11 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
         Term::ParentCall(_) => RelativeCall::Parent,
         _ => RelativeCall::Itself,
     };
+    let value_discarded = std::mem::take(&mut compiler.value_discarded);
     match term {
         Term::Expr(expr) => {
             compiler.regroup_root = true;
+            compiler.value_discarded = value_discarded;
             let kind = compiler.emit_expr(*expr)?;
             compiler.emit_move_to_stack(kind)
         }
@@ -115,15 +117,19 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
                 Some(kind) => Ok(kind),
 
                 None => {
-                    if let Some(kind) =
-                        super::procs::emit_bare_call(compiler, &ident, args_vec.clone())?
-                    {
+                    if let Some(kind) = super::procs::emit_bare_call(
+                        compiler,
+                        &ident,
+                        args_vec.clone(),
+                        value_discarded,
+                    )? {
                         return Ok(kind);
                     }
                     if compiler
                         .expr_scope
                         .is_some_and(|scope| (scope.has_src_proc)(ident.as_str()))
                     {
+                        compiler.value_discarded = value_discarded;
                         return compiler.emit_expr(super::src_member(Follow::Call(
                             dreammaker::ast::PropertyAccessKind::Dot,
                             ident.clone(),

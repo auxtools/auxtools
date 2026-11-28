@@ -4117,3 +4117,46 @@ fn an_astype_of_a_scoped_var_casts_to_its_declared_type() {
         );
     }
 }
+
+#[test]
+fn a_discarded_call_is_a_call_statement() {
+    let head =
+        "/datum/var/datum/d\n/datum/var/x\n/datum/proc/g()\n/datum/proc/f(datum/a, list/l)\n";
+    for (body, want) in [
+        (
+            "\ta.g()\n",
+            "CallStatement cache = arg(0); dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\t(a.g())\n",
+            "Call cache = arg(0); dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\tg()\n",
+            "CallStatement cache = src; dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\tl[1].g()\n",
+            "GetVar arg(1);PushInt 1;ListGet;SetVar cache;PushCache;PopCache;Call dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\tl[1].d.g()\n",
+            "GetVar arg(1);PushInt 1;ListGet;SetVar cache;PushCache;PopCache;Call cache = cache[\"d\"]; dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\ta.g().d.g()\n",
+            "Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;PushCache;PopCache;Call cache = cache[\"d\"]; dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\ta.g().x\n",
+            "Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;GetVar cache[\"x\"];Pop;End",
+        ),
+        (
+            "\tg().x\n",
+            "Call cache = src; dynamic_proc(\"g\") 0;SetVar cache;GetVar cache[\"x\"];Pop;End",
+        ),
+    ] {
+        let code = compile(&format!("{head}{body}"), "/datum", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
