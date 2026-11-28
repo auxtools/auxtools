@@ -2459,6 +2459,25 @@ fn types(built: Built) {
 	);
 	println!("ok: new mob types");
 
+	let movable_override = "/atom/movable\n\tplane = 5\n\n";
+	let mob_override = "/mob\n\tlayer = 9\n\tsee_in_dark = 5\n\tplane = 7\n\n/proc/first_def()\n";
+	let changes = source.edit("reload.dm", "/proc/first_def()\n", &format!("{movable_override}{mob_override}"));
+	reload(&mut watcher, &changes);
+	let small = |client: &mut Client| {
+		eval(
+			client,
+			"\"[(new /mob/helper/small).layer] [(new /mob/helper/small).see_in_dark] [(new /mob/helper/small).plane]\""
+		)
+	};
+	assert_eq!(small(&mut client), "\"9 5 7\"");
+	let changes = source.edit("reload.dm", mob_override, "/proc/first_def()\n");
+	reload(&mut watcher, &changes);
+	assert_eq!(small(&mut client), "\"4 2 5\"", "after /mob stopped setting them");
+	let changes = source.edit("reload.dm", movable_override, "");
+	reload(&mut watcher, &changes);
+	assert_eq!(small(&mut client), "\"4 2 0\"", "after /atom/movable stopped setting plane");
+	println!("ok: a built-in type that stops setting a built-in gets BYOND's default or its parent's value");
+
 	let changes = source.edit(
 		"reload.dm",
 		"/mob/helper/small\n\tsight = 4\n",

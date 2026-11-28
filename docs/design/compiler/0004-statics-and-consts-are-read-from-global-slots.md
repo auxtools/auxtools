@@ -37,10 +37,11 @@ with side effects) and produce different bytecode.
 - A const at the end of a chain, read alone, is read from its global rather than folded. Folding a
   const that DreamMaker reads from its global would produce different bytecode even though the
   value is the same.
-- SpacemanDMM folds a variable default of the form `type::name()` before dmasm sees it. dmasm
-  corrects it, and a default that reads such a variable with `type::var` takes the corrected value.
-- A read of a non-const static with `type::var` does not take that corrected value. DreamMaker reads
-  a static's current value at runtime.
+- When dmasm drops the value SpacemanDMM folded for a later-override `type::name()` default (see
+  [proc names, references, and definition order](0027-proc-names-references-and-definition-order.md)),
+  any default that reads that variable with `type::var` loses its folded value too.
+- Reading a non-const static with `type::var` is unaffected, because DreamMaker reads a static's
+  current value at runtime.
 
 ## Hot reload tracking
 
@@ -53,7 +54,7 @@ chains now read a different global or call a different proc and therefore need r
 ## Applies to
 
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
-  `resolve_proc_references`
+  `unfold_unsupported_proc_references`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
   `chain_targets_in_proc`

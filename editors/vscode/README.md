@@ -402,8 +402,6 @@ These changes require a rebuild:
 - Changing a proc's declaration (such as turning a proc into a verb or adding `final`) or reordering
   a proc's definitions
 - Changing built-in defaults that hot reload does not support (such as `see_infrared`)
-- Removing an override of a built-in variable on a built-in type itself (such as `/mob/layer`),
-  because the running world no longer has BYOND's original default
 - Changing maps, world settings, or client settings stored in the `.dmb` (such as
   `client.control_freak`)
 

@@ -659,9 +659,12 @@ struct Reparsed {
 impl Snapshot {
     pub fn parse(dme: &Path, options: &ParseOptions) -> Result<Snapshot, String> {
         let ctx = Context::default();
-        if let Some((major, build)) = options.byond {
-            ByondVersion::new(major, build).read_as(&ctx);
-        }
+        options
+            .byond
+            .map_or(ByondVersion::LATEST, |(major, build)| {
+                ByondVersion::new(major, build)
+            })
+            .read_as(&ctx);
         let mut pp = dreammaker::Preprocessor::new(&ctx, dme.to_owned())
             .map_err(|e| format!("could not read {}: {}", dme.display(), e))?;
 
@@ -1042,7 +1045,7 @@ impl Snapshot {
 
     pub fn from_tree(ctx: Context, mut tree: ObjectTree) -> Snapshot {
         crate::compiler::new_tree();
-        crate::compiler::resolve_proc_references(&mut tree);
+        crate::compiler::unfold_unsupported_proc_references(&mut tree);
         let mut procs = BTreeMap::new();
         for ty in tree.iter_types() {
             for name in ty.get().procs.keys() {
@@ -1081,25 +1084,21 @@ impl Snapshot {
     }
 
     fn fold_const_initializers(&mut self) {
-        let described: Vec<(dreammaker::Location, String)> = self
+        let any_error = self
             .ctx
             .errors()
             .iter()
-            .filter(|e| e.severity() == Severity::Error)
-            .map(|e| (e.location(), e.description().to_owned()))
-            .collect();
-        let errors: Vec<dreammaker::Location> = described.iter().map(|(at, _)| *at).collect();
-        if errors.is_empty() {
+            .any(|e| e.severity() == Severity::Error);
+        if !any_error {
             return;
         }
-        let mut names: HashSet<String> = HashSet::new();
         loop {
             let mut found = vec![];
             for ty in self.tree.iter_types() {
                 for (name, var) in ty.get().vars.iter() {
                     let location = var.value.location;
                     if var.value.constant.is_some()
-                        || !errors.contains(&location)
+                        || !var.value.evaluation_failed
                         || self.folded.contains(&location)
                     {
                         continue;
@@ -1127,13 +1126,6 @@ impl Snapshot {
                 if let Some(var) = self.tree[ty].vars.get_mut(&name) {
                     var.value.constant = Some(constant);
                 }
-                self.folded.insert(location);
-                names.insert(name.to_string());
-            }
-        }
-        for (location, description) in described {
-            let of = description.strip_prefix("recursive constant reference: ");
-            if of.is_some_and(|name| names.contains(name)) {
                 self.folded.insert(location);
             }
         }
@@ -1409,6 +1401,7 @@ impl Snapshot {
             next_lines: Box::new([]),
             end_lines: Box::new([]),
             operator_lines: Box::new([]),
+            parse_order: 0,
         };
         let file = self.debug_file_name(location.file);
         let source = ProcSource {
@@ -4412,16 +4405,37 @@ fn var_default(
         && (in_var_table || BUILTIN_VARS.contains(&name))
         && !matches!(name, "name" | "text")
     {
-        if !in_var_table && reparent::builtin_base(n).as_deref() == Some(n.get().path.as_str()) {
-            changes.refused.push(
-                Refusal::new(
-                    Id::BuiltinDefaultNotRestorable,
-                    shown,
-                    "cannot restore this built-in type's original default",
-                )
-                .named(name)
-                .at(new, new.var_location(n, name)),
-            );
+        if !in_var_table
+            && reparent::builtin_base(n).as_deref() == Some(n.get().path.as_str())
+            && n.get().vars.contains_key(name)
+        {
+            let Some(value) = builtin_defaults_checked(n)
+                .then(|| dreammaker::runtime_builtin_default(n, name))
+                .flatten()
+                .as_ref()
+                .and_then(const_value)
+            else {
+                changes.refused.push(
+                    Refusal::new(
+                        Id::BuiltinDefaultNotRestorable,
+                        shown,
+                        "cannot restore this built-in type's original default",
+                    )
+                    .named(name)
+                    .at(new, new.var_location(n, name)),
+                );
+                return;
+            };
+            changes.warnings.push(note(
+                Id::BuiltinDefaultNewInstancesOnly,
+                shown,
+                format!("`{name}`: built-in default applies only to new instances"),
+            ));
+            changes.plan.builtin_defaults.push(VarDefault {
+                var: name.to_owned(),
+                value,
+                types: default_types(new, n, name),
+            });
             return;
         }
         if !in_var_table {
@@ -4542,6 +4556,13 @@ fn builtin_in_var_table(t: TypeRef, name: &str) -> bool {
         d.get().location.file == FileId::BUILTINS
             && VAR_TABLE_BUILTINS.contains(&d.ty().get().path.as_str())
     })
+}
+
+const BUILTIN_DEFAULTS_CHECKED: &[&str] = &["/atom", "/image", "/mutable_appearance"];
+
+fn builtin_defaults_checked(t: TypeRef) -> bool {
+    std::iter::successors(Some(t), |t| t.parent_type())
+        .any(|t| BUILTIN_DEFAULTS_CHECKED.contains(&t.get().path.as_str()))
 }
 
 fn sets_own_builtin(t: TypeRef, name: &str) -> bool {

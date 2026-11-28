@@ -3275,20 +3275,76 @@ fn a_built_in_a_type_stops_setting_comes_from_its_parent() {
 }
 
 #[test]
-fn a_built_in_a_built_in_type_stops_setting_needs_a_rebuild() {
+fn a_built_in_a_built_in_type_stops_setting_gets_its_original_default() {
     let own = changes(
         "builtin-inherited-builtin-type",
-        "/mob\n\tlayer = 9\n/mob/m\n",
-        "/mob\n/mob/m\n",
+        "/mob\n\tlayer = 9\n\tsee_in_dark = 5\n/mob/m\n/mob/m/own\n\tlayer = 6\n",
+        "/mob\n/mob/m\n/mob/m/own\n\tlayer = 6\n",
     );
-    assert_eq!(
-        shown(&own.refused),
-        ["code/code.dm:1: /mob: layer: cannot restore this built-in type's original default"]
-    );
+    assert!(own.refused.is_empty(), "{:?}", own.refused);
     assert!(
         own.plan.builtin_inherited.is_empty(),
         "{:?}",
         own.plan.builtin_inherited
+    );
+    let mut defaults: Vec<(&str, &ConstValue, Vec<String>)> = own
+        .plan
+        .builtin_defaults
+        .iter()
+        .map(|d| {
+            let mut types = d.types.clone();
+            types.sort();
+            (d.var.as_str(), &d.value, types)
+        })
+        .collect();
+    defaults.sort_by_key(|d| d.0);
+    let types = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        defaults,
+        [
+            (
+                "layer",
+                &ConstValue::Number(4.0),
+                types(&["/mob", "/mob/m"])
+            ),
+            (
+                "see_in_dark",
+                &ConstValue::Number(2.0),
+                types(&["/mob", "/mob/m", "/mob/m/own"])
+            ),
+        ]
+    );
+    let inherited = changes(
+        "builtin-inherited-builtin-type-without-own",
+        "/atom\n\tdensity = 1\n/obj\n\tdensity = 0\n/obj/o\n",
+        "/atom\n\tdensity = 1\n/obj\n/obj/o\n",
+    );
+    assert!(inherited.refused.is_empty(), "{:?}", inherited.refused);
+    assert!(
+        inherited.plan.builtin_defaults.is_empty(),
+        "{:?}",
+        inherited.plan.builtin_defaults
+    );
+    let mut copied: Vec<(String, Vec<String>)> = inherited
+        .plan
+        .builtin_inherited
+        .iter()
+        .map(|i| {
+            let mut types = i.types.clone();
+            types.sort();
+            (i.var.clone(), types)
+        })
+        .collect();
+    copied.sort();
+    assert_eq!(copied, [("density".to_owned(), types(&["/obj", "/obj/o"]))]);
+    let client = changes(
+        "builtin-inherited-client",
+        "/client\n\tview = 7\n",
+        "/client\n",
+    );
+    assert_eq!(
+        shown(&client.refused),
+        ["code/code.dm:1: /client: view: cannot restore this built-in type's original default"]
     );
     let table = changes(
         "builtin-inherited-var-table",
@@ -4587,6 +4643,26 @@ fn unchanged_code_naming_a_types_last_definition_follows_it() {
 }
 
 #[test]
+fn a_default_read_from_a_later_override_reference_is_refused_with_it() {
+    let before =
+        "/datum/t/proc/f()\n\treturn 0\n\n/datum/t/f()\n\treturn 1\n\n/datum/t/f()\n\treturn 2\n\n\
+                  /datum/names\n\tvar/said = /datum/t::f()\n\n\
+                  /datum/copies\n\tvar/copied = /datum/names::said\n";
+    let removed = before.replace("/datum/t/f()\n\treturn 2\n\n", "");
+    let changes = changes_of("later-override-read", &removed, before);
+    let refused: Vec<String> = changes.refused.iter().map(|r| format!("{r:#}")).collect();
+    assert_eq!(
+        refused,
+        [
+            "/datum/names: failed to compile initializer: line 11: unsupported: `type::proc()` \
+          targeting a type's second or later override",
+            "/datum/copies: failed to compile initializer: line 14: unsupported: `type::proc()` \
+          targeting a type's second or later override"
+        ]
+    );
+}
+
+#[test]
 fn uncompiled_code_naming_a_declaration_that_stays_is_not_refused() {
     let before = "/datum/t/proc/f()\n\treturn 0\n\n/datum/t/f()\n\treturn 1\n\n/datum/t/f()\n\treturn 2\n\n\
                   /proc/declared(x)\n\tswitch(x)\n\t\tif(x)\n\t\t\treturn call(new /datum/t, /datum/t/proc/f)()\n";
@@ -4908,10 +4984,12 @@ fn a_new_static_reads_a_static_s_value_at_run_time() {
     let code = dmasm_bytecode::format(&init.nodes);
     assert!(code.contains("handler"), "{}", code);
     let plain_copy = added("plain_copy");
-    assert_eq!(
-        (&plain_copy.value, plain_copy.init.is_none()),
-        (&ConstValue::Path("/datum/t/f".to_owned()), true)
-    );
+    let init = plain_copy
+        .init
+        .as_ref()
+        .expect("plain_copy has no code to run");
+    let code = dmasm_bytecode::format(&init.nodes);
+    assert!(code.contains("PushVal /datum/t/f\n"), "{}", code);
 }
 
 #[test]
@@ -5793,4 +5871,13 @@ fn a_read_through_a_static_takes_the_statics_type() {
         "later, which calls the proc, before the proc's static: {:?}",
         sets
     );
+}
+
+#[test]
+fn a_multiline_macro_call_gets_its_closing_line_without_a_byond_version() {
+    let before = "#define CALL(a, b) world.log << list(a, b)\n/proc/f()\n\treturn 1\n";
+    let after = "#define CALL(a, b) world.log << list(a, b)\n/proc/f()\n\tCALL(1,\n\t\t2)\n";
+    let changes = changes("macro-closing-line", before, after);
+    let code = dmasm_bytecode::format(&changes.plan.reloads[0].nodes);
+    assert!(code.contains("DbgLine 3\nDbgLine 4\n"), "{}", code);
 }

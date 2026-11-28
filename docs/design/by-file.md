@@ -841,7 +841,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/procs.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `track_cache`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `is_global_member`, `last_scoped_static`, `const_lookup`, `resolve_proc_references`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `is_global_member`, `last_scoped_static`, `const_lookup`, `unfold_unsupported_proc_references`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `proc_path`, `compile_proc_as`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `expr_type`, `place_typed`
@@ -849,7 +849,7 @@ file after adding a note or changing an `## Applies to` list.
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `ProcSource::file`, `ProcSource::file_names`, and the `/type::var` read
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `vars` check in `const_lookup`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `clear_new_vars` in `ProcCtx` (set in `Compiler::emit_ins` and `emit_statement`)
-- [Proc names, references, and definition order](compiler/0027-proc-names-references-and-definition-order.md): `call_var`, `compile_proc_as`, `STDDEF_PROC_BLOCKS`, `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`, proc path lookup
+- [Proc names, references, and definition order](compiler/0027-proc-names-references-and-definition-order.md): `call_var`, `compile_proc_as`, `STDDEF_PROC_BLOCKS`, `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`, `unfold_unsupported_proc_references`, proc path lookup
 
 ### `dmasm/compiler/src/compiler/statements.rs`
 
@@ -932,7 +932,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Preserving runtime IDs when declarations move to an ancestor](reload/0011-declarations-moved-to-an-ancestor-keep-their-runtime-ids.md): `NewVar::moved_from`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `RemovedProc`, `RemovedVar`, `definition_retained`, `var_retained`, definition checks in `compare_types`
 - [Initializing a new type from its parent](reload/0013-a-new-type-starts-as-a-copy-of-its-parent.md): `NewType`, `new_type`
-- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`, `default_types`, `BUILTIN_DEFAULTS_CHECKED`, `builtin_defaults_checked`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `declared_elsewhere`
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `NewVar`, `Redeclared`, `byond_flags`, `InList`, `builtin_in_list`
 - [Debug file names follow DreamMaker's include paths](reload/0018-debug-file-names-follow-dreammakers-include-paths.md): `Snapshot::debug_names`
