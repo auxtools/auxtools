@@ -23,7 +23,25 @@ within that same tick. After seeing `dap: idling`, the check evaluates `world.ti
 every 10 ms until it returns true. Because that evaluation runs in a later tick, `main_loop` is
 asleep by the time the response arrives, and the check sends the pause request only then.
 
+## A step left behind by a timeout
+
+The `launcher_test` check "step timeout preserves execution state" (in the `inspect_spawned` group)
+pauses inside a spawned `slow_double(6, 40)` (a 4 s sleep), steps onto the sleep, and runs
+`step-over --timeout 1`, which times out with the world running. It then pauses inside a spawned
+`slow_double(7, 20)` (a 2 s sleep), steps once, and runs `step-over --timeout 0.5`, which also
+times out.
+
+Waiting for a fixed interval and checking once that the world is not paused does not verify that
+either proc actually woke. Instead, `slow_double` appends its first argument to the global list
+`woken` after its sleep. The check empties `woken` before starting and, after both timeouts, polls
+every 100 ms up to the test helpers' `TIMEOUT` deadline until both `6` and `7` appear in `woken`,
+asserting on each poll and once more afterward that the world is not paused. If a leftover step
+pauses either proc when it wakes, that proc stops before adding itself to `woken` and the check
+fails instead of passing by timing.
+
 ## Applies to
 
+- `tests/launcher_test_host/attach_host.dm`: `slow_double`, `woken`
+- `tests/launcher_test/src/inspect.rs`: `steps_that_end_elsewhere`
 - `tests/dap_test/src/groups/pausing.rs`: pause idle world check
 - `tests/dap_test_host/main.dm`: `main_loop`, `idle_from`

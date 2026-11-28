@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use serde_json::{json, Value};
-use test_support::cli::{Background, Cli, Ran};
+use test_support::cli::{Background, Cli, Ran, TIMEOUT};
 
 use super::{journal::paused_at, line_of};
 
@@ -924,6 +924,7 @@ fn steps_that_end_elsewhere(pid: &str, dir: &Path) {
 	run(pid, &["continue"], 0);
 	println!("ok: a step reports the runtime error that ended its proc");
 
+	run(pid, &["eval", "woken = list()"], 0);
 	paused_at(number, "/proc/slow_double", || {
 		run(pid, &["eval", "--spawn", "slow_double(6, 40)"], 0);
 	});
@@ -959,7 +960,16 @@ fn steps_that_end_elsewhere(pid: &str, dir: &Path) {
 		"step-over said {}",
 		ran.err
 	);
-	std::thread::sleep(std::time::Duration::from_millis(3500));
+	let deadline = std::time::Instant::now() + TIMEOUT;
+	while run(pid, &["eval", "(6 in woken) && (7 in woken)"], 0).out != "1\n" {
+		assert_eq!(
+			json_of(pid, &["status", "--json"])["paused"],
+			false,
+			"a step left behind paused a slow_double"
+		);
+		assert!(std::time::Instant::now() < deadline, "the slow_double calls didn't wake");
+		std::thread::sleep(std::time::Duration::from_millis(100));
+	}
 	assert_eq!(json_of(pid, &["status", "--json"])["paused"], false);
 	println!("ok: step timeout preserves execution state");
 }

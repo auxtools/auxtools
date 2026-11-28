@@ -1181,6 +1181,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `procs`
 - [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): proc reference checks
 - [Testing BYOND bugs fixed in 516.1689](tests/0042-tests-of-byond-bugs-fixed-in-516-1689.md): evaluation warning check
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `steps_that_end_elsewhere`
 
 ### `tests/launcher_test/src/main.rs`
 
@@ -1198,6 +1199,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
 - [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `/datum/inits`
 - [Early evaluation return when `world.Del()` or `world.Reboot()` sleeps](tests/0043-a-sleeping-del-or-reboot-ends-the-evaluation-early.md): `/world/Del`, `/world/Reboot`
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `slow_double`, `woken`
 
 ### `tests/launcher_test_host/attach_host.dme`
 
