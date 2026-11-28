@@ -590,7 +590,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `inherit_builtins`, `bounds_block`
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `prepare_one`
-- [Changing a type's parent](debug-server/0037-changing-a-types-parent.md): `prepare`, `prepare_one`
+- [Changing a type's parent](debug-server/0037-changing-a-types-parent.md): `prepare`, `prepare_one`, `StagedParents`, `parent_of`
 
 ### `debug_server/src/resource_reload.rs`
 

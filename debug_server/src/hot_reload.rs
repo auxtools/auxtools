@@ -501,7 +501,7 @@ pub fn prepare(request: &HotReloadRequest, warnings: &mut Vec<String>, skipped: 
 		.collect();
 	let mut type_vars = TypeVars::default();
 	let mut staged = StagedProcs::default();
-	reparent::prepare(reparented, &mut type_vars, &mut staged, &mut prepared, &mut errors);
+	let _staged_parents = reparent::prepare(reparented, &mut type_vars, &mut staged, &mut prepared, &mut errors);
 
 	let mut added = AddedVars {
 		first: runtime_tables::variable_count(),
@@ -746,7 +746,6 @@ pub fn prepare(request: &HotReloadRequest, warnings: &mut Vec<String>, skipped: 
 		}
 	}
 
-	reparent::finish();
 	if errors.is_empty() {
 		Ok(prepared)
 	} else {

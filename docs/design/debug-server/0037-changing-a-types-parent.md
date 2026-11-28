@@ -17,6 +17,19 @@ world (see [preparing reloads before writing to the world](0025-a-reload-never-f
   reload sets the next override to the first proc of that name in the new parent's lookup, unless
   that lookup entry is marked as not linking. Otherwise, it sets `NONE`.
 
+While reparenting is staged, the new parents live in a global map, `STAGED_PARENTS`. While that map
+is active, `parent_of` returns the staged parent when one exists. Every ancestry lookup during
+preparation (`type_and_ancestors`, `TypeVars`, and the assembler's type lookups) goes through
+`parent_of`, so preparation sees the new hierarchy before anything is written to the world. The map
+is kept global rather than in the reload's own state because the assembler's lookups and about a
+dozen helpers read it through `parent_of`, and passing the map explicitly would change every
+signature on that path.
+
+To keep staged parents from remaining visible between reloads, `reparent::prepare` returns a
+`#[must_use]` guard, `StagedParents`, which `hot_reload::prepare` holds until it returns. Creating
+the guard initializes an empty map, and dropping it clears the map on every return path and when a
+panic unwinds.
+
 ## Applies to
 
-- `debug_server/src/reload_reparent.rs`: `prepare`, `prepare_one`
+- `debug_server/src/reload_reparent.rs`: `prepare`, `prepare_one`, `StagedParents`, `parent_of`

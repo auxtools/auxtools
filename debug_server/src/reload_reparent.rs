@@ -22,6 +22,28 @@ struct InheritedBuiltins {
 
 static STAGED_PARENTS: Mutex<Option<HashMap<u32, u32>>> = Mutex::new(None);
 
+#[must_use]
+pub(super) struct StagedParents(());
+
+impl StagedParents {
+	fn begin() -> Self {
+		*STAGED_PARENTS.lock().unwrap() = Some(HashMap::new());
+		Self(())
+	}
+
+	fn stage(&self, type_id: u32, parent: u32) {
+		if let Some(staged) = STAGED_PARENTS.lock().unwrap().as_mut() {
+			staged.insert(type_id, parent);
+		}
+	}
+}
+
+impl Drop for StagedParents {
+	fn drop(&mut self) {
+		*STAGED_PARENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+	}
+}
+
 pub(super) fn parent_of(type_id: u32) -> Result<u32, String> {
 	if let Some(&parent) = STAGED_PARENTS.lock().unwrap().as_ref().and_then(|staged| staged.get(&type_id)) {
 		return Ok(parent);
@@ -42,8 +64,8 @@ pub(super) fn prepare(
 	staged: &mut StagedProcs,
 	prepared: &mut Prepared,
 	errors: &mut Vec<String>
-) {
-	*STAGED_PARENTS.lock().unwrap() = Some(HashMap::new());
+) -> StagedParents {
+	let staged_parents = StagedParents::begin();
 	let mut tops = vec![];
 	for r in reparented {
 		match find_type(&r.type_path).and_then(|top| Ok((top, find_type(&r.parent)?))) {
@@ -52,15 +74,15 @@ pub(super) fn prepare(
 		}
 	}
 	if tops.is_empty() {
-		return;
+		return staged_parents;
 	}
 	if let Err(e) = type_vars.subtree(tops[0].1) {
 		errors.push(e);
-		return;
+		return staged_parents;
 	}
 	for &(_, top, parent) in &tops {
 		type_vars.parents.as_mut().unwrap()[top as usize] = parent;
-		STAGED_PARENTS.lock().unwrap().as_mut().unwrap().insert(top, parent);
+		staged_parents.stage(top, parent);
 		prepared.reparent.parents.push((top, parent));
 	}
 	tops.sort_by_key(|&(_, top, _)| type_and_ancestors(top).len());
@@ -78,7 +100,7 @@ pub(super) fn prepare(
 		}
 	}
 	if !errors.is_empty() {
-		return;
+		return staged_parents;
 	}
 	match runtime_tables::plan_parents(&prepared.reparent.parents) {
 		Ok(plan) => prepared.reparent.tree = Some(plan),
@@ -90,6 +112,7 @@ pub(super) fn prepare(
 			Err(e) => errors.push(format!("{}: could not prepare proc-name map: {}", type_path(*type_id), e))
 		}
 	}
+	staged_parents
 }
 
 fn map_of(maps: &HashMap<u32, Vec<(u32, Vec<u32>, u8)>>, type_id: u32) -> Result<Vec<(u32, Vec<u32>, u8)>, String> {
@@ -97,10 +120,6 @@ fn map_of(maps: &HashMap<u32, Vec<(u32, Vec<u32>, u8)>>, type_id: u32) -> Result
 		Some(map) => Ok(map.clone()),
 		None => runtime_tables::name_map_entries(type_id)
 	}
-}
-
-pub(super) fn finish() {
-	*STAGED_PARENTS.lock().unwrap() = None;
 }
 
 fn prepare_one(
@@ -405,7 +424,7 @@ fn pixel_bounds(text: &str) -> Option<[i32; 4]> {
 
 #[cfg(test)]
 mod tests {
-	use super::pixel_bounds;
+	use super::{parent_of, pixel_bounds, StagedParents, STAGED_PARENTS};
 
 	#[test]
 	fn bounds_in_pixels_are_read_and_tiles_are_not() {
@@ -413,5 +432,22 @@ mod tests {
 		assert_eq!(pixel_bounds("5,9 to 20,24"), Some([4, 8, 16, 16]));
 		assert_eq!(pixel_bounds("64x48"), Some([0, 0, 64, 48]));
 		assert_eq!(pixel_bounds("1:1,1:1 to 2:32,2:32"), None);
+	}
+
+	#[test]
+	fn staged_parents_end_with_their_guard_even_on_panic() {
+		let staged = StagedParents::begin();
+		staged.stage(7, 3);
+		assert_eq!(parent_of(7), Ok(3));
+		drop(staged);
+		assert!(STAGED_PARENTS.lock().unwrap().is_none());
+
+		let unwound = std::panic::catch_unwind(|| {
+			let staged = StagedParents::begin();
+			staged.stage(7, 3);
+			panic!("staging failed");
+		});
+		assert!(unwound.is_err());
+		assert!(STAGED_PARENTS.lock().unwrap().is_none());
 	}
 }
