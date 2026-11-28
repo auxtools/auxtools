@@ -174,8 +174,12 @@ pub fn launched(stand_in: &mut StandIn, mut launcher: Launcher, dme: &Path, more
 #[test]
 #[ignore]
 fn record() {
-	use auxtools_cli::game::{Game, Launch};
-	use test_support::paths;
+	use auxtools_cli::{
+		client::when_listening,
+		game::{Game, Launch},
+		local
+	};
+	use test_support::{cli::TIMEOUT, paths};
 
 	let (dir, dme) = code("record", HELD);
 	paths::compile(&dme);
@@ -193,7 +197,7 @@ fn record() {
 		|_| {}
 	)
 	.unwrap();
-	std::thread::sleep(Duration::from_secs(2));
+	when_listening(world.pid(), Some(std::time::Instant::now() + TIMEOUT), local::connect).expect("the world's debug server isn't listening");
 
 	let mut stand_in = StandIn::new(Box::new(|_| Answer::ToTest));
 	let pid = stand_in.relaying(world.pid(), log);
