@@ -7,6 +7,7 @@ fn compile(code: &str, ty: &str, name: &str) -> String {
 
 fn compile_on(code: &str, ty: &str, name: &str, byond: dmasm_compiler::ByondVersion) -> String {
     let ctx = dreammaker::Context::default();
+    byond.read_as(&ctx);
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
     let mut parser = dreammaker::Parser::new(&ctx, pp);
     parser.enable_procs();
@@ -2896,6 +2897,7 @@ fn compile_with_lines(src: &str) -> Vec<String> {
 
 fn compile_with_lines_of(src: &str, ty: &str, name: &str) -> Vec<String> {
     let ctx = dreammaker::Context::default();
+    dmasm_compiler::ByondVersion::LATEST.read_as(&ctx);
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), src.to_owned());
     let mut parser = dreammaker::Parser::new(&ctx, pp);
     parser.enable_procs();

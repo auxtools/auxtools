@@ -5794,3 +5794,12 @@ fn a_read_through_a_static_takes_the_statics_type() {
         sets
     );
 }
+
+#[test]
+fn a_multiline_macro_call_gets_its_closing_line_without_a_byond_version() {
+    let before = "#define CALL(a, b) world.log << list(a, b)\n/proc/f()\n\treturn 1\n";
+    let after = "#define CALL(a, b) world.log << list(a, b)\n/proc/f()\n\tCALL(1,\n\t\t2)\n";
+    let changes = changes("macro-closing-line", before, after);
+    let code = dmasm_bytecode::format(&changes.plan.reloads[0].nodes);
+    assert!(code.contains("DbgLine 3\nDbgLine 4\n"), "{}", code);
+}

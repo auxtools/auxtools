@@ -659,9 +659,12 @@ struct Reparsed {
 impl Snapshot {
     pub fn parse(dme: &Path, options: &ParseOptions) -> Result<Snapshot, String> {
         let ctx = Context::default();
-        if let Some((major, build)) = options.byond {
-            ByondVersion::new(major, build).read_as(&ctx);
-        }
+        options
+            .byond
+            .map_or(ByondVersion::LATEST, |(major, build)| {
+                ByondVersion::new(major, build)
+            })
+            .read_as(&ctx);
         let mut pp = dreammaker::Preprocessor::new(&ctx, dme.to_owned())
             .map_err(|e| format!("could not read {}: {}", dme.display(), e))?;
 
@@ -1409,6 +1412,7 @@ impl Snapshot {
             next_lines: Box::new([]),
             end_lines: Box::new([]),
             operator_lines: Box::new([]),
+            parse_order: 0,
         };
         let file = self.debug_file_name(location.file);
         let source = ProcSource {

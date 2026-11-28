@@ -18,6 +18,7 @@ impl ByondVersion {
 
     pub fn read_as(self, ctx: &dreammaker::Context) {
         ctx.set_clamp_integer_literals(self.clamps_integer_literals());
+        ctx.set_expansions_at_closing_line(true);
     }
 }
 

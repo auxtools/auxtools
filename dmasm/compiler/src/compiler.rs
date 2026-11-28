@@ -376,6 +376,7 @@ fn proc_value(
         next_lines: Box::new([]),
         end_lines: Box::new([]),
         operator_lines: Box::new([]),
+        parse_order: 0,
     }
 }
 
