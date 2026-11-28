@@ -2,7 +2,7 @@ use dreammaker::ast::{AssignOp, Expression, Follow, PropertyAccessKind};
 
 use crate::{
     compiler::{is_writable, CompileError, Compiler, EvalKind},
-    operands::{DMString, Label, Variable},
+    operands::{Label, Variable},
     Instruction,
 };
 
@@ -59,7 +59,7 @@ fn emit_conditional(
             compiler.emit_ins(Instruction::GetVar(holder));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
 
-            Variable::Field(DMString(field.into()))
+            field.var()
         }
 
         EvalKind::ListRef => {
@@ -260,7 +260,7 @@ fn emit_assignment(
     compiler.emit_move_to_stack(rhs)?;
     let var = match compiler.emit_place(op, lhs)? {
         EvalKind::Var(var) if is_writable(&var) => var,
-        EvalKind::Field(builder, field) => builder.get_field(DMString(field.into())),
+        EvalKind::Field(builder, field) => builder.get_field(field),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -298,7 +298,7 @@ fn emit_value_assignment(
         let start = compiler.nodes.len();
         let var = match compiler.emit_place(op, lhs.clone())? {
             EvalKind::Var(var) if is_writable(&var) => var,
-            EvalKind::Field(builder, field) => builder.get_field(DMString(field.into())),
+            EvalKind::Field(builder, field) => builder.get_field(field),
             EvalKind::ListRef => {
                 compiler
                     .nodes
@@ -339,9 +339,7 @@ fn emit_value_assignment(
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     (Variable::CacheIndex, true)
                 }
-                EvalKind::Field(builder, field) => {
-                    (builder.get_field(DMString(field.into())), true)
-                }
+                EvalKind::Field(builder, field) => (builder.get_field(field), true),
                 EvalKind::Var(var) if is_writable(&var) => (var, false),
                 _ => return Err(CompileError::ExpectedLValue),
             };
@@ -384,7 +382,7 @@ fn emit_value_assignment(
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     Variable::CacheIndex
                 }
-                EvalKind::Field(builder, field) => builder.get_field(DMString(field.into())),
+                EvalKind::Field(builder, field) => builder.get_field(field),
                 EvalKind::Var(var) if is_writable(&var) => var,
                 _ => return Err(CompileError::ExpectedLValue),
             };

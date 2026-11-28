@@ -787,7 +787,7 @@ fn emit_prefab_var(
     let kind = compiler.emit_expr(value.clone())?;
     compiler.emit_move_to_stack(kind)?;
     let var = super::chain_builder::ChainBuilder::begin(Variable::Src)
-        .get_field(crate::operands::DMString(name.as_bytes().to_vec()));
+        .get_field(super::chain_builder::Field::Named(name.to_owned()));
     compiler.cache = None;
     compiler.emit_ins(Instruction::SetVar(var));
     Ok(())

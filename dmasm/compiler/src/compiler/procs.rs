@@ -306,7 +306,7 @@ pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
             if !is_global_member(&decl) {
                 return Some(EvalKind::Field(
                     super::chain_builder::ChainBuilder::begin(Variable::Src),
-                    name.to_owned(),
+                    super::chain_builder::Field::Named(name.to_owned()),
                 ));
             }
             scope = decl.ty().get().path.clone();

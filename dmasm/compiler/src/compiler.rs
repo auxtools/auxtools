@@ -42,7 +42,7 @@ pub fn text_bytes(raw: &str) -> Option<Vec<u8>> {
     Some(strings::parse(raw).ok()?.0)
 }
 
-use chain_builder::ChainBuilder;
+use chain_builder::{ChainBuilder, Field};
 
 fn is_writable(var: &Variable) -> bool {
     matches!(
@@ -742,7 +742,7 @@ enum EvalKind {
 
     Var(Variable),
 
-    Field(ChainBuilder, String),
+    Field(ChainBuilder, Field),
 }
 
 impl fmt::Display for EvalKind {
@@ -1083,7 +1083,7 @@ impl<'a> Compiler<'a> {
             }
 
             EvalKind::Field(builder, field) => {
-                let var = builder.get_field(DMString(field.into()));
+                let var = builder.get_field(field);
                 self.emit_ins(Instruction::GetVar(var));
             }
         }
@@ -1434,13 +1434,12 @@ impl<'a> Compiler<'a> {
                 {
                     if let EvalKind::Var(Variable::Global(g)) = &kind {
                         if let Some(StaticScope::Type(scope)) = &g.scope {
-                            let mut marker = chain_builder::STATIC_MARKER.to_vec();
-                            marker.extend_from_slice(&g.name.0);
-                            marker.push(0);
-                            marker.extend_from_slice(scope.as_bytes());
                             kind = EvalKind::Field(
-                                chain_builder::ChainBuilder::begin(Variable::Src),
-                                String::from_utf8(marker).unwrap(),
+                                ChainBuilder::begin(Variable::Src),
+                                Field::Static(GlobalVar::named(
+                                    &g.name.0,
+                                    Some(StaticScope::of_type(scope)),
+                                )),
                             );
                         }
                     }

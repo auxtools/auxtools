@@ -833,6 +833,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Compiling built-in proc calls to match DreamMaker's arguments](compiler/0021-builtin-proc-calls.md): `Param`, `find`, `BUILTINS`
 
+### `dmasm/compiler/src/compiler/chain_builder.rs`
+
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `Field`
+
 ### `dmasm/compiler/src/compiler/fold.rs`
 
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `constant`

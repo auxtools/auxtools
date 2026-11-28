@@ -2,6 +2,7 @@ use dreammaker::ast::{
     AssignOp, Block, Expression, Follow, Spanned, Statement, Term, UnaryOp, VarStatement,
 };
 
+use super::chain_builder::Field;
 use super::procs::{LoopLabels, ProcSource};
 use super::{CompileError, Compiler, EvalKind};
 use crate::diagnostic::Id;
@@ -1441,9 +1442,7 @@ fn unparenthesised(expr: &Expression) -> Expression {
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
     match kind {
         EvalKind::Var(var) if super::is_writable(&var) => Ok(var),
-        EvalKind::Field(builder, field) => {
-            Ok(builder.get_field(crate::operands::DMString(field.into())))
-        }
+        EvalKind::Field(builder, field) => Ok(builder.get_field(field)),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -1690,21 +1689,21 @@ fn fields_var<'a>(
             unreachable!("only fields")
         };
         let decl = super::procs::field_var(compiler, ty, *kind, name.as_str(), after);
-        let mut field = name.as_str().as_bytes().to_vec();
-        if let Some(decl) = decl.filter(|d| {
+        let field = match decl.filter(|d| {
             super::procs::is_global_member(d)
                 && matches!(kind, PropertyAccessKind::Dot | PropertyAccessKind::Colon)
         }) {
-            field = super::chain_builder::STATIC_MARKER.to_vec();
-            field.extend_from_slice(name.as_str().as_bytes());
-            field.push(0);
-            field.extend_from_slice(decl.ty().get().path.as_bytes());
-        }
-        builder.append(crate::operands::DMString(field));
+            Some(decl) => Field::Static(crate::operands::GlobalVar::named(
+                name.as_str().as_bytes(),
+                Some(crate::operands::StaticScope::of_type(&decl.ty().get().path)),
+            )),
+            None => Field::Named(name.as_str().to_owned()),
+        };
+        builder.append(field);
         ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
         after = super::procs::After::Typed;
     }
-    builder.get_field(crate::operands::DMString(last.as_str().as_bytes().to_vec()))
+    builder.get_field(Field::Named(last.as_str().to_owned()))
 }
 
 #[allow(clippy::too_many_arguments)]

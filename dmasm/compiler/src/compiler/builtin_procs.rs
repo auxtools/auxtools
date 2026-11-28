@@ -2,7 +2,7 @@ use dreammaker::ast::{AssignOp, Expression, Term};
 
 use super::builtins::{self, Param, Value};
 use crate::{
-    compiler::{args, CompileError, Compiler, EvalKind},
+    compiler::{args, chain_builder::Field, CompileError, Compiler, EvalKind},
     operands::{self, DMString, Label, Variable},
     Instruction,
 };
@@ -421,9 +421,9 @@ fn emit_code(
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     Variable::IsSaved(Box::new(Variable::CacheIndex))
                 }
-                EvalKind::Field(builder, field) => builder.get_leaf(Variable::IsSaved(Box::new(
-                    Variable::Field(DMString(field.into())),
-                ))),
+                EvalKind::Field(builder, field) => {
+                    builder.get_leaf(Variable::IsSaved(Box::new(field.var())))
+                }
                 EvalKind::Var(var) => Variable::IsSaved(Box::new(var)),
                 _ => return Err(CompileError::ExpectedFieldReference),
             };
@@ -616,9 +616,7 @@ fn emit_code(
             }
             let arg = args[0].clone();
             let var = match compiler.emit_expr(arg)? {
-                EvalKind::Field(builder, field) => {
-                    builder.get_initial_field(DMString(field.into()))
-                }
+                EvalKind::Field(builder, field) => builder.get_initial_field(field),
 
                 EvalKind::Var(global @ Variable::Global(_)) => Variable::Initial(Box::new(global)),
 
@@ -926,14 +924,14 @@ fn initial_safe(
     let chain = |fields: &[String]| {
         let mut builder = super::chain_builder::ChainBuilder::begin(Variable::Cache);
         for f in &fields[..fields.len() - 1] {
-            builder.append(DMString(f.clone().into_bytes()));
+            builder.append(Field::Named(f.clone()));
         }
         builder
     };
     for fields in segments {
         compiler.emit_ins(Instruction::SetVar(Variable::Cache));
         compiler.emit_ins(Instruction::PushCache);
-        let field = DMString(fields[fields.len() - 1].clone().into_bytes());
+        let field = Field::Named(fields[fields.len() - 1].clone());
         compiler.emit_ins(Instruction::GetVar(chain(&fields).get_field(field)));
     }
     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -943,7 +941,7 @@ fn initial_safe(
     if let Some(global) = super::statements::static_place(compiler, expr, false) {
         return Ok(Some(Variable::Initial(Box::new(global))));
     }
-    let field = DMString(last[last.len() - 1].clone().into_bytes());
+    let field = Field::Named(last[last.len() - 1].clone());
     Ok(Some(chain(&last).get_initial_field(field)))
 }
 
