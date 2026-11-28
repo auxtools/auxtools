@@ -339,6 +339,36 @@ fn command_line(pid: u64, code: &Path) {
 		"unexpected wait output: {}",
 		printed
 	);
+	let printed = cli.run(&["wait", "pause", "--break", "twin.dm:2"], 1);
+	assert_eq!(
+		printed.trim(),
+		"error: cannot set breakpoint at twin.dm:2: twin.dm matches multiple files in the world: one/twin.dm, two/twin.dm. Specify one of those \
+		 file names instead."
+	);
+	let printed = cli.run(&["wait", "pause", "--break", "one/twin.dm:2", "--timeout", "0.5"], 2);
+	assert!(printed.contains("error: timed out"), "unexpected wait output: {}", printed);
+	let dir = code.parent().unwrap();
+	let inner_shared = dir.join("inner").join("shared.dm");
+	for place in [
+		"shared.dm:2".to_owned(),
+		"inner/shared.dm:2".to_owned(),
+		format!("{}:2", inner_shared.display())
+	] {
+		let printed = cli.run(&["wait", "pause", "--break", &place], 1);
+		assert_eq!(
+			printed.trim(),
+			format!(
+				"error: cannot set breakpoint at {}: DreamMaker records shared.dm as the file name for multiple files ({}, {}), so their code \
+				 cannot be distinguished. Rename one of the files or change how it is included to resolve this.",
+				place,
+				dir.join("shared.dm").display(),
+				inner_shared.display()
+			)
+		);
+	}
+	let deep = format!("{}:2", dir.join("inner").join("deep.dm").display());
+	let printed = cli.run(&["wait", "pause", "--break", &deep, "--timeout", "0.5"], 2);
+	assert!(printed.contains("error: timed out"), "unexpected wait output: {}", printed);
 	println!("ok: CLI pause and wait timeouts");
 }
 
@@ -1382,7 +1412,17 @@ struct Attached {
 }
 
 fn attach_and_reload(server: &str, library: &Path, checks: bool) -> Attached {
-	let (dir, dme) = attach_host_copy("attach");
+	let more = [
+		("one/twin.dm", "/proc/one_twin()\n\treturn 1\n"),
+		("two/twin.dm", "/proc/two_twin()\n\treturn 1\n"),
+		("shared.dm", "/proc/top_shared()\n\treturn 1\n"),
+		("inner/inner.dme", "#include \"shared.dm\"\n#include \"deep.dm\"\n"),
+		("inner/shared.dm", "/proc/inner_shared()\n\treturn 2\n"),
+		("inner/deep.dm", "/proc/inner_deep()\n\treturn 3\n"),
+		("other/inner/deep.dm", "/proc/other_deep()\n\treturn 4\n")
+	];
+	let included = ["one/twin.dm", "two/twin.dm", "shared.dm", "inner/inner.dme", "other/inner/deep.dm"];
+	let (dir, dme) = attach_host_copy_with("attach", &more, &included);
 	let code = dir.join("attach_host.dm");
 
 	let mut runner = Launcher::start();
@@ -1523,6 +1563,10 @@ impl Attached {
 }
 
 fn attach_host_copy(name: &str) -> (TempDir, PathBuf) {
+	attach_host_copy_with(name, &[], &[])
+}
+
+fn attach_host_copy_with(name: &str, more: &[(&str, &str)], included: &[&str]) -> (TempDir, PathBuf) {
 	let dir = TempDir::new(&format!("launcher_test_{}", name));
 	for left in [
 		"stop",
@@ -1547,6 +1591,15 @@ fn attach_host_copy(name: &str) -> (TempDir, PathBuf) {
 		std::fs::copy(host_file(file), dir.join(file)).unwrap();
 	}
 	let dme = dir.join("attach_host.dme");
+	for (file, text) in more {
+		let path = dir.join(file);
+		std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+		std::fs::write(path, text).unwrap();
+	}
+	for file in included {
+		let source = std::fs::read_to_string(&dme).unwrap();
+		std::fs::write(&dme, format!("{}#include \"{}\"\n", source, file.replace('/', "\\"))).unwrap();
+	}
 	paths::compile(&dme);
 	(dir, dme)
 }

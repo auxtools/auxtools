@@ -29,7 +29,7 @@ use std::{
 
 use auxtools_cli::{
 	client::{
-		ops::{Asks, Operations, Placed, Trigger},
+		ops::{Asks, Operations, Placed, Trigger, Unplaced},
 		Client, Heard, Lost
 	},
 	local
@@ -38,6 +38,7 @@ use auxtools_protocol::*;
 use serde_json::{json, Map, Value};
 
 use self::args::{Command, WaitFor};
+use crate::adapter::files::WorldFiles;
 
 pub struct Failure(pub i32, pub String);
 
@@ -1295,7 +1296,7 @@ impl World {
 				(vec![InstructionRef { proc: proc.proc, offset: 0 }], None)
 			}
 			Place::Line(file, line) => {
-				let named = self.name_in_world(file)?;
+				let named = self.name_in_world(file, place)?;
 				let instructions = self.locate(&named, line)?;
 				if instructions.is_empty() {
 					return Err(self.nowhere(file, &named, line)?);
@@ -1328,30 +1329,40 @@ impl World {
 		self.remove_breakpoint(bound.id)
 	}
 
-	fn name_in_world(&mut self, file: &str) -> Result<String> {
-		if !Path::new(file).is_absolute() {
-			return Ok(file.to_owned());
-		}
-		let directory = match self.request(Request::WorldInfo)? {
-			Response::WorldInfo { args, cwd, .. } => local::world_dmb(&args, &cwd).and_then(|dmb| dmb.parent().map(Path::to_owned)),
+	fn name_in_world(&mut self, file: &str, place: &str) -> Result<String> {
+		let dme = match self.request(Request::WorldInfo)? {
+			Response::WorldInfo { args, cwd, .. } => {
+				local::world_dmb(&args, &cwd).and_then(|dmb| std::path::absolute(dmb.with_extension("dme")).ok())
+			}
 			_ => None
 		};
-		Ok(directory
-			.and_then(|directory| crate::adapter::files::relative_to(&directory, Path::new(file)))
-			.map_or_else(|| file.to_owned(), |relative| relative.to_string_lossy().replace('\\', "/")))
+		WorldFiles::new(dme)
+			.name(file)
+			.map_err(|shared| format!("cannot set breakpoint at {}: {}. {}", place, shared, crate::adapter::SHARED_REMEDY).into())
 	}
 
 	fn nowhere(&mut self, file: &str, named: &str, line: u32) -> Result<Failure> {
-		let lines = match self.request(Request::LinesWithCode {
-			file: named.to_owned(),
-			start: 0,
-			end: u32::MAX
-		})? {
-			Response::LinesWithCode { lines } => lines,
-			other => return Err(unexpected(&other))
+		let lines = match self.unplaced(named) {
+			Unplaced::NoLines => return Ok(format!("cannot set breakpoint at {}:{}: {}.", file, line, crate::adapter::NO_LINES).into()),
+			Unplaced::Ambiguous(files) => {
+				return Ok(format!(
+					"cannot set breakpoint at {}:{}: {}. Specify one of those file names instead.",
+					file,
+					line,
+					crate::adapter::ambiguous_text(named, &files)
+				)
+				.into())
+			}
+			Unplaced::NoCode => match self.request(Request::LinesWithCode {
+				file: named.to_owned(),
+				start: 0,
+				end: u32::MAX
+			})? {
+				Response::LinesWithCode { lines } => lines,
+				other => return Err(unexpected(&other))
+			}
 		};
 		Ok(match lines.last() {
-			None if !self.has_lines() => format!("cannot set breakpoint at {}:{}: {}.", file, line, crate::adapter::NO_LINES),
 			None => format!("cannot set breakpoint at {}:{}: the world has no code from {}", file, line, file),
 			Some(last) => format!("cannot set breakpoint at {}:{}: {} has no code after line {}", file, line, file, last)
 		}

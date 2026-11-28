@@ -1,3 +1,5 @@
+use auxtools_protocol::file_names::{self, Ambiguous};
+
 use super::*;
 
 const UNNUMBERED: u16 = u16::MAX;
@@ -196,33 +198,18 @@ impl Codes {
 		}
 	}
 
-	pub(super) fn normalized(path: &str) -> String {
-		path.replace('\\', "/").to_ascii_lowercase()
-	}
-
 	pub(super) fn procs_in(file: &str) -> (Vec<String>, Vec<(ProcRef, Vec<u32>)>) {
-		let normalize = Self::normalized;
-		let wanted = normalize(file);
-		let same = |file: &str| file == wanted;
-		let alike = |file: &str| file.ends_with(&format!("/{}", wanted)) || wanted.ends_with(&format!("/{}", file));
-
 		let index = code_index::by_file();
-		let matching = |test: &dyn Fn(&str) -> bool| -> (Vec<String>, Vec<u32>) {
-			let files: Vec<(&String, &Vec<u32>)> = index.iter().filter(|(file, _)| test(&normalize(file))).collect();
-			let mut ids: Vec<u32> = files.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
-			ids.sort_unstable();
-			ids.dedup();
-			(files.iter().map(|(file, _)| normalize(file)).collect(), ids)
-		};
-		let (mut files, mut ids) = matching(&same);
-		if ids.is_empty() {
-			(files, ids) = matching(&alike);
-		}
+		let named = file_names::matching(file, index.keys().map(String::as_str)).unwrap_or_else(|Ambiguous(_)| vec![]);
+		let mut ids: Vec<u32> = named.iter().flat_map(|name| index[*name].iter().copied()).collect();
+		ids.sort_unstable();
+		ids.dedup();
+		let files: Vec<String> = named.iter().map(|name| file_names::normalized(name)).collect();
 		let procs = ids
 			.into_iter()
 			.filter_map(|id| Proc::from_id(raw_types::procs::ProcId(id)))
 			.map(|proc| {
-				let lines = code_index::of(&proc).lines_in(|file| files.contains(&Self::normalized(file)));
+				let lines = code_index::of(&proc).lines_in(|file| files.contains(&file_names::normalized(file)));
 				let proc = unnamed::proc_ref(&proc);
 				(proc, lines)
 			})
@@ -283,7 +270,7 @@ impl Codes {
 
 	pub(super) fn offset_of(&self, proc: ProcRef, line: u32, files: Option<&[String]>) -> Option<u32> {
 		let proc = unnamed::find(&proc.path, proc.override_id)?;
-		let wanted = |file: &str| files.is_some_and(|files| files.contains(&Self::normalized(file)));
+		let wanted = |file: &str| files.is_some_and(|files| files.contains(&file_names::normalized(file)));
 		code_index::of(&proc).offset_of(line, files.map(|_| &wanted as &dyn Fn(&str) -> bool))
 	}
 }

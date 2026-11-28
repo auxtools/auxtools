@@ -167,10 +167,10 @@ impl Adapter {
 				}
 				match runtime_place(&line) {
 					Some((file, number)) => {
-						let path = files.lock().unwrap().path(file);
+						let source = with_files(&files, &out, |files| source_named(files, file));
 						out.output_event(OutputEvent {
 							category: Some(category.to_owned()),
-							source: Some(source_at(&path)),
+							source: Some(source),
 							line: Some(number),
 							output: line,
 							..Default::default()
@@ -329,7 +329,10 @@ impl Adapter {
 
 		match self.code_settings.take() {
 			Some(settings) => self.start_code(settings),
-			None => self.out.console("Reconnected to the world")
+			None => {
+				self.world_files(files::WorldFiles::forget);
+				self.out.console("Reconnected to the world");
+			}
 		}
 		self.world.waiting_for_code = match &self.code {
 			Some(code) => {
