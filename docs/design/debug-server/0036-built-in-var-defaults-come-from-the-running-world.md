@@ -1,7 +1,7 @@
 # Built-in variable defaults from the running world and variable tables
 
-The compiler's source metadata does not always know BYOND's default for a built-in variable, so a
-reload reads inherited built-in defaults from the running world's type tables. On types derived
+Because a type that stops setting a built-in variable inherits its parent's value, hot reload reads
+inherited built-in defaults from the running world's type tables. On types derived
 from `/sound`, `/particles`, `/exception`, `/regex`, and `/icon`, built-in variables are stored as
 entries in the type's variable table under the world's variable IDs rather than as fields of the
 type record, and such a type has a variable-table entry for a built-in variable only when it sets

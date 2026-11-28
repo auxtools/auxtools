@@ -932,7 +932,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Preserving runtime IDs when declarations move to an ancestor](reload/0011-declarations-moved-to-an-ancestor-keep-their-runtime-ids.md): `NewVar::moved_from`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `RemovedProc`, `RemovedVar`, `definition_retained`, `var_retained`, definition checks in `compare_types`
 - [Initializing a new type from its parent](reload/0013-a-new-type-starts-as-a-copy-of-its-parent.md): `NewType`, `new_type`
-- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`, `default_types`, `BUILTIN_DEFAULTS_CHECKED`, `builtin_defaults_checked`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `declared_elsewhere`
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `NewVar`, `Redeclared`, `byond_flags`, `InList`, `builtin_in_list`
 - [Debug file names follow DreamMaker's include paths](reload/0018-debug-file-names-follow-dreammakers-include-paths.md): `Snapshot::debug_names`

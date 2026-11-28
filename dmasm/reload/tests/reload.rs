@@ -3275,20 +3275,76 @@ fn a_built_in_a_type_stops_setting_comes_from_its_parent() {
 }
 
 #[test]
-fn a_built_in_a_built_in_type_stops_setting_needs_a_rebuild() {
+fn a_built_in_a_built_in_type_stops_setting_gets_its_original_default() {
     let own = changes(
         "builtin-inherited-builtin-type",
-        "/mob\n\tlayer = 9\n/mob/m\n",
-        "/mob\n/mob/m\n",
+        "/mob\n\tlayer = 9\n\tsee_in_dark = 5\n/mob/m\n/mob/m/own\n\tlayer = 6\n",
+        "/mob\n/mob/m\n/mob/m/own\n\tlayer = 6\n",
     );
-    assert_eq!(
-        shown(&own.refused),
-        ["code/code.dm:1: /mob: layer: cannot restore this built-in type's original default"]
-    );
+    assert!(own.refused.is_empty(), "{:?}", own.refused);
     assert!(
         own.plan.builtin_inherited.is_empty(),
         "{:?}",
         own.plan.builtin_inherited
+    );
+    let mut defaults: Vec<(&str, &ConstValue, Vec<String>)> = own
+        .plan
+        .builtin_defaults
+        .iter()
+        .map(|d| {
+            let mut types = d.types.clone();
+            types.sort();
+            (d.var.as_str(), &d.value, types)
+        })
+        .collect();
+    defaults.sort_by_key(|d| d.0);
+    let types = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        defaults,
+        [
+            (
+                "layer",
+                &ConstValue::Number(4.0),
+                types(&["/mob", "/mob/m"])
+            ),
+            (
+                "see_in_dark",
+                &ConstValue::Number(2.0),
+                types(&["/mob", "/mob/m", "/mob/m/own"])
+            ),
+        ]
+    );
+    let inherited = changes(
+        "builtin-inherited-builtin-type-without-own",
+        "/atom\n\tdensity = 1\n/obj\n\tdensity = 0\n/obj/o\n",
+        "/atom\n\tdensity = 1\n/obj\n/obj/o\n",
+    );
+    assert!(inherited.refused.is_empty(), "{:?}", inherited.refused);
+    assert!(
+        inherited.plan.builtin_defaults.is_empty(),
+        "{:?}",
+        inherited.plan.builtin_defaults
+    );
+    let mut copied: Vec<(String, Vec<String>)> = inherited
+        .plan
+        .builtin_inherited
+        .iter()
+        .map(|i| {
+            let mut types = i.types.clone();
+            types.sort();
+            (i.var.clone(), types)
+        })
+        .collect();
+    copied.sort();
+    assert_eq!(copied, [("density".to_owned(), types(&["/obj", "/obj/o"]))]);
+    let client = changes(
+        "builtin-inherited-client",
+        "/client\n\tview = 7\n",
+        "/client\n",
+    );
+    assert_eq!(
+        shown(&client.refused),
+        ["code/code.dm:1: /client: view: cannot restore this built-in type's original default"]
     );
     let table = changes(
         "builtin-inherited-var-table",
