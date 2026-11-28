@@ -18,7 +18,9 @@ mod statements;
 
 pub use procs::{call_name, compile_proc_as, labels_mut, new_tree, proc_path};
 pub use procs::{compile_proc, ByondBug, CompiledProc, ProcSource, StaticLocal};
-pub use procs::{definition_order, definition_order_at, resolve_proc_references, type_proc_path};
+pub use procs::{
+    definition_order, definition_order_at, type_proc_path, unfold_unsupported_proc_references,
+};
 
 mod args;
 mod binary_ops;

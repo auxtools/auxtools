@@ -36,8 +36,13 @@ recomputes the order with `definition_order_at`.
   than `type::name()`, and a path names only the first override.
 - DreamMaker never resolves `type::name()` to a verb's declaration and refuses `type::verb()` when
   there is no override. dmasm refuses it as well.
+- SpacemanDMM folds a `type::name()` default to the path of the definition it resolves to. When a
+  default is exactly `type::name()` and the target definition is a later override, dmasm drops the
+  folded value and refuses the initializer because a path can name only a type's first override. A
+  reference inside a larger expression keeps SpacemanDMM's folded path.
 
 ## Applies to
 
 - `dmasm/compiler/src/compiler/procs.rs`: `call_var`, `compile_proc_as`, `STDDEF_PROC_BLOCKS`,
-  `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`, proc path lookup
+  `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`,
+  `unfold_unsupported_proc_references`, proc path lookup

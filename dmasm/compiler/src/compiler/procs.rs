@@ -1395,9 +1395,9 @@ pub fn type_proc_path(ty: TypeRef, name: &str) -> Result<String, CompileError> {
     }
 }
 
-pub fn resolve_proc_references(tree: &mut ObjectTree) {
+pub fn unfold_unsupported_proc_references(tree: &mut ObjectTree) {
     use dreammaker::ast::Follow;
-    let mut found = vec![];
+    let mut unfolded = vec![];
     let mut reads = vec![];
     for ty in tree.iter_types() {
         for (var_name, var) in ty.get().vars.iter() {
@@ -1409,13 +1409,8 @@ pub fn resolve_proc_references(tree: &mut ObjectTree) {
                 continue;
             };
             match follow {
-                Follow::ProcReference(name) => {
-                    let constant = type_proc_path(on, name.as_str()).ok().map(|path| {
-                        dreammaker::constants::Constant::Prefab(Box::new(
-                            dreammaker::ast::AbsolutePath::from(path.as_str()).into(),
-                        ))
-                    });
-                    found.push((ty.index(), var_name.clone(), constant));
+                Follow::ProcReference(name) if type_proc_path(on, name.as_str()).is_err() => {
+                    unfolded.push((ty.index(), var_name.clone()));
                 }
                 Follow::StaticField(name)
                     if !on.get_var_declaration(name.as_str()).is_some_and(|d| {
@@ -1435,10 +1430,10 @@ pub fn resolve_proc_references(tree: &mut ObjectTree) {
         }
     }
     let mut changed: std::collections::HashSet<dreammaker::ast::Ident> =
-        found.iter().map(|(_, name, _)| name.clone()).collect();
-    for (ty, name, constant) in found {
+        unfolded.iter().map(|(_, name)| name.clone()).collect();
+    for (ty, name) in unfolded {
         if let Some(var) = tree[ty].vars.get_mut(&name) {
-            var.value.constant = constant;
+            var.value.constant = None;
         }
     }
     for _ in 0..reads.len() {
