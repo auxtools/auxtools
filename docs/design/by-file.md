@@ -543,7 +543,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `get_proc_ctx`, `starts_call`, `Stepper::last_frame`
 - [Marking the stepped frame in its proc instance](debug-server/0002-mark-the-stepped-frame-in-the-proc-instance.md): `ProcInstanceRef::new`, `is`, `is_frame`, `is_copy`, `forget_copy`, step handling in `Server::handle_instruction`
-- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `DEFERRED_INSTRUCTION_REPLACE`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
+- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `arm`, `STEPPED_OVER`, `step_over_breakpoint`, `rearm_stepped_over`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `OPCODE_DEBUG_BREAK` branch of `Server::handle_instruction`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `runs_another_procs_code`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `BreakOnNext` arm of `Server::handle_instruction`

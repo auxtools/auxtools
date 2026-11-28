@@ -8,8 +8,17 @@ bad-instruction error if it executes one. Because DM code can also continue runn
 breakpoint opcode.
 
 - When the instruction hook encounters a breakpoint, it copies the original instruction back into
-  place before BYOND runs it, stores the breakpoint words in `DEFERRED_INSTRUCTION_REPLACE`, and
-  reinstalls them at the start of the next hook call.
+  place before BYOND executes it and appends the instruction's address to the
+  `STEPPED_OVER` list. At the start of the next hook call, in any frame, the hook re-arms every
+  listed address that still has a breakpoint in `ORIGINAL_BYTECODE` and empties the list, skipping
+  any address whose breakpoint was removed in the meantime. Because the breakpoint words for a given
+  instruction length are fixed, storing only the address is enough. Using a list lets several
+  addresses wait at once (for example, when an evaluation during a pause steps over another
+  breakpoint) without writing an earlier restore back early to make room. The list is not kept per
+  frame. If it were, a call made by the stepped-over instruction would run without the breakpoint
+  and miss it on recursion, and a frame that returns, throws, sleeps, or is terminated at that
+  instruction would leave the breakpoint disarmed (permanently if the frame ends there, or until it
+  runs again if it sleeps).
 - After handling any pause earlier in the same hook call, the hook re-reads the opcode because the
   pause may have placed a breakpoint on the instruction about to execute. If so, it restores the
   original instruction in the same way.
@@ -19,13 +28,13 @@ breakpoint opcode.
   [stopping panics and world shutdowns at `guard`](0016-panics-and-world-ends-stop-at-guard.md)), it
   removes all breakpoints before it stops handling instructions.
 
-Any code path that disables the instruction hook must remove all breakpoints first. In addition,
-`passes` (the hook's fast path) must never skip an instruction while a deferred replacement is
-pending, or the breakpoint would not be restored.
+Any code path that disables the instruction hook must remove all breakpoints first. The hook's fast
+path, `passes`, must also never skip an instruction while `STEPPED_OVER` is non-empty, or those
+breakpoints would not be re-armed.
 
 ## Applies to
 
 - `debug_server/src/instruction_hooking.rs`: `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`,
-  `ORIGINAL_BYTECODE`, `DEFERRED_INSTRUCTION_REPLACE`, `hook_instruction`,
-  `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
+  `ORIGINAL_BYTECODE`, `arm`, `STEPPED_OVER`, `step_over_breakpoint`, `rearm_stepped_over`,
+  `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
 - `debug_server/src/lib.rs`: panic limit in `settle`

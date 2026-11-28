@@ -1,4 +1,4 @@
-use std::{borrow::Cow, cell::UnsafeCell, collections::HashMap, sync::Mutex};
+use std::{borrow::Cow, collections::HashMap, sync::Mutex};
 
 use auxtools::*;
 use instruction_hooking::InstructionHook;
@@ -105,7 +105,34 @@ static mut STEPPER: Stepper = Stepper {
 };
 const PAUSE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
 
-static mut DEFERRED_INSTRUCTION_REPLACE: UnsafeCell<Option<(Vec<u32>, *mut u32)>> = UnsafeCell::new(None);
+static mut STEPPED_OVER: Vec<*mut u32> = Vec::new();
+
+unsafe fn arm(opcode_ptr: *mut u32, length: usize) {
+	let words = unsafe { std::slice::from_raw_parts_mut(opcode_ptr, length) };
+	words[0] = OPCODE_DEBUG_BREAK;
+	words[1..].fill(OPCODE_DEBUG_OPERAND);
+}
+
+unsafe fn step_over_breakpoint(opcode_ptr: *mut u32, original: &[u32]) {
+	unsafe {
+		std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len());
+		STEPPED_OVER.push(opcode_ptr);
+	}
+}
+
+fn rearm_stepped_over() {
+	unsafe {
+		if STEPPED_OVER.is_empty() {
+			return;
+		}
+		let map = ORIGINAL_BYTECODE.lock().unwrap();
+		for opcode_ptr in STEPPED_OVER.drain(..) {
+			if let Some(original) = map.get(&PtrKey::new(opcode_ptr)) {
+				arm(opcode_ptr, original.len());
+			}
+		}
+	}
+}
 
 #[derive(PartialEq, Eq, Hash)]
 struct PtrKey(usize);
@@ -373,7 +400,7 @@ pub(crate) fn passes(server: &Server, ctx: *mut raw_types::procs::ExecutionConte
 		if opcode == OPCODE_DEBUG_BREAK
 			|| opcode == OPCODE_THROW
 			|| !matches!(STEPPER.action, DebuggerAction::None)
-			|| (*DEFERRED_INSTRUCTION_REPLACE.get()).is_some()
+			|| !STEPPED_OVER.is_empty()
 			|| server.is_in_eval()
 			|| server.has_watches()
 			|| crate::profiler::running()
@@ -409,13 +436,7 @@ pub(crate) fn rest() {
 
 impl InstructionHook for Server {
 	fn handle_instruction(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {
-		unsafe {
-			let deferred = DEFERRED_INSTRUCTION_REPLACE.get();
-			if let Some((src, dst)) = &*deferred {
-				std::ptr::copy_nonoverlapping(src.as_ptr(), *dst, src.len());
-				*deferred = None;
-			}
-		}
+		rearm_stepped_over();
 
 		let server = self;
 		let in_eval = server.is_in_eval();
@@ -603,12 +624,7 @@ impl InstructionHook for Server {
 						}
 					}
 
-					let deferred_replace = DEFERRED_INSTRUCTION_REPLACE.get();
-					if let Some((src, dst)) = &*deferred_replace {
-						std::ptr::copy_nonoverlapping(src.as_ptr(), *dst, src.len());
-					}
-					*deferred_replace = Some((std::slice::from_raw_parts(opcode_ptr, original.len()).to_vec(), opcode_ptr));
-					std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len());
+					step_over_breakpoint(opcode_ptr, original);
 				}
 			}
 		}
@@ -658,10 +674,7 @@ pub fn hook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionHookE
 		);
 	}
 
-	bytecode[offset as usize] = OPCODE_DEBUG_BREAK;
-	for i in (offset + 1)..(offset + instruction_length as u32) {
-		bytecode[i as usize] = OPCODE_DEBUG_OPERAND;
-	}
+	unsafe { arm(opcode_ptr, instruction_length) };
 	Ok(())
 }
 
@@ -685,12 +698,6 @@ pub fn unhook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionUnh
 	let mut map = ORIGINAL_BYTECODE.lock().unwrap();
 	if let Some(original) = map.get(&PtrKey::new(opcode_ptr)) {
 		unsafe {
-			let deferred = DEFERRED_INSTRUCTION_REPLACE.get();
-			if let Some((_, dst)) = *deferred {
-				if dst == opcode_ptr {
-					deferred.replace(None);
-				}
-			}
 			std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len());
 		}
 
@@ -703,7 +710,7 @@ pub fn unhook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionUnh
 pub fn unhook_all() {
 	unsafe {
 		STEPPER.action = DebuggerAction::None;
-		*DEFERRED_INSTRUCTION_REPLACE.get() = None;
+		STEPPED_OVER.clear();
 	}
 
 	for (opcode_ptr, original) in ORIGINAL_BYTECODE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drain() {

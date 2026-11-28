@@ -249,6 +249,25 @@ fn instruction_breakpoints(world: &mut World, leaf: &[Value]) {
 	world.set_breakpoints(&file, json!([]));
 	ok("logpoint on an instruction breakpoint's instruction");
 
+	world.run_to("recurse", "/recurse", "recurse_1");
+	let paused = frame_address(world);
+	let recurse = listing(world, paused);
+	let call = recurse
+		.iter()
+		.find(|i| i["instruction"].as_str().unwrap().starts_with("CallGlob") && i["instruction"].as_str().unwrap().contains("recurse"))
+		.unwrap_or_else(|| panic!("no call of /recurse in {:?}", texts(&recurse)));
+	let call = address(&call["address"]);
+	break_at(world, &[call]);
+	for depth in ["3", "2", "1"] {
+		world.resume();
+		let stop = world.stop();
+		assert_eq!((stop.reason.as_str(), stop.proc.as_str()), ("instruction breakpoint", "/recurse"));
+		assert_eq!((world.argument("depth"), frame_address(world)), (depth.to_owned(), call));
+	}
+	break_at(world, &[]);
+	world.resume_through("recurse");
+	ok("instruction breakpoint on a recursive call");
+
 	let set = world.request(
 		"setInstructionBreakpoints",
 		json!({ "breakpoints": [{ "instructionReference": hex(mul), "condition": "x == 8", "hitCondition": "2" }] })
