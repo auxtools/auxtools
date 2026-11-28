@@ -296,6 +296,18 @@ pub(super) fn apply_builtins(prepared: &PreparedReparents, warnings: &mut Vec<St
 	}
 }
 
+pub(super) fn inherit_all_builtins(type_id: u32, parent: u32) -> Result<(), String> {
+	inherit_builtins(&InheritedBuiltins {
+		type_id,
+		parent,
+		own: HashSet::new(),
+		own_names: HashSet::new(),
+		name: type_string(parent, type_fields::NAME)?,
+		text: type_string(parent, type_fields::TEXT)?
+	})
+	.map(|_| ())
+}
+
 const RECORD_BUILTINS: &[&str] = &[
 	"desc",
 	"icon",

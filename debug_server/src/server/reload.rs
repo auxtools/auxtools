@@ -265,12 +265,12 @@ impl Server {
 	) -> Result<(hot_reload::Appended, resource_reload::Applied), Vec<String>> {
 		let added = hot_reload::add_types(&request.plan.new_types)?;
 		let unused_types = |mut errors: Vec<String>| {
-			if added > 0 {
-				errors.push(format!("{} new types remain allocated but unused", added));
+			if added.allocated > 0 {
+				errors.push(format!("{} new types remain allocated but unused", added.allocated));
 			}
 			errors
 		};
-		let prepared = hot_reload::prepare(request, warnings, skipped).map_err(unused_types)?;
+		let prepared = hot_reload::prepare(request, &added.reset, warnings, skipped).map_err(unused_types)?;
 		let resources = resource_reload::prepare(&request.resources).map_err(unused_types)?;
 		let appended = hot_reload::append(prepared).map_err(unused_types)?;
 		match resource_reload::apply(&resources) {
