@@ -687,7 +687,7 @@ struct StandIn {
 }
 
 impl StandIn {
-	fn listen(name: String, answer: fn(interprocess::local_socket::Stream)) -> Self {
+	fn listen(name: String, answer: impl Fn(interprocess::local_socket::Stream) + Send + Sync + 'static) -> Self {
 		use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions};
 		let listener = ListenerOptions::new()
 			.name(name.clone().to_ns_name::<GenericNamespaced>().unwrap())
@@ -695,11 +695,13 @@ impl StandIn {
 			.unwrap();
 		let done = Arc::new(AtomicBool::new(false));
 		let stop = done.clone();
+		let answer = Arc::new(answer);
 		let listening = std::thread::spawn(move || {
 			for client in listener.incoming().flatten() {
 				if stop.load(Ordering::SeqCst) {
 					return;
 				}
+				let answer = answer.clone();
 				std::thread::spawn(move || answer(client));
 			}
 		});
@@ -771,18 +773,23 @@ fn no_debugger() {
 			.unwrap()
 	);
 	let pid = plain.id();
-	let stand_in = StandIn::listen(local::world_name(pid), |mut client| {
+	let (hung_up, launcher_left) = std::sync::mpsc::channel();
+	let stand_in = StandIn::listen(local::world_name(pid), move |mut client| {
 		let _ = auxtools_protocol::write(&mut client, &Hello::new(env!("CARGO_PKG_VERSION")));
 		let _ = auxtools_protocol::write(&mut client, &ServerMessage::event(Response::Unavailable { reason: WHY.to_owned() }));
 		let _ = auxtools_protocol::write(&mut client, &ServerMessage::event(Response::Disconnect));
 		let _ = std::io::copy(&mut client, &mut std::io::sink());
+		let _ = hung_up.send(());
 	});
 
 	let mut launcher = Launcher::start();
 	launcher.initialize();
 	launcher.request("attach", json!({ "processId": pid }));
 	launcher.event("terminated");
-	std::thread::sleep(Duration::from_secs(1));
+	launcher_left
+		.recv_timeout(dap::TIMEOUT)
+		.expect("the launcher didn't close its connection to the world");
+	launcher.try_request("threads", json!({}));
 	launcher.has_event("output");
 	let said = format!("Debugger initialization failed for process {}: {}", pid, WHY);
 	assert!(

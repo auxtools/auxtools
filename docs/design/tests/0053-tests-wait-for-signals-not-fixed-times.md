@@ -39,8 +39,35 @@ asserting on each poll and once more afterward that the world is not paused. If 
 pauses either proc when it wakes, that proc stops before adding itself to `woken` and the check
 fails instead of passing by timing.
 
+## Attaching to a world whose debugger is unavailable
+
+The `launcher_test` check `no_debugger` (in the `launch` group) attaches the launcher to a stand-in
+world that sends `Hello`, `Unavailable` with a reason, and then `Disconnect`. The check asserts that
+the output includes the initialization failure exactly once, includes "Detaching from this session",
+and does not contain "reconnect".
+
+The launcher's behavior lets the test synchronize on the disconnect without adding a new final log
+line:
+
+1. When the launcher's world reader receives `Unavailable`, it passes `Unavailable` to the debug
+   adapter, stops reading, passes on the end of the connection, and only then drops its end of the
+   connection.
+2. When the debug adapter handles `Unavailable`, it prints the failure and "The world is running
+   without debugging. Detaching from this session.", sends `terminated`, and drops its end of the
+   connection.
+3. The debug adapter handles events from the world and requests from the DAP client from a single
+   queue, in the order they arrive.
+
+`StandIn::listen` takes a closure instead of a plain function so the stand-in world can tell the
+test when the launcher has closed the connection. The check waits for `terminated`, waits for that
+close signal (by which point the reader has already passed the end of the connection to the debug
+adapter), and then sends a `threads` DAP request and waits for its answer. Once `threads` is
+answered, the debug adapter has handled the end of the connection and printed anything it would
+about reconnecting, so the assertions follow immediately.
+
 ## Applies to
 
+- `tests/launcher_test/src/main.rs`: `no_debugger`, `StandIn::listen`
 - `tests/launcher_test_host/attach_host.dm`: `slow_double`, `woken`
 - `tests/launcher_test/src/inspect.rs`: `steps_that_end_elsewhere`
 - `tests/dap_test/src/groups/pausing.rs`: pause idle world check

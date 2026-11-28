@@ -1192,6 +1192,7 @@ file after adding a note or changing an `## Applies to` list.
 - [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): output check after `exited` in `launch`
 - [Early evaluation return when `world.Del()` or `world.Reboot()` sleeps](tests/0043-a-sleeping-del-or-reboot-ends-the-evaluation-early.md): `reboots`
 - [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `reboots`
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `no_debugger`, `StandIn::listen`
 
 ### `tests/launcher_test_host/attach_host.dm`
 
