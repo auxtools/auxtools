@@ -57,7 +57,10 @@ pub(super) fn emit_after<'a>(
     ty: Option<dreammaker::objtree::TypeRef<'a>>,
     after: After,
 ) -> Result<EvalKind, CompileError> {
-    let mut kind = kind;
+    let mut kind = match kind {
+        EvalKind::Flag { .. } if !follow.is_empty() => compiler.emit_move_to_stack(kind)?,
+        kind => kind,
+    };
     let mut ty = ty;
     let mut elem_ty = compiler.list_elem_type.take();
     let safe_place = std::mem::take(&mut compiler.safe_place);
@@ -422,8 +425,8 @@ fn commit_field_buffer(
             ChainBuilder::begin(Variable::Cache)
         }
 
-        EvalKind::ListRef => {
-            compiler.emit_ins(Instruction::ListGet);
+        kind @ (EvalKind::ListRef | EvalKind::Flag { .. }) => {
+            compiler.emit_move_to_stack(kind)?;
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
             ChainBuilder::begin(Variable::Cache)
         }

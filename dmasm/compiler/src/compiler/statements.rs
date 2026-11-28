@@ -319,14 +319,12 @@ fn emit_condition(compiler: &mut Compiler, expr: &Expression) -> Result<(), Comp
             ..
         }
     );
-    emit_value(compiler, expr)?;
+    let kind = compiler.emit_expr_or_flag(expr.clone())?;
     compiler.condition_chain = false;
-    if let (false, Some(Node::Instruction(Instruction::GetFlag, _))) =
-        (super::fold::is_logic(expr), compiler.nodes.last())
-    {
-        compiler.nodes.pop();
+    if !super::fold::is_logic(expr) && matches!(kind, EvalKind::Flag { .. }) {
         return Ok(());
     }
+    compiler.emit_move_to_stack(kind)?;
     compiler.emit_ins(Instruction::Test);
     Ok(())
 }
@@ -2139,23 +2137,6 @@ fn emit_expr_statement(compiler: &mut Compiler, expr: &Expression) -> Result<(),
     let emitted = emit_expr_statement_inner(compiler, expr);
     compiler.implicit_type = None;
     emitted?;
-    let n = compiler.nodes.len();
-    if n >= 3
-        && matches!(
-            compiler.nodes[n - 1],
-            Node::Instruction(Instruction::Pop, _)
-        )
-        && matches!(
-            compiler.nodes[n - 2],
-            Node::Instruction(Instruction::GetFlag, _)
-        )
-        && !matches!(
-            compiler.nodes[n - 3],
-            Node::Instruction(Instruction::Pop, _)
-        )
-    {
-        compiler.nodes.truncate(n - 2);
-    }
     let assignment = match strip_parens(expr) {
         Expression::BinaryOp {
             op: dreammaker::ast::BinaryOp::RShift,
@@ -2383,7 +2364,11 @@ fn emit_expr_statement_inner(
             let parenthesized = matches!(other, Expression::Base { term, follow }
                 if follow.is_empty() && matches!(term.elem, Term::Expr(_)));
             compiler.value_discarded = !parenthesized;
-            emit_value(compiler, other)?;
+            let kind = compiler.emit_expr_or_flag(other.clone())?;
+            if kind == (EvalKind::Flag { after_pop: false }) {
+                return Ok(());
+            }
+            compiler.emit_move_to_stack(kind)?;
             if !matches!(
                 compiler.nodes.last(),
                 Some(Node::Instruction(Instruction::Missile, _))

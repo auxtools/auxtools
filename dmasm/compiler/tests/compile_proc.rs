@@ -4160,3 +4160,39 @@ fn a_discarded_call_is_a_call_statement() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn a_comparison_leaves_its_result_in_the_test_flag() {
+    for (body, want) in [
+        ("\ta in b\n", "GetVar arg(1);GetVar arg(0);IsIn Value;End"),
+        ("\ta == b\n", "GetVar arg(0);GetVar arg(1);Teq;Pop;GetFlag;Pop;End"),
+        (
+            "\tcmptext(a, b)\n",
+            "GetVar arg(0);GetVar arg(1);CmpText;Pop;GetFlag;Pop;End",
+        ),
+        (
+            "\tif ((a in b))\n\t\treturn 1\n",
+            "GetVar arg(1);GetVar arg(0);IsIn Value;Jz LAB_0001;PushInt 1;Ret;LAB_0001:;LAB_0000:;End",
+        ),
+        (
+            "\tif (TRUE && (a in b))\n\t\treturn 1\n",
+            "GetVar arg(1);GetVar arg(0);IsIn Value;GetFlag;Test;Jz LAB_0001;PushInt 1;Ret;LAB_0001:;LAB_0000:;End",
+        ),
+        (
+            "\treturn (a == b) ? 1 : 2\n",
+            "GetVar arg(0);GetVar arg(1);Teq;Pop;Jz LAB_RHS_0005;PushInt 1;Jmp LAB_END_0005;LAB_RHS_0005:;PushInt 2;LAB_END_0005:;Ret;End",
+        ),
+        (
+            "\treturn (a in b):x\n",
+            "GetVar arg(1);GetVar arg(0);IsIn Value;GetFlag;SetVar cache;GetVar cache[\"x\"];Ret;End",
+        ),
+        (
+            "\treturn (a in b):s\n/datum/t\n\tvar/static/s\n",
+            "GetVar arg(1);GetVar arg(0);IsIn Value;GetFlag;SetVar cache;GetVar global(\"s\");Ret;End",
+        ),
+    ] {
+        dmasm_compiler::compiler::new_tree();
+        let code = compile(&format!("/proc/f(a, b)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}

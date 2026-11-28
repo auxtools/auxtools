@@ -844,6 +844,42 @@ var/gx = 1
 /proc/f(list/L)
 	animate(arglist(L))
 	return animate(arglist(L))
+// Guards: a_comparison_leaves_its_result_in_the_test_flag (compile_proc.rs)
+/datum/var/x
+/proc/f(a, b)
+	return (a in b):s
+/datum/t
+	var/static/s
+// Guards: a_comparison_leaves_its_result_in_the_test_flag (compile_proc.rs)
+/datum/var/x
+/proc/f(a, b)
+	a in b
+// Guards: a_comparison_leaves_its_result_in_the_test_flag (compile_proc.rs)
+/datum/var/x
+/proc/f(a, b)
+	a == b
+// Guards: a_comparison_leaves_its_result_in_the_test_flag (compile_proc.rs)
+/datum/var/x
+/proc/f(a, b)
+	cmptext(a, b)
+// Guards: a_comparison_leaves_its_result_in_the_test_flag (compile_proc.rs)
+/datum/var/x
+/proc/f(a, b)
+	if ((a in b))
+		return 1
+// Guards: a_comparison_leaves_its_result_in_the_test_flag (compile_proc.rs)
+/datum/var/x
+/proc/f(a, b)
+	if (TRUE && (a in b))
+		return 1
+// Guards: a_comparison_leaves_its_result_in_the_test_flag (compile_proc.rs)
+/datum/var/x
+/proc/f(a, b)
+	return (a == b) ? 1 : 2
+// Guards: a_comparison_leaves_its_result_in_the_test_flag (compile_proc.rs)
+/datum/var/x
+/proc/f(a, b)
+	return (a in b):x
 // Guards: or_assign_saves_the_cache_for_some_values (compile_proc.rs)
 var/gx = 1
 /datum/t

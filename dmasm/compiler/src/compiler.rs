@@ -743,6 +743,8 @@ enum EvalKind {
     Var(Variable),
 
     Field(ChainBuilder, Field),
+
+    Flag { after_pop: bool },
 }
 
 struct Place {
@@ -760,6 +762,7 @@ impl fmt::Display for EvalKind {
             EvalKind::ArgList => write!(f, "arglist"),
             EvalKind::Var(_) => write!(f, "variable"),
             EvalKind::Field(_, _) => write!(f, "field access"),
+            EvalKind::Flag { .. } => write!(f, "test flag"),
         }
     }
 }
@@ -1098,9 +1101,18 @@ impl<'a> Compiler<'a> {
                 let var = builder.get_field(field);
                 self.emit_ins(Instruction::GetVar(var));
             }
+
+            EvalKind::Flag { .. } => self.emit_ins(Instruction::GetFlag),
         }
 
         Ok(EvalKind::Stack)
+    }
+
+    fn emit_move_to_stack_or_flag(&mut self, kind: EvalKind) -> Result<EvalKind, CompileError> {
+        match kind {
+            EvalKind::Flag { .. } => Ok(kind),
+            kind => self.emit_move_to_stack(kind),
+        }
     }
 
     fn short_circuit(&mut self) -> String {
@@ -1220,8 +1232,8 @@ impl<'a> Compiler<'a> {
                     }
                 }
                 self.value_discarded = value_discarded;
-                let kind = self.emit_expr(*chosen)?;
-                self.emit_move_to_stack(kind)
+                let kind = self.emit_expr_or_flag(*chosen)?;
+                self.emit_move_to_stack_or_flag(kind)
             }
             Expression::TernaryOp { cond, if_, else_ } => ternary::emit(self, *cond, *if_, *else_),
             Expression::BinaryOp { op, lhs, rhs } => {
@@ -1257,7 +1269,7 @@ impl<'a> Compiler<'a> {
                     follow,
                 };
                 self.value_discarded = value_discarded;
-                self.emit_expr(Expression::BinaryOp {
+                self.emit_expr_or_flag(Expression::BinaryOp {
                     op: dreammaker::ast::BinaryOp::In,
                     lhs: Box::new(locate),
                     rhs,
@@ -1288,7 +1300,7 @@ impl<'a> Compiler<'a> {
                 };
                 let follow = inner_follow.iter().chain(follow.iter()).cloned().collect();
                 self.value_discarded = value_discarded;
-                self.emit_expr(Expression::Base {
+                self.emit_expr_or_flag(Expression::Base {
                     term: inner_term,
                     follow,
                 })
@@ -1571,6 +1583,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn emit_expr(&mut self, expr: Expression) -> Result<EvalKind, CompileError> {
+        match self.emit_expr_or_flag(expr)? {
+            flag @ EvalKind::Flag { .. } => self.emit_move_to_stack(flag),
+            kind => Ok(kind),
+        }
+    }
+
+    fn emit_expr_or_flag(&mut self, expr: Expression) -> Result<EvalKind, CompileError> {
         let label = format!("LAB_{:0>4X}", self.label_count);
         self.label_count += 1;
         self.short_circuit_labels.push((label, false));

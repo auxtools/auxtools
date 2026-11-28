@@ -23,8 +23,8 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
         Term::Expr(expr) => {
             compiler.regroup_root = true;
             compiler.value_discarded = value_discarded;
-            let kind = compiler.emit_expr(*expr)?;
-            compiler.emit_move_to_stack(kind)
+            let kind = compiler.emit_expr_or_flag(*expr)?;
+            compiler.emit_move_to_stack_or_flag(kind)
         }
 
         Term::Null => Ok(EvalKind::Var(Variable::Null)),
