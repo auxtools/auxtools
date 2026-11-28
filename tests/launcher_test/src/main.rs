@@ -339,6 +339,14 @@ fn command_line(pid: u64, code: &Path) {
 		"unexpected wait output: {}",
 		printed
 	);
+	let printed = cli.run(&["wait", "pause", "--break", "twin.dm:2"], 1);
+	assert_eq!(
+		printed.trim(),
+		"error: cannot set breakpoint at twin.dm:2: twin.dm matches multiple files in the world: one/twin.dm, two/twin.dm. Specify one of those \
+		 file names instead."
+	);
+	let printed = cli.run(&["wait", "pause", "--break", "one/twin.dm:2", "--timeout", "0.5"], 2);
+	assert!(printed.contains("error: timed out"), "unexpected wait output: {}", printed);
 	println!("ok: CLI pause and wait timeouts");
 }
 
@@ -1363,7 +1371,11 @@ struct Attached {
 }
 
 fn attach_and_reload(server: &str, library: &Path, checks: bool) -> Attached {
-	let (dir, dme) = attach_host_copy("attach");
+	let twins = [
+		("one/twin.dm", "/proc/one_twin()\n\treturn 1\n"),
+		("two/twin.dm", "/proc/two_twin()\n\treturn 1\n")
+	];
+	let (dir, dme) = attach_host_copy_with("attach", &twins);
 	let code = dir.join("attach_host.dm");
 
 	let mut runner = Launcher::start();
@@ -1504,6 +1516,10 @@ impl Attached {
 }
 
 fn attach_host_copy(name: &str) -> (TempDir, PathBuf) {
+	attach_host_copy_with(name, &[])
+}
+
+fn attach_host_copy_with(name: &str, more: &[(&str, &str)]) -> (TempDir, PathBuf) {
 	let dir = TempDir::new(&format!("launcher_test_{}", name));
 	for left in [
 		"stop",
@@ -1528,6 +1544,13 @@ fn attach_host_copy(name: &str) -> (TempDir, PathBuf) {
 		std::fs::copy(host_file(file), dir.join(file)).unwrap();
 	}
 	let dme = dir.join("attach_host.dme");
+	for (file, text) in more {
+		let path = dir.join(file);
+		std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+		std::fs::write(path, text).unwrap();
+		let source = std::fs::read_to_string(&dme).unwrap();
+		std::fs::write(&dme, format!("{}#include \"{}\"\n", source, file.replace('/', "\\"))).unwrap();
+	}
 	paths::compile(&dme);
 	(dir, dme)
 }

@@ -84,6 +84,16 @@ fn placing() {
 	assert_eq!(set[0]["message"], "no executable code at or after this line");
 	ok("invalid source breakpoint diagnostics");
 
+	let outside = at.dir.parent().unwrap().join("elsewhere").join("sub").join("tool.dm");
+	let set = world.set_breakpoints(&outside, json!([3]));
+	assert_eq!(set[0]["verified"], false, "{}", set[0]);
+	assert_eq!(
+		set[0]["message"],
+		"../elsewhere/sub/tool.dm matches multiple files in the world: sub/tool.dm, tool.dm"
+	);
+	world.set_breakpoints(&outside, json!([]));
+	ok("ambiguous file name diagnostic");
+
 	let first = world.set_breakpoints(&stepping, json!([leaf_1, leaf_2]));
 	let second = world.set_breakpoints(&at.file("errors.dm"), json!([at.line("fail_null")]));
 	let mut ids: Vec<u64> = first.iter().chain(&second).map(|b| b["id"].as_u64().unwrap()).collect();

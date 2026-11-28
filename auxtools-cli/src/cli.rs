@@ -29,7 +29,7 @@ use std::{
 
 use auxtools_cli::{
 	client::{
-		ops::{Asks, Operations, Placed, Trigger},
+		ops::{Asks, Operations, Placed, Trigger, Unplaced},
 		Client, Heard, Lost
 	},
 	local
@@ -1336,16 +1336,27 @@ impl World {
 	}
 
 	fn nowhere(&mut self, file: &str, named: &str, line: u32) -> Result<Failure> {
-		let lines = match self.request(Request::LinesWithCode {
-			file: named.to_owned(),
-			start: 0,
-			end: u32::MAX
-		})? {
-			Response::LinesWithCode { lines } => lines,
-			other => return Err(unexpected(&other))
+		let lines = match self.unplaced(named) {
+			Unplaced::NoLines => return Ok(format!("cannot set breakpoint at {}:{}: {}.", file, line, crate::adapter::NO_LINES).into()),
+			Unplaced::Ambiguous(files) => {
+				return Ok(format!(
+					"cannot set breakpoint at {}:{}: {}. Specify one of those file names instead.",
+					file,
+					line,
+					crate::adapter::ambiguous_text(named, &files)
+				)
+				.into())
+			}
+			Unplaced::NoCode => match self.request(Request::LinesWithCode {
+				file: named.to_owned(),
+				start: 0,
+				end: u32::MAX
+			})? {
+				Response::LinesWithCode { lines } => lines,
+				other => return Err(unexpected(&other))
+			}
 		};
 		Ok(match lines.last() {
-			None if !self.has_lines() => format!("cannot set breakpoint at {}:{}: {}.", file, line, crate::adapter::NO_LINES),
 			None => format!("cannot set breakpoint at {}:{}: the world has no code from {}", file, line, file),
 			Some(last) => format!("cannot set breakpoint at {}:{}: {} has no code after line {}", file, line, file, last)
 		}

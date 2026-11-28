@@ -78,9 +78,10 @@ impl WorldFiles {
 		let included = |relative: &Path| self.names.as_ref().and_then(|(_, by_path, _)| by_path.get(relative)).cloned();
 		match Path::new(path).strip_prefix(&root) {
 			Ok(inside) => included(&debug_files::normalize(inside)).unwrap_or_else(|| inside.to_string_lossy().replace('\\', "/")),
-			Err(_) => relative_to(&root, Path::new(path))
-				.and_then(|outside| included(&outside))
-				.unwrap_or_else(|| path.to_owned())
+			Err(_) => match relative_to(&root, Path::new(path)) {
+				Some(outside) => included(&outside).unwrap_or_else(|| outside.to_string_lossy().replace('\\', "/")),
+				None => path.to_owned()
+			}
 		}
 	}
 }
@@ -142,7 +143,10 @@ mod tests {
 		assert_eq!(name(&mut files, "_std/map.dm"), "map.dm");
 		assert_eq!(name(&mut files, "_std/macros/dir.dm"), "macros/dir.dm");
 		assert_eq!(name(&mut files, "_std/__std.dme"), "_std/__std.dme");
-		assert_eq!(files.name("/elsewhere/code/map.dm"), "/elsewhere/code/map.dm");
+		assert_eq!(
+			files.name(&dir.with_file_name("elsewhere").join("code/map.dm").to_string_lossy()),
+			"../elsewhere/code/map.dm"
+		);
 
 		assert_eq!(files.name(&dir.join("code/../code/map.dm").to_string_lossy()), "code/map.dm");
 
@@ -176,7 +180,7 @@ mod tests {
 		assert_eq!(files.name(&at("testing/testing.dm")), "../testing/testing.dm");
 		assert_eq!(files.name(&at("game/../testing/testing.dm")), "../testing/testing.dm");
 		assert_eq!(files.name(&at("shared/tools.dm")), "../../shared/tools.dm");
-		assert_eq!(files.name(&at("shared/unlisted.dm")), at("shared/unlisted.dm"));
+		assert_eq!(files.name(&at("shared/unlisted.dm")), "../shared/unlisted.dm");
 		assert_eq!(files.name(&at("game/code/map.dm")), "code/map.dm");
 
 		assert_eq!(files.path("../testing/testing.dm"), dir.join("testing/testing.dm"));

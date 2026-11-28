@@ -12,7 +12,7 @@ use std::{
 use auxtools_cli::{
 	byond::{self, Server},
 	client::{
-		ops::{Asks, Ending, Operations, Placed, Trigger},
+		ops::{Asks, Ending, Operations, Placed, Trigger, Unplaced},
 		when_listening
 	},
 	game::{Game, Launch},
@@ -1376,7 +1376,11 @@ impl Adapter {
 			if result.is_none() {
 				let instructions = match self.locate(&world_name, line as u32) {
 					Ok(instructions) if instructions.is_empty() => {
-						breakpoints.push(unverified(if self.has_lines() { NO_CODE } else { NO_LINES }));
+						breakpoints.push(unverified(&match self.unplaced(&world_name) {
+							Unplaced::NoLines => NO_LINES.to_owned(),
+							Unplaced::NoCode => NO_CODE.to_owned(),
+							Unplaced::Ambiguous(files) => ambiguous_text(&world_name, &files)
+						}));
 						continue;
 					}
 					Ok(instructions) => instructions,
@@ -2470,6 +2474,10 @@ fn source_at(path: &Path) -> Source {
 		path: Some(path.to_string_lossy().into_owned()),
 		..Default::default()
 	}
+}
+
+pub fn ambiguous_text(name: &str, files: &[String]) -> String {
+	format!("{} matches multiple files in the world: {}", name, files.join(", "))
 }
 
 fn thread_name(stack: &aux::Stack) -> String {

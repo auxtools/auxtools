@@ -91,7 +91,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `only_looks`, `watch_only`, runtime arm of the pause wait
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `spawn`
 - [Exiting quietly when an output pipe closes](cli/0027-closed-output-pipes-end-the-cli-quietly.md): `say!`, `say_part!`, `say`, `run`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `Place`, `World::name_in_world`
+- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `Place`, `World::name_in_world`, `nowhere`
 
 ### `auxtools-cli/src/cli/check.rs`
 
@@ -131,6 +131,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/client/ops.rs`
 
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Ending`, `Ending::request`
+- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `Operations`, `unplaced`, `Unplaced`
 
 ### `auxtools-cli/src/code.rs`
 
@@ -215,6 +216,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Binding `#[hook]` parameters in a single `let`](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md): `hook` attribute macro
 
 ## `auxtools-protocol/`
+
+### `auxtools-protocol/src/file_names.rs`
+
+- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `matching`, `normalized`, `Ambiguous`
 
 ### `auxtools-protocol/src/framing.rs`
 
