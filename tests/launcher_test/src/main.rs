@@ -915,25 +915,37 @@ fn command_line_more(pid: u64, dir: &Path) {
 	println!("ok: CLI proc-body evaluation");
 	cli.run(&["continue"], 0);
 
-	let printed = while_failing(dir, || cli.run(&["wait", "pause", "--runtimes", "--timeout", "15"], 0));
+	let number: u64 = pid.parse().unwrap();
+	let (exit, printed) = failing_once(number, dir, &["wait", "pause", "--runtimes", "--timeout", "15"]);
 	assert!(
-		printed.starts_with(&format!("pid {}: paused on a runtime error: cannot read from list\n#0 /fail", pid)),
-		"wait --runtimes said {}",
+		exit == 0 && printed.starts_with(&format!("pid {}: paused on a runtime error: cannot read from list\n#0 /fail", pid)),
+		"wait --runtimes gave {}: {}",
+		exit,
 		printed
 	);
 	cli.run(&["continue"], 0);
 	println!("ok: CLI runtime wait");
 
-	let printed = while_failing(dir, || {
-		cli.run(&["wait", "pause", "--runtime-filter", "!cannot read", "--timeout", "1.5"], 2)
-	});
-	assert!(printed.contains("timed out"), "wait --runtime-filter said {}", printed);
-	let printed = while_failing(dir, || {
-		cli.run(&["wait", "pause", "--runtime-filter", "bounds, FROM LIST", "--timeout", "15"], 0)
-	});
+	let (exit, printed) = failing_once(number, dir, &["wait", "pause", "--runtime-filter", "!cannot read", "--timeout", "3"]);
 	assert!(
-		printed.starts_with(&format!("pid {}: paused on a runtime error: cannot read from list", pid)),
-		"wait --runtime-filter said {}",
+		exit == 2 && printed.contains("timed out"),
+		"wait --runtime-filter gave {}: {}",
+		exit,
+		printed
+	);
+	assert!(!dir.join("fail").exists(), "the world raised no runtime error during the wait");
+	let (exit, printed) = failing_once(number, dir, &[
+		"wait",
+		"pause",
+		"--runtime-filter",
+		"bounds, FROM LIST",
+		"--timeout",
+		"15"
+	]);
+	assert!(
+		exit == 0 && printed.starts_with(&format!("pid {}: paused on a runtime error: cannot read from list", pid)),
+		"wait --runtime-filter gave {}: {}",
+		exit,
 		printed
 	);
 	cli.run(&["continue"], 0);
@@ -1676,12 +1688,12 @@ fn launcher_exit(started: &mut Started, output: &Mutex<String>) -> i32 {
 	}
 }
 
-fn while_failing(dir: &Path, wait: impl FnOnce() -> String) -> String {
-	let failing = dir.join("failing");
-	std::fs::write(&failing, "yes").unwrap();
-	let printed = wait();
-	std::fs::remove_file(&failing).unwrap();
-	printed
+#[track_caller]
+fn failing_once(pid: u64, dir: &Path, wait: &[&str]) -> (i32, String) {
+	let mut waiting = Background::start(pid, wait);
+	waiting.error_with("catching runtime errors");
+	std::fs::write(dir.join("fail"), "yes").unwrap();
+	waiting.finish()
 }
 
 #[track_caller]

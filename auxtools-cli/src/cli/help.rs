@@ -430,10 +430,12 @@ exits with code 1. Run 'auxtools wait COMMAND --help' for options."
   data breakpoints are removed on exit.
 
   Invalid breakpoint locations fail before waiting begins, and resolved
-  breakpoint locations are printed to stderr and included in JSON output. By
-  default, the world stays paused after this command exits. Pass --no-hold to
-  skip holding the pause (another debugger or an existing hold can still keep
-  the world paused).
+  breakpoint locations are printed to stderr and included in JSON output. With
+  --runtimes, --caught, or --runtime-filter, \"catching runtime errors\" is
+  printed to stderr once runtime error catching is active, even with --json,
+  and is not included in JSON output. By default, the world stays paused after
+  this command exits. Pass --no-hold to skip holding the pause (another
+  debugger or an existing hold can still keep the world paused).
 
   --if does not filter runtime errors or pauses from other clients.
   --runtime-filter matches messages by comma-separated substrings: 'bounds,

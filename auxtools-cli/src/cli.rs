@@ -592,6 +592,10 @@ impl World {
 		}
 	}
 
+	fn answered_until_now(&mut self) -> Result<()> {
+		self.paused().map(drop)
+	}
+
 	fn paused(&mut self) -> Result<Option<BreakpointReason>> {
 		match self.request(Request::Status)? {
 			Response::Status { paused } => Ok(paused.map(|stop| stop.reason)),
@@ -1256,6 +1260,8 @@ impl World {
 				caught: wait.caught.then(|| wait.runtime_filter.clone())
 			};
 			self.tell(&catch)?;
+			self.answered_until_now()?;
+			eprintln!("catching runtime errors");
 		}
 		let until = wait.timeout.map(|t| Instant::now() + t);
 		let triggered = !wait.breaks.is_empty() || !wait.changes.is_empty() || wait.runtimes;

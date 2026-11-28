@@ -28,6 +28,14 @@ does not need without waiting for it. For example, the world probe sends `Watche
 Because a watcher holds no pause, nothing depends on the first request having been processed before
 the second is sent.
 
+By contrast, `wait pause` relies on this ordering to know when its runtime error filter has taken
+effect. After sending `CatchRuntimes` with `Client::tell`, it sends `Status` and waits for the
+response. Because the server reads each client's requests in order on a per-client thread, places
+them on a single queue, and handles them in that order on the world's thread, receiving the
+`Status` response guarantees that `CatchRuntimes` has already been handled. Only then does
+`wait pause` print `catching runtime errors` to stderr, allowing a caller to wait for that line
+before triggering code that raises a runtime error.
+
 Code that relies on this ordering will break if the server ever answers requests out of order.
 
 ## Applies to
@@ -38,3 +46,4 @@ Code that relies on this ordering will break if the server ever answers requests
 - `debug_server/src/server/journaling.rs`: `journal`
 - `auxtools-cli/src/local.rs`: `probed`
 - `auxtools-cli/src/client.rs`: `Client::tell`
+- `auxtools-cli/src/cli.rs`: `World::wait`, `World::answered_until_now`
