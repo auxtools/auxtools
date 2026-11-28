@@ -542,14 +542,15 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/instruction_hooking.rs`
 
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `get_proc_ctx`, `starts_call`, `Stepper::last_frame`
-- [Marking the stepped frame in its proc instance](debug-server/0002-mark-the-stepped-frame-in-the-proc-instance.md): `ProcInstanceRef::new`, `is`, `is_frame`, `is_copy`, `forget_copy`, step handling in `Server::handle_instruction`
-- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `arm`, `STEPPED_OVER`, `step_over_breakpoint`, `rearm_stepped_over`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
+- [Marking the stepped frame in its proc instance](debug-server/0002-mark-the-stepped-frame-in-the-proc-instance.md): `ProcInstanceRef::new`, `LAST_MARK`, `is`, `is_frame`, `is_copy`, `forget_copy`, step handling in `Server::handle_instruction`
+- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `arm`, `Stepper::stepped_over`, `Stepper::step_over_breakpoint`, `Stepper::rearm_stepped_over`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `OPCODE_DEBUG_BREAK` branch of `Server::handle_instruction`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `runs_another_procs_code`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `BreakOnNext` arm of `Server::handle_instruction`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `Server::handle_instruction`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `rest`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `Stepper`, `Stepper::stop`, `LAST_MARK`, `ORIGINAL_BYTECODE`, `unhook_all`, `passes`
 - [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `is_generated_proc`
 
 ### `debug_server/src/journal.rs`
@@ -575,6 +576,7 @@ file after adding a note or changing an `## Applies to` list.
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): panic limit in `settle`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `settle`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `settle`
 
 ### `debug_server/src/profiler.rs`
 
@@ -611,6 +613,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `Server::recover_from_panic`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): the last test
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `Server::handle_request`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `Server::stepping`
 
 ### `debug_server/src/server/breakpoints.rs`
 
@@ -678,6 +681,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `world_shutting_down`, `wait_until_sent`, `hang_up`, `COVERAGE_PATIENCE`, `Client::queued`, `Client::written`, `Sessions::post`, `Sessions::writer`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `remove_client`
 - [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `world_shutting_down`
 
 ### `debug_server/src/server/spawn.rs`

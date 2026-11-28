@@ -8,8 +8,8 @@ bad-instruction error if it executes one. Because DM code can also continue runn
 breakpoint opcode.
 
 - When the instruction hook encounters a breakpoint, it copies the original instruction back into
-  place before BYOND executes it and appends the instruction's address to the
-  `STEPPED_OVER` list. At the start of the next hook call, in any frame, the hook re-arms every
+  place before BYOND executes it and appends the instruction's address to the stepper's
+  `stepped_over` list. At the start of the next hook call, in any frame, the hook re-arms every
   listed address that still has a breakpoint in `ORIGINAL_BYTECODE` and empties the list, skipping
   any address whose breakpoint was removed in the meantime. Because the breakpoint words for a given
   instruction length are fixed, storing only the address is enough. Using a list lets several
@@ -29,12 +29,13 @@ breakpoint opcode.
   removes all breakpoints before it stops handling instructions.
 
 Any code path that disables the instruction hook must remove all breakpoints first. The hook's fast
-path, `passes`, must also never skip an instruction while `STEPPED_OVER` is non-empty, or those
+path, `passes`, must also never skip an instruction while `stepped_over` is non-empty, or those
 breakpoints would not be re-armed.
 
 ## Applies to
 
 - `debug_server/src/instruction_hooking.rs`: `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`,
-  `ORIGINAL_BYTECODE`, `arm`, `STEPPED_OVER`, `step_over_breakpoint`, `rearm_stepped_over`,
-  `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
+  `ORIGINAL_BYTECODE`, `arm`, `Stepper::stepped_over`, `Stepper::step_over_breakpoint`,
+  `Stepper::rearm_stepped_over`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`,
+  `Server::handle_instruction`
 - `debug_server/src/lib.rs`: panic limit in `settle`

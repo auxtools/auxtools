@@ -18,7 +18,7 @@ use auxtools::{
 use auxtools_protocol::*;
 use instruction_hooking::disassemble_env;
 
-use super::instruction_hooking::{hook_instruction, original_code, unhook_all, unhook_instruction};
+use super::instruction_hooking::{hook_instruction, original_code, unhook_all, unhook_instruction, Stepper};
 use crate::{
 	code_index::{self, Code},
 	connection::{self, Connection},
@@ -60,7 +60,8 @@ pub struct Server {
 	watches: Watches,
 	reloads: Reloads,
 	waiting_to_start: bool,
-	codes: Codes
+	codes: Codes,
+	pub(crate) stepping: Stepper
 }
 
 impl Server {
@@ -74,7 +75,8 @@ impl Server {
 			watches: Watches::new(),
 			reloads: Reloads::new(),
 			waiting_to_start: false,
-			codes: Codes::new()
+			codes: Codes::new(),
+			stepping: Stepper::new()
 		})
 	}
 

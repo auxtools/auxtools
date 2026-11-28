@@ -90,6 +90,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Finding resource files as DreamMaker does on Linux](debug-server/0048-find-resource-files-as-dreammaker-does-on-linux.md)
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md)
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md)
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md)
 
 ## Launcher, CLI, debug adapter, and protocol
 

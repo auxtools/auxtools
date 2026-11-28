@@ -107,6 +107,7 @@ fn settle<'a, R>(done: Result<R, Box<dyn Any + Send>>, server: impl FnOnce() -> 
 		eprintln!("auxtools: {}. The world keeps running without it.", LOST_REASON);
 		let _ = auxtools::guard(instruction_hooking::unhook_all);
 		if let Some(server) = server {
+			server.stepping.stop();
 			let _ = auxtools::guard(|| server.give_up(format!("{}. The last panic was: {}", LOST_REASON, panic)));
 		}
 	}
@@ -134,7 +135,7 @@ impl InstructionHook for DebugServerInstructionHook<'static> {
 		coverage::enter(ctx);
 		if instruction_hooking::passes(debug_server, ctx) {
 			if unsafe { (*INSTRUCTION_HOOKS.get()).len() } == 1 {
-				instruction_hooking::rest();
+				instruction_hooking::rest(debug_server);
 			}
 			return;
 		}
