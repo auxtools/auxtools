@@ -27,9 +27,23 @@ auxtools reads growable BYOND tables through their global pointers on each acces
 pointer into a table across DM execution. For example, `List::alist_pairs` reads `ALIST_TABLE` and
 checks the ID against `ALIST_TABLE_COUNT` on every call.
 
+## Caching resolved functions and globals
+
+`functions` resolves the BYOND functions and globals used by `runtime_tables` on first use and
+caches the `Result<Functions, String>` (including resolution errors) until shutdown, handing out
+`&'static Functions` references. `Functions` is `Sync` because it stores only function pointers and
+addresses of BYOND's globals, with no interior mutability.
+
+To guarantee those `&'static` references cannot dangle across a shutdown, `FUNCTIONS` uses
+`LeakedCache`, an `AtomicPtr` to a leaked `Box`. `get_or_leak` returns the cached value or leaks
+and publishes a new one with compare-exchange, returning the published value if another caller
+arrives first. During `shutdown_partial`, `runtime_tables::reset` calls `forget` to clear the
+pointer without freeing the box, so any reference taken before shutdown stays valid at the cost of
+one small leaked allocation per shutdown.
+
 ## Applies to
 
 - `auxtools/src/runtime_tables.rs`: `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of
-  `functions.crt_realloc`
+  `functions.crt_realloc`, `functions`, `LeakedCache`, `reset`
 - `auxtools/src/list.rs`: `List::alist_pairs`
 - `auxtools/src/raw_types/funcs.rs`: `ALIST_TABLE`, `ALIST_TABLE_COUNT`
