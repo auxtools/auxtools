@@ -1078,6 +1078,31 @@ fn debugger(built: Built) {
 	assert_eq!(eval(&mut client, "(new /obj/crate).density"), "0");
 	println!("ok: a step that fails after others changed the world is a failure, not a note");
 
+	let changes = source.edit("reload.dm", "\treturn 7", "\treturn 8");
+	let Request::HotReload(mut request) = reload_request(&changes) else {
+		unreachable!()
+	};
+	request.plan.builtin_inherited.push(dmasm::reload::BuiltinInherited {
+		var: "contents".to_owned(),
+		types: vec!["/obj/crate".to_owned()]
+	});
+	request.plan.builtin_defaults.push(dmasm::reload::VarDefault {
+		var: "sight".to_owned(),
+		value: dmasm::reload::ConstValue::Number(1.0),
+		types: vec!["/obj/crate".to_owned()]
+	});
+	let result = expect_reload_result(client.request(Request::HotReload(request)));
+	assert!(!result.applied, "a reload with built-ins it cannot write was applied: {:?}", result);
+	assert_eq!(result.errors, [
+		"/obj/crate: sight: built-in variable exists only on mob types",
+		"/obj/crate: contents: built-in variable cannot be changed by hot reload"
+	]);
+	assert_eq!(eval(&mut client, "answer()"), "7");
+	reload(&mut client, &changes);
+	assert_eq!(eval(&mut client, "answer()"), "8");
+	reload(&mut client, &source.edit("reload.dm", "\treturn 8", "\treturn 7"));
+	println!("ok: built-ins that cannot be inherited or set on the type are refused before the world changes");
+
 	twin_breakpoints(&mut client, &source, 1);
 	println!("ok: procs that DreamMaker gave the same code have separate breakpoints");
 	let changes = source.edit(

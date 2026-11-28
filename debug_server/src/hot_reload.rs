@@ -673,10 +673,13 @@ pub fn prepare(
 			Ok(writes) => {
 				for path in &default.types {
 					match find_type(path) {
-						Ok(type_id) => {
-							prepared.builtin_writes.push((type_id, writes.clone()));
-							prepared.appearances.insert(type_id);
-						}
+						Ok(type_id) => match mob_writes_fit(type_id, &writes) {
+							Ok(()) => {
+								prepared.builtin_writes.push((type_id, writes.clone()));
+								prepared.appearances.insert(type_id);
+							}
+							Err(e) => errors.push(format!("{}: {}", path, e))
+						},
 						Err(e) => errors.push(e)
 					}
 				}
@@ -1986,6 +1989,22 @@ pub fn add_types(new_types: &[NewType]) -> Result<AddedTypes, Vec<String>> {
 
 static UNSETTLED_TYPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
+fn is_mob_type(type_id: u32) -> bool {
+	runtime_tables::set_mob_type(type_id, |_| ()).is_ok()
+}
+
+fn mob_writes_fit(type_id: u32, writes: &[BuiltinWrite]) -> Result<(), String> {
+	let mob_only = writes.iter().find_map(|write| match write {
+		BuiltinWrite::Mob(var, _) => Some(*var),
+		BuiltinWrite::Text(MOB_KEY, _) => Some("key"),
+		_ => None
+	});
+	match mob_only {
+		Some(var) if !is_mob_type(type_id) => Err(format!("{}: built-in variable exists only on mob types", var)),
+		_ => Ok(())
+	}
+}
+
 fn new_type_writes(new: &NewType) -> Result<Vec<BuiltinWrite>, String> {
 	let mut writes = vec![];
 	for (field, value) in &new.fields {
@@ -1997,6 +2016,7 @@ fn new_type_writes(new: &NewType) -> Result<Vec<BuiltinWrite>, String> {
 fn add_type(new: &NewType) -> Result<(), String> {
 	let parent = find_type(&new.parent)?;
 	let writes = new_type_writes(new)?;
+	mob_writes_fit(parent, &writes)?;
 	let id = runtime_tables::add_type(parent, leaked_string(&new.path)?)?;
 	let table = runtime_tables::misc_words(runtime_tables::type_field(id, type_fields::VAR_TABLE)?).unwrap_or_default();
 	hold_table_strings(&[(id, table)], &[]);
@@ -2015,6 +2035,7 @@ fn add_type_again(new: &NewType) -> Result<u32, String> {
 	use runtime_tables::{set_type_field, type_field};
 	let (type_id, parent) = (find_type(&new.path)?, find_type(&new.parent)?);
 	let writes = new_type_writes(new)?;
+	mob_writes_fit(type_id, &writes)?;
 	reparent::inherit_all_builtins(type_id, parent)?;
 	for field in [type_fields::VAR_TABLE, type_fields::DECLARED_VARS] {
 		let shared = type_field(parent, field)?;
