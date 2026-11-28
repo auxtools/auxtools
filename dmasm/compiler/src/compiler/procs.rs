@@ -1656,8 +1656,14 @@ pub(super) fn var_operand(ins: &mut Instruction) -> Option<&mut Variable> {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum CacheBase {
+    Var(Variable),
+    ExplicitSrc,
+}
+
 pub(super) fn track_cache(
-    cache: &mut Option<Vec<Variable>>,
+    cache: &mut Option<Vec<CacheBase>>,
     ins: &mut Instruction,
     explicit_src: &mut bool,
 ) {
@@ -1703,7 +1709,7 @@ pub(super) fn uses_cache(var: &Variable) -> bool {
 }
 
 fn track_cache_inner(
-    cache: &mut Option<Vec<Variable>>,
+    cache: &mut Option<Vec<CacheBase>>,
     ins: &mut Instruction,
     explicit_src: &mut bool,
 ) {
@@ -1729,15 +1735,15 @@ fn track_cache_inner(
     if writes
         && cache
             .as_ref()
-            .is_some_and(|held| held.first() == Some(&*var))
+            .is_some_and(|held| matches!(held.first(), Some(CacheBase::Var(base)) if base == var))
     {
         *cache = None;
     }
 
-    let mut bases: Vec<Variable> = vec![];
+    let mut bases: Vec<CacheBase> = vec![];
     let mut cursor = &*var;
     while let Variable::SetCache(base, rest) = cursor {
-        bases.push((**base).clone());
+        bases.push(CacheBase::Var((**base).clone()));
         cursor = rest;
     }
 
@@ -1745,8 +1751,8 @@ fn track_cache_inner(
         return;
     }
 
-    if bases[0] == Variable::Src && *explicit_src {
-        bases[0] = Variable::PtrRef(Box::new(Variable::Src));
+    if bases[0] == CacheBase::Var(Variable::Src) && *explicit_src {
+        bases[0] = CacheBase::ExplicitSrc;
         *explicit_src = false;
     }
     if let Some(held) = cache.as_ref() {
