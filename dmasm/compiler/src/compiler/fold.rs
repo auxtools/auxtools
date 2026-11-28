@@ -1,6 +1,7 @@
 use dreammaker::ast::{BinaryOp, Expression, Follow, Term, UnaryOp};
 
 use super::Compiler;
+use crate::diagnostic::{Detail, Diagnostic, Id};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Constant {
@@ -259,12 +260,16 @@ fn warn_angle(c: &Compiler, what: &str, folded: f32, radians: f64) {
     }
     let rounded = super::versions::degrees_of_single_radians(radians) as f32;
     if rounded != folded && !folded.is_nan() {
-        c.warn(
-            crate::diagnostic::Id::FoldedAngle,
-            &format!(
-                "`{what}` is folded to {folded}, matching DreamMaker on Windows and on Linux with \
-             glibc before 2.41 (Linux DreamMaker with glibc 2.41 or later folds it to {rounded})"
-            ),
+        c.warn_with(
+            Diagnostic::warning(
+                Id::FoldedAngle,
+                format!(
+                    "`{what}` is folded to {folded}, matching DreamMaker on Windows and on Linux \
+                 with glibc before 2.41 (Linux DreamMaker with glibc 2.41 or later folds it to \
+                 {rounded})"
+                ),
+            )
+            .with(Detail::FoldedAngle { folded, rounded }),
         );
     }
 }

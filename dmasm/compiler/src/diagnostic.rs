@@ -112,13 +112,19 @@ impl Span {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Detail {
+    FoldedAngle { folded: f32, rounded: f32 },
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Diagnostic {
     pub id: Id,
     pub severity: Severity,
     pub span: Option<Span>,
     pub subject: Option<String>,
     pub message: String,
+    pub detail: Option<Detail>,
 }
 
 impl Diagnostic {
@@ -129,6 +135,7 @@ impl Diagnostic {
             span: None,
             subject: None,
             message: message.into(),
+            detail: None,
         }
     }
 
@@ -146,6 +153,11 @@ impl Diagnostic {
 
     pub fn about(mut self, subject: impl Into<String>) -> Self {
         self.subject = Some(subject.into());
+        self
+    }
+
+    pub fn with(mut self, detail: Detail) -> Self {
+        self.detail = Some(detail);
         self
     }
 

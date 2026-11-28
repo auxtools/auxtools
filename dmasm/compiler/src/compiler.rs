@@ -1497,21 +1497,29 @@ impl<'a> Compiler<'a> {
     }
 
     fn warn(&self, id: Id, text: &str) {
-        self.record(id, self.last_line, text, None);
+        self.warn_with(Diagnostic::warning(id, text));
+    }
+
+    fn warn_with(&self, warning: Diagnostic) {
+        self.record(warning, self.last_line, None);
     }
 
     fn warn_bug(&self, id: Id, bug: &str, ours: &str) {
-        self.record(id, self.last_line, &format!("{bug}{ours}"), Some(bug));
+        self.record(
+            Diagnostic::warning(id, format!("{bug}{ours}")),
+            self.last_line,
+            Some(bug),
+        );
     }
 
     fn warn_at(&self, id: Id, line: u32, text: &str) {
-        self.record(id, Some(line), text, Some(text));
+        self.record(Diagnostic::warning(id, text), Some(line), Some(text));
     }
 
-    fn record(&self, id: Id, line: Option<u32>, text: &str, byond_bug: Option<&str>) {
+    fn record(&self, warning: Diagnostic, line: Option<u32>, byond_bug: Option<&str>) {
         if let Some(bug) = byond_bug {
             let bug = ByondBug {
-                id,
+                id: warning.id,
                 line,
                 text: bug.to_owned(),
             };
@@ -1520,7 +1528,7 @@ impl<'a> Compiler<'a> {
                 bugs.push(bug);
             }
         }
-        let warning = Diagnostic::warning(id, text).at(line.map(Span::line));
+        let warning = warning.at(line.map(Span::line));
         let mut warnings = self.warnings.borrow_mut();
         if !warnings.contains(&warning) {
             warnings.push(warning);

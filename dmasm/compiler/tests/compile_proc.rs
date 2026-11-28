@@ -3231,6 +3231,28 @@ fn a_fold_that_differs_by_platform_is_warned_about() {
     );
 }
 
+#[test]
+fn a_folded_angle_carries_both_values() {
+    use dmasm_compiler::diagnostic::{Detail, Id};
+    let compiled = compiled_of(
+        "/proc/f()\n\treturn arctan(2)\n",
+        "",
+        "f",
+        dmasm_compiler::ByondVersion::LATEST,
+    );
+    let [warning] = &compiled.warnings[..] else {
+        panic!("{:?}", compiled.warnings);
+    };
+    assert_eq!(warning.id, Id::FoldedAngle);
+    assert_eq!(
+        warning.detail,
+        Some(Detail::FoldedAngle {
+            folded: 63.434948,
+            rounded: 63.43495
+        })
+    );
+}
+
 fn compiled_of(
     code: &str,
     ty: &str,

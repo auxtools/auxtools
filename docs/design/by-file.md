@@ -889,7 +889,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/diagnostic.rs`
 
-- [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `Id`, `Diagnostic`, `Span`
+- [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `Id`, `Diagnostic`, `Span`, `Detail`
 
 ### `dmasm/compiler/src/syntax.rs`
 
