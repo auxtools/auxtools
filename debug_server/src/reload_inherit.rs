@@ -125,12 +125,14 @@ pub(super) fn prepare(inherited: &[BuiltinInherited], prepared: &mut Prepared, e
 	for i in inherited {
 		for path in &i.types {
 			match find_type(path) {
-				Ok(type_id) => {
-					out.push((type_and_ancestors(type_id).len(), type_id, i.var.clone()));
-					if !builtin_in_table(type_id, &i.var) {
+				Ok(type_id) if builtin_in_table(type_id, &i.var) => out.push((type_and_ancestors(type_id).len(), type_id, i.var.clone())),
+				Ok(type_id) => match places(&i.var) {
+					Ok(_) => {
+						out.push((type_and_ancestors(type_id).len(), type_id, i.var.clone()));
 						prepared.appearances.insert(type_id);
 					}
-				}
+					Err(e) => errors.push(format!("{}: {}", path, e))
+				},
 				Err(e) => errors.push(e)
 			}
 		}

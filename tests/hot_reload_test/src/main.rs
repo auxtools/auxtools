@@ -1078,6 +1078,31 @@ fn debugger(built: Built) {
 	assert_eq!(eval(&mut client, "(new /obj/crate).density"), "0");
 	println!("ok: a step that fails after others changed the world is a failure, not a note");
 
+	let changes = source.edit("reload.dm", "\treturn 7", "\treturn 8");
+	let Request::HotReload(mut request) = reload_request(&changes) else {
+		unreachable!()
+	};
+	request.plan.builtin_inherited.push(dmasm::reload::BuiltinInherited {
+		var: "contents".to_owned(),
+		types: vec!["/obj/crate".to_owned()]
+	});
+	request.plan.builtin_defaults.push(dmasm::reload::VarDefault {
+		var: "sight".to_owned(),
+		value: dmasm::reload::ConstValue::Number(1.0),
+		types: vec!["/obj/crate".to_owned()]
+	});
+	let result = expect_reload_result(client.request(Request::HotReload(request)));
+	assert!(!result.applied, "a reload with built-ins it cannot write was applied: {:?}", result);
+	assert_eq!(result.errors, [
+		"/obj/crate: sight: built-in variable exists only on mob types",
+		"/obj/crate: contents: built-in variable cannot be changed by hot reload"
+	]);
+	assert_eq!(eval(&mut client, "answer()"), "7");
+	reload(&mut client, &changes);
+	assert_eq!(eval(&mut client, "answer()"), "8");
+	reload(&mut client, &source.edit("reload.dm", "\treturn 8", "\treturn 7"));
+	println!("ok: built-ins that cannot be inherited or set on the type are refused before the world changes");
+
 	twin_breakpoints(&mut client, &source, 1);
 	println!("ok: procs that DreamMaker gave the same code have separate breakpoints");
 	let changes = source.edit(
@@ -2762,23 +2787,48 @@ fn types(built: Built) {
 	let changes = source.edit(
 		"reload.dm",
 		"/proc/first_def()\n",
-		"/obj/crate/retried\n\tdesc = \"first try\"\n\n/proc/retried_maker()\n\treturn new /obj/crate/retried\n\n/proc/first_def()\n"
+		"/obj/crate/retried\n\tdesc = \"first try\"\n\ticon_state = \"first\"\n\n/proc/retried_maker()\n\treturn new \
+		 /obj/crate/retried\n\n/proc/first_def()\n"
 	);
 	let result = expect_reload_result(watcher.request(reload_request(&changes)));
 	assert!(!result.applied, "a reload whose proc wasn't added was applied: {:?}", result);
+	let kept = "var/T = text2path(\"/obj/crate/retried\")\nplaced_crate = new T\nreturn \"[placed_crate.desc]|[placed_crate.icon_state]\"";
+	assert_eq!(eval(&mut client, kept), "\"first try|first\"");
 	source.snapshot = Some(changes.before);
-	let changes = source.edit("reload.dm", "\"first try\"", "\"second try\"");
+	let changes = source.edit_many("reload.dm", &[("\"first try\"", "\"second try\""), ("\ticon_state = \"first\"\n", "")]);
+	assert_eq!(changes.plan.new_types.len(), 1, "{:?}", changes.plan);
+	let result = reload(&mut watcher, &changes);
+	assert!(
+		result.warnings.iter().any(|w| w.contains("Existing instances keep their current values")),
+		"a reset type gave no warning about existing instances: {:?}",
+		result.warnings
+	);
+	let made = "var/obj/crate/c = retried_maker()\nreturn \"[c.desc]|[c.icon_state]\"";
+	assert_eq!(eval(&mut client, made), "\"second try|\"");
+	assert_eq!(
+		eval(&mut client, "\"[placed_crate.desc]|[placed_crate.icon_state]\""),
+		"\"first try|first\""
+	);
+	println!("ok: a retried reload sets other values for a type that a failed reload added");
+
+	let moved = "/obj/crate/moved\n\tdesc = \"moved\"\n\n/proc/moved_maker()\n\treturn new /obj/crate/moved\n\n";
+	assert_eq!(eval(&mut client, "#fail-reload append"), "the next reload fails at Append");
+	let changes = source.edit("reload.dm", "/proc/first_def()\n", &format!("{}/proc/first_def()\n", moved));
+	let result = expect_reload_result(watcher.request(reload_request(&changes)));
+	assert!(!result.applied, "a reload whose proc wasn't added was applied: {:?}", result);
+	source.snapshot = Some(changes.before);
+	let changes = source.edit("reload.dm", "\tdesc = \"moved\"\n", "\tparent_type = /obj\n\tdesc = \"moved\"\n");
 	assert_eq!(changes.plan.new_types.len(), 1, "{:?}", changes.plan);
 	let result = expect_reload_result(watcher.request(reload_request(&changes)));
-	assert!(!result.applied, "a reload that kept a failed reload's desc was applied: {:?}", result);
-	assert_eq!(result.errors, ["/obj/crate/retried: an earlier failed reload already added this type \
-	                            with a different parent or built-in values. Revert those changes, or \
-	                            rebuild the .dmb and restart the world"]);
+	assert!(!result.applied, "a reload that moved a failed reload's type was applied: {:?}", result);
+	assert_eq!(result.errors, ["/obj/crate/moved: cannot change the parent of a type added by an \
+	                            earlier failed reload. Revert the parent change, or rebuild the .dmb \
+	                            and restart the world"]);
 	source.snapshot = Some(changes.before);
-	let changes = source.edit("reload.dm", "\"second try\"", "\"first try\"");
+	let changes = source.edit("reload.dm", "\tparent_type = /obj\n", "");
 	reload(&mut watcher, &changes);
-	assert_eq!(eval(&mut client, "retried_maker().desc"), "\"first try\"");
-	println!("ok: a retried reload refuses other values for a type that a failed reload added");
+	assert_eq!(eval(&mut client, "moved_maker().desc"), "\"moved\"");
+	println!("ok: a retried reload refuses another parent for a type that a failed reload added");
 
 	let orphan = "/obj/crate/orphan\n\n/proc/orphan_maker()\n\treturn new /obj/crate/orphan\n\n";
 	assert_eq!(eval(&mut client, "#fail-reload append"), "the next reload fails at Append");
@@ -2790,27 +2840,21 @@ fn types(built: Built) {
 		"/obj/crate\n\tname = \"crate\"\n",
 		"/obj/crate\n\tname = \"crate\"\n\tdesc = \"parent_desc\"\n"
 	);
-	let changes = source.edit_many("reload.dm", &[(orphan, ""), crate_desc]);
+	let capacity = ("\tvar/capacity = 4\n", "\tvar/capacity = 6\n");
+	let changes = source.edit_many("reload.dm", &[(orphan, ""), crate_desc, capacity]);
 	assert!(changes.plan.new_types.is_empty(), "{:?}", changes.plan);
 	reload(&mut watcher, &changes);
 	let changes = source.edit("reload.dm", "/proc/first_def()\n", &format!("{}/proc/first_def()\n", orphan));
 	assert_eq!(changes.plan.new_types.len(), 1, "{:?}", changes.plan);
-	let result = expect_reload_result(watcher.request(reload_request(&changes)));
-	assert!(
-		!result.applied,
-		"a reload that kept a desc the type inherited before its parent's changed was applied: {:?}",
-		result
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "\"[orphan_maker().desc] [orphan_maker().capacity]\""),
+		"\"parent_desc 6\""
 	);
-	assert_eq!(result.errors, ["/obj/crate/orphan: an earlier failed reload already added this type, \
-	                            and its inherited values have changed since. Revert those changes, or \
-	                            rebuild the .dmb and restart the world"]);
-	source.snapshot = Some(changes.before);
-	let changes = source.edit_many("reload.dm", &[(orphan, ""), (crate_desc.1, crate_desc.0)]);
+	let changes = source.edit_many("reload.dm", &[(crate_desc.1, crate_desc.0), (capacity.1, capacity.0)]);
 	reload(&mut watcher, &changes);
-	let changes = source.edit("reload.dm", "/proc/first_def()\n", &format!("{}/proc/first_def()\n", orphan));
-	reload(&mut watcher, &changes);
-	assert_eq!(eval(&mut client, "orphan_maker().desc"), "null");
-	println!("ok: a retried reload refuses a type whose parent changed after a failed reload added it");
+	assert_eq!(eval(&mut client, "\"[orphan_maker().desc] [orphan_maker().capacity]\""), "\" 4\"");
+	println!("ok: a retried reload gives a type that a failed reload added what its parent has now");
 
 	let changes = source.edit(
 		"reload.dm",

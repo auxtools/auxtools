@@ -430,7 +430,12 @@ fn strip_path(path: &str) -> String {
 	path.replace("/proc/", "/").replace("/verb/", "/")
 }
 
-pub fn prepare(request: &HotReloadRequest, warnings: &mut Vec<String>, skipped: &mut Vec<String>) -> Result<Prepared, Vec<String>> {
+pub fn prepare(
+	request: &HotReloadRequest,
+	reset_types: &[u32],
+	warnings: &mut Vec<String>,
+	skipped: &mut Vec<String>
+) -> Result<Prepared, Vec<String>> {
 	let HotReloadRequest {
 		plan,
 		resources: _,
@@ -473,6 +478,7 @@ pub fn prepare(request: &HotReloadRequest, warnings: &mut Vec<String>, skipped: 
 
 	let mut prepared = Prepared {
 		new_types: new_types.iter().map(|new| new.path.clone()).collect(),
+		appearances: reset_types.iter().copied().collect(),
 		..Default::default()
 	};
 	let mut errors = vec![];
@@ -501,7 +507,7 @@ pub fn prepare(request: &HotReloadRequest, warnings: &mut Vec<String>, skipped: 
 		.collect();
 	let mut type_vars = TypeVars::default();
 	let mut staged = StagedProcs::default();
-	reparent::prepare(reparented, &mut type_vars, &mut staged, &mut prepared, &mut errors);
+	let _staged_parents = reparent::prepare(reparented, &mut type_vars, &mut staged, &mut prepared, &mut errors);
 
 	let mut added = AddedVars {
 		first: runtime_tables::variable_count(),
@@ -667,10 +673,13 @@ pub fn prepare(request: &HotReloadRequest, warnings: &mut Vec<String>, skipped: 
 			Ok(writes) => {
 				for path in &default.types {
 					match find_type(path) {
-						Ok(type_id) => {
-							prepared.builtin_writes.push((type_id, writes.clone()));
-							prepared.appearances.insert(type_id);
-						}
+						Ok(type_id) => match mob_writes_fit(type_id, &writes) {
+							Ok(()) => {
+								prepared.builtin_writes.push((type_id, writes.clone()));
+								prepared.appearances.insert(type_id);
+							}
+							Err(e) => errors.push(format!("{}: {}", path, e))
+						},
 						Err(e) => errors.push(e)
 					}
 				}
@@ -746,7 +755,6 @@ pub fn prepare(request: &HotReloadRequest, warnings: &mut Vec<String>, skipped: 
 		}
 	}
 
-	reparent::finish();
 	if errors.is_empty() {
 		Ok(prepared)
 	} else {
@@ -1929,9 +1937,15 @@ fn new_statics(
 	Ok(out)
 }
 
-pub fn add_types(new_types: &[NewType]) -> Result<usize, Vec<String>> {
+pub struct AddedTypes {
+	pub allocated: usize,
+	pub reset: Vec<u32>
+}
+
+pub fn add_types(new_types: &[NewType]) -> Result<AddedTypes, Vec<String>> {
+	let mut added = AddedTypes { allocated: 0, reset: vec![] };
 	if new_types.is_empty() {
-		return Ok(0);
+		return Ok(added);
 	}
 	runtime_tables::available().map_err(|e| vec![format!("hot reload is not supported on this BYOND build: {}", e)])?;
 	runtime_tables::types_available().map_err(|e| vec![format!("adding types is not supported on this BYOND build: {}", e)])?;
@@ -1942,22 +1956,14 @@ pub fn add_types(new_types: &[NewType]) -> Result<usize, Vec<String>> {
 		new_types
 			.iter()
 			.filter_map(|new| {
-				let (added, inherited) = unsettled.get(&new.path)?;
-				if added != new {
-					Some(format!(
-						"{}: an earlier failed reload already added this type with a different parent or built-in values. Revert those changes, or \
-						 rebuild the .dmb and restart the world",
+				let parent = unsettled.get(&new.path)?;
+				(*parent != new.parent).then(|| {
+					format!(
+						"{}: cannot change the parent of a type added by an earlier failed reload. Revert the parent change, or rebuild the .dmb \
+						 and restart the world",
 						new.path
-					))
-				} else if !inherits_as_added(new, inherited) {
-					Some(format!(
-						"{}: an earlier failed reload already added this type, and its inherited values have changed since. Revert those changes, \
-						 or rebuild the .dmb and restart the world",
-						new.path
-					))
-				} else {
-					None
-				}
+					)
+				})
 			})
 			.collect()
 	};
@@ -1965,75 +1971,52 @@ pub fn add_types(new_types: &[NewType]) -> Result<usize, Vec<String>> {
 		return Err(refused);
 	}
 
-	let mut added = 0;
 	for new in new_types {
-		if find_type(&new.path).is_ok() {
+		let unsettled = UNSETTLED_TYPES.lock().unwrap().contains_key(&new.path);
+		let done = if unsettled {
+			add_type_again(new).map(|id| added.reset.push(id))
+		} else if find_type(&new.path).is_ok() {
 			continue;
-		}
-		let inherited = add_type(new).map_err(|e| vec![format!("{}: {}", new.path, e)])?;
-		UNSETTLED_TYPES.lock().unwrap().insert(new.path.clone(), (new.clone(), inherited));
-		added += 1;
+		} else {
+			added.allocated += 1;
+			add_type(new)
+		};
+		done.map_err(|e| vec![format!("{}: {}", new.path, e)])?;
+		UNSETTLED_TYPES.lock().unwrap().insert(new.path.clone(), new.parent.clone());
 	}
 	Ok(added)
 }
 
-static UNSETTLED_TYPES: Mutex<BTreeMap<String, (NewType, Inherited)>> = Mutex::new(BTreeMap::new());
+static UNSETTLED_TYPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
-#[derive(PartialEq)]
-struct Inherited {
-	record: Vec<u32>,
-	builtins: Vec<u32>,
-	mob: Option<(u32, u32, u8, u8)>
+fn is_mob_type(type_id: u32) -> bool {
+	runtime_tables::set_mob_type(type_id, |_| ()).is_ok()
 }
 
-fn inherited(parent: u32) -> Result<Inherited, String> {
-	use type_fields::*;
-	let words = [
-		NAME,
-		DESC,
-		ICON,
-		ICON_STATE,
-		TEXT,
-		MAPTEXT,
-		MAPTEXT_X,
-		MAPTEXT_WIDTH,
-		FLAGS,
-		FLAGS_HIGH,
-		DIR & !3
-	]
-	.into_iter()
-	.chain((0x40..0x54).step_by(4))
-	.chain([SUFFIX, LAYER]);
-	let mut mob = None;
-	let _ = runtime_tables::set_mob_type(parent, |m| mob = Some((m.key, m.sight, m.see_in_dark, m.see_invisible)));
-	Ok(Inherited {
-		record: words.map(|offset| runtime_tables::type_field(parent, offset)).collect::<Result<_, _>>()?,
-		builtins: runtime_tables::misc_words(runtime_tables::type_field(parent, BUILTIN_VALUES)?).unwrap_or_default(),
-		mob
-	})
+fn mob_writes_fit(type_id: u32, writes: &[BuiltinWrite]) -> Result<(), String> {
+	let mob_only = writes.iter().find_map(|write| match write {
+		BuiltinWrite::Mob(var, _) => Some(*var),
+		BuiltinWrite::Text(MOB_KEY, _) => Some("key"),
+		_ => None
+	});
+	match mob_only {
+		Some(var) if !is_mob_type(type_id) => Err(format!("{}: built-in variable exists only on mob types", var)),
+		_ => Ok(())
+	}
 }
 
-fn inherits_as_added(new: &NewType, inherited_then: &Inherited) -> bool {
-	let (Ok(parent), Ok(type_id)) = (find_type(&new.parent), find_type(&new.path)) else {
-		return false;
-	};
-	let shared = |field: usize| {
-		let words = |t: u32| runtime_tables::type_field(t, field).ok().and_then(runtime_tables::misc_words);
-		words(type_id).is_some() && words(type_id) == words(parent)
-	};
-	inherited(parent).is_ok_and(|now| now == *inherited_then)
-		&& shared(type_fields::VAR_TABLE)
-		&& shared(type_fields::DECLARED_VARS)
-		&& runtime_tables::type_field(type_id, type_fields::INIT_PROC) == runtime_tables::type_field(parent, type_fields::INIT_PROC)
-}
-
-fn add_type(new: &NewType) -> Result<Inherited, String> {
-	let parent = find_type(&new.parent)?;
+fn new_type_writes(new: &NewType) -> Result<Vec<BuiltinWrite>, String> {
 	let mut writes = vec![];
 	for (field, value) in &new.fields {
 		writes.extend(builtin_writes(field, value).map_err(|e| format!("{}: {}", field, e))?);
 	}
-	let inherited = inherited(parent)?;
+	Ok(writes)
+}
+
+fn add_type(new: &NewType) -> Result<(), String> {
+	let parent = find_type(&new.parent)?;
+	let writes = new_type_writes(new)?;
+	mob_writes_fit(parent, &writes)?;
 	let id = runtime_tables::add_type(parent, leaked_string(&new.path)?)?;
 	let table = runtime_tables::misc_words(runtime_tables::type_field(id, type_fields::VAR_TABLE)?).unwrap_or_default();
 	hold_table_strings(&[(id, table)], &[]);
@@ -2045,8 +2028,28 @@ fn add_type(new: &NewType) -> Result<Inherited, String> {
 	for name in listed_held_by(parent) {
 		inherit_listed(id, parent, name);
 	}
-	write_builtins(id, writes)?;
-	Ok(inherited)
+	write_builtins(id, writes)
+}
+
+fn add_type_again(new: &NewType) -> Result<u32, String> {
+	use runtime_tables::{set_type_field, type_field};
+	let (type_id, parent) = (find_type(&new.path)?, find_type(&new.parent)?);
+	let writes = new_type_writes(new)?;
+	mob_writes_fit(type_id, &writes)?;
+	reparent::inherit_all_builtins(type_id, parent)?;
+	for field in [type_fields::VAR_TABLE, type_fields::DECLARED_VARS] {
+		let shared = type_field(parent, field)?;
+		if shared != NONE {
+			raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(shared));
+		}
+		set_type_field(type_id, field, shared)?;
+	}
+	set_type_field(type_id, type_fields::INIT_PROC, type_field(parent, type_fields::INIT_PROC)?)?;
+	let table = runtime_tables::misc_words(type_field(type_id, type_fields::VAR_TABLE)?).unwrap_or_default();
+	hold_table_strings(&[(type_id, table)], &[]);
+	write_builtins(type_id, writes)?;
+	runtime_tables::forget_type_appearance(type_id)?;
+	Ok(type_id)
 }
 
 static TYPE_STRINGS: Mutex<BTreeMap<(u32, usize), u32>> = Mutex::new(BTreeMap::new());

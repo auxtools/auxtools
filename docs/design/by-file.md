@@ -513,7 +513,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `restore_breakpoints`
 - [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `ADDED_GLOBALS`, `added_global`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `pin_world_proc`
-- [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `add_types`, `append`, `apply`, `inherits_as_added`, `inherited`, `UNSETTLED_TYPES`
+- [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `add_types`, `add_type_again`, `append`, `apply`, `UNSETTLED_TYPES`, `mob_writes_fit`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): ID reservation in `prepare`, `AddedVars`, `append`, `append_entries`
 - [The order of a reload's apply step](debug-server/0027-the-order-of-the-apply-step.md): `apply`
 - [Removed definitions stay in the world](debug-server/0028-removed-definitions-stay-in-the-world.md): `prepare_removal`, `prepare_new_var`
@@ -580,6 +580,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/reload_inherit.rs`
 
+- [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`
 - [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `set_listed`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `copy_table_entry`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `bounds_place`, `listed_entries`, `copy_builtin`
@@ -587,10 +588,10 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/reload_reparent.rs`
 
-- [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`
+- [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `inherit_all_builtins`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `inherit_builtins`, `bounds_block`
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `prepare_one`
-- [Changing a type's parent](debug-server/0037-changing-a-types-parent.md): `prepare`, `prepare_one`
+- [Changing a type's parent](debug-server/0037-changing-a-types-parent.md): `prepare`, `prepare_one`, `StagedParents`, `parent_of`
 
 ### `debug_server/src/resource_reload.rs`
 

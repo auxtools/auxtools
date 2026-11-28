@@ -192,7 +192,7 @@ fn add_helper_procs() -> Result<(), String> {
 	}
 
 	let mut warnings = vec![];
-	let appended = hot_reload::prepare(&request, &mut warnings, &mut vec![])
+	let appended = hot_reload::prepare(&request, &[], &mut warnings, &mut vec![])
 		.and_then(hot_reload::append)
 		.map_err(|errors| errors.join("; "))?;
 	let mut failures = vec![];
