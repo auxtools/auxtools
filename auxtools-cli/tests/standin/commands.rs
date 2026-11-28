@@ -8,10 +8,11 @@ use std::{
 	time::{Duration, Instant}
 };
 
+use auxtools_cli::client::DEFAULT_RESPONSE_TIMEOUT;
 use auxtools_protocol::{BreakpointReason, InstructionRef, JournalEntry, JournalEvent, ProcRef, Request, Response, Stop};
 use test_support::standin::{Answer, Answers, StandIn};
 
-const LATE: Duration = Duration::from_secs(10);
+const LATE: Duration = Duration::from_secs(DEFAULT_RESPONSE_TIMEOUT.as_secs() / 3);
 
 fn command(pid: u32, args: &[&str]) -> std::process::Child {
 	test_support::paths::use_launcher(env!("CARGO_BIN_EXE_auxtools"));

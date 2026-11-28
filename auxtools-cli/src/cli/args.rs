@@ -1,5 +1,7 @@
 use std::{path::PathBuf, time::Duration};
 
+pub use auxtools_cli::client::DEFAULT_RESPONSE_TIMEOUT;
+
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 
 use super::{help, hold, json, launch};
@@ -7,7 +9,6 @@ use super::{help, hold, json, launch};
 pub const JSON: &str = "Emit one JSON value on stdout.";
 const HOLD_MAX: &str = "Resume after SECONDS with no debugger connected.";
 
-pub const DEFAULT_RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(10);
 pub const DEFAULT_KILL_TIMEOUT: Duration = Duration::from_secs(5);
 pub const DEFAULT_REBOOT_TIMEOUT: Duration = Duration::from_secs(60);

@@ -230,6 +230,8 @@ fn read_on(reader: &mut Shared, greeted: bool, read: &Sender<Read>, mut listener
 
 pub const LISTEN_INTERVAL: Duration = Duration::from_millis(100);
 
+pub const DEFAULT_RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum NotListening {
 	Gone,
