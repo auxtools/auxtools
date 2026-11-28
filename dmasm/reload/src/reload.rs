@@ -1084,25 +1084,21 @@ impl Snapshot {
     }
 
     fn fold_const_initializers(&mut self) {
-        let described: Vec<(dreammaker::Location, String)> = self
+        let any_error = self
             .ctx
             .errors()
             .iter()
-            .filter(|e| e.severity() == Severity::Error)
-            .map(|e| (e.location(), e.description().to_owned()))
-            .collect();
-        let errors: Vec<dreammaker::Location> = described.iter().map(|(at, _)| *at).collect();
-        if errors.is_empty() {
+            .any(|e| e.severity() == Severity::Error);
+        if !any_error {
             return;
         }
-        let mut names: HashSet<String> = HashSet::new();
         loop {
             let mut found = vec![];
             for ty in self.tree.iter_types() {
                 for (name, var) in ty.get().vars.iter() {
                     let location = var.value.location;
                     if var.value.constant.is_some()
-                        || !errors.contains(&location)
+                        || !var.value.evaluation_failed
                         || self.folded.contains(&location)
                     {
                         continue;
@@ -1130,13 +1126,6 @@ impl Snapshot {
                 if let Some(var) = self.tree[ty].vars.get_mut(&name) {
                     var.value.constant = Some(constant);
                 }
-                self.folded.insert(location);
-                names.insert(name.to_string());
-            }
-        }
-        for (location, description) in described {
-            let of = description.strip_prefix("recursive constant reference: ");
-            if of.is_some_and(|name| names.contains(name)) {
                 self.folded.insert(location);
             }
         }
