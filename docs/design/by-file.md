@@ -88,6 +88,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/cli.rs`
 
+- [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `World::wait`, `World::answered_until_now`
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `only_looks`, `watch_only`, runtime arm of the pause wait
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `spawn`
 - [Exiting quietly when an output pipe closes](cli/0027-closed-output-pipes-end-the-cli-quietly.md): `say!`, `say_part!`, `say`, `run`
@@ -1056,6 +1057,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `tests/dap_test/src/groups/pausing.rs`
 
 - [Ordering DAP responses and stopped events](tests/0033-order-of-dap-responses-and-stopped-events.md): pause and continue check
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): pause idle world check
 
 ### `tests/dap_test/src/groups/reloading.rs`
 
@@ -1108,6 +1110,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Global variable initializers across files compile into one proc](tests/0028-dreammaker-fact-one-proc-sets-all-global-vars.md): `early_global`
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `main_loop`, `idle_from`
 
 ### `tests/dap_test_host/stepping.dm`
 
@@ -1189,6 +1192,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `procs`
 - [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): proc reference checks
 - [Testing BYOND bugs fixed in 516.1689](tests/0042-tests-of-byond-bugs-fixed-in-516-1689.md): evaluation warning check
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `steps_that_end_elsewhere`
 
 ### `tests/launcher_test/src/main.rs`
 
@@ -1199,6 +1203,7 @@ file after adding a note or changing an `## Applies to` list.
 - [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): output check after `exited` in `launch`
 - [Early evaluation return when `world.Del()` or `world.Reboot()` sleeps](tests/0043-a-sleeping-del-or-reboot-ends-the-evaluation-early.md): `reboots`
 - [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `reboots`
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `no_debugger`, `StandIn::listen`
 
 ### `tests/launcher_test_host/attach_host.dm`
 
@@ -1206,6 +1211,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
 - [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `/datum/inits`
 - [Early evaluation return when `world.Del()` or `world.Reboot()` sleeps](tests/0043-a-sleeping-del-or-reboot-ends-the-evaluation-early.md): `/world/Del`, `/world/Reboot`
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `slow_double`, `woken`
 
 ### `tests/launcher_test_host/attach_host.dme`
 

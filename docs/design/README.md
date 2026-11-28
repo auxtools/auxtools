@@ -254,3 +254,4 @@ note conventions, when to add a note, and how to update the indexes.
 - [The idle-world waker's client has no key and receives no `winset()` calls](tests/0050-the-idle-world-wakers-client-has-no-key.md)
 - [Deferring breakpoints sent on save until hot reload](tests/0051-breakpoints-sent-on-save-wait-for-the-reload.md)
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md)
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md)

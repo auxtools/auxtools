@@ -1,4 +1,5 @@
 var/rounds = 0
+var/list/woken = list()
 
 #define DOUBLE_IT(x) ((x) * 2)
 #define ANSWER 42
@@ -18,6 +19,7 @@ var/datum/held/held = new
 
 /proc/slow_double(n, wait = 2)
 	sleep(wait)
+	woken += n
 	return n * 2
 
 /proc/slow_fail()
@@ -74,9 +76,6 @@ var/datum/held/held = new
 		if (rounds % 5 == 0)
 			if (fexists("fail"))
 				fdel("fail")
-				spawn(0)
-					fail()
-			if (fexists("failing"))
 				spawn(0)
 					fail()
 			if (fexists("reboot"))
