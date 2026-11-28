@@ -3,7 +3,7 @@ use std::path::Path;
 
 use dmasm_bytecode::{Instruction, Label, Node, Value, Variable};
 use dmasm_compiler::compiler::{compile_proc, ProcSource};
-use dmasm_compiler::diagnostic::{Diagnostic, Id};
+use dmasm_compiler::diagnostic::{Detail, Diagnostic};
 use dreammaker::objtree::{ProcValue, TypeRef};
 use dreammaker::FileId;
 
@@ -216,13 +216,9 @@ fn judge(
 fn folded_angles(warnings: &[Diagnostic]) -> Vec<(f32, f32)> {
     warnings
         .iter()
-        .filter(|w| w.id == Id::FoldedAngle)
-        .filter_map(|w| {
-            let (_, ours) = w.message.split_once(" is folded to ")?;
-            let (_, theirs) = w.message.rsplit_once(" folds it to ")?;
-            let ours = ours.split_once(',')?.0.parse().ok()?;
-            let theirs = theirs.strip_suffix(')')?.parse().ok()?;
-            Some((ours, theirs))
+        .filter_map(|w| match w.detail {
+            Some(Detail::FoldedAngle { folded, rounded }) => Some((folded, rounded)),
+            _ => None,
         })
         .collect()
 }

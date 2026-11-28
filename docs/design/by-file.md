@@ -889,7 +889,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/diagnostic.rs`
 
-- [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `Id`, `Diagnostic`, `Span`
+- [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `Id`, `Diagnostic`, `Span`, `Detail`
 
 ### `dmasm/compiler/src/syntax.rs`
 
@@ -921,6 +921,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): caller of `chain_targets_in_proc`
+- [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `ProcReload`
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `VAR_TABLE_BUILTINS`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `Plan`, `Changes`, `Changes::deferred`, `Changes::settings_as_built`, `diff`, setting check (`in_world_record`) in `var_default`
 - [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `Plan`, `Plan::len`, `ProcReload`
