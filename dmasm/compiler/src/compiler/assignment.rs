@@ -2,7 +2,7 @@ use dreammaker::ast::{AssignOp, Expression, Follow, PropertyAccessKind};
 
 use crate::{
     compiler::{is_writable, CompileError, Compiler, EvalKind},
-    operands::{DMString, Label, Variable},
+    operands::{Label, Variable},
     Instruction,
 };
 
@@ -59,7 +59,7 @@ fn emit_conditional(
             compiler.emit_ins(Instruction::GetVar(holder));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
 
-            Variable::Field(DMString(field.into()))
+            field.var()
         }
 
         EvalKind::ListRef => {
@@ -258,9 +258,9 @@ fn emit_assignment(
 
     let rhs = compiler.emit_expr(rhs)?;
     compiler.emit_move_to_stack(rhs)?;
-    let var = match compiler.emit_place(op, lhs)? {
+    let var = match compiler.emit_place(op, lhs)?.kind {
         EvalKind::Var(var) if is_writable(&var) => var,
-        EvalKind::Field(builder, field) => builder.get_field(DMString(field.into())),
+        EvalKind::Field(builder, field) => builder.get_field(field),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -288,37 +288,32 @@ fn emit_value_assignment(
     let store = |compiler: &mut Compiler<'_>| -> Result<(), CompileError> {
         if list {
             compiler.emit_ins(Instruction::PushTop);
-            let kind = compiler.emit_place(op, lhs.clone())?;
+            let kind = compiler.emit_place(op, lhs.clone())?.kind;
             if kind != EvalKind::ListRef {
                 return Err(CompileError::ExpectedLValue);
             }
             compiler.emit_ins(Instruction::ListSet);
             return Ok(());
         }
-        let start = compiler.nodes.len();
-        let var = match compiler.emit_place(op, lhs.clone())? {
+        let keeps_value = compiler.speculate(|compiler, _| {
+            compiler
+                .emit_place(op, lhs.clone())
+                .map(|place| place.computed || place.kind == EvalKind::ListRef)
+        })?;
+        if keeps_value {
+            compiler.emit_ins(Instruction::PushTop);
+        }
+        let place = compiler.emit_place(op, lhs.clone())?;
+        let var = match place.kind {
             EvalKind::Var(var) if is_writable(&var) => var,
-            EvalKind::Field(builder, field) => builder.get_field(DMString(field.into())),
+            EvalKind::Field(builder, field) => builder.get_field(field),
             EvalKind::ListRef => {
-                compiler
-                    .nodes
-                    .insert(start, crate::Node::Instruction(Instruction::PushTop, ()));
                 compiler.emit_ins(Instruction::ListSet);
                 return Ok(());
             }
             _ => return Err(CompileError::ExpectedLValue),
         };
-        let computed = matches!(var, Variable::PtrDeref(_))
-            || compiler.nodes[start..].iter().any(|n| {
-                matches!(
-                    n,
-                    crate::Node::Instruction(Instruction::SetVar(Variable::Cache), _)
-                )
-            });
-        if computed {
-            compiler
-                .nodes
-                .insert(start, crate::Node::Instruction(Instruction::PushTop, ()));
+        if place.computed {
             compiler.emit_ins(Instruction::SetVar(var));
         } else {
             compiler.emit_ins(Instruction::SetVarExpr(var));
@@ -333,15 +328,13 @@ fn emit_value_assignment(
         }
         AssignOp::AndAssign | AssignOp::OrAssign => {
             let end = compiler.new_label();
-            let (var, cached) = match compiler.emit_place(op, lhs.clone())? {
+            let (var, cached) = match compiler.emit_place(op, lhs.clone())?.kind {
                 EvalKind::ListRef => {
                     compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     (Variable::CacheIndex, true)
                 }
-                EvalKind::Field(builder, field) => {
-                    (builder.get_field(DMString(field.into())), true)
-                }
+                EvalKind::Field(builder, field) => (builder.get_field(field), true),
                 EvalKind::Var(var) if is_writable(&var) => (var, false),
                 _ => return Err(CompileError::ExpectedLValue),
             };
@@ -378,13 +371,13 @@ fn emit_value_assignment(
         | AssignOp::RShiftAssign => {
             let kind = compiler.emit_expr(rhs.clone())?;
             compiler.emit_move_to_stack(kind)?;
-            let var = match compiler.emit_place(op, lhs.clone())? {
+            let var = match compiler.emit_place(op, lhs.clone())?.kind {
                 EvalKind::ListRef => {
                     compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     Variable::CacheIndex
                 }
-                EvalKind::Field(builder, field) => builder.get_field(DMString(field.into())),
+                EvalKind::Field(builder, field) => builder.get_field(field),
                 EvalKind::Var(var) if is_writable(&var) => var,
                 _ => return Err(CompileError::ExpectedLValue),
             };

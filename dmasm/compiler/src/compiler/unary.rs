@@ -2,7 +2,7 @@ use dreammaker::ast::{Expression, Follow, Term, UnaryOp};
 
 use crate::{
     compiler::{is_writable, CompileError, Compiler, EvalKind},
-    operands::{DMString, Variable},
+    operands::Variable,
     Instruction,
 };
 
@@ -57,7 +57,7 @@ fn emit_single(
                     Variable::CacheKey
                 }
 
-                EvalKind::Field(builder, field) => builder.get_field(DMString(field.into())),
+                EvalKind::Field(builder, field) => builder.get_field(field),
 
                 EvalKind::ListRef => {
                     if op == UnaryOp::Dereference && compiler.byond.drops_pointer_index() {

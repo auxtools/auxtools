@@ -2,7 +2,7 @@ use dreammaker::ast::{AssignOp, Expression, Term};
 
 use super::builtins::{self, Param, Value};
 use crate::{
-    compiler::{args, CompileError, Compiler, EvalKind},
+    compiler::{args, chain_builder::Field, CompileError, Compiler, EvalKind},
     operands::{self, DMString, Label, Variable},
     Instruction,
 };
@@ -88,7 +88,7 @@ pub(super) fn emit(
             }
             compiler.emit_ins(ins.clone());
         }
-        Value::Test { ins } if n >= 1 => emit_tests(compiler, name, ins, args)?,
+        Value::Test { ins } if n >= 1 => return emit_tests(compiler, name, ins, args).map(Some),
         Value::Test { .. } | Value::Code => return Ok(None),
         Value::None => {
             return Err(CompileError::UnsupportedBuiltin {
@@ -104,24 +104,22 @@ fn emit_tests(
     name: &str,
     test: &Instruction,
     args: &[Expression],
-) -> Result<(), CompileError> {
+) -> Result<EvalKind, CompileError> {
     let n = args.len();
     if n == 1 && super::versions::folds(compiler.byond, name) {
         let known = super::fold::number(compiler, &args[0])
             .and_then(|x| super::versions::nan_test(name, x));
         if let Some(result) = known {
             compiler.emit_ins(Instruction::PushInt(result as i32));
-            if !compiler.byond.folds_nan_tests_cleanly() {
-                compiler.warn_bug(
-                    crate::diagnostic::Id::ByondFoldedTestFlag,
-                    &format!(
-                        "`{name}()` on a constant returns the previous test flag on this build"
-                    ),
-                    ", and dmasm reproduces this behavior",
-                );
-                compiler.emit_ins(Instruction::GetFlag);
+            if compiler.byond.folds_nan_tests_cleanly() {
+                return Ok(EvalKind::Stack);
             }
-            return Ok(());
+            compiler.warn_bug(
+                crate::diagnostic::Id::ByondFoldedTestFlag,
+                &format!("`{name}()` on a constant returns the previous test flag on this build"),
+                ", and dmasm reproduces this behavior",
+            );
+            return Ok(EvalKind::Flag { after_pop: false });
         }
     }
     let end = compiler.new_label();
@@ -135,8 +133,7 @@ fn emit_tests(
     if n > 1 {
         compiler.emit_label(end);
     }
-    compiler.emit_ins(Instruction::GetFlag);
-    Ok(())
+    Ok(EvalKind::Flag { after_pop: false })
 }
 
 fn rgb_slots(args: &[Expression]) -> Option<([Option<Expression>; 5], Option<f32>)> {
@@ -319,7 +316,7 @@ fn emit_code(
         "statpanel" if n == 1 => {
             push_args(compiler, args)?;
             compiler.emit_ins(Instruction::StatPanelCheck);
-            compiler.emit_ins(Instruction::GetFlag);
+            return Ok(Some(EvalKind::Flag { after_pop: false }));
         }
         "rgb2num" => {
             let Some(channels) = rgb2num_const(compiler, args) else {
@@ -421,9 +418,9 @@ fn emit_code(
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     Variable::IsSaved(Box::new(Variable::CacheIndex))
                 }
-                EvalKind::Field(builder, field) => builder.get_leaf(Variable::IsSaved(Box::new(
-                    Variable::Field(DMString(field.into())),
-                ))),
+                EvalKind::Field(builder, field) => {
+                    builder.get_leaf(Variable::IsSaved(Box::new(field.var())))
+                }
                 EvalKind::Var(var) => Variable::IsSaved(Box::new(var)),
                 _ => return Err(CompileError::ExpectedFieldReference),
             };
@@ -445,7 +442,7 @@ fn emit_code(
                 push_null(compiler);
             }
             compiler.emit_ins(ins);
-            compiler.emit_ins(Instruction::GetFlag);
+            return Ok(Some(EvalKind::Flag { after_pop: false }));
         }
         "cmptext" | "cmptextEx" if n >= 2 => {
             let compare = if name == "cmptext" {
@@ -466,7 +463,7 @@ fn emit_code(
                 compiler.emit_label(end);
             }
             compiler.emit_ins(Instruction::Pop);
-            compiler.emit_ins(Instruction::GetFlag);
+            return Ok(Some(EvalKind::Flag { after_pop: true }));
         }
         "icon" | "sound" | "generator" => {
             compiler.emit_ins(Instruction::PushVal(operands::Value::DMString(DMString(
@@ -616,9 +613,7 @@ fn emit_code(
             }
             let arg = args[0].clone();
             let var = match compiler.emit_expr(arg)? {
-                EvalKind::Field(builder, field) => {
-                    builder.get_initial_field(DMString(field.into()))
-                }
+                EvalKind::Field(builder, field) => builder.get_initial_field(field),
 
                 EvalKind::Var(global @ Variable::Global(_)) => Variable::Initial(Box::new(global)),
 
@@ -926,14 +921,14 @@ fn initial_safe(
     let chain = |fields: &[String]| {
         let mut builder = super::chain_builder::ChainBuilder::begin(Variable::Cache);
         for f in &fields[..fields.len() - 1] {
-            builder.append(DMString(f.clone().into_bytes()));
+            builder.append(Field::Named(f.clone()));
         }
         builder
     };
     for fields in segments {
         compiler.emit_ins(Instruction::SetVar(Variable::Cache));
         compiler.emit_ins(Instruction::PushCache);
-        let field = DMString(fields[fields.len() - 1].clone().into_bytes());
+        let field = Field::Named(fields[fields.len() - 1].clone());
         compiler.emit_ins(Instruction::GetVar(chain(&fields).get_field(field)));
     }
     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -943,7 +938,7 @@ fn initial_safe(
     if let Some(global) = super::statements::static_place(compiler, expr, false) {
         return Ok(Some(Variable::Initial(Box::new(global))));
     }
-    let field = DMString(last[last.len() - 1].clone().into_bytes());
+    let field = Field::Named(last[last.len() - 1].clone());
     Ok(Some(chain(&last).get_initial_field(field)))
 }
 

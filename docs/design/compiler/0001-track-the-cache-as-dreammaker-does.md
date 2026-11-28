@@ -39,6 +39,8 @@ bytecode would differ from DreamMaker's.
 - At the end of an assignment statement, DreamMaker forgets a field chain (a cache with more than
   one step, such as `a.b.c`) in the cache. This covers `x = y`, `x += y`, and `x++`, even when `x`
   is a local variable, but does not cover an assignment to a list element or a variable declaration.
+- A field chain written with an explicit `src` (such as `src.a.b`) and the same chain written
+  without it (`a.b`) do not share the cache. Neither reuses what the other loaded.
 
 ## Folded logical chains and calls
 

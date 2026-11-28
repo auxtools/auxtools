@@ -1412,6 +1412,28 @@ fn builtin_const_not_folded() {
 }
 
 #[test]
+fn an_assignment_to_a_computed_target_keeps_its_value_with_push_top() {
+    let head = "/datum/var/x\n/datum/proc/g()\n/proc/f(datum/a, list/l, c)\n";
+    for (body, want) in [
+        (
+            "\treturn a.g().x = c\n",
+            "GetVar arg(2);PushTop;Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;SetVar cache[\"x\"];Ret;End",
+        ),
+        (
+            "\treturn l[1].x = c\n",
+            "GetVar arg(2);PushTop;GetVar arg(1);PushInt 1;ListGet;SetVar cache;SetVar cache[\"x\"];Ret;End",
+        ),
+        (
+            "\treturn a.x = c\n",
+            "GetVar arg(2);SetVarExpr cache = arg(0); cache[\"x\"];Ret;End",
+        ),
+    ] {
+        let code = compile(&format!("{head}{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
 fn chain_kept_after_call() {
     let code = compile(
         "/datum/var/datum/m\n/datum/var/x\n/datum/proc/g()\n/proc/f(datum/a)\n\ta.m.g()\n\ta.m.g()\n\t. = a.m.x\n\t. = a.m.x\n",
@@ -4093,5 +4115,84 @@ fn an_astype_of_a_scoped_var_casts_to_its_declared_type() {
             cast,
             code
         );
+    }
+}
+
+#[test]
+fn a_discarded_call_is_a_call_statement() {
+    let head =
+        "/datum/var/datum/d\n/datum/var/x\n/datum/proc/g()\n/datum/proc/f(datum/a, list/l)\n";
+    for (body, want) in [
+        (
+            "\ta.g()\n",
+            "CallStatement cache = arg(0); dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\t(a.g())\n",
+            "Call cache = arg(0); dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\tg()\n",
+            "CallStatement cache = src; dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\tl[1].g()\n",
+            "GetVar arg(1);PushInt 1;ListGet;SetVar cache;PushCache;PopCache;Call dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\tl[1].d.g()\n",
+            "GetVar arg(1);PushInt 1;ListGet;SetVar cache;PushCache;PopCache;Call cache = cache[\"d\"]; dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\ta.g().d.g()\n",
+            "Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;PushCache;PopCache;Call cache = cache[\"d\"]; dynamic_proc(\"g\") 0;Pop;End",
+        ),
+        (
+            "\ta.g().x\n",
+            "Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;GetVar cache[\"x\"];Pop;End",
+        ),
+        (
+            "\tg().x\n",
+            "Call cache = src; dynamic_proc(\"g\") 0;SetVar cache;GetVar cache[\"x\"];Pop;End",
+        ),
+    ] {
+        let code = compile(&format!("{head}{body}"), "/datum", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn a_comparison_leaves_its_result_in_the_test_flag() {
+    for (body, want) in [
+        ("\ta in b\n", "GetVar arg(1);GetVar arg(0);IsIn Value;End"),
+        ("\ta == b\n", "GetVar arg(0);GetVar arg(1);Teq;Pop;GetFlag;Pop;End"),
+        (
+            "\tcmptext(a, b)\n",
+            "GetVar arg(0);GetVar arg(1);CmpText;Pop;GetFlag;Pop;End",
+        ),
+        (
+            "\tif ((a in b))\n\t\treturn 1\n",
+            "GetVar arg(1);GetVar arg(0);IsIn Value;Jz LAB_0001;PushInt 1;Ret;LAB_0001:;LAB_0000:;End",
+        ),
+        (
+            "\tif (TRUE && (a in b))\n\t\treturn 1\n",
+            "GetVar arg(1);GetVar arg(0);IsIn Value;GetFlag;Test;Jz LAB_0001;PushInt 1;Ret;LAB_0001:;LAB_0000:;End",
+        ),
+        (
+            "\treturn (a == b) ? 1 : 2\n",
+            "GetVar arg(0);GetVar arg(1);Teq;Pop;Jz LAB_RHS_0005;PushInt 1;Jmp LAB_END_0005;LAB_RHS_0005:;PushInt 2;LAB_END_0005:;Ret;End",
+        ),
+        (
+            "\treturn (a in b):x\n",
+            "GetVar arg(1);GetVar arg(0);IsIn Value;GetFlag;SetVar cache;GetVar cache[\"x\"];Ret;End",
+        ),
+        (
+            "\treturn (a in b):s\n/datum/t\n\tvar/static/s\n",
+            "GetVar arg(1);GetVar arg(0);IsIn Value;GetFlag;SetVar cache;GetVar global(\"s\");Ret;End",
+        ),
+    ] {
+        dmasm_compiler::compiler::new_tree();
+        let code = compile(&format!("/proc/f(a, b)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }

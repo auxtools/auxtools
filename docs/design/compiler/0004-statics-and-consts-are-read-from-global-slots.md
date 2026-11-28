@@ -61,3 +61,4 @@ chains now read a different global or call a different proc and therefore need r
 - `dmasm/reload/src/reload.rs`: caller of `chain_targets_in_proc`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`
 - `dmasm/compiler/src/compiler/statements.rs`: the `var` statement
+- `dmasm/compiler/src/compiler/chain_builder.rs`: `Field`

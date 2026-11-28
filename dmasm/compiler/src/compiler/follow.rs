@@ -2,8 +2,11 @@ use dreammaker::ast::{Follow, ListAccessKind, PropertyAccessKind, UnaryOp};
 
 use crate::{
     compiler::{
-        args, chain_builder::ChainBuilder, operands, procs::After, unary, CompileError, Compiler,
-        EvalKind,
+        args,
+        chain_builder::{ChainBuilder, Field},
+        operands,
+        procs::After,
+        unary, CompileError, Compiler, EvalKind,
     },
     operands::{DMString, GlobalVar, Label, StaticScope, Variable},
     Instruction,
@@ -54,10 +57,14 @@ pub(super) fn emit_after<'a>(
     ty: Option<dreammaker::objtree::TypeRef<'a>>,
     after: After,
 ) -> Result<EvalKind, CompileError> {
-    let mut kind = kind;
+    let mut kind = match kind {
+        EvalKind::Flag { .. } if !follow.is_empty() => compiler.emit_move_to_stack(kind)?,
+        kind => kind,
+    };
     let mut ty = ty;
     let mut elem_ty = compiler.list_elem_type.take();
     let safe_place = std::mem::take(&mut compiler.safe_place);
+    let value_discarded = std::mem::take(&mut compiler.value_discarded);
 
     let mut field_buffer = vec![];
 
@@ -114,11 +121,10 @@ pub(super) fn emit_after<'a>(
                         );
                     let scope = decl.ty().get().path.clone();
                     if is_static && more_fields {
-                        let mut name = super::chain_builder::STATIC_MARKER.to_vec();
-                        name.extend_from_slice(ident.as_str().as_bytes());
-                        name.push(0);
-                        name.extend_from_slice(scope.as_bytes());
-                        field_buffer.push(String::from_utf8(name).unwrap());
+                        field_buffer.push(Field::Static(GlobalVar::named(
+                            ident.as_str().as_bytes(),
+                            Some(StaticScope::of_type(&scope)),
+                        )));
                         continue;
                     }
                     if is_static
@@ -150,7 +156,7 @@ pub(super) fn emit_after<'a>(
                     PropertyAccessKind::Dot
                     | PropertyAccessKind::Colon
                     | PropertyAccessKind::Scope => {
-                        field_buffer.push(ident.into_owned());
+                        field_buffer.push(Field::Named(ident.into_owned()));
                     }
 
                     PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon => {
@@ -163,7 +169,7 @@ pub(super) fn emit_after<'a>(
 
                         kind = EvalKind::Field(
                             ChainBuilder::begin(Variable::Cache),
-                            ident.into_owned(),
+                            Field::Named(ident.into_owned()),
                         );
                     }
                 }
@@ -277,7 +283,7 @@ pub(super) fn emit_after<'a>(
                         let builder = match kind {
                             EvalKind::Var(var) => ChainBuilder::begin(var),
                             EvalKind::Field(mut builder, field) => {
-                                builder.append(DMString(field.into()));
+                                builder.append(field);
                                 builder
                             }
                             _ => unreachable!(),
@@ -294,7 +300,11 @@ pub(super) fn emit_after<'a>(
                         }
                         let var = builder.get_leaf(callee);
                         let receiver_in_cache = !parked && receiver_in_cache(&var);
-                        compiler.emit_ins(Instruction::Call(var, count));
+                        if value_discarded && !parked && follow.as_slice().is_empty() {
+                            compiler.emit_ins(Instruction::CallStatement(var, count));
+                        } else {
+                            compiler.emit_ins(Instruction::Call(var, count));
+                        }
                         compiler.record_call(args_start, receiver_in_cache);
                     }
 
@@ -403,7 +413,7 @@ pub(super) fn emit_after<'a>(
 fn commit_field_buffer(
     compiler: &mut Compiler,
     kind: EvalKind,
-    field_chain: &mut Vec<String>,
+    field_chain: &mut Vec<Field>,
 ) -> Result<EvalKind, CompileError> {
     if field_chain.is_empty() {
         return Ok(kind);
@@ -415,8 +425,8 @@ fn commit_field_buffer(
             ChainBuilder::begin(Variable::Cache)
         }
 
-        EvalKind::ListRef => {
-            compiler.emit_ins(Instruction::ListGet);
+        kind @ (EvalKind::ListRef | EvalKind::Flag { .. }) => {
+            compiler.emit_move_to_stack(kind)?;
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
             ChainBuilder::begin(Variable::Cache)
         }
@@ -425,7 +435,16 @@ fn commit_field_buffer(
         EvalKind::ArgList => return Err(CompileError::UnexpectedArgList),
 
         EvalKind::Global => {
-            let name = field_chain.remove(0);
+            let name = match field_chain.remove(0) {
+                Field::Named(name) => name,
+                Field::Static(global) => {
+                    return commit_field_buffer(
+                        compiler,
+                        EvalKind::Var(Variable::Global(global)),
+                        field_chain,
+                    )
+                }
+            };
             if let Some(scope) = compiler.expr_scope {
                 if name == "vars" && (scope.global)("vars").is_none() {
                     if let Some(index) = compiler.params.iter().rposition(|x| *x == scope.globals) {
@@ -442,7 +461,7 @@ fn commit_field_buffer(
         }
 
         EvalKind::Field(mut builder, field) => {
-            builder.append(DMString(field.into()));
+            builder.append(field);
             builder
         }
 
@@ -451,11 +470,10 @@ fn commit_field_buffer(
 
     let last_field = field_chain.pop().unwrap();
 
-    for field in field_chain.iter() {
-        builder.append(DMString(field.clone().into()));
+    for field in field_chain.drain(..) {
+        builder.append(field);
     }
 
-    field_chain.clear();
     Ok(EvalKind::Field(builder, last_field))
 }
 
@@ -538,7 +556,7 @@ fn call_on_kept_receiver(
     let builder = match kind {
         EvalKind::Var(var) => ChainBuilder::begin(var),
         EvalKind::Field(mut builder, field) => {
-            builder.append(DMString(field.into()));
+            builder.append(field);
             builder
         }
         other => {
@@ -602,7 +620,7 @@ fn emit_safe_inner<'a>(
     let mut popped = false;
     let mut called = false;
     let mut kind = EvalKind::Var(Variable::Cache);
-    let mut field_buffer: Vec<String> = vec![];
+    let mut field_buffer: Vec<Field> = vec![];
     let mut ty = ty;
     let mut after = after;
     if let Some((at, decl)) =
@@ -654,7 +672,7 @@ fn emit_safe_inner<'a>(
                             Some(StaticScope::of_type(&scope)),
                         )));
                     }
-                    _ => field_buffer.push(ident.into_owned()),
+                    _ => field_buffer.push(Field::Named(ident.into_owned())),
                 }
             }
             Follow::Call(access, ident, args) if !called => {
@@ -673,7 +691,7 @@ fn emit_safe_inner<'a>(
                 let builder = match kind {
                     EvalKind::Var(var) => ChainBuilder::begin(var),
                     EvalKind::Field(mut builder, field) => {
-                        builder.append(DMString(field.into()));
+                        builder.append(field);
                         builder
                     }
                     _ => unreachable!("a computed receiver"),

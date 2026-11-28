@@ -42,7 +42,7 @@ pub fn text_bytes(raw: &str) -> Option<Vec<u8>> {
     Some(strings::parse(raw).ok()?.0)
 }
 
-use chain_builder::ChainBuilder;
+use chain_builder::{ChainBuilder, Field};
 
 fn is_writable(var: &Variable) -> bool {
     matches!(
@@ -742,7 +742,14 @@ enum EvalKind {
 
     Var(Variable),
 
-    Field(ChainBuilder, String),
+    Field(ChainBuilder, Field),
+
+    Flag { after_pop: bool },
+}
+
+struct Place {
+    kind: EvalKind,
+    computed: bool,
 }
 
 impl fmt::Display for EvalKind {
@@ -755,6 +762,7 @@ impl fmt::Display for EvalKind {
             EvalKind::ArgList => write!(f, "arglist"),
             EvalKind::Var(_) => write!(f, "variable"),
             EvalKind::Field(_, _) => write!(f, "field access"),
+            EvalKind::Flag { .. } => write!(f, "test flag"),
         }
     }
 }
@@ -768,19 +776,21 @@ struct Compiler<'a> {
     proc: procs::ProcCtx<'a>,
     expr_scope: Option<&'a ExprScope<'a>>,
     debugger: bool,
-    cache: Option<Vec<Variable>>,
+    cache: Option<Vec<procs::CacheBase>>,
     last_line: Option<u32>,
     implicit_type: Option<Implied>,
     explicit_src: bool,
     debug_info: bool,
     byond: ByondVersion,
-    label_states: std::collections::HashMap<String, (u32, Option<Vec<Variable>>)>,
+    label_states: std::collections::HashMap<String, (u32, Option<Vec<procs::CacheBase>>)>,
     condition_chain: bool,
     mul_lhs: bool,
     regroup_root: bool,
     regroup_chain: bool,
     global_field: bool,
     call_sites: Vec<CallSite>,
+    cached_values: u32,
+    value_discarded: bool,
     other_file: bool,
     line_pending: bool,
     pub(super) read_on_pending: bool,
@@ -820,6 +830,8 @@ impl<'a> Compiler<'a> {
             regroup_chain: false,
             global_field: false,
             call_sites: vec![],
+            cached_values: 0,
+            value_discarded: false,
             other_file: false,
             line_pending: false,
             read_on_pending: false,
@@ -853,6 +865,9 @@ impl<'a> Compiler<'a> {
                 return;
             }
             self.last_line = Some(line);
+        }
+        if ins == Instruction::SetVar(Variable::Cache) {
+            self.cached_values += 1;
         }
         procs::track_cache(&mut self.cache, &mut ins, &mut self.explicit_src);
         if matches!(
@@ -1083,12 +1098,21 @@ impl<'a> Compiler<'a> {
             }
 
             EvalKind::Field(builder, field) => {
-                let var = builder.get_field(DMString(field.into()));
+                let var = builder.get_field(field);
                 self.emit_ins(Instruction::GetVar(var));
             }
+
+            EvalKind::Flag { .. } => self.emit_ins(Instruction::GetFlag),
         }
 
         Ok(EvalKind::Stack)
+    }
+
+    fn emit_move_to_stack_or_flag(&mut self, kind: EvalKind) -> Result<EvalKind, CompileError> {
+        match kind {
+            EvalKind::Flag { .. } => Ok(kind),
+            kind => self.emit_move_to_stack(kind),
+        }
     }
 
     fn short_circuit(&mut self) -> String {
@@ -1152,6 +1176,7 @@ impl<'a> Compiler<'a> {
         let root = std::mem::take(&mut self.regroup_root);
         let place = std::mem::take(&mut self.place);
         let safe_place = std::mem::take(&mut self.safe_place);
+        let value_discarded = std::mem::take(&mut self.value_discarded);
         if let Some(line) = self.read_on_line(&expr).filter(|_| !place) {
             if self.read_to.is_some_and(|r| line < r) && self.last_line == self.read_to {
                 self.emit_ins(Instruction::DbgLine(line));
@@ -1206,12 +1231,14 @@ impl<'a> Compiler<'a> {
                         self.emit_ins(Instruction::DbgLine(line));
                     }
                 }
-                let kind = self.emit_expr(*chosen)?;
-                self.emit_move_to_stack(kind)
+                self.value_discarded = value_discarded;
+                let kind = self.emit_expr_or_flag(*chosen)?;
+                self.emit_move_to_stack_or_flag(kind)
             }
             Expression::TernaryOp { cond, if_, else_ } => ternary::emit(self, *cond, *if_, *else_),
             Expression::BinaryOp { op, lhs, rhs } => {
                 self.regroup_chain = root;
+                self.value_discarded = value_discarded;
                 binary_ops::emit(self, op, *lhs, *rhs)
             }
             Expression::AssignOp { op, lhs, rhs } => assignment::emit(self, op, *lhs, *rhs),
@@ -1241,7 +1268,8 @@ impl<'a> Compiler<'a> {
                     )),
                     follow,
                 };
-                self.emit_expr(Expression::BinaryOp {
+                self.value_discarded = value_discarded;
+                self.emit_expr_or_flag(Expression::BinaryOp {
                     op: dreammaker::ast::BinaryOp::In,
                     lhs: Box::new(locate),
                     rhs,
@@ -1271,7 +1299,8 @@ impl<'a> Compiler<'a> {
                     unreachable!()
                 };
                 let follow = inner_follow.iter().chain(follow.iter()).cloned().collect();
-                self.emit_expr(Expression::Base {
+                self.value_discarded = value_discarded;
+                self.emit_expr_or_flag(Expression::Base {
                     term: inner_term,
                     follow,
                 })
@@ -1304,6 +1333,7 @@ impl<'a> Compiler<'a> {
                         )));
                         let ty = procs::declared_type(self, &decl.get().var_type);
                         self.global_field = true;
+                        self.value_discarded = value_discarded;
                         return follow::emit_typed(
                             self,
                             unspanned_follows[at + 1..].to_vec(),
@@ -1358,6 +1388,7 @@ impl<'a> Compiler<'a> {
                             }
                             _ => ty,
                         };
+                        self.value_discarded = value_discarded;
                         return follow::emit_typed(self, unspanned_follows[1..].to_vec(), kind, ty);
                     }
                     if let (Some(scope), Follow::ProcReference(name)) =
@@ -1368,6 +1399,7 @@ impl<'a> Compiler<'a> {
                             let found = (scope.proc_ref)(&path, name.as_str())
                                 .map_err(CompileError::BadProcReference)?;
                             self.emit_found_proc(found);
+                            self.value_discarded = value_discarded;
                             return follow::emit(
                                 self,
                                 unspanned_follows[1..].to_vec(),
@@ -1409,10 +1441,12 @@ impl<'a> Compiler<'a> {
                         let kind = self.emit_expr(args[0].clone())?;
                         self.emit_move_to_stack(kind)?;
                         self.emit_ins(Instruction::EmptyList);
+                        self.value_discarded = value_discarded;
                         return follow::emit_typed(self, unspanned_follows, EvalKind::Stack, ty);
                     }
                 }
                 let is_ident = matches!(term.elem, dreammaker::ast::Term::Ident(_));
+                self.value_discarded = value_discarded && unspanned_follows.is_empty();
                 let mut kind = term::emit(self, term.elem)?;
                 if is_ident
                     && !self.proc.ty.is_root()
@@ -1434,19 +1468,19 @@ impl<'a> Compiler<'a> {
                 {
                     if let EvalKind::Var(Variable::Global(g)) = &kind {
                         if let Some(StaticScope::Type(scope)) = &g.scope {
-                            let mut marker = chain_builder::STATIC_MARKER.to_vec();
-                            marker.extend_from_slice(&g.name.0);
-                            marker.push(0);
-                            marker.extend_from_slice(scope.as_bytes());
                             kind = EvalKind::Field(
-                                chain_builder::ChainBuilder::begin(Variable::Src),
-                                String::from_utf8(marker).unwrap(),
+                                ChainBuilder::begin(Variable::Src),
+                                Field::Static(GlobalVar::named(
+                                    &g.name.0,
+                                    Some(StaticScope::of_type(scope)),
+                                )),
                             );
                         }
                     }
                 }
                 self.list_elem_type = elem_ty;
                 self.safe_place = safe_place;
+                self.value_discarded = value_discarded;
                 let kind = follow::emit_after(self, unspanned_follows, kind, ty, after)?;
                 Ok(kind)
             }
@@ -1539,12 +1573,23 @@ impl<'a> Compiler<'a> {
         &mut self,
         op: dreammaker::ast::AssignOp,
         expr: Expression,
-    ) -> Result<EvalKind, CompileError> {
+    ) -> Result<Place, CompileError> {
         self.place = op != dreammaker::ast::AssignOp::Assign;
-        self.emit_expr(expr)
+        let cached_values = self.cached_values;
+        let kind = self.emit_expr(expr)?;
+        let computed = self.cached_values != cached_values
+            || matches!(kind, EvalKind::Var(Variable::PtrDeref(_)));
+        Ok(Place { kind, computed })
     }
 
     fn emit_expr(&mut self, expr: Expression) -> Result<EvalKind, CompileError> {
+        match self.emit_expr_or_flag(expr)? {
+            flag @ EvalKind::Flag { .. } => self.emit_move_to_stack(flag),
+            kind => Ok(kind),
+        }
+    }
+
+    fn emit_expr_or_flag(&mut self, expr: Expression) -> Result<EvalKind, CompileError> {
         let label = format!("LAB_{:0>4X}", self.label_count);
         self.label_count += 1;
         self.short_circuit_labels.push((label, false));

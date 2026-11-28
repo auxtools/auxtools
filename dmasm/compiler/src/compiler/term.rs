@@ -18,11 +18,13 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
         Term::ParentCall(_) => RelativeCall::Parent,
         _ => RelativeCall::Itself,
     };
+    let value_discarded = std::mem::take(&mut compiler.value_discarded);
     match term {
         Term::Expr(expr) => {
             compiler.regroup_root = true;
-            let kind = compiler.emit_expr(*expr)?;
-            compiler.emit_move_to_stack(kind)
+            compiler.value_discarded = value_discarded;
+            let kind = compiler.emit_expr_or_flag(*expr)?;
+            compiler.emit_move_to_stack_or_flag(kind)
         }
 
         Term::Null => Ok(EvalKind::Var(Variable::Null)),
@@ -115,15 +117,19 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
                 Some(kind) => Ok(kind),
 
                 None => {
-                    if let Some(kind) =
-                        super::procs::emit_bare_call(compiler, &ident, args_vec.clone())?
-                    {
+                    if let Some(kind) = super::procs::emit_bare_call(
+                        compiler,
+                        &ident,
+                        args_vec.clone(),
+                        value_discarded,
+                    )? {
                         return Ok(kind);
                     }
                     if compiler
                         .expr_scope
                         .is_some_and(|scope| (scope.has_src_proc)(ident.as_str()))
                     {
+                        compiler.value_discarded = value_discarded;
                         return compiler.emit_expr(super::src_member(Follow::Call(
                             dreammaker::ast::PropertyAccessKind::Dot,
                             ident.clone(),
@@ -787,7 +793,7 @@ fn emit_prefab_var(
     let kind = compiler.emit_expr(value.clone())?;
     compiler.emit_move_to_stack(kind)?;
     let var = super::chain_builder::ChainBuilder::begin(Variable::Src)
-        .get_field(crate::operands::DMString(name.as_bytes().to_vec()));
+        .get_field(super::chain_builder::Field::Named(name.to_owned()));
     compiler.cache = None;
     compiler.emit_ins(Instruction::SetVar(var));
     Ok(())

@@ -2,6 +2,7 @@ use dreammaker::ast::{
     AssignOp, Block, Expression, Follow, Spanned, Statement, Term, UnaryOp, VarStatement,
 };
 
+use super::chain_builder::Field;
 use super::procs::{LoopLabels, ProcSource};
 use super::{CompileError, Compiler, EvalKind};
 use crate::diagnostic::Id;
@@ -318,14 +319,12 @@ fn emit_condition(compiler: &mut Compiler, expr: &Expression) -> Result<(), Comp
             ..
         }
     );
-    emit_value(compiler, expr)?;
+    let kind = compiler.emit_expr_or_flag(expr.clone())?;
     compiler.condition_chain = false;
-    if let (false, Some(Node::Instruction(Instruction::GetFlag, _))) =
-        (super::fold::is_logic(expr), compiler.nodes.last())
-    {
-        compiler.nodes.pop();
+    if !super::fold::is_logic(expr) && matches!(kind, EvalKind::Flag { .. }) {
         return Ok(());
     }
+    compiler.emit_move_to_stack(kind)?;
     compiler.emit_ins(Instruction::Test);
     Ok(())
 }
@@ -1441,9 +1440,7 @@ fn unparenthesised(expr: &Expression) -> Expression {
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
     match kind {
         EvalKind::Var(var) if super::is_writable(&var) => Ok(var),
-        EvalKind::Field(builder, field) => {
-            Ok(builder.get_field(crate::operands::DMString(field.into())))
-        }
+        EvalKind::Field(builder, field) => Ok(builder.get_field(field)),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -1690,21 +1687,21 @@ fn fields_var<'a>(
             unreachable!("only fields")
         };
         let decl = super::procs::field_var(compiler, ty, *kind, name.as_str(), after);
-        let mut field = name.as_str().as_bytes().to_vec();
-        if let Some(decl) = decl.filter(|d| {
+        let field = match decl.filter(|d| {
             super::procs::is_global_member(d)
                 && matches!(kind, PropertyAccessKind::Dot | PropertyAccessKind::Colon)
         }) {
-            field = super::chain_builder::STATIC_MARKER.to_vec();
-            field.extend_from_slice(name.as_str().as_bytes());
-            field.push(0);
-            field.extend_from_slice(decl.ty().get().path.as_bytes());
-        }
-        builder.append(crate::operands::DMString(field));
+            Some(decl) => Field::Static(crate::operands::GlobalVar::named(
+                name.as_str().as_bytes(),
+                Some(crate::operands::StaticScope::of_type(&decl.ty().get().path)),
+            )),
+            None => Field::Named(name.as_str().to_owned()),
+        };
+        builder.append(field);
         ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
         after = super::procs::After::Typed;
     }
-    builder.get_field(crate::operands::DMString(last.as_str().as_bytes().to_vec()))
+    builder.get_field(Field::Named(last.as_str().to_owned()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -2140,23 +2137,6 @@ fn emit_expr_statement(compiler: &mut Compiler, expr: &Expression) -> Result<(),
     let emitted = emit_expr_statement_inner(compiler, expr);
     compiler.implicit_type = None;
     emitted?;
-    let n = compiler.nodes.len();
-    if n >= 3
-        && matches!(
-            compiler.nodes[n - 1],
-            Node::Instruction(Instruction::Pop, _)
-        )
-        && matches!(
-            compiler.nodes[n - 2],
-            Node::Instruction(Instruction::GetFlag, _)
-        )
-        && !matches!(
-            compiler.nodes[n - 3],
-            Node::Instruction(Instruction::Pop, _)
-        )
-    {
-        compiler.nodes.truncate(n - 2);
-    }
     let assignment = match strip_parens(expr) {
         Expression::BinaryOp {
             op: dreammaker::ast::BinaryOp::RShift,
@@ -2381,23 +2361,14 @@ fn emit_expr_statement_inner(
         }
 
         other => {
-            emit_value(compiler, other)?;
-            let n = compiler.nodes.len();
             let parenthesized = matches!(other, Expression::Base { term, follow }
                 if follow.is_empty() && matches!(term.elem, Term::Expr(_)));
-            let keep_call = parenthesized
-                || n >= 2
-                    && matches!(
-                        compiler.nodes[n - 2],
-                        Node::Instruction(Instruction::PopCache, _)
-                    );
-            if let Some(Node::Instruction(ins @ Instruction::Call(..), _)) =
-                compiler.nodes.last_mut().filter(|_| !keep_call)
-            {
-                if let Instruction::Call(var, count) = ins.clone() {
-                    *ins = Instruction::CallStatement(var, count);
-                }
+            compiler.value_discarded = !parenthesized;
+            let kind = compiler.emit_expr_or_flag(other.clone())?;
+            if kind == (EvalKind::Flag { after_pop: false }) {
+                return Ok(());
             }
+            compiler.emit_move_to_stack(kind)?;
             if !matches!(
                 compiler.nodes.last(),
                 Some(Node::Instruction(Instruction::Missile, _))

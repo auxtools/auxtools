@@ -867,3 +867,32 @@ fn an_expression_is_the_body_that_returns_it() {
         same_alone_and_in_a_body(code);
     }
 }
+
+#[test]
+fn a_discarded_call_to_a_proc_of_src_is_a_call_statement() {
+    let scope = ExprScope {
+        has_src_var: &|_| false,
+        has_src_proc: &|name| name == "Topic",
+        global: &|_| None,
+        globals: "globals",
+        proc_ref: &|_, _| Err(String::new()),
+        proc_path: &|_| None,
+    };
+    for (code, call) in [
+        (
+            "Topic(1)\nreturn 1",
+            "CallStatement cache = arg(1); dynamic_proc(\"Topic\") 1",
+        ),
+        (
+            "(Topic(1))\nreturn 1",
+            "Call cache = arg(1); dynamic_proc(\"Topic\") 1",
+        ),
+    ] {
+        let compiled = compile_body_in(code, &PARAMS, Some(&scope), ByondVersion::LATEST).unwrap();
+        assert!(
+            lines(&compiled.nodes).contains(&call.to_owned()),
+            "{}",
+            code
+        );
+    }
+}
