@@ -52,27 +52,8 @@ pub struct ProcReload {
     pub params: Vec<Param>,
     pub settings: Option<ProcSettings>,
     pub statics: Vec<StaticVar>,
-    #[cfg_attr(feature = "serde", serde(default, with = "warning_texts"))]
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub warnings: Vec<Diagnostic>,
-}
-
-#[cfg(feature = "serde")]
-mod warning_texts {
-    use serde::{Deserialize, Deserializer, Serializer};
-
-    use crate::diagnostic::{Diagnostic, Id};
-
-    pub fn serialize<S: Serializer>(warnings: &[Diagnostic], to: S) -> Result<S::Ok, S::Error> {
-        to.collect_seq(warnings.iter().map(ToString::to_string))
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Diagnostic>, D::Error> {
-        let texts = Vec::<String>::deserialize(from)?;
-        Ok(texts
-            .into_iter()
-            .map(|text| Diagnostic::warning(Id::Text, text))
-            .collect())
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

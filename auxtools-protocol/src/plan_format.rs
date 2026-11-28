@@ -11,7 +11,7 @@ use dmasm::{
 
 use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedReads, ShadowingProc, PROTOCOL_VERSION};
 
-const RECORDED: (u32, u64) = (15, 0x2B06_B6DD_39CF_528B);
+const RECORDED: (u32, u64) = (16, 0x8F5D_90B7_3013_FAAB);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -116,7 +116,7 @@ fn code(path: &str) -> ProcReload {
 				constant: false
 			},
 		],
-		warnings: vec![Diagnostic::warning(Id::Text, "a warning")]
+		warnings: vec![Diagnostic::warning(Id::FoldedAngle, "a warning")]
 	}
 }
 
@@ -268,6 +268,8 @@ fn the_sample_comes_back_as_it_went() {
 	let sent = bincode::serialize(&sample()).unwrap();
 	let read: HotReloadRequest = bincode::deserialize(&sent).unwrap();
 	assert_eq!(bincode::serialize(&read).unwrap(), sent);
-	assert_eq!(read.plan.reloads, sample().plan.reloads);
+	let mut unwarned = sample().plan.reloads;
+	unwarned.iter_mut().for_each(|reload| reload.warnings.clear());
+	assert_eq!(read.plan.reloads, unwarned);
 	assert_eq!(read.len(), 16);
 }
