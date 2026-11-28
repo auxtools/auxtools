@@ -10,7 +10,7 @@ use fxhash::FxHashMap;
 use retour::RawDetour;
 
 use super::{proc::Proc, raw_types, value::Value};
-use crate::runtime::DMResult;
+use crate::{byond_thread, runtime::DMResult};
 
 #[doc(hidden)]
 pub struct CompileTimeHook {
@@ -249,9 +249,16 @@ fn hook_by_id(id: raw_types::procs::ProcId, hook: ProcHook, hook_path: String) -
 
 /// Removes all proc hooks installed by this library.
 ///
-/// Called automatically during shutdown and on a failed initialization. Must be
-/// called on BYOND's thread because the hook table is unsynchronized.
+/// Called automatically during shutdown and on a failed initialization. The
+/// hook table is unsynchronized, so this function may only be called on
+/// BYOND's thread.
+///
+/// # Panics
+///
+/// Panics if called off BYOND's thread or before this library's first
+/// initialization.
 pub fn clear_hooks() {
+	byond_thread::assert_on_it("clear_hooks");
 	PROC_HOOKS.0.borrow_mut().clear();
 	unsafe {
 		HOOKED_LOW_WORDS.fill(0);
@@ -268,10 +275,16 @@ pub fn clear_hooks() {
 /// # Errors
 ///
 /// - `HookFailure::ProcNotFound` if no proc exists at `name`, or if called
-///   before initialization, after shutdown, or off BYOND's thread.
+///   after shutdown.
 /// - `HookFailure::AlreadyHooked` if this library already has a hook on that
 ///   proc.
+///
+/// # Panics
+///
+/// Panics if called off BYOND's thread or before this library's first
+/// initialization.
 pub fn hook<S: Into<String>>(name: S, hook: ProcHook) -> Result<(), HookFailure> {
+	byond_thread::assert_on_it("hooks::hook");
 	match super::proc::get_proc(name) {
 		Some(p) => hook_by_id(p.id, hook, p.path.to_owned()),
 		None => Err(HookFailure::ProcNotFound)
@@ -288,16 +301,28 @@ impl Proc {
 	///
 	/// Returns `HookFailure::AlreadyHooked` if this library already has a hook
 	/// on this proc ID.
+	///
+	/// # Panics
+	///
+	/// Panics if called off BYOND's thread or before this library's first
+	/// initialization.
 	pub fn hook(&self, func: ProcHook) -> Result<(), HookFailure> {
+		byond_thread::assert_on_it("Proc::hook");
 		hook_by_id(self.id, func, self.path.to_owned())
 	}
 
 	/// Returns `true` if this library currently has a hook installed on this
 	/// proc ID.
 	///
-	/// Call on BYOND's thread. Does not report hooks installed by other
-	/// auxtools libraries loaded into the same world.
+	/// Does not report hooks installed by other auxtools libraries loaded into
+	/// the same world.
+	///
+	/// # Panics
+	///
+	/// Panics if called off BYOND's thread or before this library's first
+	/// initialization.
 	pub fn is_hooked(&self) -> bool {
+		byond_thread::assert_on_it("Proc::is_hooked");
 		PROC_HOOKS.0.borrow().contains_key(&self.id)
 	}
 }

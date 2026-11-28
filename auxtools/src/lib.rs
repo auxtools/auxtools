@@ -36,6 +36,7 @@
 #[doc(hidden)]
 pub mod appearance_tables;
 pub mod byond_ffi;
+mod byond_thread;
 mod bytecode_manager;
 pub mod debug;
 pub mod hooks;
@@ -162,6 +163,7 @@ fn try_init_with(prepare: Option<fn() -> Result<(), String>>) -> Result<(), Stri
 }
 
 fn init_with(prepare: Option<fn() -> Result<(), String>>) -> Result<(), String> {
+	byond_thread::record();
 	if get_init_level() == InitLevel::None {
 		return Ok(());
 	}
@@ -263,10 +265,7 @@ pub fn init_on_world_load(on_load: &'static WorldLoad) -> Result<(), String> {
 		return Err("already waiting for the world to load".to_owned());
 	}
 
-	if let Err(e) = init_full() {
-		hooks::clear_hooks();
-		return Err(e);
-	}
+	init_full()?;
 
 	FULL_INIT_FUNCS_PENDING.store(true, Ordering::Relaxed);
 	WORLD_LOAD_PENDING.store(true, Ordering::Relaxed);

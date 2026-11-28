@@ -335,6 +335,7 @@ impl Server {
 
 		if self.sessions.clients.is_empty() {
 			self.breakpoints.clear();
+			self.stepping.stop();
 		}
 	}
 

@@ -10,7 +10,10 @@
 //! pointers. Most functions return `Err(String)` when required BYOND symbols
 //! are unavailable (see [`available`]).
 
-use std::ffi::c_void;
+use std::{
+	ffi::c_void,
+	sync::atomic::{AtomicPtr, Ordering}
+};
 
 use crate::{
 	raw_types::{misc, procs::ProcId},
@@ -227,6 +230,8 @@ struct Functions {
 	global_vars: Result<*mut u32, String>
 }
 
+unsafe impl Sync for Functions {}
+
 #[derive(Clone, Copy)]
 enum MiscIntern {
 	Copy(extern "C" fn(*const u32, u32) -> u32),
@@ -234,12 +239,37 @@ enum MiscIntern {
 	Take(extern "C" fn(*mut u8) -> u32)
 }
 
-static mut FUNCTIONS: Option<Result<Functions, String>> = None;
+struct LeakedCache<T>(AtomicPtr<T>);
+
+impl<T: Sync + 'static> LeakedCache<T> {
+	const fn empty() -> Self {
+		Self(AtomicPtr::new(std::ptr::null_mut()))
+	}
+
+	fn get_or_leak(&self, make: impl FnOnce() -> T) -> &'static T {
+		let cached = self.0.load(Ordering::Acquire);
+		if !cached.is_null() {
+			return unsafe { &*cached };
+		}
+		let made = Box::into_raw(Box::new(make()));
+		match self.0.compare_exchange(std::ptr::null_mut(), made, Ordering::AcqRel, Ordering::Acquire) {
+			Ok(_) => unsafe { &*made },
+			Err(published) => {
+				drop(unsafe { Box::from_raw(made) });
+				unsafe { &*published }
+			}
+		}
+	}
+
+	fn forget(&self) {
+		self.0.store(std::ptr::null_mut(), Ordering::Release);
+	}
+}
+
+static FUNCTIONS: LeakedCache<Result<Functions, String>> = LeakedCache::empty();
 
 pub(crate) fn reset() {
-	unsafe {
-		FUNCTIONS = None;
-	}
+	FUNCTIONS.forget();
 }
 
 #[cfg(windows)]
@@ -345,12 +375,7 @@ fn resolve() -> Result<Functions, String> {
 }
 
 fn functions() -> Result<&'static Functions, String> {
-	unsafe {
-		if (*std::ptr::addr_of!(FUNCTIONS)).is_none() {
-			*std::ptr::addr_of_mut!(FUNCTIONS) = Some(resolve());
-		}
-		(*std::ptr::addr_of!(FUNCTIONS)).as_ref().unwrap().as_ref().map_err(Clone::clone)
-	}
+	FUNCTIONS.get_or_leak(resolve).as_ref().map_err(Clone::clone)
 }
 
 /// Checks whether the BYOND symbols required to extend runtime tables are
@@ -1382,5 +1407,22 @@ pub fn copy_type_matrix(type_id: u32, from: u32, offset: usize) -> Result<(), St
 			copy as u32
 		};
 		set_type_field(type_id, offset, copy)
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::LeakedCache;
+
+	#[test]
+	fn a_forgotten_cache_value_stays_readable_and_the_next_one_is_made_again() {
+		static CACHE: LeakedCache<String> = LeakedCache::empty();
+		let first = CACHE.get_or_leak(|| "first".to_owned());
+		assert!(std::ptr::eq(first, CACHE.get_or_leak(|| "unused".to_owned())));
+
+		CACHE.forget();
+		let second = CACHE.get_or_leak(|| "second".to_owned());
+		assert_eq!(first, "first");
+		assert_eq!(second, "second");
 	}
 }

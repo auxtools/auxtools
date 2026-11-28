@@ -47,8 +47,26 @@ a Linux `.so`, accessing a `thread_local!` calls `__tls_get_addr`, which is too 
 table checked on every DM proc call. Only BYOND's thread may touch these statics, and looking up
 hooks from any other thread is not safe.
 
+The public entry points that read or modify the hook table and `HOOKED_LOW_WORDS` (`hooks::hook`,
+`Proc::hook`, `Proc::is_hooked`, and `clear_hooks`) call `byond_thread::assert_on_it` and panic if
+invoked off BYOND's thread. The per-call path (`call_proc_by_id_entry`, `call_proc_by_id_hook`, and
+`proc_starting`) stays unchecked because BYOND invokes it only on its own thread, and a check there
+would add overhead to every proc call.
+
+`assert_on_it` compares the calling thread's ID against the ID stored in an atomic by `record`. To
+avoid thread-local storage and system calls, it reads the ID with `GetCurrentThreadId` on Windows
+and `pthread_self` on Linux, both of which read the thread control block through a segment register
+(unlike `std::thread::current`, which uses thread-local storage, or `gettid`, which is a system
+call). `init_with` calls `record` at its start each time it runs, since it always runs on BYOND's
+thread, either from `auxtools_init` (called by DM) or from the proc call that completes a world-load
+initialization. Because `init_on_world_load` can run on another thread, it records nothing and does
+not clear hooks (no hooks can exist before the deferred initialization runs). Before the first
+initialization, no thread ID is recorded, so the checked functions panic on every thread.
+
 ## Applies to
 
 - `auxtools/src/hooks.rs`: `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`,
-  `GameThreadOnly`, `PROC_HOOKS`
+  `GameThreadOnly`, `PROC_HOOKS`, `hook`, `Proc::hook`, `Proc::is_hooked`, `clear_hooks`
+- `auxtools/src/byond_thread.rs`: `record`, `assert_on_it`
+- `auxtools/src/lib.rs`: `init_with`, `init_on_world_load`
 - `auxtools/src/hooks.cpp`: `call_keeping_registers`, `call_original`, `CallProcById_Ptr`

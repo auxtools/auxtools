@@ -281,6 +281,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Strings returned to DM are truncated at a NUL](auxtools/0022-strings-returned-to-dm-are-truncated-at-a-nul.md): `byond_return`
 
+### `auxtools/src/byond_thread.rs`
+
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `record`, `assert_on_it`
+
 ### `auxtools/src/bytecode_manager.rs`
 
 - [Owning a proc's bytecode entry before modifying it](auxtools/0011-auxtools-writes-a-procs-code-entry-only-when-the-proc-owns-it.md): `State`, `new_entry`, `owned_entry`, `give_own_entry`, `own_code`, `copy_code`, `set_bytecode`, `remember_bytecode`, `bytecode_at`, `shutdown`
@@ -310,7 +314,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/hooks.rs`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `call_proc_by_id_entry`
-- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`, `GameThreadOnly`, `PROC_HOOKS`
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`, `GameThreadOnly`, `PROC_HOOKS`, `hook`, `Proc::hook`, `Proc::is_hooked`, `clear_hooks`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `call_proc_by_id_hook`, `proc_starting`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `calls_bypass_detour`, `RETURN_DOT`, `proc_starting`
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `call_proc_by_id_hook`, `proc_starting`
@@ -331,6 +335,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/lib.rs`
 
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `start_runs_new_code`
 - [Two-stage initialization and world-load deferral](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `init_on_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`
@@ -389,7 +394,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/runtime_tables.rs`
 
 - [BYOND misc entry layout and interning](auxtools/0012-byond-misc-entry-layout-and-how-auxtools-interns-one.md): `MiscIntern`, `misc_intern`, `intern_misc`, `misc_words`
-- [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of `functions.crt_realloc`
+- [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of `functions.crt_realloc`, `functions`, `LeakedCache`, `reset`
 - [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `add_type`, `copy_type_matrix`, `forget_type_appearance`, `add_mob_type`, `NONE`
 - [Global variable defaults and the sorted global variable list](auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md): `global_values`, `global_vars`, `set_global_value`, `set_global_words`, `global_value`, `add_global_vars`, `add_variable`
 - [Appended procs always get a new proc entry](auxtools/0017-appended-procs-always-get-a-new-proc-entry.md): `append_proc`, `add_proc`
@@ -537,14 +542,15 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/instruction_hooking.rs`
 
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `get_proc_ctx`, `starts_call`, `Stepper::last_frame`
-- [Marking the stepped frame in its proc instance](debug-server/0002-mark-the-stepped-frame-in-the-proc-instance.md): `ProcInstanceRef::new`, `is`, `is_frame`, `is_copy`, `forget_copy`, step handling in `Server::handle_instruction`
-- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `DEFERRED_INSTRUCTION_REPLACE`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
+- [Marking the stepped frame in its proc instance](debug-server/0002-mark-the-stepped-frame-in-the-proc-instance.md): `ProcInstanceRef::new`, `LAST_MARK`, `is`, `is_frame`, `is_copy`, `forget_copy`, step handling in `Server::handle_instruction`
+- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `arm`, `Stepper::stepped_over`, `Stepper::step_over_breakpoint`, `Stepper::rearm_stepped_over`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `OPCODE_DEBUG_BREAK` branch of `Server::handle_instruction`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `runs_another_procs_code`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `BreakOnNext` arm of `Server::handle_instruction`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `Server::handle_instruction`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `rest`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `Stepper`, `Stepper::stop`, `LAST_MARK`, `ORIGINAL_BYTECODE`, `unhook_all`, `passes`
 - [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `is_generated_proc`
 
 ### `debug_server/src/journal.rs`
@@ -570,6 +576,7 @@ file after adding a note or changing an `## Applies to` list.
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): panic limit in `settle`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `settle`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `settle`
 
 ### `debug_server/src/profiler.rs`
 
@@ -607,6 +614,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `Server::recover_from_panic`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): the last test
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `Server::handle_request`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `Server::stepping`
 
 ### `debug_server/src/server/breakpoints.rs`
 
@@ -674,6 +682,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `world_shutting_down`, `wait_until_sent`, `hang_up`, `COVERAGE_PATIENCE`, `Client::queued`, `Client::written`, `Sessions::post`, `Sessions::writer`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `remove_client`
 - [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `world_shutting_down`
 
 ### `debug_server/src/server/spawn.rs`

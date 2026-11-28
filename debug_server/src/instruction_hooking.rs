@@ -1,4 +1,11 @@
-use std::{borrow::Cow, cell::UnsafeCell, collections::HashMap, sync::Mutex};
+use std::{
+	borrow::Cow,
+	collections::HashMap,
+	sync::{
+		atomic::{AtomicU16, Ordering},
+		Mutex
+	}
+};
 
 use auxtools::*;
 use instruction_hooking::InstructionHook;
@@ -6,7 +13,7 @@ use lazy_static::lazy_static;
 
 use auxtools_protocol::{BreakpointReason, ContinueKind};
 
-use crate::{server::Server, DEBUG_SERVER};
+use crate::server::Server;
 
 const OPCODE_DBGFILE: u32 = 0x84;
 const OPCODE_DBGLINE: u32 = 0x85;
@@ -22,13 +29,19 @@ fn instruction_hooking_shutdown() {
 #[derive(PartialEq, Eq, Copy, Clone)]
 struct ProcInstanceRef(u16);
 
+static LAST_MARK: AtomicU16 = AtomicU16::new(0x8000);
+
 impl ProcInstanceRef {
 	fn new(ptr: *mut raw_types::procs::ProcInstance) -> Self {
+		let mark = match LAST_MARK.load(Ordering::Relaxed) {
+			u16::MAX => 0x8001,
+			last => last + 1
+		};
+		LAST_MARK.store(mark, Ordering::Relaxed);
 		unsafe {
-			STEPPER.last_mark = if STEPPER.last_mark == u16::MAX { 0x8001 } else { STEPPER.last_mark + 1 };
-			(*ptr).mega_hack = STEPPER.last_mark;
-			Self(STEPPER.last_mark)
+			(*ptr).mega_hack = mark;
 		}
+		Self(mark)
 	}
 
 	fn is(&self, ptr: *mut raw_types::procs::ProcInstance) -> bool {
@@ -88,24 +101,61 @@ enum DebuggerAction {
 	}
 }
 
-struct Stepper {
+pub(crate) struct Stepper {
 	action: DebuggerAction,
 	last_frame: *mut raw_types::procs::ExecutionContext,
 	last_opcode: u32,
 	pause_asked: Option<std::time::Instant>,
-	last_mark: u16
+	stepped_over: Vec<*mut u32>
 }
 
-static mut STEPPER: Stepper = Stepper {
-	action: DebuggerAction::None,
-	last_frame: std::ptr::null_mut(),
-	last_opcode: 0,
-	pause_asked: None,
-	last_mark: 0x8000
-};
+impl Stepper {
+	pub(crate) const fn new() -> Self {
+		Self {
+			action: DebuggerAction::None,
+			last_frame: std::ptr::null_mut(),
+			last_opcode: 0,
+			pause_asked: None,
+			stepped_over: Vec::new()
+		}
+	}
+
+	pub(crate) fn stop(&mut self) {
+		self.action = DebuggerAction::None;
+		self.stepped_over.clear();
+	}
+
+	pub(crate) fn starts_call(&self, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
+		unsafe { *(*ctx).bytecode_offset() == 0 && !(ctx == self.last_frame && crate::profiler::can_jump(self.last_opcode)) }
+	}
+
+	unsafe fn step_over_breakpoint(&mut self, opcode_ptr: *mut u32, original: &[u32]) {
+		unsafe {
+			std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len());
+		}
+		self.stepped_over.push(opcode_ptr);
+	}
+
+	fn rearm_stepped_over(&mut self) {
+		if self.stepped_over.is_empty() {
+			return;
+		}
+		let map = ORIGINAL_BYTECODE.lock().unwrap();
+		for opcode_ptr in self.stepped_over.drain(..) {
+			if let Some(original) = map.get(&PtrKey::new(opcode_ptr)) {
+				unsafe { arm(opcode_ptr, original.len()) };
+			}
+		}
+	}
+}
+
 const PAUSE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
 
-static mut DEFERRED_INSTRUCTION_REPLACE: UnsafeCell<Option<(Vec<u32>, *mut u32)>> = UnsafeCell::new(None);
+unsafe fn arm(opcode_ptr: *mut u32, length: usize) {
+	let words = unsafe { std::slice::from_raw_parts_mut(opcode_ptr, length) };
+	words[0] = OPCODE_DEBUG_BREAK;
+	words[1..].fill(OPCODE_DEBUG_OPERAND);
+}
 
 #[derive(PartialEq, Eq, Hash)]
 struct PtrKey(usize);
@@ -167,27 +217,15 @@ fn get_proc_ctx(stack_id: u32) -> (*mut raw_types::procs::ExecutionContext, *mut
 	}
 }
 
-pub(crate) fn starts_call(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
-	unsafe { *(*ctx).bytecode_offset() == 0 && !(ctx == STEPPER.last_frame && crate::profiler::can_jump(STEPPER.last_opcode)) }
-}
-
-unsafe fn mark(ctx: *mut raw_types::procs::ExecutionContext) -> Option<ProcInstanceRef> {
-	if ctx.is_null() {
-		None
-	} else {
-		Some(ProcInstanceRef::new(unsafe { *(*ctx).proc_instance() }))
-	}
-}
-
 unsafe fn mark_caller(ctx: *mut raw_types::procs::ExecutionContext) -> Option<ProcInstanceRef> {
 	if ctx.is_null() || Proc::from_id(unsafe { (**(*ctx).proc_instance()).proc }).is_some_and(|proc| crate::launched::runs_spawns(&proc)) {
 		return None;
 	}
-	unsafe { mark(ctx) }
+	Some(ProcInstanceRef::new(unsafe { *(*ctx).proc_instance() }))
 }
 
-fn handle_breakpoint(ctx: *mut raw_types::procs::ExecutionContext, reason: BreakpointReason) -> Option<DebuggerAction> {
-	let action = unsafe { (*DEBUG_SERVER.get()).as_mut()?.handle_breakpoint(ctx, reason)? };
+fn handle_breakpoint(server: &mut Server, ctx: *mut raw_types::procs::ExecutionContext, reason: BreakpointReason) -> Option<DebuggerAction> {
+	let action = server.handle_breakpoint(ctx, reason)?;
 
 	Some(match action {
 		ContinueKind::Continue => DebuggerAction::None,
@@ -224,20 +262,12 @@ fn handle_breakpoint(ctx: *mut raw_types::procs::ExecutionContext, reason: Break
 			match unsafe { mark_caller(caller) } {
 				Some(target) => DebuggerAction::StepOut { target },
 				None => {
-					step_ended();
+					server.step_ended();
 					DebuggerAction::None
 				}
 			}
 		}
 	})
-}
-
-fn step_ended() {
-	unsafe {
-		if let Some(server) = &mut *DEBUG_SERVER.get() {
-			server.step_ended();
-		}
-	}
 }
 
 fn proc_instance_is_in_stack(mut ctx: *mut raw_types::procs::ExecutionContext, proc_ref: ProcInstanceRef) -> bool {
@@ -276,29 +306,25 @@ fn proc_instance_is_suspended(proc_ref: ProcInstanceRef) -> bool {
 
 #[runtime_handler]
 fn handle_runtime(error: &str) {
-	let _ = crate::guard(|| unsafe {
+	crate::on_server(|server| unsafe {
 		let ctx = *raw_types::funcs::CURRENT_EXECUTION_CONTEXT;
 
-		if let Some(server) = &mut *DEBUG_SERVER.get() {
-			if server.is_in_eval() {
-				if !in_try_above_expression(ctx) {
-					server.set_eval_error(error, ctx);
-				}
-				return;
+		if server.is_in_eval() {
+			if !in_try_above_expression(ctx) {
+				server.set_eval_error(error, ctx);
 			}
+			return;
 		}
 
-		if let Some(server) = &mut *DEBUG_SERVER.get() {
-			server.spawn_runtime(error, ctx);
-			server.note_unwinding(ctx);
-		}
+		server.spawn_runtime(error, ctx);
+		server.note_unwinding(ctx);
 
 		let reason = BreakpointReason::Runtime {
 			message: error.to_string(),
 			caught: in_try(ctx)
 		};
-		if let Some(action) = handle_breakpoint(ctx, reason) {
-			STEPPER.action = action;
+		if let Some(action) = handle_breakpoint(server, ctx, reason) {
+			server.stepping.action = action;
 			auxtools::instruction_hook::hear_all();
 		}
 	});
@@ -367,13 +393,13 @@ unsafe fn in_helper(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 }
 
 #[inline(always)]
-pub(crate) fn passes(server: &Server, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
+pub(crate) fn passes(server: &mut Server, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	unsafe {
 		let opcode = *(*(*ctx).bytecode()).add(*(*ctx).bytecode_offset() as usize);
 		if opcode == OPCODE_DEBUG_BREAK
 			|| opcode == OPCODE_THROW
-			|| !matches!(STEPPER.action, DebuggerAction::None)
-			|| (*DEFERRED_INSTRUCTION_REPLACE.get()).is_some()
+			|| !matches!(server.stepping.action, DebuggerAction::None)
+			|| !server.stepping.stepped_over.is_empty()
 			|| server.is_in_eval()
 			|| server.has_watches()
 			|| crate::profiler::running()
@@ -382,13 +408,13 @@ pub(crate) fn passes(server: &Server, ctx: *mut raw_types::procs::ExecutionConte
 			return false;
 		}
 		crate::waker::alive();
-		STEPPER.last_frame = ctx;
-		STEPPER.last_opcode = opcode;
+		server.stepping.last_frame = ctx;
+		server.stepping.last_opcode = opcode;
 		true
 	}
 }
 
-pub(crate) fn rest() {
+pub(crate) fn rest(server: &mut Server) {
 	if !auxtools::instruction_hook::hears_all() {
 		return;
 	}
@@ -399,9 +425,7 @@ pub(crate) fn rest() {
 	if !auxtools::instruction_hook::hear_only(heard) {
 		return;
 	}
-	unsafe {
-		STEPPER.last_frame = std::ptr::null_mut();
-	}
+	server.stepping.last_frame = std::ptr::null_mut();
 	if crate::waker::wants_world() {
 		auxtools::instruction_hook::hear_all();
 	}
@@ -409,25 +433,17 @@ pub(crate) fn rest() {
 
 impl InstructionHook for Server {
 	fn handle_instruction(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {
-		unsafe {
-			let deferred = DEFERRED_INSTRUCTION_REPLACE.get();
-			if let Some((src, dst)) = &*deferred {
-				std::ptr::copy_nonoverlapping(src.as_ptr(), *dst, src.len());
-				*deferred = None;
-			}
-		}
-
 		let server = self;
+		server.stepping.rearm_stepped_over();
+
 		let in_eval = server.is_in_eval();
 		if in_eval {
 			server.eval_runs(ctx);
 		}
 
 		if !in_eval && server.process() {
-			unsafe {
-				STEPPER.action = DebuggerAction::Pause;
-				STEPPER.pause_asked = Some(std::time::Instant::now());
-			}
+			server.stepping.action = DebuggerAction::Pause;
+			server.stepping.pause_asked = Some(std::time::Instant::now());
 		}
 
 		let opcode_ptr = unsafe { (*(*ctx).bytecode()).add(*(*ctx).bytecode_offset() as usize) };
@@ -439,11 +455,9 @@ impl InstructionHook for Server {
 		if !in_eval && server.has_watches() {
 			server.end_unwound_watches(ctx);
 			if let Some(changes) = server.watched_changes(ctx) {
-				unsafe {
-					if let Some(action) = handle_breakpoint(ctx, BreakpointReason::Data { changes }) {
-						STEPPER.action = action;
-						did_breakpoint = true;
-					}
+				if let Some(action) = handle_breakpoint(server, ctx, BreakpointReason::Data { changes }) {
+					server.stepping.action = action;
+					did_breakpoint = true;
 				}
 			}
 		}
@@ -452,7 +466,7 @@ impl InstructionHook for Server {
 			let action = if in_eval || did_breakpoint {
 				DebuggerAction::None
 			} else {
-				STEPPER.action
+				server.stepping.action
 			};
 
 			match action {
@@ -461,7 +475,7 @@ impl InstructionHook for Server {
 				| DebuggerAction::StepOut { target: frame }
 				| DebuggerAction::StepOverInstruction { target: frame, .. }
 				| DebuggerAction::StepIntoInstruction { parent: frame, .. } => {
-					if starts_call(ctx) {
+					if server.stepping.starts_call(ctx) {
 						(**(*ctx).proc_instance()).mega_hack = 0;
 					}
 					frame.forget_copy(ctx);
@@ -469,39 +483,39 @@ impl InstructionHook for Server {
 				_ => {}
 			}
 			if !in_eval {
-				STEPPER.last_frame = ctx;
-				STEPPER.last_opcode = original_opcode(opcode_ptr);
+				server.stepping.last_frame = ctx;
+				server.stepping.last_opcode = original_opcode(opcode_ptr);
 			}
 
 			match action {
 				DebuggerAction::None => {}
 
-				DebuggerAction::Pause if STEPPER.pause_asked.is_some_and(|asked| asked.elapsed() < PAUSE_PATIENCE) && in_helper(ctx) => {}
+				DebuggerAction::Pause if server.stepping.pause_asked.is_some_and(|asked| asked.elapsed() < PAUSE_PATIENCE) && in_helper(ctx) => {}
 
 				DebuggerAction::Pause => {
-					STEPPER.action = DebuggerAction::None;
-					STEPPER.action = handle_breakpoint(ctx, BreakpointReason::Pause).unwrap_or(DebuggerAction::None);
+					server.stepping.action = DebuggerAction::None;
+					server.stepping.action = handle_breakpoint(server, ctx, BreakpointReason::Pause).unwrap_or(DebuggerAction::None);
 					did_breakpoint = true;
 				}
 
 				DebuggerAction::BreakOnNext if is_dbgline || opcode == OPCODE_DBGFILE => {}
 
 				DebuggerAction::BreakOnNext => {
-					STEPPER.action = DebuggerAction::None;
-					STEPPER.action = handle_breakpoint(ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
+					server.stepping.action = DebuggerAction::None;
+					server.stepping.action = handle_breakpoint(server, ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
 					did_breakpoint = true;
 				}
 
 				DebuggerAction::StepOver { target, caller } => {
 					if is_dbgline && target.is_frame(ctx) {
-						STEPPER.action = DebuggerAction::BreakOnNext;
+						server.stepping.action = DebuggerAction::BreakOnNext;
 					} else if !proc_instance_is_in_stack(ctx, target) && !proc_instance_is_suspended(target) {
-						STEPPER.action = DebuggerAction::None;
+						server.stepping.action = DebuggerAction::None;
 						if caller.is_some_and(|caller| caller.is_frame(ctx)) {
-							STEPPER.action = handle_breakpoint(ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
+							server.stepping.action = handle_breakpoint(server, ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
 							did_breakpoint = true;
 						} else {
-							step_ended();
+							server.step_ended();
 						}
 					}
 				}
@@ -511,21 +525,21 @@ impl InstructionHook for Server {
 						let is_in_parent = parent.is_frame(ctx);
 
 						if is_dbgline && is_in_parent {
-							STEPPER.action = DebuggerAction::BreakOnNext;
+							server.stepping.action = DebuggerAction::BreakOnNext;
 						} else if !is_in_parent {
 							let in_stack = proc_instance_is_in_stack(ctx, parent);
 							let is_suspended = proc_instance_is_suspended(parent);
 
 							if !in_stack && !is_suspended {
-								STEPPER.action = DebuggerAction::None;
+								server.stepping.action = DebuggerAction::None;
 								if caller.is_some_and(|caller| caller.is_frame(ctx)) {
-									STEPPER.action = handle_breakpoint(ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
+									server.stepping.action = handle_breakpoint(server, ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
 									did_breakpoint = true;
 								} else {
-									step_ended();
+									server.step_ended();
 								}
 							} else if in_stack && is_dbgline {
-								STEPPER.action = DebuggerAction::BreakOnNext;
+								server.stepping.action = DebuggerAction::BreakOnNext;
 							}
 						}
 					}
@@ -536,12 +550,12 @@ impl InstructionHook for Server {
 					let here = frame.is_frame(ctx) || (into && proc_instance_is_in_stack(ctx, frame));
 					let over = !here && !proc_instance_is_in_stack(ctx, frame) && !proc_instance_is_suspended(frame);
 					if here || over {
-						STEPPER.action = DebuggerAction::None;
+						server.stepping.action = DebuggerAction::None;
 						if here || caller.is_some_and(|caller| caller.is_frame(ctx)) {
-							STEPPER.action = handle_breakpoint(ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
+							server.stepping.action = handle_breakpoint(server, ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
 							did_breakpoint = true;
 						} else {
-							step_ended();
+							server.step_ended();
 						}
 					}
 				}
@@ -549,16 +563,16 @@ impl InstructionHook for Server {
 				DebuggerAction::StepOut { target } => {
 					if !is_generated_proc(ctx) {
 						if target.is_frame(ctx) {
-							STEPPER.action = DebuggerAction::None;
-							STEPPER.action = handle_breakpoint(ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
+							server.stepping.action = DebuggerAction::None;
+							server.stepping.action = handle_breakpoint(server, ctx, BreakpointReason::Step).unwrap_or(DebuggerAction::None);
 							did_breakpoint = true;
 						} else {
 							let in_stack = proc_instance_is_in_stack(ctx, target);
 							let is_suspended = proc_instance_is_suspended(target);
 
 							if !in_stack && !is_suspended {
-								STEPPER.action = DebuggerAction::None;
-								step_ended();
+								server.stepping.action = DebuggerAction::None;
+								server.step_ended();
 							}
 						}
 					}
@@ -572,8 +586,8 @@ impl InstructionHook for Server {
 				let (message, caught) = (thrown(ctx), in_try(ctx));
 				if did_breakpoint {
 					server.journal_runtime(&message, caught);
-				} else if let Some(action) = handle_breakpoint(ctx, BreakpointReason::Runtime { message, caught }) {
-					STEPPER.action = action;
+				} else if let Some(action) = handle_breakpoint(server, ctx, BreakpointReason::Runtime { message, caught }) {
+					server.stepping.action = action;
 					did_breakpoint = true;
 				}
 			}
@@ -582,33 +596,26 @@ impl InstructionHook for Server {
 		let opcode = unsafe { *opcode_ptr };
 		if opcode == OPCODE_DEBUG_BREAK {
 			if !did_breakpoint && !in_eval && !runs_another_procs_code(ctx) {
-				unsafe {
-					let stepping = STEPPER.action;
-					STEPPER.action = DebuggerAction::None;
-					STEPPER.action = handle_breakpoint(ctx, BreakpointReason::Breakpoint).unwrap_or(stepping);
-				}
+				let stepping = server.stepping.action;
+				server.stepping.action = DebuggerAction::None;
+				server.stepping.action = handle_breakpoint(server, ctx, BreakpointReason::Breakpoint).unwrap_or(stepping);
 			}
 
 			let map = ORIGINAL_BYTECODE.lock().unwrap();
 			if let Some(original) = map.get(&PtrKey::new(opcode_ptr)) {
 				unsafe {
 					if original.first() == Some(&OPCODE_DBGLINE) && !in_eval {
-						match STEPPER.action {
+						match server.stepping.action {
 							DebuggerAction::StepOver { target: frame, .. } | DebuggerAction::StepInto { parent: frame, .. }
 								if frame.is_frame(ctx) =>
 							{
-								STEPPER.action = DebuggerAction::BreakOnNext;
+								server.stepping.action = DebuggerAction::BreakOnNext;
 							}
 							_ => {}
 						}
 					}
 
-					let deferred_replace = DEFERRED_INSTRUCTION_REPLACE.get();
-					if let Some((src, dst)) = &*deferred_replace {
-						std::ptr::copy_nonoverlapping(src.as_ptr(), *dst, src.len());
-					}
-					*deferred_replace = Some((std::slice::from_raw_parts(opcode_ptr, original.len()).to_vec(), opcode_ptr));
-					std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len());
+					server.stepping.step_over_breakpoint(opcode_ptr, original);
 				}
 			}
 		}
@@ -658,10 +665,7 @@ pub fn hook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionHookE
 		);
 	}
 
-	bytecode[offset as usize] = OPCODE_DEBUG_BREAK;
-	for i in (offset + 1)..(offset + instruction_length as u32) {
-		bytecode[i as usize] = OPCODE_DEBUG_OPERAND;
-	}
+	unsafe { arm(opcode_ptr, instruction_length) };
 	Ok(())
 }
 
@@ -685,12 +689,6 @@ pub fn unhook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionUnh
 	let mut map = ORIGINAL_BYTECODE.lock().unwrap();
 	if let Some(original) = map.get(&PtrKey::new(opcode_ptr)) {
 		unsafe {
-			let deferred = DEFERRED_INSTRUCTION_REPLACE.get();
-			if let Some((_, dst)) = *deferred {
-				if dst == opcode_ptr {
-					deferred.replace(None);
-				}
-			}
 			std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len());
 		}
 
@@ -701,11 +699,6 @@ pub fn unhook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionUnh
 }
 
 pub fn unhook_all() {
-	unsafe {
-		STEPPER.action = DebuggerAction::None;
-		*DEFERRED_INSTRUCTION_REPLACE.get() = None;
-	}
-
 	for (opcode_ptr, original) in ORIGINAL_BYTECODE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).drain() {
 		unsafe {
 			std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr.0 as *mut u32, original.len());
