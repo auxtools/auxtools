@@ -1,6 +1,7 @@
 var/scenario
 var/ticks = 0
 var/idle_ticks = 0
+var/idle_from = 0
 var/global_number = 5
 var/list/global_list = list(1, "two", 3)
 var/early_global = early_value()
@@ -40,6 +41,7 @@ var/early_global = early_value()
 		if (idle_ticks)
 			var/idle = idle_ticks
 			idle_ticks = 0
+			idle_from = world.time
 			world.log << "dap: idling"
 			sleep(idle)
 			world.log << "dap: idle over"

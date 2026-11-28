@@ -1046,6 +1046,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `tests/dap_test/src/groups/pausing.rs`
 
 - [Ordering DAP responses and stopped events](tests/0033-order-of-dap-responses-and-stopped-events.md): pause and continue check
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): pause idle world check
 
 ### `tests/dap_test/src/groups/reloading.rs`
 
@@ -1098,6 +1099,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Global variable initializers across files compile into one proc](tests/0028-dreammaker-fact-one-proc-sets-all-global-vars.md): `early_global`
+- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `main_loop`, `idle_from`
 
 ### `tests/dap_test_host/stepping.dm`
 

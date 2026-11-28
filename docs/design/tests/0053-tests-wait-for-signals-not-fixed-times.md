@@ -1,0 +1,29 @@
+# Waiting for signals instead of fixed sleeps in tests
+
+Tests that sleep for a fixed duration or check a timing guess depend on machine load and can either
+flake or pass without exercising the condition under test. When the test world, the launcher, or the
+debug adapter can expose an observable signal that the target state has been reached, tests
+synchronize on that signal instead.
+
+## Pausing an idle world
+
+The `dap_test` check "pause idle world" (in the `pausing` group) sets the test world's `idle_ticks`
+to `30` so that `main_loop` logs `dap: idling` and sleeps for three seconds. A pause request sent
+while the world is idle must land in the debugger's own helper loop, which the check observes as a
+single stack frame marked subtle with no source.
+
+Waiting for `dap: idling` alone is not sufficient. The debug server handles requests before any DM
+instruction, including the instructions `main_loop` executes between logging `dap: idling` and
+calling `sleep`. A pause request processed in that window pauses `main_loop` itself rather than the
+helper loop.
+
+To avoid guessing from tick duration or adding a dedicated idle signal to the debugger, `main_loop`
+stores `world.time` in the global `idle_from` before logging `dap: idling` and reaches `sleep`
+within that same tick. After seeing `dap: idling`, the check evaluates `world.time > idle_from`
+every 10 ms until it returns true. Because that evaluation runs in a later tick, `main_loop` is
+asleep by the time the response arrives, and the check sends the pause request only then.
+
+## Applies to
+
+- `tests/dap_test/src/groups/pausing.rs`: pause idle world check
+- `tests/dap_test_host/main.dm`: `main_loop`, `idle_from`
