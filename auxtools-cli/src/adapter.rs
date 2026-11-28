@@ -1306,8 +1306,12 @@ impl Adapter {
 		Ok(Value::Null)
 	}
 
-	fn world_file_name(&self, path: &str) -> String {
-		self.files.lock().unwrap().name(path)
+	fn world_files<T>(&self, use_them: impl FnOnce(&mut files::WorldFiles) -> T) -> T {
+		with_files(&self.files, &self.out, use_them)
+	}
+
+	fn world_file_name(&self, path: &str) -> Result<String, files::Shared> {
+		self.world_files(|files| files.name(path))
 	}
 
 	const fn new_breakpoint_id(&mut self) -> i64 {
@@ -1322,7 +1326,23 @@ impl Adapter {
 			.iter()
 			.map(|(number, b)| (*number, b.line, b.condition.clone(), b.hitCondition.clone(), b.logMessage.clone()))
 			.collect();
-		let world_name = self.world_file_name(path);
+		let world_name = match self.world_file_name(path) {
+			Ok(name) => name,
+			Err(shared) => {
+				self.release(live);
+				let message = shared.to_string();
+				return wanted
+					.iter()
+					.map(|(number, line, ..)| Breakpoint {
+						id: Some(*number),
+						verified: false,
+						message: Some(message.clone()),
+						line: Some(*line),
+						..Default::default()
+					})
+					.collect();
+			}
+		};
 
 		let mut breakpoints = vec![];
 		let mut set = vec![];
@@ -2236,7 +2256,7 @@ impl Adapter {
 	}
 
 	fn file_source(&self, file: &str) -> Source {
-		source_at(&self.files.lock().unwrap().path(file))
+		self.world_files(|files| source_named(files, file))
 	}
 
 	fn source(&mut self, args: SourceArguments) -> Handled {
@@ -2257,11 +2277,10 @@ impl Adapter {
 		};
 		let start = args.line.clamp(1, u32::MAX.into()) as u32;
 		let end = args.end_line.unwrap_or(args.line).clamp(start.into(), u32::MAX.into()) as u32;
-		match self.request(&AuxRequest::LinesWithCode {
-			file: self.world_file_name(&path),
-			start,
-			end
-		})? {
+		let Ok(file) = self.world_file_name(&path) else {
+			return Ok(serde_json::json!({ "breakpoints": [] }));
+		};
+		match self.request(&AuxRequest::LinesWithCode { file, start, end })? {
 			AuxResponse::LinesWithCode { lines } => {
 				let breakpoints: Vec<Value> = lines.into_iter().map(|line| serde_json::json!({ "line": line })).collect();
 				Ok(serde_json::json!({ "breakpoints": breakpoints }))
@@ -2278,11 +2297,16 @@ impl Adapter {
 			AuxResponse::Files { files } => files,
 			other => return Err(unexpected(other))
 		};
-		let mut paths: Vec<PathBuf> = files
-			.into_iter()
-			.filter(|file| file != HELPER_FILE)
-			.map(|file| self.files.lock().unwrap().path(&file))
-			.collect();
+		let mut paths: Vec<PathBuf> = self.world_files(|world| {
+			files
+				.into_iter()
+				.filter(|file| file != HELPER_FILE)
+				.flat_map(|file| match world.path(&file) {
+					Ok(path) => vec![path],
+					Err(shared) => shared.paths
+				})
+				.collect()
+		});
 		paths.sort();
 		paths.dedup();
 		let mut sources: Vec<Source> = paths.iter().map(|path| source_at(path)).collect();
@@ -2474,6 +2498,37 @@ fn source_at(path: &Path) -> Source {
 		path: Some(path.to_string_lossy().into_owned()),
 		..Default::default()
 	}
+}
+
+fn source_named(files: &mut files::WorldFiles, file: &str) -> Source {
+	match files.path(file) {
+		Ok(path) => source_at(&path),
+		Err(shared) => Source {
+			name: Some(shared.name),
+			..Default::default()
+		}
+	}
+}
+
+fn with_files<T>(files: &Mutex<files::WorldFiles>, out: &Output, use_them: impl FnOnce(&mut files::WorldFiles) -> T) -> T {
+	let (used, unreported) = {
+		let mut files = files.lock().unwrap();
+		let used = use_them(&mut files);
+		(used, files.unreported())
+	};
+	for shared in unreported {
+		out.console(shared_text(&shared));
+	}
+	used
+}
+
+pub const SHARED_REMEDY: &str = "Rename one of the files or change how it is included to resolve this.";
+
+fn shared_text(shared: &files::Shared) -> String {
+	format!(
+		"{}. Breakpoints cannot be set in these files, and stack frames, log output, and runtime errors in them show no source file. {}",
+		shared, SHARED_REMEDY
+	)
 }
 
 pub fn ambiguous_text(name: &str, files: &[String]) -> String {

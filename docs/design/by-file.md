@@ -58,12 +58,13 @@ file after adding a note or changing an `## Applies to` list.
 - [DAP and VS Code display rules for frames, variables, and disassembly](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md): `UnsavedArguments`, `unsaved_changed`, `set_breakpoints`, `code_changed`, and the `code::Event::Reload` arm of `code_event`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`
+- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `with_files`, `source_named`, `apply_breakpoints`, `SHARED_REMEDY`, `loaded_sources`, `breakpoint_locations`
 - [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `hover_refuses`
 - [Deferring breakpoints sent on save until hot reload](tests/0051-breakpoints-sent-on-save-wait-for-the-reload.md): `sourceModified` handling
 
 ### `auxtools-cli/src/adapter/files.rs`
 
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `WorldFiles`, `WorldFiles::path`, `WorldFiles::name`, `relative_to`, `STALE`
+- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `WorldFiles`, `WorldFiles::read`, `WorldFiles::path`, `WorldFiles::name`, `WorldFiles::forget`, `WorldFiles::unreported`, `Shared`, `relative_to`, `same_file`, `STALE`
 
 ### `auxtools-cli/src/adapter/join.rs`
 
@@ -79,6 +80,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `disconnect`
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Prepared::of`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `same_code` check in `start`
+- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `connected`
 - [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
 - [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `connection_closed`
 
