@@ -18,7 +18,7 @@ mod moved;
 mod reparent;
 #[path = "reload_retargeted.rs"]
 mod retargeted;
-use crate::encodings::var_flags;
+use crate::encodings::{var_flags, ChoiceSource, InClause};
 use crate::{ByondVersion, Instruction, Node, StaticScope};
 pub use reparent::{Reparented, ReparentedType};
 
@@ -87,10 +87,18 @@ pub enum InList {
 
 fn builtin_in_list(in_list: Option<&dreammaker::ast::Expression>) -> Option<u32> {
     use dreammaker::ast::{Expression, Follow, Term};
-    const NO_RANGE: u32 = 0x7D;
-    const NOT_RANGED: u32 = 0x7F;
+    let unranged = |source| InClause {
+        source,
+        range: InClause::NOT_RANGED,
+    };
     let Some(expression) = in_list else {
-        return Some(NO_RANGE << 8 | 1);
+        return Some(
+            InClause {
+                source: ChoiceSource::View,
+                range: InClause::NO_RANGE,
+            }
+            .encode(),
+        );
     };
     let Expression::Base { term, follow } = expression else {
         return None;
@@ -103,25 +111,28 @@ fn builtin_in_list(in_list: Option<&dreammaker::ast::Expression>) -> Option<u32>
         })
         .collect::<Option<_>>()?;
     let is_usr = |e: &Expression| matches!(e, Expression::Base { term, follow } if follow.is_empty() && matches!(&term.elem, Term::Ident(i) if i.as_str() == "usr"));
-    match (&term.elem, fields.as_slice()) {
-        (Term::Ident(name), []) if name.as_str() == "world" => Some(NOT_RANGED << 8 | 0x10),
+    let clause = match (&term.elem, fields.as_slice()) {
+        (Term::Ident(name), []) if name.as_str() == "world" => unranged(ChoiceSource::World),
         (Term::Ident(name), [] | ["contents"]) if name.as_str() == "usr" => {
-            Some(NOT_RANGED << 8 | 8)
+            unranged(ChoiceSource::Usr)
         }
-        (Term::Ident(name), ["loc"]) if name.as_str() == "usr" => Some(NOT_RANGED << 8 | 3),
+        (Term::Ident(name), ["loc"]) if name.as_str() == "usr" => unranged(ChoiceSource::UsrLoc),
         (Term::Call(name, args), []) => {
-            let kind = match name.as_str() {
-                "view" => 1,
-                "oview" => 2,
-                "range" => 5,
-                "orange" => 6,
+            let source = match name.as_str() {
+                "view" => ChoiceSource::View,
+                "oview" => ChoiceSource::OView,
+                "range" => ChoiceSource::Range,
+                "orange" => ChoiceSource::ORange,
                 _ => return None,
             };
-            let mut range = NO_RANGE;
+            let mut range = InClause::NO_RANGE;
             for arg in args.iter() {
                 match arg {
                     Expression::Base { term, follow } if follow.is_empty() => match term.elem {
-                        Term::Int(n) if (0..NO_RANGE as i32).contains(&n) && range == NO_RANGE => {
+                        Term::Int(n)
+                            if (0..InClause::NO_RANGE as i32).contains(&n)
+                                && range == InClause::NO_RANGE =>
+                        {
                             range = n as u32
                         }
                         _ if is_usr(arg) => {}
@@ -130,10 +141,11 @@ fn builtin_in_list(in_list: Option<&dreammaker::ast::Expression>) -> Option<u32>
                     _ => return None,
                 }
             }
-            Some(range << 8 | kind)
+            InClause { source, range }
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some(clause.encode())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -208,7 +220,7 @@ impl ProcSettings {
 
     pub fn packed(&self) -> u32 {
         let (range, kind) = match self.src {
-            None => (0xFF, 0),
+            None => (InClause::SETTING_UNRANGED, ChoiceSource::None.word()),
             Some((_, word)) => (word >> 8, word & 0xFF),
         };
         let invisibility = match self.invisibility {
@@ -2905,6 +2917,13 @@ fn proc_settings(v: &ProcValue, base: ProcSettings) -> Result<ProcSettings, Stri
 
 fn verb_src(value: &dreammaker::ast::Expression, equals: bool) -> Option<u32> {
     use dreammaker::ast::{Expression, Follow, Term};
+    let src_equals = |source| {
+        InClause {
+            source,
+            range: InClause::SETTING_UNRANGED,
+        }
+        .encode()
+    };
     if equals {
         if let Expression::Base { term, follow } = value {
             if let Term::Ident(name) = &term.elem {
@@ -2917,8 +2936,8 @@ fn verb_src(value: &dreammaker::ast::Expression, equals: bool) -> Option<u32> {
                         })
                         .collect();
                     match (fields.as_slice(), follow.len()) {
-                        ([], 0) => return Some(0xFF << 8 | 0x20),
-                        (["loc"], 1) => return Some(0xFF << 8 | 0x03),
+                        ([], 0) => return Some(src_equals(ChoiceSource::UsrSelf)),
+                        (["loc"], 1) => return Some(src_equals(ChoiceSource::UsrLoc)),
                         _ => {}
                     }
                 }

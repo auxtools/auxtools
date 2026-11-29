@@ -4,6 +4,7 @@ use dreammaker::ast::{Expression, Field, Follow, Term};
 
 use crate::{
     compiler::{args, builtin_procs, follow, operands, strings, CompileError, Compiler, EvalKind},
+    encodings::{ChoiceSource, InClause},
     operands::{DMString, GlobalVar, Label, PickProbParams, StaticScope, Value, Variable},
     ByondVersion, Instruction,
 };
@@ -612,8 +613,8 @@ fn emit_input(
     }
     let builtin = in_list.as_ref().and_then(|l| input_source(compiler, l));
     let mut types = input_type.unwrap_or_default().bits();
-    match (input_type, builtin) {
-        (None, Some((_, 8))) => types = InputType::OBJ.bits(),
+    match (input_type, builtin.map(|clause| clause.source)) {
+        (None, Some(ChoiceSource::Usr)) => types = InputType::OBJ.bits(),
         (None, Some(_)) => types = InputType::ATOM.bits(),
         _ => {}
     }
@@ -621,67 +622,80 @@ fn emit_input(
     if wide {
         compiler.emit_ins(Instruction::PushVal(Value::Number(types as f32)));
     }
-    let (distance, source) = match (builtin, in_list) {
-        (Some(b), _) => b,
+    let clause = match (builtin, in_list) {
+        (Some(clause), _) => clause,
         (None, Some(list)) => {
             let one_arg_view = matches!(&list, Expression::Base { term, follow } if follow.is_empty()
                 && matches!(&term.elem, Term::Call(name, args) if args.len() == 1
                     && matches!(name.as_str(), "view" | "oview" | "range" | "orange")));
             let kind = compiler.emit_expr(list)?;
             compiler.emit_move_to_stack(kind)?;
-            (if one_arg_view { 125 } else { 0 }, 64)
+            InClause {
+                source: ChoiceSource::List,
+                range: if one_arg_view { InClause::NO_RANGE } else { 0 },
+            }
         }
-        (None, None) => (0, 0),
+        (None, None) => InClause {
+            source: ChoiceSource::None,
+            range: 0,
+        },
     };
     let n = args.len();
     args::emit_normal(compiler, args::ArgsContext::Proc, args)?;
     for _ in n..4 {
         compiler.emit_ins(Instruction::PushVal(Value::Null));
     }
+    let (range, source) = (clause.range, clause.source.word());
     if wide {
-        compiler.emit_ins(Instruction::InputColor(0, distance, source));
+        compiler.emit_ins(Instruction::InputColor(0, range, source));
     } else {
-        compiler.emit_ins(Instruction::Input(types, distance, source));
+        compiler.emit_ins(Instruction::Input(types, range, source));
     }
     compiler.emit_ins(Instruction::PromptCheck);
     Ok(EvalKind::Stack)
 }
 
-fn input_source(compiler: &Compiler, list: &Expression) -> Option<(u32, u32)> {
+fn input_source(compiler: &Compiler, list: &Expression) -> Option<InClause> {
     let Expression::Base { term, follow } = list else {
         return None;
     };
+    let unranged = |source| InClause {
+        source,
+        range: InClause::NOT_RANGED,
+    };
     match &term.elem {
-        Term::Ident(name) if name.as_str() == "world" && follow.is_empty() => Some((127, 16)),
+        Term::Ident(name) if name.as_str() == "world" && follow.is_empty() => {
+            Some(unranged(ChoiceSource::World))
+        }
         Term::Ident(name) if name.as_str() == "usr" => {
             let contents = match &follow[..] {
                 [] => true,
                 [f] => matches!(&f.elem, Follow::Field(_, field) if field.as_str() == "contents"),
                 _ => false,
             };
-            contents.then_some((127, 8))
+            contents.then_some(unranged(ChoiceSource::Usr))
         }
         Term::Call(name, args) if follow.is_empty() => {
             let source = match name.as_str() {
-                "view" => 1,
-                "oview" => 2,
-                "range" => 5,
-                "orange" => 6,
+                "view" => ChoiceSource::View,
+                "oview" => ChoiceSource::OView,
+                "range" => ChoiceSource::Range,
+                "orange" => ChoiceSource::ORange,
                 _ => return None,
             };
-            let distance = match &args[..] {
-                [] => 125,
-                [arg] if is_usr(arg) => 125,
+            let range = match &args[..] {
+                [] => InClause::NO_RANGE,
+                [arg] if is_usr(arg) => InClause::NO_RANGE,
                 [arg] => {
                     let n = super::fold::number(compiler, arg)?;
-                    if n < 0.0 || n.fract() != 0.0 || n >= 125.0 {
+                    if n < 0.0 || n.fract() != 0.0 || n >= InClause::NO_RANGE as f32 {
                         return None;
                     }
                     n as u32
                 }
                 _ => return None,
             };
-            Some((distance, source))
+            Some(InClause { source, range })
         }
         _ => None,
     }

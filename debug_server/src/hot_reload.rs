@@ -13,7 +13,7 @@ use auxtools::{
 use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedReads, Reloaded, ShadowingProc};
 use dmasm::{
 	assembler::AssembleEnv as _,
-	encodings::var_flags,
+	encodings::{var_flags, ChoiceSource},
 	reload::{
 		BuiltinInherited, ConstValue, InList, InitProc, NewProc, NewType, NewVar, Plan, ProcKey, ProcReload, ProcSettings, Redeclared, RemovedProc,
 		RemovedVar, Reparented, VarDefault
@@ -1457,7 +1457,7 @@ fn in_list_proc(param: &str, code: &ProcReload, pending: &Pending, world_globals
 
 	let index = added.in_lists_before + added.in_lists.len() as u32;
 	added.in_lists.push((index, entry));
-	Ok((index << 8) | 0x40)
+	Ok((index << 8) | ChoiceSource::List.word())
 }
 
 fn params_table(
@@ -2497,7 +2497,7 @@ pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 		.find(|words| words.len() == 4 && unsafe { StringRef::from_variable_id(raw_types::strings::VariableId(words[2])) }.data() == param.as_bytes())
 		.map(|words| words[1])
 		.ok_or_else(|| format!("{} has no parameter {}", path, param))?;
-	if in_list & 0xFF != 0x40 {
+	if in_list & 0xFF != ChoiceSource::List.word() {
 		return Err(format!("parameter {}'s `in` list is built-in", param));
 	}
 	let id = *runtime_tables::in_list_procs()?

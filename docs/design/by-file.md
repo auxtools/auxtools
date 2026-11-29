@@ -542,7 +542,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `prepare_global_init`, `global_init_proc`
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `new_locals`, `reference_empty_tables`, `StagedInstances::find_or_add`, `in_list_proc`, `prepare_init_proc`, `prepare_new_proc`
 - [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `adapt_debug_info`
-- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `declared_global`, `prepare_new_var`, `prepare_redeclared`
+- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `declared_global`, `prepare_new_var`, `prepare_redeclared`, `in_list_proc`
 - [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `edit_world_names`
 
 ### `debug_server/src/instruction_hooking.rs`
@@ -756,7 +756,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/bytecode/src/encodings.rs`
 
-- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `var_flags`
+- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `var_flags`, `ChoiceSource`, `InClause`
 
 ### `dmasm/bytecode/src/instructions.rs`
 
@@ -903,6 +903,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): the `call()` term and the `__PROC__` term
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): weighted `pick()` arm, `pick_weight`
 - [Compiling `null` literals as variable reads](compiler/0029-null-is-a-var.md): the `Null` term
+- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `emit_input`, `input_source`
 
 ### `dmasm/compiler/src/compiler/ternary.rs`
 
@@ -966,7 +967,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Initializing a new type from its parent](reload/0013-a-new-type-starts-as-a-copy-of-its-parent.md): `NewType`, `new_type`
 - [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`, `default_types`, `BUILTIN_DEFAULTS_CHECKED`, `builtin_defaults_checked`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `declared_elsewhere`
-- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `NewVar`, `Redeclared`, `byond_flags`, `InList`, `builtin_in_list`
+- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `NewVar`, `Redeclared`, `byond_flags`, `InList`, `builtin_in_list`, `verb_src`, `ProcSettings::packed`
 - [Debug file names follow DreamMaker's include paths](reload/0018-debug-file-names-follow-dreammakers-include-paths.md): `Snapshot::debug_names`
 
 ### `dmasm/reload/src/reload/global_init.rs`
