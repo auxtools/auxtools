@@ -1,9 +1,9 @@
 # When CI runs and how it handles releases
 
 To avoid running the full build and test matrix on every push to a fork, `.github/workflows/ci.yml`
-runs automatically only in repositories owned by `willox` or `auxtools` (enforced by the jobs' `if`
-conditions). Other forks must trigger it manually through `workflow_dispatch`. Native Windows tests
-(`test-windows`) run only during a release.
+runs automatically only in repositories owned by `auxtools` (enforced by the jobs' `if` conditions).
+Other repositories, including forks, must start it manually through `workflow_dispatch`. Native
+Windows tests (`test-windows`) run only during a release.
 
 A release creates two commits: the release commit, which differs from the already linted and built
 `master` only in version numbers, and the next "-dev" commit, which differs from the tested release
