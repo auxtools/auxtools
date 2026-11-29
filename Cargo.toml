@@ -17,7 +17,6 @@ retour = { version = "=0.4.0-alpha.4", default-features = false }
 dmasm = { path = "dmasm", features = ["serde"] }
 dreammaker = { git = "https://github.com/auxtools/SpacemanDMM", branch = "auxtools-4" }
 dap-types = { git = "https://github.com/auxtools/SpacemanDMM", branch = "auxtools-4" }
-byond-scan = { git = "https://github.com/Absolucy/byond-scan", rev = "362cbe051c27aaa6d9a06f0aaa245db8c35ebd00" }
 
 [workspace.lints.rust]
 static_mut_refs = "allow"
@@ -40,5 +39,5 @@ codegen-units = 1
 incremental = true
 debug = true
 
-[profile.dev.package.byond-scan]
+[profile.dev.package.auxtools]
 opt-level = 3

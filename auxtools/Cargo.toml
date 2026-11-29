@@ -6,19 +6,23 @@ authors.workspace = true
 edition.workspace = true
 rust-version = "1.88"
 repository.workspace = true
-license.workspace = true
+license = "MIT AND MPL-2.0"
 
 [build-dependencies]
 cc = "1.0"
 
 [dependencies]
 auxtools-impl = { path = "../auxtools-impl", version = "0.1.0", package = "auxtools-impl" }
-byond-scan = { workspace = true }
 inventory = "0.3"
 ahash = "0.8"
 fxhash = "0.2"
 ctor = "0.2"
 retour = { workspace = true }
+iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder"] }
+thiserror = "2"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3.9", features = ["libloaderapi"] }

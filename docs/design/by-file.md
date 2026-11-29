@@ -40,7 +40,7 @@ file after adding a note or changing an `## Applies to` list.
 ## `Cargo.toml`
 
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
-- [Dependency pins and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.byond-scan]`
+- [Git dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.auxtools]`
 
 ## `auxtools-cli/`
 

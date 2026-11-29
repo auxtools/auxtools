@@ -36,6 +36,7 @@
 #[doc(hidden)]
 pub mod appearance_tables;
 pub mod byond_ffi;
+pub mod byond_scan;
 mod byond_thread;
 mod bytecode_manager;
 pub mod debug;
@@ -66,7 +67,6 @@ use std::{
 };
 
 pub use auxtools_impl::{full_shutdown, hook, init, pin_dll, runtime_handler, shutdown};
-pub use byond_scan;
 pub use bytecode_manager::{bytecode_at, bytecode_changes, copy_code, own_code, remember_bytecode};
 pub use ctor;
 pub use hooks::{CompileTimeHook, HookFailure, ProcHook, RuntimeErrorHook};

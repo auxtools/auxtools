@@ -68,12 +68,14 @@ version = "4.0.1-dev"
 dependencies = [
  "ahash",
  "auxtools-impl",
- "byond-scan",
  "cc",
  "ctor",
  "fxhash",
+ "iced-x86",
  "inventory",
+ "libc",
  "retour",
+ "thiserror",
  "winapi",
 ]
 
@@ -154,16 +156,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3078c7629b62d3f0439517fa394996acacc5cbc91c5a20d8c658e77abd503a71"
 dependencies = [
  "generic-array",
-]
-
-[[package]]
-name = "byond-scan"
-version = "0.1.0"
-source = "git+https://github.com/Absolucy/byond-scan?rev=362cbe051c27aaa6d9a06f0aaa245db8c35ebd00#362cbe051c27aaa6d9a06f0aaa245db8c35ebd00"
-dependencies = [
- "iced-x86",
- "libc",
- "thiserror",
 ]
 
 [[package]]
