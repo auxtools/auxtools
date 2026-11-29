@@ -224,9 +224,13 @@ pub fn run() {
 	watch(&mut world, &[(&anywhere["dataId"], "value.len > 0", "")]);
 	world.run_through("watch");
 	let said = "Data breakpoint on watched_number: condition `value.len > 0` failed: runtime error: Cannot read 3.len. Changes where the condition \
-	            fails are skipped. This message is shown once.";
+	            fails are skipped.";
 	assert_eq!(world.count(said), 1, "expected exactly one diagnostic matching {:?}", said);
-	assert_eq!(world.count("This message is shown once."), 1, "diagnostic was reported more than once");
+	assert_eq!(
+		world.count("Changes where the condition fails are skipped."),
+		1,
+		"diagnostic was reported more than once"
+	);
 	ok("watch condition errors reported once");
 
 	world.eval_global("watched_number = 1");

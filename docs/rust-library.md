@@ -2,7 +2,7 @@
 
 The `auxtools` crate lets native Rust libraries hook DM procs, read and mutate BYOND values, lists,
 and strings, call DM procs, and subscribe to runtime errors. For supported BYOND builds, see
-[Supported BYOND builds](byond-builds.md), and for an overview of auxtools, see
+[Supported BYOND builds](../README.md#supported-byond-builds), and for an overview of auxtools, see
 [README.md](../README.md).
 
 ## Setup
@@ -71,5 +71,5 @@ Touch BYOND values only on BYOND's main thread while a world is live (between `a
 `auxtools_shutdown`), and do not store a `Value` past the hook call that produced it. Keep a
 `WeakValue` instead.
 
-The library API may change between major versions. [tests/auxtest](../tests/auxtest) and its host
-world in [tests/auxtest_host](../tests/auxtest_host) exercise most of the public API.
+[tests/auxtest](../tests/auxtest) and its host world in [tests/auxtest_host](../tests/auxtest_host)
+exercise most of the public API.

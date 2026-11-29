@@ -1,8 +1,7 @@
 # DAP and VS Code display rules for frames, variables, and disassembly
 
-DAP clients, and VS Code in particular, rely on display rules that are not obvious from the
-protocol specification and that raw DM data does not satisfy on its own. The debug adapter adapts
-stack traces, variable lists, and disassembly responses to meet three constraints:
+The debug adapter adjusts stack traces, variable lists, and disassembly responses to meet three DAP
+and VS Code display rules that raw DM data does not satisfy on its own:
 
 - **Frame columns and the exception widget:** VS Code displays the exception widget for a stopped
   frame only when the frame's column is greater than 0. The adapter assigns column `1` to the top

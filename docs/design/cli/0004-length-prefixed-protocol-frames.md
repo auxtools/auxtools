@@ -1,17 +1,13 @@
 # Length-prefixed protocol frames
 
-The launcher and the debug library communicate over a local socket (a named pipe on Windows) using
-serde types encoded with bincode. Because bincode does not delimit message boundaries, each message
-is framed with its byte length as a little-endian `u32`, followed immediately by the bincode
-payload.
+The wire carries serde types encoded with bincode. Because bincode does not delimit messages, each
+message is framed as its byte length (little-endian `u32`) followed by the payload, and lengths over
+`MAX_MESSAGE_LEN` are refused on both sending and reading.
 
-- **Length cap:** Any message length exceeding `MAX_MESSAGE_LEN` (256 MiB) is rejected as an error
-  on both sending and reading.
-- **Incremental allocation:** The read buffer grows as bytes arrive instead of pre-allocating the
-  announced length, so a corrupt or hostile length header without payload data allocates nothing.
-- **Close on error:** After any framing or decoding error, the next message boundary is unknown, so
-  the stream cannot be reused and must be closed. Callers never attempt to skip a bad message and
-  continue: every read error terminates the connection.
+The read buffer grows as bytes arrive instead of allocating the announced length up front, so a
+corrupt or hostile length header with no data behind it allocates nothing. After any framing or
+decoding error, the next message boundary is unknown, so the connection must be closed. Never skip a
+bad message and continue.
 
 ## Applies to
 

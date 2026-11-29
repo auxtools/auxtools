@@ -203,8 +203,7 @@ impl Server {
 						if !std::mem::replace(&mut watch.told, true) {
 							let client = watch.client;
 							let message = format!(
-								"Data breakpoint on {}: condition `{}` failed: {}. Changes where the condition fails are skipped. This message is \
-								 shown once.",
+								"Data breakpoint on {}: condition `{}` failed: {}. Changes where the condition fails are skipped.",
 								name, condition, error
 							);
 							self.tell(client, Response::ConditionFailed { message });

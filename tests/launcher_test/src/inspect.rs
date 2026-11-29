@@ -111,7 +111,7 @@ fn eval_failures(pid: &str, code: &Path) {
 	assert_eq!(run(pid, &["eval", "--spawn", "--wait", looped], 0).out, "2000000\n");
 	let said = fails(pid, &["eval", "spin()"]);
 	assert!(
-		said.starts_with("evaluation aborted") && said.contains("BYOND moved") && !said.contains("the code slept, so"),
+		said.starts_with("evaluation aborted") && said.contains("BYOND moved") && !said.contains("the code slept."),
 		"unexpected eval output for a loop in a called proc: {}",
 		said
 	);
@@ -301,7 +301,7 @@ fn where_breakpoints_bound(pid: &str, code: &Path) {
 	assert_eq!(
 		ran.err,
 		format!(
-			"breakpoint set at /value  attach_host.dm:{} (moved from line {}, which has no code)\n",
+			"breakpoint set at /value  attach_host.dm:{} (moved from line {})\n",
 			declared + 1,
 			declared
 		)
@@ -1000,7 +1000,7 @@ fn steps_that_end_elsewhere(pid: &str, dir: &Path) {
 	let state: Value = serde_json::from_str(&ran.out).unwrap_or_else(|e| panic!("step-over --json printed {}: {}", ran.out, e));
 	assert!(state["pid"] == number && state["paused"] == false, "{}", state);
 	assert!(
-		ran.err.starts_with("error: timed out after 1 second waiting for the step to complete."),
+		ran.err.starts_with("error: timed out after 1 second waiting for the step to complete\n"),
 		"step-over said {}",
 		ran.err
 	);
@@ -1012,7 +1012,7 @@ fn steps_that_end_elsewhere(pid: &str, dir: &Path) {
 	assert_eq!(ran.out, format!("pid {}: running\n", pid));
 	assert!(
 		ran.err
-			.starts_with("error: timed out after 0.5 seconds waiting for the step to complete."),
+			.starts_with("error: timed out after 0.5 seconds waiting for the step to complete\n"),
 		"step-over said {}",
 		ran.err
 	);

@@ -65,7 +65,7 @@ pub(super) fn var_moved(
     let (old_storage, new_storage) = (storage(old_flags), storage(flags));
     if new_storage.0 || new_storage.1 {
         let why = format!(
-            "moved to `{ancestor}` as a `static` or `const` variable, and its global slot conflicts with `{path}`'s"
+            "moved to `{ancestor}` as a `static` or `const` variable, conflicting with `{path}`"
         );
         changes.refused.push(
             Refusal::new(Id::MovedVarConflicts, path, why)

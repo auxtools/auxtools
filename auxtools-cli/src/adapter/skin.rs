@@ -59,10 +59,7 @@ impl Adapter {
 		let how = if self.out.to_client() { "" } else { " Run 'auxtools reconnect'." };
 		match (clients, hosted) {
 			(0, _) => None,
-			(_, true) => Some(format!(
-				"Reboot the world to load the new {}, since DreamSeeker is hosting it.{}",
-				what, how
-			)),
+			(_, true) => Some(format!("Reboot the world to load the new {}.{}", what, how)),
 			(1, false) => Some(format!("1 connected client needs to reconnect to load the new {}.{}", what, how)),
 			(_, false) => Some(format!(
 				"{} connected clients need to reconnect to load the new {}.{}",

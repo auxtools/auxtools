@@ -1,20 +1,17 @@
 # Ordering stop events after resume responses
 
-VS Code treats the response to a step or continue request as a signal that the world is running. If
-a `stopped` event arrives before that response, the response overwrites the paused state and the
-client displays the world as running while it is actually paused.
+VS Code treats the response to a step or continue request as "the world is running". A `stopped`
+event that arrives before that response is overwritten, so the client shows the world running while
+it is paused.
 
-To prevent VS Code from losing stops, the debug client hands a stop to the debug adapter as
-`Input::Stopped` only after the response to the request that resumed the world, so `stopped` events
-always follow that response. Reordering these messages, for example by emitting a `stopped` event
-as soon as the world reports it, causes VS Code to miss the stop.
-
-When a step finishes its stack without pausing because the stack has no caller left to stop in, the
-world sends `StepEnded` and the debug adapter emits no event. The client already shows the world as
-running after receiving the step response.
+Stops reach the debug adapter as `Input::Stopped` and are reported only after the response to the
+resuming request. A stop the world sent before answering that request belongs to the earlier pause
+and is dropped: `Debuggee::stopped_at` ignores stops numbered at or before `resumed_after`. When
+a step leaves the top of the stack without pausing, the world sends `StepEnded` and the adapter
+emits no event, because the client already shows the world running.
 
 ## Applies to
 
-- `auxtools-cli/src/debuggee.rs`: `ToAdapter::input`, `Debuggee`
+- `auxtools-cli/src/debuggee.rs`: `ToAdapter::input`, `Debuggee`, `Debuggee::stopped_at`
 - `auxtools-cli/src/adapter.rs`: `Input::Stopped` arm of the adapter loop
 - `auxtools-protocol/src/messages.rs`: `Response::StepEnded`

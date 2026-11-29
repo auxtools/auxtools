@@ -375,7 +375,7 @@ fn saved_without_reloading() {
 	world.resume_through("middle");
 	ok("changed-source warning without hot reload");
 	let said = world.refused("evaluate", json!({ "expression": "TWICE(21)", "context": "repl" }));
-	assert!(said.contains("If it is a #define, evaluation can use it only after"), "{}", said);
+	assert!(said.contains("#define macros can be used only after"), "{}", said);
 	ok("missing-macro diagnostic without hot reload");
 	world.end();
 }
@@ -2108,7 +2108,7 @@ pub fn run() {
 	reboot(&mut world, 4);
 	let after = world.output.rsplit("Reconnected to the world").next().unwrap_or_default().to_owned();
 	assert!(
-		after.contains("deferred until world/New because these resource files require the loaded resource cache: reload_new.dmi."),
+		after.contains("deferred until world/New for resource files: reload_new.dmi."),
 		"the launcher said:\n{}",
 		after
 	);

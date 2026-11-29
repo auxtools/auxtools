@@ -41,8 +41,7 @@ pub fn unmatched_locals(changes: &Changes, before: &Snapshot) -> Vec<Refusal> {
 					Id::DuplicateDefinition,
 					code.proc.to_string(),
 					format!(
-						"cannot match static or const local variables with this name in blocks of the same kind ({} now, {} before), so auxtools \
-						 cannot determine which ones keep their values",
+						"cannot match static or const local variables with this name in blocks of the same kind ({} now, {} before)",
 						unmatched.new, unmatched.old
 					)
 				)
@@ -663,9 +662,9 @@ mod tests {
 		let after = before.replace("\tif (x == 1)", &format!("{added}\tif (x == 3)"));
 		let (old, changes) = edited("branch-unmatched", before, &after);
 		let refused: Vec<String> = unmatched_locals(&changes, &old).iter().map(ToString::to_string).collect();
-		assert_eq!(refused, ["code.dm:3: /f: n: cannot match static or const local variables with this \
-		                      name in blocks of the same kind (2 now, 1 before), so auxtools cannot \
-		                      determine which ones keep their values"]);
+		assert_eq!(refused, [
+			"code.dm:3: /f: n: cannot match static or const local variables with this name in blocks of the same kind (2 now, 1 before)"
+		]);
 	}
 
 	#[test]

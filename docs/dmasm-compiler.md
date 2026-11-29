@@ -48,8 +48,38 @@ DreamMaker's builds. Differential fuzzing compared 1,536 worlds of 80 generated 
 
 The codebase harness, its bytecode patcher, and the fuzzer live outside this repository. This
 repository includes the `compare_dreammaker` example, which performs the same comparison against the
-small worlds in `dmasm/compiler/tests/dreammaker/`. See
-[Comparing with DreamMaker](dmasm.md#comparing-with-dreammaker) for how to run it.
+small worlds in `dmasm/compiler/tests/dreammaker/`.
+
+### Comparing with DreamMaker
+
+`dmasm/compiler/tests/dreammaker/` holds small worlds that dmasm must compile the same way
+DreamMaker does, drawn from reduced fuzzer findings and code compiled by the tests. The
+`compare_dreammaker` example compiles each world with the DreamMaker binary you supply, compiles
+every proc with dmasm for the same BYOND build, and compares the resulting bytecode.
+
+```sh
+cargo run --release -p dmasm-compiler --example compare_dreammaker -- BYOND/bin/DreamMaker
+```
+
+A proc passes when its bytecode matches DreamMaker's, is equivalent, or is a known difference.
+Equivalent code differs only in encoding (for example, spelling out a cache load, calling a proc by
+name instead of by ID, or placing labels differently). Any other difference fails the run. The
+comparison skips debug line records and the global init proc.
+
+CI runs this comparison on Linux against every BYOND build it tests, and a run fails if no test case
+applies to its build.
+
+Each test case begins with a `// Guards:` comment explaining what the case covers and runs until the
+next `// Guards:` line. Optional directives can follow:
+
+- `// Builds: A-B` gives the build range whose DreamMaker accepts the case.
+- `// Known [A-B]: PATH  WHY` marks a proc that differs intentionally, with `WHY` stating the reason.
+  It can also mark an unfixed bug, in which case `WHY` notes that.
+- `// Known [A-B] on glibc 2.41: PATH  WHY` marks a proc that differs only when DreamMaker rounds
+  inverse trigonometric radians to `f32`, which Linux DreamMaker does on glibc 2.41 and later. The
+  comparison detects this by compiling `arctan(2)` first. dmasm must still compile and assemble the
+  proc and warn on each folded angle. Only the pushed angles may differ, and each of DreamMaker's
+  values must match the value reported in its warning.
 
 ## Equivalent encodings
 

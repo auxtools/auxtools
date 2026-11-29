@@ -1,20 +1,15 @@
 # The profiler does not count engine work between instructions
 
-The profiler measures the time between consecutive DM instructions. Because running DM frames live
-on the native stack, BYOND moves sleeping frames to heap blocks, and BYOND can run its own engine
-work between instructions (such as the scheduler resuming another proc), the profiler counts a time
-gap only when the next instruction's frame directly follows from the previous one:
+Between DM instructions, BYOND runs engine work and schedules other procs. The profiler therefore
+counts the time gap before an instruction only when its frame directly follows the previous one:
+the same frame under [the offset `0` rule](0001-identify-frames-by-proc-instance-id.md), a frame
+called by the previous one, a caller on the profiler's call trail (a return), or the previous
+frame's parent (which counts a return whose call the trail did not record, such as after the trail
+was cleared or past its `MOST_CALLS` limit).
 
-- it is the same frame, under
-  [the offset `0` rule](0001-identify-frames-by-proc-instance-id.md)
-- it is called by the previous frame
-- it is a caller recorded on the profiler's call trail (a return)
-- it is the previous frame's parent
-
-Any other frame lies outside the previous frame's call chain. The profiler treats the preceding gap
-as engine work, does not count it, and clears the call trail. A gap after a sleep instruction is
-never counted, even when execution resumes immediately.
+For any other frame, the profiler treats the gap as engine work, does not count it, and clears the
+call trail. A gap after a sleep instruction is never counted, even when execution resumes at once.
 
 ## Applies to
 
-- `debug_server/src/profiler.rs`: `Profiler::enter`, the `followed` test
+- `debug_server/src/profiler.rs`: `Profiler::enter`, the `followed` test, `MOST_CALLS`

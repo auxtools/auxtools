@@ -172,11 +172,10 @@ pub struct Launch {
 	#[arg(
 		long,
 		value_name = "PROGRAM",
-		help = "Select the BYOND host: dreamdaemon, dreamdaemon-gui, or\ndreamseeker. [default: dreamdaemon]\nWindows: dreamdaemon runs dd.exe and \
-		        dreamdaemon-gui runs\nwindowed dreamdaemon.exe. Linux supports DreamDaemon only."
+		help = "Select the BYOND host: dreamdaemon, dreamdaemon-gui, or\ndreamseeker. [default: dreamdaemon]"
 	)]
 	pub server: Option<String>,
-	#[arg(long, value_name = "N", value_parser = port, help = "Listen on port N (DreamDaemon only).")]
+	#[arg(long, value_name = "N", value_parser = port, help = "Listen on port N.")]
 	pub port: Option<u16>,
 	#[arg(
 		long,
@@ -184,17 +183,9 @@ pub struct Launch {
 		help = "Use the BYOND installation at PATH.\n[default: BYOND_SYSTEM, then standard install locations]"
 	)]
 	pub byond: Option<PathBuf>,
-	#[arg(
-		long,
-		value_name = "FILE",
-		help = "Record line coverage for the entire run and write\nan LCOV tracefile to FILE when the world exits."
-	)]
+	#[arg(long, value_name = "FILE", help = "Write LCOV line coverage to FILE on exit.")]
 	pub lcov: Option<PathBuf>,
-	#[arg(
-		long,
-		value_name = "FILE",
-		help = "Record line coverage for the entire run and write\na Cobertura XML report to FILE when the world exits."
-	)]
+	#[arg(long, value_name = "FILE", help = "Write Cobertura XML line coverage to FILE on exit.")]
 	pub cobertura: Option<PathBuf>,
 	#[arg(long, hide = true)]
 	pub detached: bool,
@@ -382,7 +373,7 @@ pub struct Continue {
 
 #[derive(Args)]
 pub struct StepOver {
-	#[arg(long, help = "Step one bytecode instruction, over proc calls,\nand report the next instruction.")]
+	#[arg(long, help = "Step one bytecode instruction, over proc calls.")]
 	pub instruction: bool,
 	#[arg(long, value_name = "SECONDS", value_parser = seconds, help = "Wait up to SECONDS for the step.\n[default: unlimited]")]
 	pub timeout: Option<Duration>,
@@ -394,7 +385,7 @@ pub struct StepOver {
 
 #[derive(Args)]
 pub struct StepIn {
-	#[arg(long, help = "Step one bytecode instruction, into proc calls,\nand report the next instruction.")]
+	#[arg(long, help = "Step one bytecode instruction, into proc calls.")]
 	pub instruction: bool,
 	#[arg(long, value_name = "SECONDS", value_parser = seconds, help = "Wait up to SECONDS for the step.\n[default: unlimited]")]
 	pub timeout: Option<Duration>,
@@ -477,7 +468,7 @@ pub struct WaitPause {
 		help = hold_max_help(HOLD_MAX)
 	)]
 	pub hold_max: Option<Duration>,
-	#[arg(long, help = "Emit one JSON object with pause details.")]
+	#[arg(long, help = JSON)]
 	pub json: bool
 }
 
@@ -531,7 +522,7 @@ pub struct Trace {
 	pub by: Option<String>,
 	#[arg(long = "for", value_name = "SECONDS", value_parser = seconds, help = "Stop after SECONDS. [default: unlimited]")]
 	pub duration: Option<Duration>,
-	#[arg(long, value_name = "N", value_parser = positive, help = "Stop after N recorded hits (positive integer).")]
+	#[arg(long, value_name = "N", value_parser = positive, help = "Stop after N recorded hits.")]
 	pub count: Option<u64>,
 	#[arg(long, help = "Emit JSON Lines: bound, hit, and summary events.")]
 	pub json: bool

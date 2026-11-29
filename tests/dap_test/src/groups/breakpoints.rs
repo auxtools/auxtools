@@ -263,7 +263,7 @@ fn files_with_one_name() {
 	world.catch_runtimes(false);
 	world.configure();
 	let shared = format!(
-		"DreamMaker records twin.dm as the file name for multiple files ({}, {}), so their code cannot be distinguished",
+		"DreamMaker records twin.dm as the file name for multiple files ({}, {})",
 		lib.display(),
 		top.display()
 	);
@@ -292,8 +292,7 @@ fn files_with_one_name() {
 	}
 	ok("locations and loaded sources of files with one name");
 	let told = format!(
-		"{}. Breakpoints cannot be set in these files, and stack frames, log output, and runtime errors in them show no source file. Rename one of \
-		 the files or change how it is included to resolve this.",
+		"{}. Breakpoints and source locations are unavailable for these files. Rename one of the files or change how it is included to resolve this.",
 		shared
 	);
 	assert_eq!(world.output.matches(&told).count(), 1, "{}", world.output);

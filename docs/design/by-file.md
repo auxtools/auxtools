@@ -26,8 +26,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `env` block, `format` job, `clippy` job, and `minimum-rust` job
 - [Binary compatibility with Ubuntu 22.04 and Windows 10](reload/0023-build-and-release-oldest-supported-linux-and-windows.md): `build-linux` and `test-windows` jobs
 - [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md): `build-windows` job and `clippy` job
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md): build jobs, `test-linux-wine`, and `test-windows`
-- [Keeping test console commands out of released debug libraries](reload/0027-build-and-release-released-debug-libraries-lack-test-commands.md): `build-linux`, `build-windows`, and `package` jobs
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): build jobs, `test-linux-wine`, `test-windows`, and `package`
 
 ### `.github/workflows/release.yml`
 
@@ -40,7 +39,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `Cargo.toml`
 
-- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field and `[workspace.lints.clippy]`
+- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
 - [Dependency pins and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.byond-scan]`
 
 ## `auxtools-cli/`
@@ -49,40 +48,38 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `code::Event::Reload` arm of `Adapter::code_event` (generation check)
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Adapter::pause`
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
-- [Instruction addresses, frame IDs, and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`
-- [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): `Adapter::reload`
-- [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
 - [DAP and VS Code display rules for frames, variables, and disassembly](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md): `UnsavedArguments`, `unsaved_changed`, `set_breakpoints`, `code_changed`, and the `code::Event::Reload` arm of `code_event`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `with_files`, `source_named`, `apply_breakpoints`, `SHARED_REMEDY`, `loaded_sources`, `breakpoint_locations`
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `hover_refuses`
-- [Deferring breakpoints sent on save until hot reload](tests/0051-breakpoints-sent-on-save-wait-for-the-reload.md): `sourceModified` handling
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `source_named`, `apply_breakpoints`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `LaunchArguments`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Adapter::reload`
 
 ### `auxtools-cli/src/adapter/files.rs`
 
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `WorldFiles`, `WorldFiles::read`, `WorldFiles::path`, `WorldFiles::name`, `WorldFiles::forget`, `WorldFiles::unreported`, `Shared`, `relative_to`, `same_file`, `STALE`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `WorldFiles`, `WorldFiles::read`, `WorldFiles::path`, `WorldFiles::name`, `WorldFiles::forget`, `Shared`, `relative_to`, `same_file`, `STALE`
 
 ### `auxtools-cli/src/adapter/join.rs`
 
-- [DreamSeeker clients on process exit and hosted-world reconnects](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `Joined::world_ended`
+- [DreamSeeker clients cannot follow a new process](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `Joined::world_ended`
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `JoinArguments`, `Adapter::give_next_guest`, `Adapter::join`
 
 ### `auxtools-cli/src/adapter/lifecycle.rs`
 
-- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Watcher` request in the launch path
-- [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Lifecycle`, `terminate`, `terminate_overdue`, `world_shutting_down`, `exit_overdue`, `outliving_its_world`, `reboot`, `reboot_overdue`, `restart`, `relaunched`, `connection_closed`
-- [DreamSeeker clients on process exit and hosted-world reconnects](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `relaunched`, `ended` (callers of `Joined::world_ended`)
+- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Lifecycle`
+- [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Lifecycle`, `terminate`, `terminate_overdue`, `world_shutting_down`, `exit_overdue`, `outliving_its_world`, `reboot`, `reboot_overdue`, `restart`, `relaunched`, `connection_closed`, `TERMINATE_GRACE`, `rebooting`
+- [DreamSeeker clients cannot follow a new process](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `relaunched`, `ended` (callers of `Joined::world_ended`)
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `connect`, `connection_closed`
-- [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `disconnect`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `disconnect`
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Prepared::of`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `same_code` check in `start`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `connected`
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
-- [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `connection_closed`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `connected`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
 
 ### `auxtools-cli/src/byond.rs`
 
@@ -94,7 +91,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `only_looks`, `watch_only`, runtime arm of the pause wait
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `spawn`
 - [Exiting quietly when an output pipe closes](cli/0027-closed-output-pipes-end-the-cli-quietly.md): `say!`, `say_part!`, `say`, `run`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `Place`, `World::name_in_world`, `nowhere`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `Place`, `World::name_in_world`, `nowhere`
 
 ### `auxtools-cli/src/cli/check.rs`
 
@@ -108,7 +105,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [The detached launcher reports one status line and outlives its parent](cli/0025-the-detached-launcher.md): `DETACHED`, `COMING_UP`, both `spawn` functions, `catch`, and detached launcher startup
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `catch`
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `report_coverage`, `run`, `detach`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `report_coverage`, `run`, `WORLD_FAILED`
 
 ### `auxtools-cli/src/cli/log.rs`
 
@@ -120,44 +117,41 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/cli/trace.rs`
 
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `trace`
-- [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `interruptible`
-- [Exiting quietly when an output pipe closes](cli/0027-closed-output-pipes-end-the-cli-quietly.md): `Out::line`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `trace`
 
 ### `auxtools-cli/src/client.rs`
 
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Client::tell`
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Client::leave`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Client::leave`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `when_listening`, `LISTEN_INTERVAL`, `Client::next`
 - [Joining threads and skipping the pipe linger thread under Wine](cli/0020-avoid-threads-ending-as-the-process-exits-under-wine.md): `Client::close`
 
 ### `auxtools-cli/src/client/ops.rs`
 
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Ending`, `Ending::request`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `Operations`, `unplaced`, `Unplaced`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `Operations`, `unplaced`, `Unplaced`
 
 ### `auxtools-cli/src/code.rs`
 
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `catch_up`, `restore_resources`, `reload_resources`, and the wait for `Command::Reloaded` in `reload`
-- [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): removed-variable filter in the reload path
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Code::run`, `MOST_ALONE`, `give_back_memory`, `Code::changed_macros`, `Code::give_macros`
 - [Detecting changed source files by modification time](cli/0030-detecting-changed-files.md): `STAMP_LAG`, `Watched`, `unless_saved_since`, `listed_times`, `listed`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Code::reload`
 
 ### `auxtools-cli/src/coverage.rs`
 
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `Report`, `Report::add`, `Report::lcov`, `Report::cobertura`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Report`, `Report::add`, `Report::cobertura`
 
 ### `auxtools-cli/src/dap.rs`
 
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `Note::Coverage`, `Output::coverage`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Output::coverage`
 
 ### `auxtools-cli/src/debuggee.rs`
 
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Debuggee::end`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `RESPONSE_TIMEOUT`
-- [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`, `LEAVING_LOOK`
-- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `ToAdapter::input`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
+- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`, `Debuggee::stopped_at`
 
 ### `auxtools-cli/src/entry_stub.rs`
 
@@ -165,9 +159,10 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/game.rs`
 
-- [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `pre_exec` in `Game::start`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `pre_exec` in `Game::start`
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `Game::start`
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Game::start`, `Game::kill`, `windows::Job`
+- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `Game::start`
 
 ### `auxtools-cli/src/inject.rs`
 
@@ -176,21 +171,20 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/local.rs`
 
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `open`, `auxtools3_protocol`
-- [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `probed`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `connect_to`, `connect`, `open`, `read_hello`, `HELLO_PATIENCE`, `PROBE_PATIENCE`, `probe`, `alive`
 - [Reading and canceling Windows named pipe I/O](cli/0019-reading-named-pipes-on-windows.md): `read_hello`, `Shared`, `Connection`, `cancel_reads`
 - [Joining threads and skipping the pipe linger thread under Wine](cli/0020-avoid-threads-ending-as-the-process-exits-under-wine.md): `skip_linger`, `Shared::hang_up`, `Probe::finished_by`, and test helpers `threads_named` and `released`
-- [Process and pipe behavior of world test stand-ins](cli/0032-the-test-stand-in-behaves-like-a-world.md): `chatty` and the other fake servers in the `tests` module
+- [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): `chatty` and the other fake servers in the `tests` module
+- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `server_processes`
 
 ### `auxtools-cli/src/profile.rs`
 
-- [Profiler instruction timing and HTML report escaping](cli/0017-profiler-timing-and-report.md): `html` (fills `profile.html`)
-- [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): report writer
+- [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): `html`
 
 ### `auxtools-cli/src/reload.rs`
 
-- [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): `refuse_hidden`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `unmatched_locals`, `shadowing_procs`, `without_existing_statics`, `removed_locals`, `owners_locals`
+- [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `refuse_hidden`
 
 ### `auxtools-cli/src/reload/reads.rs`
 
@@ -198,18 +192,18 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/resources.rs`
 
-- [Reading `.dmb` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): resource watcher (caller)
-- [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `rsc_names`, `resolve`, `existing`
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `rsc_names`, `Resources::read`
+- [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `Resources::read`, `Resources::replaced`, `resolve`, `existing`
 
 ### `auxtools-cli/tests/standin.rs`
 
-- [Process and pipe behavior of world test stand-ins](cli/0032-the-test-stand-in-behaves-like-a-world.md): `world_process`
+- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process`
 
 ## `auxtools-dm/`
 
 ### `auxtools-dm/src/dmb_tables.rs`
 
-- [Reading `.dmb` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `resource_crcs`, `header`, `Reader`, `byond_crc`, `crc_byte`, `crc_table`
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `resource_crcs`, `header`, `Reader`, `byond_crc`, `crc_byte`, `crc_table`
 - [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `resource_crcs`
 
 ## `auxtools-impl/`
@@ -226,7 +220,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-protocol/src/file_names.rs`
 
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `matching`, `normalized`, `Ambiguous`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `matching`, `normalized`, `Ambiguous`
 
 ### `auxtools-protocol/src/framing.rs`
 
@@ -250,21 +244,16 @@ file after adding a note or changing an `## Applies to` list.
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `Request`
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Request::Defines`, `Request::JournalAdd`, `Request::CatchRuntimes`
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Request::HoldPause`, `Request::HoldMax`, `Request::Watcher`, `Stop::paused_by`
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Request::BreakpointSet`, `Request::BreakpointTrigger`, `Request::BreakpointUnset`
-- [Hit conditions and failing breakpoint conditions](cli/0009-hit-conditions-and-failing-conditions.md): `HitCondition::parse`, `HitCondition::takes`, `Response::ConditionFailed`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Request::BreakpointSet`, `Request::BreakpointTrigger`, `Request::BreakpointUnset`, `HitCondition::parse`, `HitCondition::takes`, `Response::ConditionFailed`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Request::Eval` (`ending` field), `Response::ShuttingDown`
-- [DreamSeeker clients on process exit and hosted-world reconnects](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `Request::Reconnect`, `Reconnected`
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Request::Journal`, `Request::JournalAdd`, `Request::Spawn`, `Response::Spawned`, `JournalEntry`, `JournalEvent`, `JournalKind`
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `Request::Render`, `Rendered`, `EvalError`
-- [Instruction addresses, frame IDs, and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `address`, `from_address`, `CodeRef`, `StackFrame::id`
-- [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): `Request::HotReload`, `HotReloadResult`, `PlacedBreakpoint::unlinked`
-- [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ShadowingProc`, `HotReloadRequest`
-- [Profiler instruction timing and HTML report escaping](cli/0017-profiler-timing-and-report.md): `ProfiledInstruction`, `ProfiledTotal`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `EvalError`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `address`, `from_address`, `CodeRef`
+- [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ReadOf`, `ShadowingProc`, `HotReloadRequest`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `Response::CoverageEnded`
-- [Recording line coverage](debug-server/0049-recording-line-coverage.md): `Request::Coverage`, `Response::Coverage`, `Coverage`, `CoveredFile`, `CoveredLine`
-- [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `Request::GuestKey`, `Response::GuestKey`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Request::Coverage`, `Response::CoverageEnded`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `PlacedBreakpoint::unlinked`
 
 ### `auxtools-protocol/src/plan_format.rs`
 
@@ -287,7 +276,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/appearance_tables.rs`
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): offset constants, `UNUSED_ID`, `find`, `Appearances::insert`, `Appearances::check`, `shown_in`, `bounds_order`, `equal_neighbour`, `repoint`
-- [Reserved blank node at appearance ID `0xFFFF` past 65,535 appearances](tests/0025-byond-fact-appearance-id-0xffff-is-a-blank-node.md): `UNUSED_ID`
 
 ### `auxtools/src/byond_ffi.rs`
 
@@ -301,22 +289,19 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Owning a proc's bytecode entry before modifying it](auxtools/0011-auxtools-writes-a-procs-code-entry-only-when-the-proc-owns-it.md): `State`, `new_entry`, `owned_entry`, `give_own_entry`, `own_code`, `copy_code`, `set_bytecode`, `remember_bytecode`, `bytecode_at`, `shutdown`
 - [BYOND misc entry layout and interning](auxtools/0012-byond-misc-entry-layout-and-how-auxtools-interns-one.md): `misc_entry`, `references`, `code_at`
-- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `keep_frame_names`, `give_own_entry`
+- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `keep_frame_names`, `give_own_entry`, `copy_code`, `new_entry`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `give_own_entry`
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `set_bytecode`
-- [Local names are kept per code address](debug-server/0031-local-names-are-kept-per-code-address.md): `copy_code`, `give_own_entry`, `new_entry`
 
 ### `auxtools/src/debug.rs`
 
-- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `CallStacks::from_context`, `LOCAL_NAMES`, `set_local_names`, `local_names_for`, `parameter_names_for`, `copy_local_names`, `clear_local_names`
+- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `CallStacks::from_context`, `LOCAL_NAMES`, `set_local_names`, `local_names_for`, `parameter_names_for`
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `CallStacks::from_context`
 
 ### `auxtools/src/hooks.cpp`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `runtime_hook`, `call_proc_by_id_hook_trampoline`, `PROC_TYPE_DISCARD_RESULT`
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_keeping_registers`, `call_original`, `CallProcById_Ptr`
-- [Releasing hook results for `New()` calls that discard their result](tests/0023-byond-fact-new-discards-its-result.md): `PROC_TYPE_DISCARD_RESULT`, `call_proc_by_id_hook_trampoline`
-- [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `call_keeping_registers`, `call_original`
 
 ### `auxtools/src/hooks.h`
 
@@ -330,40 +315,42 @@ file after adding a note or changing an `## Applies to` list.
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `call_proc_by_id_hook`, `proc_starting`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `calls_bypass_detour`, `RETURN_DOT`, `proc_starting`
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `call_proc_by_id_hook`, `proc_starting`
-- [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `call_proc_by_id_entry`
 
 ### `auxtools/src/instruction_hook`
 
 - [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): platform assembly entry files
-- [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md): instruction hook sources
 
 ### `auxtools/src/instruction_hook.rs`
 
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `init`, `handle_instruction`, `instruction_first`, the `first_stub_*` stubs
-- [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): `take_table`, `detour`, `handle_instruction`, `instruction_dispatched`, `about_to_run`, `FrameStart`, `MOST_OPCODES`, `table_stub!`, `unknown_stub!`, `execute_instruction_hook`
+- [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): `take_table`, `writable`, `detour`, `handle_instruction`, `instruction_dispatched`, `about_to_run`, `FrameStart`, `MOST_OPCODES`, `table_stub!`, `unknown_stub!`, `execute_instruction_hook`
 - [Synchronizing rewrites to the opcode jump table](auxtools/0009-the-opcode-jump-table-is-rewritten-only-under-one-lock.md): `Table`, `LISTENING`, `ALL`, `hear_all`, `hear_only`, `ORIGINAL_TABLE`, `DISPATCH_START`, `UNKNOWN_ORIGINAL`, `UNKNOWN_NEXT`, `PASS`, `PASS_UNKNOWN`
-- [Preserving execute access when making the jump table writable](auxtools/0010-making-the-jump-table-writable-keeps-execute-access.md): `writable`, `take_table`
-- [Recording line coverage](debug-server/0049-recording-line-coverage.md): `hears_all`, `hear_only`, `hear_all`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `hears_all`, `hear_only`, `hear_all`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `hear_all`
+
+### `auxtools/src/instruction_hook/execute_instruction_hook.windows.S`
+
+- [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md)
+
+### `auxtools/src/instruction_hook/execute_instruction_hook.windows.asm`
+
+- [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md)
 
 ### `auxtools/src/lib.rs`
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
-- [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `start_runs_new_code`
-- [Two-stage initialization and world-load deferral](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `init_on_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`
-- [Failed `auxtools_init` is final for the process](tests/0016-auxtools-fact-a-failed-init-is-final-for-the-process.md): `INIT_FAILURE`, `auxtools_init`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `init_on_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
 
 ### `auxtools/src/list.rs`
 
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `List::alist_pairs`
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `List::is_list`
-- [`M.filters[1]` shares the value tag of its filters list](tests/0019-byond-fact-a-filters-entry-has-its-lists-tag.md): `List::is_list`
 
 ### `auxtools/src/proc.rs`
 
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Proc::call`
 - [Passing proc type `2` when calling DM procs from Rust](auxtools/0007-rust-calls-to-dm-procs-pass-proc-type-2.md): `Proc::call`
-- [BYOND reallocates the proc table as it grows](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `Proc::entry`
 
 ### `auxtools/src/raw_types/funcs.cpp`
 
@@ -409,15 +396,13 @@ file after adding a note or changing an `## Applies to` list.
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of `functions.crt_realloc`, `functions`, `LeakedCache`, `reset`
 - [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `add_type`, `copy_type_matrix`, `forget_type_appearance`, `add_mob_type`, `NONE`
 - [Global variable defaults and the sorted global variable list](auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md): `global_values`, `global_vars`, `set_global_value`, `set_global_words`, `global_value`, `add_global_vars`, `add_variable`
-- [Appended procs always get a new proc entry](auxtools/0017-appended-procs-always-get-a-new-proc-entry.md): `append_proc`, `add_proc`
-- [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `global_vars`, `add_global_vars`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): `add_proc`, `append_proc`
-- [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `set_named_procs`, `world_names_built`
+- [The world's proc name map](debug-server/0039-the-worlds-proc-name-map.md): `set_named_procs`, `world_names_built`
 
 ### `auxtools/src/symbols.rs`
 
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `remove_from_list_in_registers`, `get_length_returns_count`
-- [Two-stage initialization and world-load deferral](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `resolve_partial`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `resolve_partial`
 
 ### `auxtools/src/value.rs`
 
@@ -427,7 +412,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/weak_value.rs`
 
 - [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `Issuer`, `id_text`, `parse_id`, `id_of`, `WeakValue`
-- [BYOND reuses a deleted datum's ID for the next datum](tests/0017-byond-fact-a-new-datum-takes-a-deleted-datums-id.md): `WeakValue`
 
 ## `ci/`
 
@@ -441,11 +425,11 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `ci/cloud.sh`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/known-broken-builds.txt`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/msvc/bin/ml.exe`
 
@@ -461,9 +445,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `ci/run-tests.sh`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 - [Running Windows tests under Wine](reload/0026-build-and-release-running-the-windows-tests-under-wine.md)
-- [Keeping test console commands out of released debug libraries](reload/0027-build-and-release-released-debug-libraries-lack-test-commands.md): expects the debug library built with test commands
 
 ### `ci/set-version.py`
 
@@ -471,38 +454,40 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `ci/source-times.sh`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/supported-builds.txt`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/unit-tests.sh`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ## `debug_server/`
 
 ### `debug_server/src/assemble_env.rs`
 
+- [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `resource_file`, `resource_paths`, `case_insensitive_path`, `RESOURCE_DIRS`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `type_value`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `CodeStrings::forget`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `CodeStrings`, `KEPT_FOR_WORLD`, `HELD_BY_INSTALLED`, `Assembled::install`, `assemble`, `variable_name_index`, `get_string_index`, `get_variable_name_index`
-- [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): `declaration`, `declares`, `own_path`, `first_override`, `get_proc_index`, `get_type`
+- [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): `declaration`, `declares`, `own_path`, `first_override`, `get_proc_index`, `get_type`, `type_of`
 - [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `type_value`, `added_type`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `get_resource_index`
-- [Finding resource files as DreamMaker does on Linux](debug-server/0048-find-resource-files-as-dreammaker-does-on-linux.md): `resource_file`, `resource_paths`, `case_insensitive_path`
 
 ### `debug_server/src/client_script.rs`
 
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `fields`
-- [Reloading the client script](debug-server/0044-client-script-reload.md): `NO_TEXT`, `Place`, `place`, `fields`, `OUR_TEXT`, `check_built`, `write_text`
+- [Reloading the client script](debug-server/0044-client-script-reload.md): `NO_TEXT`, `fields`, `OUR_TEXT`, `check_built`, `write_text`
 
 ### `debug_server/src/code_index.rs`
 
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `Code::place`
-- [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `of`, `running`, `proc_changed`, `world_ended`, `world_loaded`, `Code::read`
+- [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `of`, `running`, `proc_changed`, `by_file`, `world_ended`, `world_loaded`, `Code::read`
 - [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `index`
-- [Recording line coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
+- [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `Code::offset_of`
 
 ### `debug_server/src/connection.rs`
 
@@ -510,7 +495,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/coverage.rs`
 
-- [Recording line coverage](debug-server/0049-recording-line-coverage.md): `Recording`, `enter`, `start`, `stop`, `discard`, `lines_with_code`, `MOST_LINES`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Recording`, `enter`, `start`, `stop`, `discard`, `lines_with_code`, `MOST_LINES`, `coverage_shutdown`
 
 ### `debug_server/src/crash_handler_windows.rs`
 
@@ -523,84 +508,76 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/hot_reload.rs`
 
+- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `ProcGlobals::told_apart_by_line`, `GlobalUses::lines_of`
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ADDED_GLOBALS`, `added_global`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `restore_breakpoints` loop in `apply`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `adapt_debug_info`, `remap_lines`, `map_line`
-- [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `restore_breakpoints`
-- [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `ADDED_GLOBALS`, `added_global`
+- [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `apply`
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `code_changed`, `add_types`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `pin_world_proc`
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `add_types`, `add_type_again`, `append`, `apply`, `UNSETTLED_TYPES`, `mob_writes_fit`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): ID reservation in `prepare`, `AddedVars`, `append`, `append_entries`
-- [The order of a reload's apply step](debug-server/0027-the-order-of-the-apply-step.md): `apply`
-- [Removed definitions stay in the world](debug-server/0028-removed-definitions-stay-in-the-world.md): `prepare_removal`, `prepare_new_var`
-- [Breakpoints follow a reloaded proc](debug-server/0029-breakpoints-follow-a-reloaded-proc.md): `Claimant`, `restore_breakpoints`, `keep_claims`
-- [Matching lines between old and new code](debug-server/0030-matching-lines-between-old-and-new-code.md): `line_code`, `kept_lines`, `unique_lines`, `named_words`, `same_place`, `jump_target`
-- [Local names are kept per code address](debug-server/0031-local-names-are-kept-per-code-address.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
+- [Matching lines and moving breakpoints across a reload](debug-server/0030-matching-lines-between-old-and-new-code.md): `line_code`, `kept_lines`, `unique_lines`, `named_words`, `same_place`, `jump_target`, `Claimant`, `restore_breakpoints`, `keep_claims`
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `locals_table`, `empty_table`, `prepared_code`, `AddedVars::param_name`
-- [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `TypeVars::intern`, `LocalsTable`, `apply_code`, the proc list update in `apply`, `reference_empty_tables`, `append_entries`, and `misc_references` (used by test commands)
+- [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `TypeVars::intern`, `LocalsTable`, `apply_code`, the proc list update in `apply`, `reference_empty_tables`, `append_entries`, and `misc_references`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `PROC_STRINGS`, `hold_setting`, `TYPE_STRINGS`, `TABLE_STRINGS`, `hold_table_strings`, `LISTED_STRINGS`, `hold_listed`, `inherit_listed`, `append_entries`, `append`, `assemble_with`
-- [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `builtin_writes`, `write_builtins`, `inherited`, `add_type`
-- [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): the variable-default step handling `builtin_in_table`
+- [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `builtin_writes`, `write_builtins`, `add_type`
 - [Ordering new verbs and procs in a type's lists](debug-server/0038-verb-and-proc-lists.md): `add_to_list`, `new_verb_on_type`
 - [The world's proc name map](debug-server/0039-the-worlds-proc-name-map.md): `Rename`, `renamed`, `rename_world_proc`, `edit_world_names`, `make_waiting_world_edits`, `PINNED_WORLD_PROCS`, and the `/world` branch of the new-proc step
 - [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): the relinking step of the new-proc code
-- [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `image_type`, `removed_path_type`, `removed_proc`
+- [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `ReloadEnv::get_type`, `image_type`, `removed_path_type`, `removed_proc`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `PROC_LOCALS`, `PLACES_AT_INIT`, `owned_slots`, `owned_slot`, `global_slots`, `prepare_redeclared`, `WorldGlobals::place_at_init`, `reload_applied_ahead_of_its_procs`, `deferred_reloads_applied`, `ReloadEnv::get_global_index`
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `prepare_global_init`, `global_init_proc`
-- [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `new_locals`, `reference_empty_tables`, `StagedInstances::find_or_add`, `in_list_proc`, `prepare_init_proc`, `prepare_new_proc`
-- [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `adapt_debug_info`
+- [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `prepare_init_proc`
+- [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `apply`, `prepare`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `prepare_removal`, `prepare_new_var`, `renumber`, `world_lacks`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `prepare_var_default`
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `declared_global`, `prepare_new_var`, `prepare_redeclared`, `in_list_proc`
-- [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `edit_world_names`
 
 ### `debug_server/src/instruction_hooking.rs`
 
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `unhook_all`
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `get_proc_ctx`, `starts_call`, `Stepper::last_frame`
-- [Marking the stepped frame in its proc instance](debug-server/0002-mark-the-stepped-frame-in-the-proc-instance.md): `ProcInstanceRef::new`, `LAST_MARK`, `is`, `is_frame`, `is_copy`, `forget_copy`, step handling in `Server::handle_instruction`
-- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `arm`, `Stepper::stepped_over`, `Stepper::step_over_breakpoint`, `Stepper::rearm_stepped_over`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
+- [Marking the stepped frame in its proc instance](debug-server/0002-mark-the-stepped-frame-in-the-proc-instance.md): `ProcInstanceRef::new`, `LAST_MARK`, `is`, `is_frame`, `is_copy`, `forget_copy`, `Stepper::starts_call`, step handling in `Server::handle_instruction`
+- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `arm`, `Stepper::stepped_over`, `Stepper::step_over_breakpoint`, `Stepper::rearm_stepped_over`, `Stepper::stop`, `hook_instruction`, `unhook_all`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `OPCODE_DEBUG_BREAK` branch of `Server::handle_instruction`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `runs_another_procs_code`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `BreakOnNext` arm of `Server::handle_instruction`
-- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`
-- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `Server::handle_instruction`, `runs_while_held`, `handle_runtime`
-- [Recording line coverage](debug-server/0049-recording-line-coverage.md): `rest`
-- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `Stepper`, `Stepper::stop`, `LAST_MARK`, `ORIGINAL_BYTECODE`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`, `rearm_stepped_over_while_held`, `unhook_all`, `passes`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `handle_runtime`, `passes`, `Server::handle_instruction`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`, `rearm_stepped_over_while_held`, `unhook_all`
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `is_generated_proc`
+- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`, `handle_runtime`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `rest`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Stepper`, `handle_runtime`, `passes`, `Server::handle_instruction`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`, `rearm_stepped_over_while_held`, `unhook_all`
 
 ### `debug_server/src/journal.rs`
 
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md)
-- [Only the world's thread reads `world.time`](debug-server/0018-only-the-world-thread-reads-world-time.md): `world_time`, `add`
 
 ### `debug_server/src/launched.rs`
 
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `world_new`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `world_del`
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `world_del`, `start`
 - [Attaching to a launched DreamDaemon](debug-server/0021-attaching-to-a-launched-dreamdaemon.md): `on_load`, `auxtools_debug_attach`, `COMMAND_LINE`, `attach`, `start`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `HELPER_PROCS`, `HELPER_OVERRIDES`, `helper_procs`, `add_helper_procs`, `start`, `world_del`, `world_reboot`, `world_reboot_declined`, `spawn_inbox`, `spawn_next`
 - [Holding closed socket handles in DreamDaemon on Windows](debug-server/0024-hold-closed-socket-handles-on-windows.md): `auxtools_debug_attach`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `start`, `world_new`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `world_del`, `start`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `start`, `world_new`, `world_del`, `world_reboot_declined`, `spawn_inbox`, `spawn_next`, `spawn_done`
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `auxtools_keepalive` in the launcher world code
-- [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `world_del`
-- [Hooking `auxtools_launched_world_del` in the debug library](tests/0048-the-debug-library-hooks-the-launchers-world-del-proc.md): `start`
+- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `start`
 
 ### `debug_server/src/lib.rs`
 
-- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): panic limit in `settle`
-- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `DebugServerInstructionHook::handle_instruction`, `overhear`
-- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `free_server`, `settle`, `give_up`, `GIVING_UP`
-- [Recording line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
-- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `settle`, `give_up`, `guard_server`
+- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `settle`, `give_up`
+- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `server_held`
+- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
 
 ### `debug_server/src/profiler.rs`
 
-- [Profiler instruction timing and HTML report escaping](cli/0017-profiler-timing-and-report.md)
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `Frame`, `can_jump`, the `followed` test
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `Profiler::codes`
-- [The profiler does not count engine work between instructions](debug-server/0009-the-profiler-does-not-count-engine-work.md): `Profiler::enter`, the `followed` test
+- [The profiler does not count engine work between instructions](debug-server/0009-the-profiler-does-not-count-engine-work.md): `Profiler::enter`, the `followed` test, `MOST_CALLS`
 
 ### `debug_server/src/reload_inherit.rs`
 
@@ -608,61 +585,61 @@ file after adding a note or changing an `## Applies to` list.
 - [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `set_listed`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `copy_table_entry`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `bounds_place`, `listed_entries`, `copy_builtin`
-- [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `copy_builtin`, `copy_table_entry`, `builtin_in_table`, `prepare`, `apply`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `copy_builtin`, `copy_table_entry`, `builtin_in_table`, `prepare`, `apply`
 
 ### `debug_server/src/reload_reparent.rs`
 
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `inherit_all_builtins`
-- [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `inherit_builtins`, `bounds_block`
-- [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `prepare_one`
+- [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `RECORD_BUILTINS`, `inherit_builtins`, `inherit_all_builtins`, `bounds_block`
 - [Changing a type's parent](debug-server/0037-changing-a-types-parent.md): `prepare`, `prepare_one`, `StagedParents`, `parent_of`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `prepare_one`
 
 ### `debug_server/src/resource_reload.rs`
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `apply` (passes warnings on)
-- [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): world-side resource reload handling
 - [Reloading a resource file](debug-server/0047-reloading-a-resource-file.md): `prepare`, `apply`
 
 ### `debug_server/src/server.rs`
 
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Server::handle_request`
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `HoldPause`, `HoldMax`, and `Watcher` arms
-- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `Server::process`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `Server::recover_from_panic`
-- [Debug server client connections and writer threads](debug-server/0017-client-connections.md): the last test
+- [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `drop_hangs_up_on_clients_and_the_next_server_takes_new_ones`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `recover_from_panic`
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `Server::handle_request`
-- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `Server::stepping`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::process`, `Server::handle_request`, `Server::stepping`
+- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `Server::process_until_configured`
 
 ### `debug_server/src/server/breakpoints.rs`
 
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Claim`, `Claimant`, `handle_breakpoint_set`, `handle_breakpoint_trigger`, `handle_breakpoint_unset`, `breakpoint_offset`, `forget_client`
-- [Hit conditions and failing breakpoint conditions](cli/0009-hit-conditions-and-failing-conditions.md): `condition_failed`
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `expression_error`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Claim`, `Claimant`, `handle_breakpoint_set`, `handle_breakpoint_trigger`, `handle_breakpoint_unset`, `breakpoint_offset`, `forget_client`, `condition_failed`, `Breakpoints::clear`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `expression_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `handle_breakpoints`
 
 ### `debug_server/src/server/code.rs`
 
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `procs_in`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `UNNUMBERED`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `procs_in`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `Codes::place_running`, `place_of`, `frame_place`
 
 ### `debug_server/src/server/coverage.rs`
 
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `Server::coverage_ended`, `Server::world_may_end`
-- [Recording line coverage](debug-server/0049-recording-line-coverage.md): `Server::coverage`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Server::coverage`, `Server::coverage_ended`, `Server::world_may_end`
 
 ### `debug_server/src/server/eval.rs`
 
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): evaluation path
-- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `Evaluation::run_stub`
-- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `eval_expr_plain`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): evaluation path
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `GLOBALS`, `compile_and_run_expr`
+- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `Evaluation::runtime`, `Evaluation::forget_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
 - [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`
-- [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `GLOBALS`, `global` scope callback in `compile_and_run_expr`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Evaluation::run_stub`, `eval_code`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `Server::evaluating`, `Server::lend`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr_plain`, `Server::evaluating`, `Server::lend`
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): `handle_eval`
 
 ### `debug_server/src/server/journaling.rs`
 
@@ -678,61 +655,59 @@ file after adding a note or changing an `## Applies to` list.
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `SLEEPING_FRAMES`, `SleepingFrame`, `State::sleeping_frame_id`, `thread_of`, `shown`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `Server::handle_breakpoint`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
-- [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `handle_stacks`, `stacks_to_read`, `Pausing::only_runs_spawns`
+- [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `Pausing::only_runs_spawns`
 
 ### `debug_server/src/server/reading.rs`
 
-- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `read_expr`
-- [Read-only evaluation for hover and completion](debug-server/0013-hover-and-completion-only-read.md): `read_expr`, `read`, `RUNS_CODE`
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `RUNS_CODE`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr`, `read`, `RUNS_CODE`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr`
 
 ### `debug_server/src/server/reload.rs`
 
-- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `apply_hot_reload`
+- [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `world_data_loaded`
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare_hot_reload`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `hot_reload`, `world_data_loaded`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `waiting_reloads`, `world_data_loaded`
 - [Reloading a resource file](debug-server/0047-reloading-a-resource-file.md): `record_named_files`, `record_resource_ids`, `apply_hot_reload`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `apply_hot_reload`
 
 ### `debug_server/src/server/sessions.rs`
 
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `ServerThread::run`
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `recv_request`, `remove_client`, `has_debuggers`
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `remove_client`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `remove_client`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `world_shutting_down`
-- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Acceptor`, `refuse_on`
-- [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `world_shutting_down`, `wait_until_sent`, `hang_up`, `COVERAGE_PATIENCE`, `Client::queued`, `Client::written`, `Sessions::post`, `Sessions::writer`
+- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Acceptor`, `refuse_on`, `take_events`, `serve`
+- [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `remove_client`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
-- [Recording line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`
-- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `remove_client`
-- [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `world_shutting_down`
+- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`, `world_shutting_down`, `wait_until_sent`, `COVERAGE_PATIENCE`
 
 ### `debug_server/src/server/spawn.rs`
 
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Spawns::spawn_running`
-- [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `spawn_inbox`
-- [One spawn stub runs every spawn](debug-server/0023-one-spawn-stub-for-every-spawn.md): `next_spawn`, `set_stub_locals`
+- [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `spawn_inbox`, `next_spawn`, `set_stub_locals`
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `set_stub_locals`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Spawn`, `Spawns::running`, `next_spawn`, `spawn_done`
 
 ### `debug_server/src/server/values.rs`
 
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `complete`
+- [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
 - [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader
-- [Removed definitions stay in the world](debug-server/0028-removed-definitions-stay-in-the-world.md): `each_proc`
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `MOST_COMPLETIONS`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `each_proc`
 
 ### `debug_server/src/server/watches.rs`
 
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `watch_trigger`
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `Place::Slot`, `instance_id`, `watched_changes`
-- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `watched_changes`, `note_unwinding`, `end_unwound_watches`, `end_returning_watches`, pointer check before `watched_place`
+- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `watched_changes`, `note_unwinding`, `end_unwound_watches`, `end_returning_watches`, `pointer_to`
+- [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
 
 ### `debug_server/src/skin.rs`
 
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `field`
-- [DreamSeeker clients on process exit and hosted-world reconnects](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `reconnect`
 - [Keeping a sleeping world awake with an idle TCP connection](debug-server/0020-the-idle-world-waker.md): `clients`, `reconnect`
 - [A skin reload reaches only later logins](debug-server/0045-skin-reload-reaches-only-later-logins.md): `set`, `clients`, `reconnect`, `hosted`
-- [The idle-world waker's client has no key and receives no `winset()` calls](tests/0050-the-idle-world-wakers-client-has-no-key.md): client counting and `winset` code
 
 ### `debug_server/src/socket_hold_windows.rs`
 
@@ -741,18 +716,15 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/unnamed.rs`
 
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `proc_ref`, `UnnamedProcKinds`, `IN_LIST`, `OTHER`
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `find`, `proc_ref`
 
 ### `debug_server/src/waker.rs`
 
 - [Keeping a sleeping world awake with an idle TCP connection](debug-server/0020-the-idle-world-waker.md): `watch`, `open`, `activity`, `PATIENCE`, `CHECK_EVERY`
-- [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): idle-world waker
-- [The idle-world waker's client has no key and receives no `winset()` calls](tests/0050-the-idle-world-wakers-client-has-no-key.md)
 
 ### `debug_server/src/world_resources.rs`
 
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `read_names`, `read_built`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `LOADED`, `loading`, `loaded`, `built_id`, `not_built`, `built_file`, `read_names`
-- [Restored code using built resource IDs after a reboot](tests/0046-restored-code-uses-the-builds-resource-ids.md)
 
 ## `dmasm/`
 
@@ -768,6 +740,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `STRING_NOT_MODIFIER_BIT`, `is_access_modifier`
 
+### `dmasm/bytecode/src/assembler.rs`
+
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `get_instance`
+
 ### `dmasm/bytecode/src/bytecode.rs`
 
 - [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `reads_caller`
@@ -778,7 +754,6 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/bytecode/src/instructions.rs`
 
-- [Emitting `PowSquare` for `x ** 2` and `x * x`](compiler/0017-multiplication-and-powsquare.md): `PowSquare`, `PowNegativeOne`
 - [Copying BYOND's shared scratch list after `range()` and `orange()`](compiler/0022-shared-scratch-list.md): `View`, `ViewTarget`, `OViewTarget`, `BlockTarget`, `Range`, `ORange`
 - [Opcode table omissions and stack effects](compiler/0032-opcode-table.md): `Instruction` and its opcode list
 
@@ -793,7 +768,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/examples/compare_dreammaker`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `dmasm/compiler/examples/compare_dreammaker/compare.rs`
 
@@ -805,7 +780,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/examples/compare_dreammaker/dmb.rs`
 
-- [Reading `.dmb` and `.rsc` tables in the comparison tool](compiler/0030-dmb-and-rsc-layout.md): `Reader`, `Dmb::load`, `header_lines`, `read_type`, `read_strings`, `read_resources`, `Dmb::read_rsc`
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `object`
+- [The comparison tool's `.dmb` reader](compiler/0030-dmb-and-rsc-layout.md): `Dmb::load`, `header_lines`, `read_type`, `read_strings`, `read_resources`, `Dmb::read_rsc`
 
 ### `dmasm/compiler/examples/compare_dreammaker/env.rs`
 
@@ -819,21 +795,22 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler.rs`
 
-- [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `Compiler::emit_ins`, `emit_label`, `emit_loop_label`, `end_assignment_statement`, and the folded-logic check in `Compiler::emit_expr`
+- [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `Compiler::emit_ins`, `emit_label`, `emit_loop_label`, `end_assignment_statement`, and the folded-logic check in `Compiler::emit_inner_expr`
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `global_field` flag on `Compiler`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `chain_targets_in_proc`, `Compiler::is_writable`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `Compiler::is_writable`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `implicit_type` field, `assignment_destination`, `destination_type`, `place_type_name`, `implied_type`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): line handling at the start of `Compiler::emit_expr`
-- [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `other_file` check in `Compiler::emit_expr`
+- [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `Compiler::emit_ins`, `Compiler::emit_inner_expr`, `names_other_file`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `EvalKind::Flag`
 - [Emitting `PowSquare` for `x ** 2` and `x * x`](compiler/0017-multiplication-and-powsquare.md): `mul_lhs` field of `Compiler`
-- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, exit rewriting in `compile_statements`, `safe_place` field
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, `ExprGlobal`, `emit_global_by_name`, exit rewriting in `compile_statements`, `safe_place` field
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `Compiler::emit_place`, `cached_values` field
 - [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `EvalKind::ListRef` and the parenthesis case in `Compiler::emit_expr`
+- [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `chain_targets_in_proc`
 
 ### `dmasm/compiler/src/compiler/args.rs`
 
-- [Named arguments and list keys from source shape](compiler/0023-named-arguments-and-list-keys.md): `emit` (the plain-name test is `can_short_circuit(unroll(lhs))`)
+- [Named arguments and list keys from source shape](compiler/0023-named-arguments-and-list-keys.md): `has_assoc_argument`, `do_assoc`, `can_short_circuit`
 
 ### `dmasm/compiler/src/compiler/assignment.rs`
 
@@ -869,7 +846,7 @@ file after adding a note or changing an `## Applies to` list.
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `constant` (for the `isnan()` and `isinf()` cases)
 - [Integer and bit conversions during constant folding](compiler/0011-integer-and-bit-conversions.md): `int`, `bits`, `not_bits`, `wide`, `warn_bits`, `mod_int`, `numbers`
 - [Folding trigonometry and NaN signs with BYOND's algorithms](compiler/0012-trigonometry-and-nan-signs.md): `math1`, `arctan2_radians`
-- [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `warn_angle`, `inverse_trig_folds_to_dreammakers_bits`
+- [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `warn_angle`
 - [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `share`, `channel`, `hsv_text`, `hcy_text`
 - [Matching DreamMaker's constant folding and edge cases](compiler/0015-other-constant-folding.md): `constant`, `numbers`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `is_logic`
@@ -894,7 +871,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `proc_path`, `compile_proc_as`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`, `VisitingOrder`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `expr_type`, `place_typed`
-- [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): `ProcSource::debug_info`
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `ProcSource::file`, `ProcSource::file_names`, and the `/type::var` read
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `vars` check in `const_lookup`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `clear_new_vars` in `ProcCtx` (set in `Compiler::emit_ins` and `emit_statement`)
@@ -906,15 +882,15 @@ file after adding a note or changing an `## Applies to` list.
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): the `untyped` field of the safe write segments
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement
-- [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, and the assignment place
+- [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
-- [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, list type check
+- [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch` and `Del` arms, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
 
-- [Encoding text macros with BYOND's sentence, color, and embed rules](compiler/0019-text-macros.md): `text_byte` and macro handling
+- [Encoding text macros with BYOND's sentence, color, and embed rules](compiler/0019-text-macros.md): `text_byte`, `push`, and macro handling
 
 ### `dmasm/compiler/src/compiler/term.rs`
 
@@ -953,11 +929,8 @@ file after adding a note or changing an `## Applies to` list.
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `derefs_made_pointer`
-
-### `dmasm/compiler/tests/compile_proc.rs`
-
-- [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `a_for_with_an_empty_first_part_is_read_past_it`
+- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`
+- [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`
 
@@ -965,35 +938,33 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/debug_files.rs`
 
-- [Debug file names follow DreamMaker's include paths](reload/0018-debug-file-names-follow-dreammakers-include-paths.md): `names`, `normalize`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `names`, `normalize`
 
 ### `dmasm/reload/src/reload.rs`
 
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `Snapshot::debug_names`, `debug_file_name`
 - [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`, `Snapshot::known_bugs_describing`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): caller of `chain_targets_in_proc`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `Snapshot::from_tree`
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `ProcReload`
-- [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `VAR_TABLE_BUILTINS`
+- [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `new_type`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `Plan`, `Changes`, `Changes::deferred`, `Changes::settings_as_built`, `diff`, setting check (`in_world_record`) in `var_default`
-- [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `Plan`, `Plan::len`, `ProcReload`
-- [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `Snapshot::parse` (the `PRELUDE` file), `Snapshot::reload_files`, `Snapshot::keep`, `Snapshot::clear_patches`, `Snapshot::place`, default comparison in `compare_types`, `default_locations`, `same_default`, `reader_change`, `const_users`
-- [Initializing new variables and updating global `const` values](reload/0006-how-new-vars-and-changed-consts-get-their-values.md): `NewVar`, `Redeclared`, `new_var`, `var_default`, `var_constant`, `dm_refused_const`, `refused_const_warning`
+- [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `Plan`, `Plan::len`, `ProcReload`
+- [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `Snapshot::parse` (the `PRELUDE` file), `Snapshot::reload_files`, `Snapshot::keep`, `Snapshot::clear_patches`, `Snapshot::place`, default comparison in `compare_types`, `default_locations`, `same_default`, `Snapshot::default_readers`, `reader_change`
+- [Initializing new variables and updating global `const` values](reload/0006-how-new-vars-and-changed-consts-get-their-values.md): `NewVar`, `Redeclared`, `new_var`, `var_default`, `var_constant`, `redeclare`, `static_initial`, `dm_refused_const`, `refused_const_warning`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `read_alone`, `folds_changed`, `chain_rebinds`, `local_const_users`, `StaticVar::constant`
 - [Recompiling only `type::var` readers when a default changes](reload/0008-a-changed-default-recompiles-only-type-var-readers.md): `const_users`, `compare_types`, `var_default`
 - [Re-checking type-dependent lookups when declarations change](reload/0009-lookups-that-depend-on-declarations-are-checked-again.md): `Changes::colon_names`, `colon_fields`, `colon_calls`, `colon_names_of`, `implicit_type_changes` (`destination_casts`), return type check in `compare_types`
 - [Preserving runtime IDs when declarations move to an ancestor](reload/0011-declarations-moved-to-an-ancestor-keep-their-runtime-ids.md): `NewVar::moved_from`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `RemovedProc`, `RemovedVar`, `definition_retained`, `var_retained`, definition checks in `compare_types`
-- [Initializing a new type from its parent](reload/0013-a-new-type-starts-as-a-copy-of-its-parent.md): `NewType`, `new_type`
 - [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`, `default_types`, `BUILTIN_DEFAULTS_CHECKED`, `builtin_defaults_checked`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `declared_elsewhere`
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `NewVar`, `Redeclared`, `byond_flags`, `InList`, `builtin_in_list`, `verb_src`, `ProcSettings::packed`
-- [Debug file names follow DreamMaker's include paths](reload/0018-debug-file-names-follow-dreammakers-include-paths.md): `Snapshot::debug_names`
 
 ### `dmasm/reload/src/reload/global_init.rs`
 
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `changed`, `global_init_proc`
 - [Rebuilding the global init proc for reboots after a hot reload](reload/0004-a-reboot-after-a-reload-runs-dmasms-global-init-proc.md): `GlobalInit`, `StaticOwner`, `owners`, `renumber_old_statics`, `global_init_proc`
-- [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `Walk`, `Walk::finish`, `Walk::absolute`, `Walk::absolute_order`, `include_chains`, `var_blocks`, `LATE_TYPES`, `visited_late`
+- [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `Walk`, `Walk::finish`, `Walk::absolute`, `Walk::absolute_order`, `include_chains`, `var_blocks`, `LATE_TYPES`, `visited_late`, `LIST_PROCS`
 
 ### `dmasm/reload/src/reload/locals.rs`
 
@@ -1001,7 +972,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/reload/resources.rs`
 
-- [Resource names compare without case or slash direction](reload/0019-resource-names-compare-without-case-or-slash-direction.md): `normalized`, `Index`
+- [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `normalized`, `Index`
 
 ### `dmasm/reload/src/reload_moved.rs`
 
@@ -1009,8 +980,9 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/reload_reparent.rs`
 
+- [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `record_name`
 - [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `inherited_changes`
-- [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `builtin_base`, reparenting checks
+- [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `builtin_base`, `reparent`
 
 ### `dmasm/reload/src/reload_retargeted.rs`
 
@@ -1018,13 +990,17 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `editors/`
 
+### `editors/vscode/buildflags.js`
+
+- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `defines`
+
 ### `editors/vscode/expression.js`
 
-- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): hover expression search, `separates`, `ternaryOpenAt`
+- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `expressionAt`, `separates`, `ternaryOpenAt`
 
 ### `editors/vscode/extension.js`
 
-- [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `joinAs`, `GUEST_NUMBERS`
+- [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `joinAs`
 - [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `ensureExecutable`, `ConfigurationProvider.provideDebugConfigurations`, `resolveDebugConfiguration`, `resolveDebugConfigurationWithSubstitutedVariables`
 
 ### `editors/vscode/report.js`
@@ -1037,41 +1013,27 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `tests/`
 
-### `tests/auxtest/src/hooks.rs`
-
-- [Releasing hook results for `New()` calls that discard their result](tests/0023-byond-fact-new-discards-its-result.md): `test_hooks`
-
 ### `tests/auxtest/src/lib.rs`
 
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `auxtest_fail_next_init`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
-- [Failed `auxtools_init` is final for the process](tests/0016-auxtools-fact-a-failed-init-is-final-for-the-process.md): `auxtest_fail_next_init`, `fail_init_on_request`
-
-### `tests/auxtest/src/lists.rs`
-
-- [`M.filters[1]` shares the value tag of its filters list](tests/0019-byond-fact-a-filters-entry-has-its-lists-tag.md): `test_lists`
 
 ### `tests/auxtest/src/procs.rs`
 
-- [BYOND reallocates the proc table as it grows](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `test_procs`
-
-### `tests/auxtest/src/strings.rs`
-
-- [Byte escapes in DreamMaker strings are encoded as UTF-8](tests/0024-dreammaker-fact-a-byte-escape-is-encoded-as-utf-8.md): `test_string`
+- [Constructing a verb with a new name appends to BYOND's proc table](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `test_procs`
 
 ### `tests/auxtest/src/weak.rs`
 
-- [BYOND reuses a deleted datum's ID for the next datum](tests/0017-byond-fact-a-new-datum-takes-a-deleted-datums-id.md): `test_weak_values`
+- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `test_weak_values`
 
 ### `tests/auxtest_host/auxtest_host.dm`
 
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `do_tests`, `auxtest_failed_init`
+- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `create_datum_for_weak`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
-- [Failed `auxtools_init` is final for the process](tests/0016-auxtools-fact-a-failed-init-is-final-for-the-process.md): `do_tests`, `auxtest_failed_init`
-- [BYOND reuses a deleted datum's ID for the next datum](tests/0017-byond-fact-a-new-datum-takes-a-deleted-datums-id.md): `create_datum_for_weak`, `weak_test_datum`
 - [Temporary savefiles clash under Wine when worlds start in the same second](tests/0018-byond-fact-temporary-savefiles-clash-under-wine.md): `auxtest_open_savefile`, `auxtest_close_savefile`
-- [`M.filters[1]` shares the value tag of its filters list](tests/0019-byond-fact-a-filters-entry-has-its-lists-tag.md): `auxtest_islist_samples`
-- [BYOND reallocates the proc table as it grows](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `auxtest_grow_proc_table`
+- [Constructing a verb with a new name appends to BYOND's proc table](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `auxtest_grow_proc_table`
 - [Building maximum-size 65,535-word test procs from macros](tests/0021-procs-of-the-most-words-are-built-from-macros.md): `BIG1` to `BIG_MAX`, `BIG_TWINS`
-- [Releasing hook results for `New()` calls that discard their result](tests/0023-byond-fact-new-discards-its-result.md): `/datum/auxtest_discard`, `auxtest_new_discard`
 
 ### `tests/dap_test/src/groups/basics.rs`
 
@@ -1079,40 +1041,16 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/dap_test/src/groups/breakpoints.rs`
 
-- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `before_the_world_runs`
-- [Global variable initializers across files compile into one proc](tests/0028-dreammaker-fact-one-proc-sets-all-global-vars.md): `before_the_world_runs`
-- [DreamMaker line records for no-code lines and read-ahead lines](tests/0029-dreammaker-fact-line-records-without-code-and-read-ahead.md): no-code breakpoint check
-
-### `tests/dap_test/src/groups/bytecode.rs`
-
-- [Valid instruction offsets for instruction and proc breakpoints](tests/0031-where-breakpoints-can-go.md): instruction breakpoint checks
-
-### `tests/dap_test/src/groups/expressions.rs`
-
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): completion and body checks
-
-### `tests/dap_test/src/groups/frames.rs`
-
-- [Frame and thread identity when BYOND moves sleeping procs](tests/0035-byond-fact-sleeping-procs-move.md): sleeping dozers check
+- [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): `files_with_one_name`
 
 ### `tests/dap_test/src/groups/pausing.rs`
 
-- [Ordering DAP responses and stopped events](tests/0033-order-of-dap-responses-and-stopped-events.md): pause and continue check
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): pause idle world check
+- [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md): pause idle world check
 
 ### `tests/dap_test/src/groups/reloading.rs`
 
 - [Updating file modification times when tests edit or replace files](tests/0009-tests-set-file-times-when-they-edit-files.md): `resource_saved`
 - [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): `long_name`
-- [DreamMaker line records for no-code lines and read-ahead lines](tests/0029-dreammaker-fact-line-records-without-code-and-read-ahead.md): `nothing_to_run`, `read_ahead_stop`
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): macro hover check
-- [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `override_restored_before_map`
-- [Restored code using built resource IDs after a reboot](tests/0046-restored-code-uses-the-builds-resource-ids.md): "restored reload names a built resource" check
-- [Deferring breakpoints sent on save until hot reload](tests/0051-breakpoints-sent-on-save-wait-for-the-reload.md): "defer sourceModified breakpoints until reload" check
-
-### `tests/dap_test/src/groups/runtimes.rs`
-
-- [Stopping on uncaught `throw` instructions in BYOND](tests/0039-byond-fact-a-throw-is-a-runtime-error-only-when-uncaught.md): "uncaught throw stops with its value" check
 
 ### `tests/dap_test/src/groups/scripts.rs`
 
@@ -1121,19 +1059,10 @@ file after adding a note or changing an `## Applies to` list.
 ### `tests/dap_test/src/groups/skins.rs`
 
 - [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): caller of `long_name`
-- [The idle-world waker's client has no key and receives no `winset()` calls](tests/0050-the-idle-world-wakers-client-has-no-key.md): waker connection
-
-### `tests/dap_test/src/groups/stepping.rs`
-
-- [Ordering DAP responses and stopped events](tests/0033-order-of-dap-responses-and-stopped-events.md): Step In ordering check
-- [Frame and thread identity when BYOND moves sleeping procs](tests/0035-byond-fact-sleeping-procs-move.md): Step Over sleep check
-- [Skipping BYOND's `spawn(-1)` frame copy on Step Over](tests/0036-byond-fact-spawn-minus-1-runs-at-once-in-a-copy.md): "Step Over a spawn (-1)" check
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): "Step Into New skips initializer" check
 
 ### `tests/dap_test/src/world.rs`
 
 - [Locating test lines in `dap_test` with `// @name` markers](tests/0026-dap-test-finds-lines-by-markers.md): `Marks`
-- [Ordering DAP responses and stopped events](tests/0033-order-of-dap-responses-and-stopped-events.md): `run_collecting`
 
 ### `tests/dap_test_host`
 
@@ -1150,29 +1079,16 @@ file after adding a note or changing an `## Applies to` list.
 ### `tests/dap_test_host/main.dm`
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
-- [Global variable initializers across files compile into one proc](tests/0028-dreammaker-fact-one-proc-sets-all-global-vars.md): `early_global`
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `main_loop`, `idle_from`
-
-### `tests/dap_test_host/stepping.dm`
-
-- [DreamMaker line records for no-code lines and read-ahead lines](tests/0029-dreammaker-fact-line-records-without-code-and-read-ahead.md): `nothing_to_run`
-- [Skipping BYOND's `spawn(-1)` frame copy on Step Over](tests/0036-byond-fact-spawn-minus-1-runs-at-once-in-a-copy.md): `spawns_now`
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `/datum/made`
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `/datum/thing/twice`
+- [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md): `main_loop`, `idle_from`
 
 ### `tests/dap_test_host/sub/tool.dm`
 
 - [DreamMaker names included files relative to the including `.dme`](tests/0027-dreammaker-fact-files-are-named-as-the-including-dme-names-them.md)
-- [Global variable initializers across files compile into one proc](tests/0028-dreammaker-fact-one-proc-sets-all-global-vars.md): `tooled`
-- [DreamMaker line records for no-code lines and read-ahead lines](tests/0029-dreammaker-fact-line-records-without-code-and-read-ahead.md): `sub_declares`
 
 ### `tests/debug_test/src/main.rs`
 
-- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): verb call check after the first breakpoint
 - [Polling until a paused world resumes after debugging clients leave](tests/0004-tests-wait-for-a-paused-world-to-carry-on.md): `expect_carries_on`
-- [Valid instruction offsets for instruction and proc breakpoints](tests/0031-where-breakpoints-can-go.md): breakpoint offset checks
 - [Testing worlds built without `DEBUG` for loops jumping to offset 0](tests/0032-a-world-without-debug-jumps-back-to-offset-0.md): plain-world checks
-- [A `/callee` value is readable only while its proc runs](tests/0040-byond-fact-a-callee-is-readable-only-while-its-proc-runs.md): "a callee shows its proc" check
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `overrun()` check
 
 ### `tests/debug_test_host/debug_test_host.dm`
@@ -1180,7 +1096,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Rebooting test worlds from their own loop](tests/0002-test-worlds-reboot-from-their-own-loop.md): `request_reboot`, `main_loop`
 - [Shared code entries for identical procs and twin test macros](tests/0022-dreammaker-gives-procs-with-the-same-code-one-entry.md): `PROFILED_TWINS`
-- [A `/callee` value is readable only while its proc runs](tests/0040-byond-fact-a-callee-is-readable-only-while-its-proc-runs.md): `main_loop`
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `/datum/overrun`, `overrun`
 
 ### `tests/debug_test_host/debug_test_plain.dme`
@@ -1189,16 +1104,13 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/hot_reload_test/src/main.rs`
 
-- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `wait_for_world_new`, section loop in `main`
-- [Ordering `TempDir` declarations so worlds drop first](tests/0007-declare-a-temporary-directory-before-what-uses-it.md): `Built`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): "resource reload past 65,535 appearances" check
+- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): section loop in `main`
+- [Cleaning up PID-named resources and `TempDir` drop order](tests/0006-process-ids-recur-so-helpers-clean-up.md): `Built`
 - [Shared code entries for identical procs and twin test macros](tests/0022-dreammaker-gives-procs-with-the-same-code-one-entry.md): "lines are located where a reload moved them" check
-- [Reserved blank node at appearance ID `0xFFFF` past 65,535 appearances](tests/0025-byond-fact-appearance-id-0xffff-is-a-blank-node.md): "resource reload past 65,535 appearances" check
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `/last_in_file` breakpoint check
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `early_global` checks
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): "var-table built-ins and bounds" checks
-- [Restoring the built world when auxtools shuts down](tests/0047-shutting-auxtools-down-restores-the-built-world.md): "reboot after reload" checks
-- [Hooking `auxtools_launched_world_del` in the debug library](tests/0048-the-debug-library-hooks-the-launchers-world-del-proc.md): "hooked-proc warning" check
-- [An evaluation holds references to the strings named in its code](tests/0049-an-evaluation-holds-references-to-its-names.md): reparenting checks in `declarations`
+- [Evaluation cache entries hold references to the strings they name](tests/0049-an-evaluation-holds-references-to-its-names.md): reparenting checks in `declarations`
 
 ### `tests/hot_reload_test_host/hot_reload_test_host.dme`
 
@@ -1208,51 +1120,35 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Rebooting test worlds from their own loop](tests/0002-test-worlds-reboot-from-their-own-loop.md): `request_reboot`, `main_loop`
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `/early_global`
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): `/sound/hr_sa`, `/sound/hr_sb`, `/sound/hr_st`
-- [Hooking `auxtools_launched_world_del` in the debug library](tests/0048-the-debug-library-hooks-the-launchers-world-del-proc.md): `/proc/auxtools_launched_world_del`
 
 ### `tests/hot_reload_test_host/reload.dm`
 
 - [Building maximum-size 65,535-word test procs from macros](tests/0021-procs-of-the-most-words-are-built-from-macros.md): `BIG1` to `BIG4K`, `BIG_PROC`
 - [Shared code entries for identical procs and twin test macros](tests/0022-dreammaker-gives-procs-with-the-same-code-one-entry.md): `PARAM_TWINS`, `TWINS`, `NAMED_TWINS`
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `/proc/early_global`
 
 ### `tests/hot_reload_test_host/resources.dm`
 
-- [Reserved blank node at appearance ID `0xFFFF` past 65,535 appearances](tests/0025-byond-fact-appearance-id-0xffff-is-a-blank-node.md): `make_many_appearances`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `make_many_appearances`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
-
-### `tests/launcher_test/src/check.rs`
-
-- [Testing BYOND bugs fixed in 516.1689](tests/0042-tests-of-byond-bugs-fixed-in-516-1689.md): `checks`
 
 ### `tests/launcher_test/src/inspect.rs`
 
-- [Valid instruction offsets for instruction and proc breakpoints](tests/0031-where-breakpoints-can-go.md): instruction Step Over check
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `procs`
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): proc reference checks
-- [Testing BYOND bugs fixed in 516.1689](tests/0042-tests-of-byond-bugs-fixed-in-516-1689.md): evaluation warning check
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `steps_that_end_elsewhere`
+- [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `.dme` marker check after `disassemble /proc/last_in_file`
 
 ### `tests/launcher_test/src/main.rs`
 
 - [Polling until a paused world resumes after debugging clients leave](tests/0004-tests-wait-for-a-paused-world-to-carry-on.md): `carries_on`
-- [Cleaning up PID-named resources in test helpers](tests/0006-process-ids-recur-so-helpers-clean-up.md): `attach_host_copy`, `StandIn`, `KilledOnDrop`
+- [Cleaning up PID-named resources and `TempDir` drop order](tests/0006-process-ids-recur-so-helpers-clean-up.md): `attach_host_copy_with`, `StandIn`, `KilledOnDrop`
 - [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): `Drop` for `StandIn`
-- [Updating file modification times when tests edit or replace files](tests/0009-tests-set-file-times-when-they-edit-files.md): `edit` closure in the detached rebuild test
+- [Updating file modification times when tests edit or replace files](tests/0009-tests-set-file-times-when-they-edit-files.md): `edited_after_build`
 - [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): output check after `exited` in `launch`
-- [Early evaluation return when `world.Del()` or `world.Reboot()` sleeps](tests/0043-a-sleeping-del-or-reboot-ends-the-evaluation-early.md): `reboots`
-- [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `reboots`
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `no_debugger`, `StandIn::listen`
+- [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md): `no_debugger`
 
 ### `tests/launcher_test_host/attach_host.dm`
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `run_until_stopped`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `/datum/inits`
-- [Early evaluation return when `world.Del()` or `world.Reboot()` sleeps](tests/0043-a-sleeping-del-or-reboot-ends-the-evaluation-early.md): `/world/Del`, `/world/Reboot`
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `slow_double`, `woken`
 
 ### `tests/launcher_test_host/attach_host.dme`
 
@@ -1260,7 +1156,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/support/src/cli.rs`
 
-- [Test time limits derived from Wine measurements](tests/0005-test-time-limits.md): `TIMEOUT`, `COMMAND_LIMIT`
+- [Test time limits derived from Wine measurements](tests/0005-test-time-limits.md): `TIMEOUT`, `COMMAND_LIMIT`, `Background`, `ran`
 - [Reading CLI output until stream close or deadline](tests/0011-cli-helpers-read-output-until-it-closes.md): `chunks_of`, `text_of`
 
 ### `tests/support/src/dap.rs`
@@ -1277,14 +1173,12 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/support/src/standin.rs`
 
-- [Process and pipe behavior of world test stand-ins](cli/0032-the-test-stand-in-behaves-like-a-world.md): `world_process`
-- [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): connection setup and reader thread
-- [Renaming the stand-in world process on Linux](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process`, `launch_arguments`
+- [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): `World::serve`
+- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process`, `launch_arguments`, `PROCESS_TEST`, `PROCESS_VAR`
 
 ### `tests/support/src/temp.rs`
 
-- [Cleaning up PID-named resources in test helpers](tests/0006-process-ids-recur-so-helpers-clean-up.md): `TempDir::new`
-- [Ordering `TempDir` declarations so worlds drop first](tests/0007-declare-a-temporary-directory-before-what-uses-it.md): `TempDir`
+- [Cleaning up PID-named resources and `TempDir` drop order](tests/0006-process-ids-recur-so-helpers-clean-up.md): `TempDir`, `TempDir::new`
 
 ### `tests/test_runner/src/main.rs`
 
@@ -1294,4 +1188,4 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tools/debug_client/src/bin/dmasm_compile.rs`
 
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md)
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md)

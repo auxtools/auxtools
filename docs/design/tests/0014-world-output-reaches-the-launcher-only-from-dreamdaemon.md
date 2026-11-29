@@ -1,13 +1,10 @@
 # World output reaches the launcher only from `dreamdaemon`
 
-The launcher receives a world's output only when hosting it with `dreamdaemon` (`dd.exe` on Windows
-and `DreamDaemon` on Linux), so `launcher_test` asserts forwarded output only in that case.
-
-Windowed BYOND host programs (`dreamseeker` and `dreamdaemon-gui`, which runs `DreamDaemon.exe`
-with its window) display `world.log` inside their own windows rather than passing it to the
-launcher. Linux has only DreamDaemon. Accordingly, `launcher_test` checks that world output was
-passed on only when the server is `dreamdaemon` or `dd`, or on Unix. For any other server, it checks
-only that the world exited.
+The windowed BYOND hosts, `dreamseeker` and `dreamdaemon-gui` (`DreamDaemon.exe` with its window),
+display `world.log` in their own windows instead of passing it on, so the launcher receives a
+world's output only from console `dreamdaemon` (`dd.exe` on Windows, and `DreamDaemon`, the only
+host on Linux). `launcher_test` therefore checks forwarded output only for `dreamdaemon` or `dd`,
+or on Unix, and otherwise checks only that the world exited.
 
 ## Applies to
 

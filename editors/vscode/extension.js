@@ -472,17 +472,17 @@ function rebootOnly(problem) {
 
 const STATES = {
 	reading: { text: "$(sync~spin) Reading source", tooltip: "Reading source for hot reload." },
-	active: { text: "$(check) Hot reload", tooltip: "Save files to reload supported changes." },
+	active: { text: "$(check) Hot reload", tooltip: "Save files to reload changes." },
 	reloading: { text: "$(sync~spin) Reloading", tooltip: "Applying saved changes." },
 	reloaded: { text: "$(check) Hot reload", tooltip: "Last reload: " },
 	refused: {
 		text: "$(warning) Rebuild needed",
-		tooltip: "Open the Problems panel to see which edits require a rebuild. Rebuild and restart to apply them.",
+		tooltip: "Rebuild and restart to apply the edits listed in the Problems panel.",
 		background: "statusBarItem.warningBackground",
 	},
 	held: {
 		text: "$(debug-restart) Reboot needed",
-		tooltip: "Open the Problems panel to see which edits require a reboot. Reboot to apply them.",
+		tooltip: "Open the Problems panel to see which edits require a reboot.",
 		background: "statusBarItem.warningBackground",
 	},
 	failed: { text: "$(error) Hot reload failed", tooltip: "Last hot reload failed: ", background: "statusBarItem.errorBackground" },
@@ -608,7 +608,7 @@ async function outdated(event) {
 		return;
 	}
 	const named = files.slice(0, 3).join(", ") + (files.length > 3 ? `, and ${files.length - 3} more` : "");
-	const message = `Files changed since the last build: ${named}. Rebuild and restart to include any missing edits.`;
+	const message = `Files changed since the last build: ${named}. Rebuild and restart.`;
 	if ((await vscode.window.showWarningMessage(message, "Restart")) === "Restart") {
 		await vscode.commands.executeCommand("workbench.action.debug.restart");
 	}
@@ -621,7 +621,7 @@ async function worldMenu(status, profiles) {
 	}
 	const items = [
 		{ label: "$(person-add) Join with DreamSeeker", run: () => join(session) },
-		{ label: "$(person-add) Join with DreamSeeker as a New Guest", detail: "Assign a random key to the next guest login", run: () => joinAs(session) },
+		{ label: "$(person-add) Join with DreamSeeker as a New Guest", run: () => joinAs(session) },
 		{ label: "$(plug) Reconnect Clients", run: () => reconnectClients(session) },
 		{ label: "$(debug-restart) Restart", detail: "Run preLaunchTask, then restart the world", run: () => vscode.commands.executeCommand("workbench.action.debug.restart") },
 		{ label: "$(refresh) Reboot World", run: () => reboot() },

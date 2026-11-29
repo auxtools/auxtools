@@ -3849,7 +3849,7 @@ fn compare_types(
                     Refusal::new(
                         Id::DefinitionOrderChanged,
                         path.clone(),
-                        "definition order changed (DreamMaker places a declaration at the type's first declaration)",
+                        "definition order changed",
                     )
                     .at(new, at),
                 );
@@ -4151,7 +4151,7 @@ fn refused_const_warning(place: &str, name: &str, why: &str) -> Diagnostic {
     note(
         Id::ConstRefusedByDreamMaker,
         place,
-        format!("`const` variable `{name}`: DreamMaker refuses this initializer because {why} (constant initializer required). Accepted for hot reload, but a rebuild will fail."),
+        format!("`const` variable `{name}`: DreamMaker refuses this initializer because {why}. Accepted for hot reload, but a rebuild will fail."),
     )
 }
 

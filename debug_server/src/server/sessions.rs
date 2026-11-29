@@ -164,10 +164,9 @@ impl Sessions {
 	pub(super) fn claim_reloads(&mut self, who: String) -> Result<(), String> {
 		let id = self.requester().ok_or("no requesting client")?;
 		match &self.reloader {
-			Some((holder, theirs)) if *holder != id && self.clients.contains_key(holder) => Err(format!(
-				"{} already owns hot reload for this world. A second watcher would apply each change twice",
-				theirs
-			)),
+			Some((holder, theirs)) if *holder != id && self.clients.contains_key(holder) => {
+				Err(format!("{} already owns hot reload for this world", theirs))
+			}
 			_ => {
 				self.reloader = Some((id, who));
 				Ok(())
