@@ -4445,3 +4445,18 @@ fn deleting_through_a_safe_chain_clears_the_place_when_the_chain_reaches_it() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn an_increment_of_a_parenthesised_place_compiles_when_its_value_is_used() {
+    let types = "/datum/t\n\tvar/x\n";
+    for (body, want) in [
+        ("\treturn (v)++\n", "PostInc arg(1);Ret;End"),
+        (
+            "\treturn --(a.x)\n",
+            "PreDec cache = arg(0); cache[\"x\"];Ret;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a, v)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}

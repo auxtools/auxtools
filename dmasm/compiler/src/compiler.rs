@@ -1296,7 +1296,13 @@ impl<'a> Compiler<'a> {
             }
             Expression::Base { term, follow }
                 if match follow.first().map(|f| &f.elem) {
-                    Some(Follow::Unary(dreammaker::ast::UnaryOp::Reference)) => true,
+                    Some(Follow::Unary(
+                        dreammaker::ast::UnaryOp::Reference
+                        | dreammaker::ast::UnaryOp::PreIncr
+                        | dreammaker::ast::UnaryOp::PostIncr
+                        | dreammaker::ast::UnaryOp::PreDecr
+                        | dreammaker::ast::UnaryOp::PostDecr,
+                    )) => true,
                     Some(Follow::Unary(dreammaker::ast::UnaryOp::Dereference)) => matches!(
                         &term.elem,
                         dreammaker::ast::Term::Expr(inner) if matches!(&**inner,
