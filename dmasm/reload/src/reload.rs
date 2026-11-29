@@ -640,6 +640,7 @@ pub struct Snapshot {
     skin: Option<PathBuf>,
     maps: Vec<PathBuf>,
     resource_index: std::sync::OnceLock<resources::Index>,
+    default_scope_reads: std::sync::OnceLock<Vec<(String, Vec<String>)>>,
 }
 
 pub struct FileReload {
@@ -1164,6 +1165,7 @@ impl Snapshot {
             skin: None,
             maps: vec![],
             resource_index: Default::default(),
+            default_scope_reads: Default::default(),
         }
     }
 
@@ -1731,7 +1733,8 @@ impl Snapshot {
         if moved.is_empty() {
             return vec![];
         }
-        let names: HashSet<&str> = moved.iter().map(|m| m.name.as_str()).collect();
+        let mut names: HashSet<&str> = moved.iter().map(|m| m.name.as_str()).collect();
+        self.add_defaults_that_read(&mut names);
         let old_lines: HashSet<u32> = moved
             .iter()
             .flat_map(|m| m.from.iter().map(|l| l.line))
@@ -1760,6 +1763,26 @@ impl Snapshot {
             })
             .cloned()
             .collect()
+    }
+
+    fn add_defaults_that_read<'a>(&'a self, names: &mut HashSet<&'a str>) {
+        if names.is_empty() {
+            return;
+        }
+        let readers = self
+            .default_scope_reads
+            .get_or_init(|| default_scope_reads(&self.tree));
+        loop {
+            let known = names.len();
+            for (name, read) in readers {
+                if read.iter().any(|field| names.contains(field.as_str())) {
+                    names.insert(name);
+                }
+            }
+            if names.len() == known {
+                return;
+            }
+        }
     }
 
     fn compile_with_lists(&self, key: &ProcKey) -> Result<ProcReload, Diagnostic> {
@@ -1995,6 +2018,28 @@ fn names_any(value: &ProcValue, names: &HashSet<&str>, defaults: &HashSet<&str>)
     found
 }
 
+fn default_scope_reads(tree: &ObjectTree) -> Vec<(String, Vec<String>)> {
+    use dreammaker::ast::Follow;
+    let mut readers = vec![];
+    for ty in tree.iter_types() {
+        for (name, var) in ty.get().vars.iter() {
+            let Some(expression) = &var.value.expression else {
+                continue;
+            };
+            let mut read = vec![];
+            syntax::walk_expression(expression, &mut |node| {
+                if let syntax::Node::Follow(Follow::StaticField(field)) = node {
+                    read.push(field.to_string());
+                }
+            });
+            if !read.is_empty() {
+                readers.push((name.to_string(), read));
+            }
+        }
+    }
+    readers
+}
+
 pub(crate) fn colon_fields<'a>(
     term: &dreammaker::ast::Term,
     follow: &'a [dreammaker::ast::Spanned<dreammaker::ast::Follow>],
@@ -2077,12 +2122,13 @@ fn const_users(old: &Snapshot, new: &Snapshot, realigned: &Realigned, changes: &
         .chain(&changes.colon_names)
         .map(String::as_str)
         .collect();
-    let moved: HashSet<&str> = changes
+    let mut moved: HashSet<&str> = changes
         .defaults_changed
         .iter()
         .chain(&changes.defaults_moved)
         .map(String::as_str)
         .collect();
+    new.add_defaults_that_read(&mut moved);
     let reloaded: HashSet<ProcKey> = changes
         .plan
         .reloads
@@ -5245,6 +5291,25 @@ mod tests {
             assert_eq!(reloaded(&reload.changes), reloads, "{name}");
             assert_eq!(moves_of(&reload.changes), moves, "{name}");
         }
+    }
+
+    #[test]
+    fn a_default_read_through_another_defaults_scope_moves_its_readers_lines() {
+        let a = "/datum/w\n\tvar/list/y = /datum/u::x\n/proc/g()\n\treturn 1\n/datum/u\n\tvar/list/x = list(1)\n";
+        let b = "/proc/f()\n\treturn /datum/w::y\n/datum/v\n\n\n\n\tvar/list/z = /datum/w::y\n/proc/h()\n\treturn /datum/v::z\n";
+        let project = Project::new("indirect-default", &[("b.dm", b), ("a.dm", a)]);
+        let mut old = project.parse();
+        project.write(
+            "a.dm",
+            &a.replace("\treturn 1\n", "\tworld.log << 0\n\treturn 1\n"),
+        );
+        let (own, full) = project.both(&mut old, &["a.dm"]);
+        assert_eq!(own.unwrap(), full);
+        let moves = ["/f [(2, 2), (6, 7)]", "/h [(2, 2), (6, 7), (7, 7), (9, 9)]"];
+        assert_eq!(moves_of(&diff(&old, &project.parse(), None)), moves);
+        let reload = old.reload_file(&project.dir, Path::new("a.dm")).unwrap();
+        assert_eq!(reloaded(&reload.changes), ["/g"]);
+        assert_eq!(moves_of(&reload.changes), moves);
     }
 
     #[test]

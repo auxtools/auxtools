@@ -36,9 +36,11 @@ again.
 
 To find readers of a moved default (`Snapshot::default_readers`), defaults with no expression are
 skipped because compiled code never records their location. Candidate procs that read the variable
-with `::` are kept when their compiled code records any of the default's old lines, matched by line
-number alone in any file because the compiler can record a default's lines under the reading proc's
-own file. Incremental reloads and full parses decide each such reader with `reader_change`, so both
+with `::` or reach it
+[through other defaults' `type::var`](0008-a-changed-default-recompiles-only-type-var-readers.md)
+are kept when their compiled code records any of the default's old lines, matched by line number
+alone in any file because the compiler can record a default's lines under the reading proc's own
+file. Incremental reloads and full parses decide each such reader with `reader_change`, so both
 produce the same plan.
 
 ## Applies to
