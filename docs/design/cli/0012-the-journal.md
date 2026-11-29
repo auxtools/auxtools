@@ -16,7 +16,13 @@ maintains a numbered journal in the process that persists across world reboots.
   sent back to the client that added it.
 - **Spawning:** `Request::Spawn` responds with `Response::Spawned`, carrying a spawn number, once
   the expression is compiled. The spawned code's result is not returned as a response, and instead
-  goes into the journal as a `Spawned` event with that spawn number.
+  goes into the journal as a `Spawned` event with that spawn number. A `Runtime` event on the
+  spawn's call stack carries that same number in its `spawn` field, allowing a client waiting on a
+  spawn to distinguish its runtime errors from those of other concurrent spawns. `spawn` is `None`
+  outside spawned code and also in any DM `spawn()` block started by spawned code: such a block runs
+  as a new `/auxtools_spawn_stub` context with no caller, so it is not reached from the spawn's
+  `/proc/auxtools_spawned` call. This is a deliberate limit, as tracking which spawn started the
+  block would cost more than it is worth.
 
 ## Avoiding missed events in the CLI
 
@@ -41,6 +47,7 @@ The CLI tracks journal positions so that events are not missed across requests o
 - `auxtools-protocol/src/messages.rs`: `Request::Journal`, `Request::JournalAdd`, `Request::Spawn`,
   `Response::Spawned`, `JournalEntry`, `JournalEvent`, `JournalKind`
 - `debug_server/src/server/journaling.rs`: `handle_journal`, `journal`
+- `debug_server/src/server/spawn.rs`: `Spawns::spawn_running`
 - `debug_server/src/journal.rs`
 - `auxtools-cli/src/cli.rs`: `spawn`
 - `auxtools-cli/src/cli/log.rs`: `journal_end`, `watch_through_reboots`, `reconnect`

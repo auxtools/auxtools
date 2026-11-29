@@ -33,13 +33,29 @@ functions reside at the same addresses in both processes.
    inside the process) and resumes execution at the entry point. If `LoadLibraryW` or
    `GetProcAddress` fails, the stub skips calling the export and only restores the entry point.
 
-To tie the world's lifetime to the launcher on Windows, the launcher attaches the world to a job
-object created with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Because the job handle is used only to
-terminate and close the job, and Windows allows those operations from any thread, the
+A small x86 emitter in `auxtools-cli/src/entry_stub.rs` builds both the patch and the stub with one
+method per instruction: it computes `PATCH_LEN` from `push imm32` and `ret`, verifies that the built
+patch has that length, and pads the stub code with `int3` to 64 bytes (`CODE_LEN`) before the saved
+entry bytes, library path, and export name (panicking if the code does not fit). Each `jz` emits a
+placeholder displacement and returns a handle that `land` fills in at the jump target, so the skip
+branches stay correct when instructions between them change and any jump beyond the 127-byte
+short-jump reach panics. To avoid literal offsets, the launcher reads the image base from the PEB
+and then the entry point from the image's `IMAGE_DOS_HEADER` and `IMAGE_NT_HEADERS32` structs in
+`winapi`.
+
+To tie the world's lifetime to the launcher on Windows, the launcher assigns the world process to a
+job object configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` before resuming it. When a world is
+in a job object, `Game::kill` terminates the job with `TerminateJobObject`, which also terminates
+any child processes started by the world. If `Job::new` fails to create the job object, set the
+limit, or assign the process, the launcher still starts the world, warns that the world's child
+processes will not be terminated with it and that the world will keep running if the launcher exits,
+and falls back to `TerminateProcess` by process ID in `Game::kill`. Because the job handle is used
+only to terminate and close the job, and Windows allows those operations from any thread, the
 `windows::Job` wrapper is marked `Send`.
 
 ## Applies to
 
 - `auxtools-cli/src/adapter/lifecycle.rs`: `Prepared::of`
-- `auxtools-cli/src/game.rs`: `Game::start`, `windows::Job`
-- `auxtools-cli/src/inject.rs`: `attach_on_entry`, `PATCH_LEN`, `ATTACH_EXPORT`
+- `auxtools-cli/src/game.rs`: `Game::start`, `Game::kill`, `windows::Job`
+- `auxtools-cli/src/entry_stub.rs`: `PATCH_LEN`, `entry_patch`, `Stub`
+- `auxtools-cli/src/inject.rs`: `attach_on_entry`, `ATTACH_EXPORT`

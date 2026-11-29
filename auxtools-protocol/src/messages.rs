@@ -397,7 +397,8 @@ pub enum JournalEvent {
 	Runtime {
 		message: String,
 		caught: bool,
-		stack: Vec<JournalFrame>
+		stack: Vec<JournalFrame>,
+		spawn: Option<u64>
 	},
 	Reload {
 		applied: bool,

@@ -796,6 +796,27 @@ fn spawned(pid: &str, code: &Path) {
 	);
 	println!("ok: spawned runtime error stacks");
 
+	let other = run(
+		pid,
+		&[
+			"eval",
+			"--spawn",
+			"var/n = length(woken)\nwhile(length(woken) == n) sleep(1)\nreturn fail_in(3)"
+		],
+		0
+	)
+	.out;
+	let other: u64 = other
+		.trim()
+		.strip_prefix("spawn ")
+		.and_then(|number| number.parse().ok())
+		.unwrap_or_else(|| panic!("eval --spawn printed {}", other));
+	let ran = run(pid, &["eval", "--spawn", "--wait", "slow_double(1)\nsleep(10)\nreturn 7"], 0);
+	assert_eq!((ran.out.as_str(), ran.err.as_str()), ("7\n", ""), "unexpected eval output");
+	let entry = json_of(pid, &["log", "--runtimes", "--last", "1", "--json"]);
+	assert!(entry["spawn"] == other && entry["proc"] == "/fail_deeper", "log said {}", entry);
+	println!("ok: waiting on a spawn leaves out another spawn's runtime errors");
+
 	let numbered = |number: &str| {
 		assert_eq!(
 			run(pid, &["eval", &format!("#next-spawn {}", number)], 0).out,

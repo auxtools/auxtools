@@ -259,13 +259,15 @@ impl Server {
 		self.answer(response);
 	}
 
-	pub fn journal_runtime(&mut self, message: &str, caught: bool) {
+	pub fn journal_runtime(&mut self, ctx: *mut raw_types::procs::ExecutionContext, message: &str, caught: bool) {
 		let stack = self.journal_stack();
+		let spawn = self.spawns.spawn_running(ctx);
 		self.journal(
 			JournalEvent::Runtime {
 				message: message.to_owned(),
 				caught,
-				stack
+				stack,
+				spawn
 			},
 			None
 		);
@@ -279,9 +281,9 @@ impl Server {
 		})
 	}
 
-	pub fn handle_breakpoint(&mut self, _ctx: *mut raw_types::procs::ExecutionContext, reason: BreakpointReason) -> Option<ContinueKind> {
+	pub fn handle_breakpoint(&mut self, ctx: *mut raw_types::procs::ExecutionContext, reason: BreakpointReason) -> Option<ContinueKind> {
 		if let BreakpointReason::Runtime { message, caught } = &reason {
-			self.journal_runtime(message, *caught);
+			self.journal_runtime(ctx, message, *caught);
 		}
 
 		let wanted = match &reason {
@@ -295,8 +297,8 @@ impl Server {
 			return None;
 		}
 
-		let proc = unsafe { (*(*(*_ctx).proc_instance())).proc };
-		let offset = unsafe { *(*_ctx).bytecode_offset() };
+		let proc = unsafe { (*(*(*ctx).proc_instance())).proc };
+		let offset = unsafe { *(*ctx).bytecode_offset() };
 		if !wanted {
 			if matches!(reason, BreakpointReason::Breakpoint) && self.breakpoints.claims.contains_key(&(proc, offset)) {
 				self.log_without_pausing((proc, offset));
@@ -316,7 +318,7 @@ impl Server {
 			},
 
 			BreakpointReason::Step | BreakpointReason::Pause | BreakpointReason::Runtime { .. } | BreakpointReason::Data { .. }
-				if crate::instruction_hooking::is_breakpoint(_ctx) =>
+				if crate::instruction_hooking::is_breakpoint(ctx) =>
 			{
 				self.breakpoint_hit((proc, offset));
 			}
@@ -325,13 +327,13 @@ impl Server {
 		}
 
 		let at = unsafe {
-			let proc = Proc::from_id((*(*(*_ctx).proc_instance())).proc);
+			let proc = Proc::from_id((*(*(*ctx).proc_instance())).proc);
 			InstructionRef {
 				proc: proc.as_ref().map(unnamed::proc_ref).unwrap_or(ProcRef {
 					path: String::new(),
 					override_id: 0
 				}),
-				offset: u32::from(*(*_ctx).bytecode_offset())
+				offset: u32::from(*(*ctx).bytecode_offset())
 			}
 		};
 		let stop = Stop {

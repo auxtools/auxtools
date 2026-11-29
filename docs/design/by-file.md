@@ -98,7 +98,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/cli/check.rs`
 
-- [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `catching_panics`, `Panicked`, `check`
+- [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `catching_panics`, `Panicked`, `Panics`, `not_checked_because`, `check`
 
 ### `auxtools-cli/src/cli/hold.rs`
 
@@ -159,15 +159,19 @@ file after adding a note or changing an `## Applies to` list.
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`
 - [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `ToAdapter::input`
 
+### `auxtools-cli/src/entry_stub.rs`
+
+- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `PATCH_LEN`, `entry_patch`, `Stub`
+
 ### `auxtools-cli/src/game.rs`
 
 - [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `pre_exec` in `Game::start`
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `Game::start`
-- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Game::start`, `windows::Job`
+- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Game::start`, `Game::kill`, `windows::Job`
 
 ### `auxtools-cli/src/inject.rs`
 
-- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `attach_on_entry`, `PATCH_LEN`, `ATTACH_EXPORT`
+- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `attach_on_entry`, `ATTACH_EXPORT`
 
 ### `auxtools-cli/src/local.rs`
 
@@ -699,6 +703,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/spawn.rs`
 
+- [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Spawns::spawn_running`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `spawn_inbox`
 - [One spawn stub runs every spawn](debug-server/0023-one-spawn-stub-for-every-spawn.md): `next_spawn`, `set_stub_locals`
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `set_stub_locals`
@@ -957,7 +962,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/reload.rs`
 
-- [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`
+- [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`, `Snapshot::known_bugs_describing`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): caller of `chain_targets_in_proc`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `Snapshot::from_tree`
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `ProcReload`
