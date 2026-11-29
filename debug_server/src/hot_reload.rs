@@ -1996,7 +1996,7 @@ fn is_mob_type(type_id: u32) -> bool {
 fn mob_writes_fit(type_id: u32, writes: &[BuiltinWrite]) -> Result<(), String> {
 	let mob_only = writes.iter().find_map(|write| match write {
 		BuiltinWrite::Mob(var, _) => Some(*var),
-		BuiltinWrite::Text(MOB_KEY, _) => Some("key"),
+		BuiltinWrite::Text(TextPlace::MobKey, _) => Some("key"),
 		_ => None
 	});
 	match mob_only {
@@ -2052,7 +2052,7 @@ fn add_type_again(new: &NewType) -> Result<u32, String> {
 	Ok(type_id)
 }
 
-static TYPE_STRINGS: Mutex<BTreeMap<(u32, usize), u32>> = Mutex::new(BTreeMap::new());
+static TYPE_STRINGS: Mutex<BTreeMap<(u32, TextPlace), u32>> = Mutex::new(BTreeMap::new());
 
 static TABLE_STRINGS: Mutex<BTreeMap<(u32, u32), u32>> = Mutex::new(BTreeMap::new());
 
@@ -2115,16 +2115,20 @@ fn listed_held_by(type_id: u32) -> Vec<u32> {
 		.collect()
 }
 
-const MOB_KEY: usize = usize::MAX;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum TextPlace {
+	Field(usize),
+	MobKey
+}
 
-const TEXT_PLACES: [usize; 7] = [
-	type_fields::NAME,
-	type_fields::DESC,
-	type_fields::ICON_STATE,
-	type_fields::TEXT,
-	type_fields::MAPTEXT,
-	type_fields::SUFFIX,
-	MOB_KEY
+const TEXT_PLACES: [TextPlace; 7] = [
+	TextPlace::Field(type_fields::NAME),
+	TextPlace::Field(type_fields::DESC),
+	TextPlace::Field(type_fields::ICON_STATE),
+	TextPlace::Field(type_fields::TEXT),
+	TextPlace::Field(type_fields::MAPTEXT),
+	TextPlace::Field(type_fields::SUFFIX),
+	TextPlace::MobKey
 ];
 
 #[derive(Clone, Debug)]
@@ -2139,13 +2143,14 @@ fn made_string(text: &str) -> Result<TypeString, String> {
 		.map_err(|_| format!("could not create string {}", text))
 }
 
-fn type_string(type_id: u32, place: usize) -> Result<TypeString, String> {
-	let id = if place == MOB_KEY {
-		let mut key = NONE;
-		runtime_tables::set_mob_type(type_id, |mob| key = mob.key)?;
-		key
-	} else {
-		runtime_tables::type_field(type_id, place)?
+fn type_string(type_id: u32, place: TextPlace) -> Result<TypeString, String> {
+	let id = match place {
+		TextPlace::Field(offset) => runtime_tables::type_field(type_id, offset)?,
+		TextPlace::MobKey => {
+			let mut key = NONE;
+			runtime_tables::set_mob_type(type_id, |mob| key = mob.key)?;
+			key
+		}
 	};
 	if TYPE_STRINGS.lock().unwrap().get(&(type_id, place)) == Some(&id) {
 		Ok(TypeString::Made(unsafe { StringRef::from_id(raw_types::strings::StringId(id)) }))
@@ -2154,15 +2159,14 @@ fn type_string(type_id: u32, place: usize) -> Result<TypeString, String> {
 	}
 }
 
-fn set_type_string(type_id: u32, place: usize, string: TypeString) -> Result<(), String> {
+fn set_type_string(type_id: u32, place: TextPlace, string: TypeString) -> Result<(), String> {
 	let id = match &string {
 		TypeString::Built(id) => *id,
 		TypeString::Made(text) => text.get_id().0
 	};
-	if place == MOB_KEY {
-		runtime_tables::set_mob_type(type_id, |mob| mob.key = id)?;
-	} else {
-		runtime_tables::set_type_field(type_id, place, id)?;
+	match place {
+		TextPlace::Field(offset) => runtime_tables::set_type_field(type_id, offset, id)?,
+		TextPlace::MobKey => runtime_tables::set_mob_type(type_id, |mob| mob.key = id)?
 	}
 	let mut held = TYPE_STRINGS.lock().unwrap();
 	let released = match string {
@@ -2182,7 +2186,7 @@ fn set_type_string(type_id: u32, place: usize, string: TypeString) -> Result<(),
 #[derive(Clone, Debug)]
 enum BuiltinWrite {
 	Word(usize, u32),
-	Text(usize, TypeString),
+	Text(TextPlace, TypeString),
 	Half(usize, u16),
 	Byte(usize, u8),
 	Bits(usize, u32, u32),
@@ -2204,12 +2208,12 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 	};
 	let bits = |offset: usize, mask: u32, on: bool| Bits(offset, mask, if on { mask } else { 0 });
 	Ok(match var {
-		"name" => vec![Text(type_fields::NAME, string()?)],
-		"desc" => vec![Text(type_fields::DESC, string()?)],
-		"icon_state" => vec![Text(type_fields::ICON_STATE, string()?)],
-		"text" => vec![Text(type_fields::TEXT, string()?)],
-		"suffix" => vec![Text(type_fields::SUFFIX, string()?)],
-		"maptext" => vec![Text(type_fields::MAPTEXT, string()?)],
+		"name" => vec![Text(TextPlace::Field(type_fields::NAME), string()?)],
+		"desc" => vec![Text(TextPlace::Field(type_fields::DESC), string()?)],
+		"icon_state" => vec![Text(TextPlace::Field(type_fields::ICON_STATE), string()?)],
+		"text" => vec![Text(TextPlace::Field(type_fields::TEXT), string()?)],
+		"suffix" => vec![Text(TextPlace::Field(type_fields::SUFFIX), string()?)],
+		"maptext" => vec![Text(TextPlace::Field(type_fields::MAPTEXT), string()?)],
 		"icon" => vec![Word(type_fields::ICON, match value {
 			ConstValue::Null => NONE,
 			ConstValue::Resource(file) => AssembleEnv
@@ -2310,7 +2314,7 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 			let name = StringRef::new(var).map_err(|_| format!("could not create string {}", var))?;
 			vec![Listed(name, words, text)]
 		}
-		"key" => vec![Text(MOB_KEY, string()?)],
+		"key" => vec![Text(TextPlace::MobKey, string()?)],
 		"sight" => vec![Mob("sight", number()? as u32)],
 		"see_in_dark" => vec![Mob("see_in_dark", number()? as u32)],
 		"see_invisible" => vec![Mob("see_invisible", number()? as u32)],

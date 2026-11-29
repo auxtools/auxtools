@@ -74,9 +74,9 @@ pub(super) fn copy_builtin(type_id: u32, from: u32, var: &str) -> Result<(), Str
 	for place in places(var)? {
 		match place {
 			Word(offset, _) => set_type_field(type_id, offset, type_field(from, offset)?)?,
-			Text(MOB_KEY, _) => {
-				if let Ok(key) = type_string(from, MOB_KEY) {
-					set_type_string(type_id, MOB_KEY, key)?
+			Text(TextPlace::MobKey, _) => {
+				if let Ok(key) = type_string(from, TextPlace::MobKey) {
+					set_type_string(type_id, TextPlace::MobKey, key)?
 				}
 			}
 			Text(place, _) => set_type_string(type_id, place, type_string(from, place)?)?,
