@@ -677,6 +677,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `SLEEPING_FRAMES`, `SleepingFrame`, `State::sleeping_frame_id`, `thread_of`, `shown`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `Server::handle_breakpoint`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
+- [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `handle_stacks`, `stacks_to_read`, `Pausing::only_runs_spawns`
 
 ### `debug_server/src/server/reading.rs`
 
