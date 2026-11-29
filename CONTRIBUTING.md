@@ -190,10 +190,23 @@ Useful environment variables for `ci/run-tests.sh`:
 
 ### BYOND recipes and DreamMaker comparison
 
-- To check BYOND symbol recipes against a `libbyond.so` or `byondcore.dll` without running a world,
-  see [Checking a new BYOND build](docs/byond-builds.md#checking-a-new-byond-build).
-- To compare `dmasm-compiler` bytecode output against DreamMaker across the regression corpus, see
-  [Comparing with DreamMaker](docs/dmasm.md#comparing-with-dreammaker).
+Use the `check_recipes` example to verify that auxtools resolves every required BYOND symbol in a
+`libbyond.so` or `byondcore.dll` binary without running a world:
+
+```sh
+# Linux
+cargo run -p auxtools --target i686-unknown-linux-gnu --example check_recipes -- linux 516.1689 BYOND/bin/libbyond.so
+
+# Windows
+cargo run -p auxtools --target i686-pc-windows-msvc --example check_recipes -- windows 516.1689 BYOND/bin/byondcore.dll
+```
+
+`check_recipes` exits with `0` if every required symbol resolves, `1` if any lookup fails, `2` if
+auxtools refuses the build outright, and `64` if its arguments are invalid or name an unknown
+recipe. Symbol patterns live in [auxtools/src/registry](auxtools/src/registry).
+
+To compare `dmasm-compiler` bytecode output against DreamMaker across the regression corpus, see
+[Comparing with DreamMaker](docs/dmasm-compiler.md#comparing-with-dreammaker).
 
 ## Design notes
 
