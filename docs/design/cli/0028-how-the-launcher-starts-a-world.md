@@ -33,6 +33,16 @@ functions reside at the same addresses in both processes.
    inside the process) and resumes execution at the entry point. If `LoadLibraryW` or
    `GetProcAddress` fails, the stub skips calling the export and only restores the entry point.
 
+A small x86 emitter in `auxtools-cli/src/entry_stub.rs` builds both the patch and the stub with one
+method per instruction: it computes `PATCH_LEN` from `push imm32` and `ret`, verifies that the built
+patch has that length, and pads the stub code with `int3` to 64 bytes (`CODE_LEN`) before the saved
+entry bytes, library path, and export name (panicking if the code does not fit). Each `jz` emits a
+placeholder displacement and returns a handle that `land` fills in at the jump target, so the skip
+branches stay correct when instructions between them change and any jump beyond the 127-byte
+short-jump reach panics. To avoid literal offsets, the launcher reads the image base from the PEB
+and then the entry point from the image's `IMAGE_DOS_HEADER` and `IMAGE_NT_HEADERS32` structs in
+`winapi`.
+
 To tie the world's lifetime to the launcher on Windows, the launcher assigns the world process to a
 job object configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` before resuming it. When a world is
 in a job object, `Game::kill` terminates the job with `TerminateJobObject`, which also terminates
@@ -47,4 +57,5 @@ only to terminate and close the job, and Windows allows those operations from an
 
 - `auxtools-cli/src/adapter/lifecycle.rs`: `Prepared::of`
 - `auxtools-cli/src/game.rs`: `Game::start`, `Game::kill`, `windows::Job`
-- `auxtools-cli/src/inject.rs`: `attach_on_entry`, `PATCH_LEN`, `ATTACH_EXPORT`
+- `auxtools-cli/src/entry_stub.rs`: `PATCH_LEN`, `entry_patch`, `Stub`
+- `auxtools-cli/src/inject.rs`: `attach_on_entry`, `ATTACH_EXPORT`

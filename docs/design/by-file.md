@@ -159,6 +159,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`
 - [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `ToAdapter::input`
 
+### `auxtools-cli/src/entry_stub.rs`
+
+- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `PATCH_LEN`, `entry_patch`, `Stub`
+
 ### `auxtools-cli/src/game.rs`
 
 - [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `pre_exec` in `Game::start`
@@ -167,7 +171,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/inject.rs`
 
-- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `attach_on_entry`, `PATCH_LEN`, `ATTACH_EXPORT`
+- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `attach_on_entry`, `ATTACH_EXPORT`
 
 ### `auxtools-cli/src/local.rs`
 
