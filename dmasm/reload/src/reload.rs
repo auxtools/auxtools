@@ -18,6 +18,7 @@ mod moved;
 mod reparent;
 #[path = "reload_retargeted.rs"]
 mod retargeted;
+use crate::encodings::{var_flags, ChoiceSource, InClause};
 use crate::{ByondVersion, Instruction, Node, StaticScope};
 pub use reparent::{Reparented, ReparentedType};
 
@@ -86,10 +87,18 @@ pub enum InList {
 
 fn builtin_in_list(in_list: Option<&dreammaker::ast::Expression>) -> Option<u32> {
     use dreammaker::ast::{Expression, Follow, Term};
-    const NO_RANGE: u32 = 0x7D;
-    const NOT_RANGED: u32 = 0x7F;
+    let unranged = |source| InClause {
+        source,
+        range: InClause::NOT_RANGED,
+    };
     let Some(expression) = in_list else {
-        return Some(NO_RANGE << 8 | 1);
+        return Some(
+            InClause {
+                source: ChoiceSource::View,
+                range: InClause::NO_RANGE,
+            }
+            .encode(),
+        );
     };
     let Expression::Base { term, follow } = expression else {
         return None;
@@ -102,25 +111,28 @@ fn builtin_in_list(in_list: Option<&dreammaker::ast::Expression>) -> Option<u32>
         })
         .collect::<Option<_>>()?;
     let is_usr = |e: &Expression| matches!(e, Expression::Base { term, follow } if follow.is_empty() && matches!(&term.elem, Term::Ident(i) if i.as_str() == "usr"));
-    match (&term.elem, fields.as_slice()) {
-        (Term::Ident(name), []) if name.as_str() == "world" => Some(NOT_RANGED << 8 | 0x10),
+    let clause = match (&term.elem, fields.as_slice()) {
+        (Term::Ident(name), []) if name.as_str() == "world" => unranged(ChoiceSource::World),
         (Term::Ident(name), [] | ["contents"]) if name.as_str() == "usr" => {
-            Some(NOT_RANGED << 8 | 8)
+            unranged(ChoiceSource::Usr)
         }
-        (Term::Ident(name), ["loc"]) if name.as_str() == "usr" => Some(NOT_RANGED << 8 | 3),
+        (Term::Ident(name), ["loc"]) if name.as_str() == "usr" => unranged(ChoiceSource::UsrLoc),
         (Term::Call(name, args), []) => {
-            let kind = match name.as_str() {
-                "view" => 1,
-                "oview" => 2,
-                "range" => 5,
-                "orange" => 6,
+            let source = match name.as_str() {
+                "view" => ChoiceSource::View,
+                "oview" => ChoiceSource::OView,
+                "range" => ChoiceSource::Range,
+                "orange" => ChoiceSource::ORange,
                 _ => return None,
             };
-            let mut range = NO_RANGE;
+            let mut range = InClause::NO_RANGE;
             for arg in args.iter() {
                 match arg {
                     Expression::Base { term, follow } if follow.is_empty() => match term.elem {
-                        Term::Int(n) if (0..NO_RANGE as i32).contains(&n) && range == NO_RANGE => {
+                        Term::Int(n)
+                            if (0..InClause::NO_RANGE as i32).contains(&n)
+                                && range == InClause::NO_RANGE =>
+                        {
                             range = n as u32
                         }
                         _ if is_usr(arg) => {}
@@ -129,10 +141,11 @@ fn builtin_in_list(in_list: Option<&dreammaker::ast::Expression>) -> Option<u32>
                     _ => return None,
                 }
             }
-            Some(range << 8 | kind)
+            InClause { source, range }
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some(clause.encode())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,44 +183,57 @@ impl Default for ProcSettings {
 }
 
 impl ProcSettings {
+    pub const HIDDEN: u32 = 0x001;
+    pub const SRC_EQUALS: u32 = 0x002;
+    pub const WAITFOR: u32 = 0x004;
+    pub const INVISIBILITY_SET: u32 = 0x008;
+    pub const INVISIBILITY_NONZERO: u32 = 0x010;
+    pub const NO_CATEGORY: u32 = 0x020;
+    pub const NO_POPUP_MENU: u32 = 0x040;
+    pub const LONG_RECORD: u32 = 0x080;
+    pub const BACKGROUND: u32 = 0x100;
+    pub const INSTANT: u32 = 0x200;
+    const NEEDS_LONG_RECORD: u32 =
+        Self::INVISIBILITY_SET | Self::INVISIBILITY_NONZERO | Self::BACKGROUND | Self::INSTANT;
+
     pub fn flags(&self) -> u32 {
         let mut flags = 0;
         if self.hidden {
-            flags |= 0x01;
+            flags |= Self::HIDDEN;
         }
         if self.src.is_some_and(|(equals, _)| equals) {
-            flags |= 0x02;
+            flags |= Self::SRC_EQUALS;
         }
         if self.waitfor {
-            flags |= 0x04;
+            flags |= Self::WAITFOR;
         }
         if self.no_category {
-            flags |= 0x20;
+            flags |= Self::NO_CATEGORY;
         }
         if let Some(invisibility) = self.invisibility {
-            flags |= 0x08;
+            flags |= Self::INVISIBILITY_SET;
             if invisibility != 0 {
-                flags |= 0x10;
+                flags |= Self::INVISIBILITY_NONZERO;
             }
         }
         if !self.popup_menu {
-            flags |= 0x40;
+            flags |= Self::NO_POPUP_MENU;
         }
         if self.background {
-            flags |= 0x100;
+            flags |= Self::BACKGROUND;
         }
         if self.instant {
-            flags |= 0x200;
+            flags |= Self::INSTANT;
         }
-        if flags & 0x318 != 0 {
-            flags |= 0x80;
+        if flags & Self::NEEDS_LONG_RECORD != 0 {
+            flags |= Self::LONG_RECORD;
         }
         flags
     }
 
     pub fn packed(&self) -> u32 {
         let (range, kind) = match self.src {
-            None => (0xFF, 0),
+            None => (InClause::SETTING_UNRANGED, ChoiceSource::None.word()),
             Some((_, word)) => (word >> 8, word & 0xFF),
         };
         let invisibility = match self.invisibility {
@@ -218,7 +244,16 @@ impl ProcSettings {
         range | kind << 8 | invisibility << 16
     }
 
-    pub const FLAGS: u32 = 0x3FF;
+    pub const FLAGS: u32 = Self::HIDDEN
+        | Self::SRC_EQUALS
+        | Self::WAITFOR
+        | Self::INVISIBILITY_SET
+        | Self::INVISIBILITY_NONZERO
+        | Self::NO_CATEGORY
+        | Self::NO_POPUP_MENU
+        | Self::LONG_RECORD
+        | Self::BACKGROUND
+        | Self::INSTANT;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2904,6 +2939,13 @@ fn proc_settings(v: &ProcValue, base: ProcSettings) -> Result<ProcSettings, Stri
 
 fn verb_src(value: &dreammaker::ast::Expression, equals: bool) -> Option<u32> {
     use dreammaker::ast::{Expression, Follow, Term};
+    let src_equals = |source| {
+        InClause {
+            source,
+            range: InClause::SETTING_UNRANGED,
+        }
+        .encode()
+    };
     if equals {
         if let Expression::Base { term, follow } = value {
             if let Term::Ident(name) = &term.elem {
@@ -2916,8 +2958,8 @@ fn verb_src(value: &dreammaker::ast::Expression, equals: bool) -> Option<u32> {
                         })
                         .collect();
                     match (fields.as_slice(), follow.len()) {
-                        ([], 0) => return Some(0xFF << 8 | 0x20),
-                        (["loc"], 1) => return Some(0xFF << 8 | 0x03),
+                        ([], 0) => return Some(src_equals(ChoiceSource::UsrSelf)),
+                        (["loc"], 1) => return Some(src_equals(ChoiceSource::UsrLoc)),
                         _ => {}
                     }
                 }
@@ -4046,13 +4088,13 @@ fn refused_const_warning(place: &str, name: &str, why: &str) -> Diagnostic {
 fn byond_flags(flags: dreammaker::ast::VarTypeFlags, global: bool) -> u32 {
     let mut byond_flags = 0;
     if flags.is_static() || global {
-        byond_flags |= 1;
+        byond_flags |= var_flags::STATIC;
     }
     if flags.is_const() {
-        byond_flags |= 3;
+        byond_flags |= var_flags::STATIC | var_flags::CONST;
     }
     if flags.is_tmp() {
-        byond_flags |= 4;
+        byond_flags |= var_flags::TMP;
     }
     byond_flags
 }

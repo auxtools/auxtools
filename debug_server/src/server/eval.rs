@@ -368,6 +368,8 @@ impl Server {
 				Err(e) => format!("Failed: {}", e)
 			},
 			#[cfg(feature = "test-commands")]
+			Ok(console::Command::ProcEntry(proc)) => hot_reload::proc_entry_words(proc).unwrap_or_else(|e| format!("Failed: {}", e)),
+			#[cfg(feature = "test-commands")]
 			Ok(console::Command::InList { proc, param }) => match self.evaluating(|| hot_reload::in_list_values(proc, param)) {
 				Ok(values) => values.join(","),
 				Err(e) => format!("Failed: {}", e)

@@ -13,6 +13,7 @@ use auxtools::{
 use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedReads, Reloaded, ShadowingProc};
 use dmasm::{
 	assembler::AssembleEnv as _,
+	encodings::{var_flags, ChoiceSource},
 	reload::{
 		BuiltinInherited, ConstValue, InList, InitProc, NewProc, NewType, NewVar, Plan, ProcKey, ProcReload, ProcSettings, Redeclared, RemovedProc,
 		RemovedVar, Reparented, VarDefault
@@ -105,20 +106,16 @@ impl StagedInstances {
 			return Ok(count + id as u32);
 		}
 
-		let mut entry = proc_template()?;
-		for word in [
-			ProcEntryWords::NAME,
-			ProcEntryWords::DESC,
-			ProcEntryWords::CATEGORY,
-			ProcEntryWords::PATH_BASENAME,
-			ProcEntryWords::PARAMETERS,
-			ProcEntryWords::NEXT_OVERRIDE
-		] {
-			entry.0[word] = NONE;
-		}
 		let path = new_string(&format!("{}/proc/(map_init)", path))?;
-		entry.0[ProcEntryWords::PATH] = path.get_id().0;
-		entry.0[ProcEntryWords::BYTECODE] = runtime_tables::intern_misc(init)?;
+		let empty = empty_table()?;
+		let entry = NewEntry {
+			path: path.get_id().0,
+			basename: NONE,
+			bytecode: runtime_tables::intern_misc(init)?,
+			locals: empty,
+			parameters: empty
+		}
+		.words();
 		self.new
 			.push((runtime_tables::Instance { tag, data, init: NONE }, entry, init.to_vec(), path));
 		Ok(count + self.new.len() as u32 - 1)
@@ -359,8 +356,13 @@ enum LocalsTable {
 
 struct PreparedInitProc {
 	type_id: u32,
-	proc: Option<(ProcEntryWords, Vec<String>)>,
-	path: Option<StringRef>
+	proc: Option<InitProcEntry>
+}
+
+struct InitProcEntry {
+	entry: ProcEntryWords,
+	path: StringRef,
+	local_names: Vec<String>
 }
 
 struct PreparedNewProc {
@@ -853,7 +855,9 @@ fn prepared_code(
 	let locals = if reload.locals.len() == proc.locals_count() {
 		None
 	} else if reload.locals.is_empty() {
-		Some(LocalsTable::Shared(empty_locals().map_err(|e| format!("{}: {}", name, e))?))
+		Some(LocalsTable::Shared(empty_table().map_err(|e| {
+			format!("{}: {}. Rebuild the .dmb to remove its last local variable", name, e)
+		})?))
 	} else {
 		Some(LocalsTable::Made(
 			locals_table(&reload.locals, NONE).map_err(|e| format!("{}: {}", name, e))?
@@ -1370,12 +1374,56 @@ pub(crate) fn locals_table(names: &[String], empty: u32) -> Result<u32, String> 
 	runtime_tables::intern_misc(&words)
 }
 
-fn empty_locals() -> Result<u32, String> {
+fn empty_table() -> Result<u32, String> {
 	(0..)
 		.map_while(|id| runtime_tables::proc_entry(raw_types::procs::ProcId(id)))
 		.map(|entry| entry.0[ProcEntryWords::LOCALS])
 		.find(|&id| id != NONE && runtime_tables::misc_words(id).is_some_and(|names| names.is_empty()))
-		.ok_or_else(|| "no proc in the world has an empty locals table to share. Rebuild to remove its last local".to_owned())
+		.ok_or_else(|| "no proc in the running world has an empty locals table to share".to_owned())
+}
+
+fn reference_empty_tables(entry: &ProcEntryWords) {
+	for word in [ProcEntryWords::LOCALS, ProcEntryWords::PARAMETERS] {
+		let table = entry.0[word];
+		if runtime_tables::misc_words(table).is_some_and(|ids| ids.is_empty()) {
+			raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(table));
+		}
+	}
+}
+
+fn new_locals(names: &[String]) -> Result<u32, String> {
+	if names.is_empty() {
+		empty_table()
+	} else {
+		locals_table(names, NONE)
+	}
+}
+
+struct NewEntry {
+	path: u32,
+	basename: u32,
+	bytecode: u32,
+	locals: u32,
+	parameters: u32
+}
+
+impl NewEntry {
+	fn words(&self) -> ProcEntryWords {
+		let defaults = ProcSettings::default();
+		let mut words = [NONE; 11];
+		words[ProcEntryWords::PATH] = self.path;
+		words[ProcEntryWords::NAME] = NONE;
+		words[ProcEntryWords::DESC] = NONE;
+		words[ProcEntryWords::CATEGORY] = NONE;
+		words[ProcEntryWords::PATH_BASENAME] = self.basename;
+		words[ProcEntryWords::FLAGS] = defaults.flags();
+		words[ProcEntryWords::SETTINGS] = defaults.packed();
+		words[ProcEntryWords::BYTECODE] = self.bytecode;
+		words[ProcEntryWords::LOCALS] = self.locals;
+		words[ProcEntryWords::PARAMETERS] = self.parameters;
+		words[ProcEntryWords::NEXT_OVERRIDE] = NONE;
+		ProcEntryWords(words)
+	}
 }
 
 fn value_code(code: ProcReload) -> ProcReload {
@@ -1395,27 +1443,21 @@ fn value_code(code: ProcReload) -> ProcReload {
 
 fn in_list_proc(param: &str, code: &ProcReload, pending: &Pending, world_globals: &mut WorldGlobals, added: &mut AddedVars) -> Result<u32, String> {
 	let shown = format!("parameter {}'s `in` list", param);
-	let template = proc_template()?;
 	let code = value_code(code.clone());
 	let bytecode = assemble(&shown, &code, None, pending, world_globals, added)?;
 
-	let mut entry = template;
-	for word in [
-		ProcEntryWords::PATH,
-		ProcEntryWords::NAME,
-		ProcEntryWords::DESC,
-		ProcEntryWords::CATEGORY,
-		ProcEntryWords::PATH_BASENAME,
-		ProcEntryWords::NEXT_OVERRIDE
-	] {
-		entry.0[word] = NONE;
+	let entry = NewEntry {
+		path: NONE,
+		basename: NONE,
+		bytecode: runtime_tables::intern_misc(&bytecode)?,
+		locals: new_locals(&code.locals)?,
+		parameters: empty_table()?
 	}
-	entry.0[ProcEntryWords::BYTECODE] = runtime_tables::intern_misc(&bytecode)?;
-	entry.0[ProcEntryWords::LOCALS] = locals_table(&code.locals, template.0[ProcEntryWords::LOCALS])?;
+	.words();
 
 	let index = added.in_lists_before + added.in_lists.len() as u32;
 	added.in_lists.push((index, entry));
-	Ok((index << 8) | 0x40)
+	Ok((index << 8) | ChoiceSource::List.word())
 }
 
 fn params_table(
@@ -1538,41 +1580,29 @@ fn prepare_init_proc(
 	let fail = |e: String| format!("{}: {}", shown, e);
 	let type_id = find_type(&init.type_path).map_err(fail)?;
 	let Some(code) = &init.code else {
-		return Ok(PreparedInitProc {
-			type_id,
-			proc: None,
-			path: None
-		});
+		return Ok(PreparedInitProc { type_id, proc: None });
 	};
 
 	let current = runtime_tables::type_field(type_id, type_fields::INIT_PROC).map_err(fail)?;
 	let current = (current != NONE).then(|| Proc::from_id(raw_types::procs::ProcId(current))).flatten();
-	let template = match &current {
-		Some(proc) => runtime_tables::proc_entry(proc.id),
-		None => proc_template().ok()
-	}
-	.ok_or_else(|| fail("could not find a proc entry to copy".to_owned()))?;
 	let bytecode = assemble(&shown, code, current.as_ref(), pending, world_globals, added)?;
-	let mut entry = template;
-	let mut path = None;
-	if current.is_none() {
-		let made = new_string(&format!("{}/proc/(init)", init.type_path)).map_err(fail)?;
-		entry.0[ProcEntryWords::PATH] = made.get_id().0;
-		path = Some(made);
-		entry.0[ProcEntryWords::NAME] = NONE;
-		entry.0[ProcEntryWords::DESC] = NONE;
-		entry.0[ProcEntryWords::CATEGORY] = NONE;
-		entry.0[ProcEntryWords::PATH_BASENAME] = NONE;
-		entry.0[ProcEntryWords::PARAMETERS] = NONE;
+	let path = new_string(&format!("{}/proc/(init)", init.type_path)).map_err(fail)?;
+	let entry = NewEntry {
+		path: path.get_id().0,
+		basename: NONE,
+		bytecode: runtime_tables::intern_misc(&bytecode).map_err(fail)?,
+		locals: new_locals(&code.locals).map_err(fail)?,
+		parameters: empty_table().map_err(fail)?
 	}
-	entry.0[ProcEntryWords::BYTECODE] = runtime_tables::intern_misc(&bytecode).map_err(fail)?;
-	entry.0[ProcEntryWords::LOCALS] = locals_table(&code.locals, template.0[ProcEntryWords::LOCALS]).map_err(fail)?;
-	entry.0[ProcEntryWords::NEXT_OVERRIDE] = NONE;
+	.words();
 
 	Ok(PreparedInitProc {
 		type_id,
-		proc: Some((entry, code.locals.clone())),
-		path
+		proc: Some(InitProcEntry {
+			entry,
+			path,
+			local_names: code.locals.clone()
+		})
 	})
 }
 
@@ -1668,8 +1698,6 @@ fn prepare_new_proc(
 	let shown = describe(&new.code.proc);
 	let fail = |e: String| format!("{}: {}", shown, e);
 
-	let template = proc_template().map_err(fail)?;
-
 	let bytecode = assemble(&shown, &new.code, None, pending, world_globals, added)?;
 
 	let string = |text: &str| StringRef::new(text).map_err(|_| fail(format!("could not create string {}", text)));
@@ -1677,24 +1705,26 @@ fn prepare_new_proc(
 	let path = new_proc_path(new);
 
 	let (path, basename) = (string(&path)?, string(&new.name)?);
-	let mut entry = template;
-	entry.0[ProcEntryWords::PATH] = path.get_id().0;
-	entry.0[ProcEntryWords::PATH_BASENAME] = basename.get_id().0;
-	let settings = new.code.settings.clone().unwrap_or_default();
-	let settings = settings_words(&entry, &settings, &new.name).map_err(fail)?;
-	for setting in &settings {
-		entry.0[setting.word] = setting.value;
-	}
-	entry.0[ProcEntryWords::BYTECODE] = runtime_tables::intern_misc(&bytecode).map_err(fail)?;
-	entry.0[ProcEntryWords::LOCALS] = locals_table(&new.code.locals, template.0[ProcEntryWords::LOCALS]).map_err(fail)?;
-	entry.0[ProcEntryWords::PARAMETERS] = if new.code.params.is_empty() {
-		template.0[ProcEntryWords::PARAMETERS]
+	let parameters = if new.code.params.is_empty() {
+		empty_table().map_err(fail)?
 	} else {
 		params_table(&new.code.params, NONE, pending, world_globals, added)
 			.map_err(fail)?
 			.unwrap()
 	};
-	entry.0[ProcEntryWords::NEXT_OVERRIDE] = NONE;
+	let mut entry = NewEntry {
+		path: path.get_id().0,
+		basename: basename.get_id().0,
+		bytecode: runtime_tables::intern_misc(&bytecode).map_err(fail)?,
+		locals: new_locals(&new.code.locals).map_err(fail)?,
+		parameters
+	}
+	.words();
+	let settings = new.code.settings.clone().unwrap_or_default();
+	let settings = settings_words(&entry, &settings, &new.name).map_err(fail)?;
+	for setting in &settings {
+		entry.0[setting.word] = setting.value;
+	}
 
 	let at = new.code.proc.override_id as usize;
 	let mut on_world = None;
@@ -1996,7 +2026,7 @@ fn is_mob_type(type_id: u32) -> bool {
 fn mob_writes_fit(type_id: u32, writes: &[BuiltinWrite]) -> Result<(), String> {
 	let mob_only = writes.iter().find_map(|write| match write {
 		BuiltinWrite::Mob(var, _) => Some(*var),
-		BuiltinWrite::Text(MOB_KEY, _) => Some("key"),
+		BuiltinWrite::Text(TextPlace::MobKey, _) => Some("key"),
 		_ => None
 	});
 	match mob_only {
@@ -2052,7 +2082,7 @@ fn add_type_again(new: &NewType) -> Result<u32, String> {
 	Ok(type_id)
 }
 
-static TYPE_STRINGS: Mutex<BTreeMap<(u32, usize), u32>> = Mutex::new(BTreeMap::new());
+static TYPE_STRINGS: Mutex<BTreeMap<(u32, TextPlace), u32>> = Mutex::new(BTreeMap::new());
 
 static TABLE_STRINGS: Mutex<BTreeMap<(u32, u32), u32>> = Mutex::new(BTreeMap::new());
 
@@ -2115,16 +2145,20 @@ fn listed_held_by(type_id: u32) -> Vec<u32> {
 		.collect()
 }
 
-const MOB_KEY: usize = usize::MAX;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum TextPlace {
+	Field(usize),
+	MobKey
+}
 
-const TEXT_PLACES: [usize; 7] = [
-	type_fields::NAME,
-	type_fields::DESC,
-	type_fields::ICON_STATE,
-	type_fields::TEXT,
-	type_fields::MAPTEXT,
-	type_fields::SUFFIX,
-	MOB_KEY
+const TEXT_PLACES: [TextPlace; 7] = [
+	TextPlace::Field(type_fields::NAME),
+	TextPlace::Field(type_fields::DESC),
+	TextPlace::Field(type_fields::ICON_STATE),
+	TextPlace::Field(type_fields::TEXT),
+	TextPlace::Field(type_fields::MAPTEXT),
+	TextPlace::Field(type_fields::SUFFIX),
+	TextPlace::MobKey
 ];
 
 #[derive(Clone, Debug)]
@@ -2139,13 +2173,14 @@ fn made_string(text: &str) -> Result<TypeString, String> {
 		.map_err(|_| format!("could not create string {}", text))
 }
 
-fn type_string(type_id: u32, place: usize) -> Result<TypeString, String> {
-	let id = if place == MOB_KEY {
-		let mut key = NONE;
-		runtime_tables::set_mob_type(type_id, |mob| key = mob.key)?;
-		key
-	} else {
-		runtime_tables::type_field(type_id, place)?
+fn type_string(type_id: u32, place: TextPlace) -> Result<TypeString, String> {
+	let id = match place {
+		TextPlace::Field(offset) => runtime_tables::type_field(type_id, offset)?,
+		TextPlace::MobKey => {
+			let mut key = NONE;
+			runtime_tables::set_mob_type(type_id, |mob| key = mob.key)?;
+			key
+		}
 	};
 	if TYPE_STRINGS.lock().unwrap().get(&(type_id, place)) == Some(&id) {
 		Ok(TypeString::Made(unsafe { StringRef::from_id(raw_types::strings::StringId(id)) }))
@@ -2154,15 +2189,14 @@ fn type_string(type_id: u32, place: usize) -> Result<TypeString, String> {
 	}
 }
 
-fn set_type_string(type_id: u32, place: usize, string: TypeString) -> Result<(), String> {
+fn set_type_string(type_id: u32, place: TextPlace, string: TypeString) -> Result<(), String> {
 	let id = match &string {
 		TypeString::Built(id) => *id,
 		TypeString::Made(text) => text.get_id().0
 	};
-	if place == MOB_KEY {
-		runtime_tables::set_mob_type(type_id, |mob| mob.key = id)?;
-	} else {
-		runtime_tables::set_type_field(type_id, place, id)?;
+	match place {
+		TextPlace::Field(offset) => runtime_tables::set_type_field(type_id, offset, id)?,
+		TextPlace::MobKey => runtime_tables::set_mob_type(type_id, |mob| mob.key = id)?
 	}
 	let mut held = TYPE_STRINGS.lock().unwrap();
 	let released = match string {
@@ -2182,7 +2216,7 @@ fn set_type_string(type_id: u32, place: usize, string: TypeString) -> Result<(),
 #[derive(Clone, Debug)]
 enum BuiltinWrite {
 	Word(usize, u32),
-	Text(usize, TypeString),
+	Text(TextPlace, TypeString),
 	Half(usize, u16),
 	Byte(usize, u8),
 	Bits(usize, u32, u32),
@@ -2204,12 +2238,12 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 	};
 	let bits = |offset: usize, mask: u32, on: bool| Bits(offset, mask, if on { mask } else { 0 });
 	Ok(match var {
-		"name" => vec![Text(type_fields::NAME, string()?)],
-		"desc" => vec![Text(type_fields::DESC, string()?)],
-		"icon_state" => vec![Text(type_fields::ICON_STATE, string()?)],
-		"text" => vec![Text(type_fields::TEXT, string()?)],
-		"suffix" => vec![Text(type_fields::SUFFIX, string()?)],
-		"maptext" => vec![Text(type_fields::MAPTEXT, string()?)],
+		"name" => vec![Text(TextPlace::Field(type_fields::NAME), string()?)],
+		"desc" => vec![Text(TextPlace::Field(type_fields::DESC), string()?)],
+		"icon_state" => vec![Text(TextPlace::Field(type_fields::ICON_STATE), string()?)],
+		"text" => vec![Text(TextPlace::Field(type_fields::TEXT), string()?)],
+		"suffix" => vec![Text(TextPlace::Field(type_fields::SUFFIX), string()?)],
+		"maptext" => vec![Text(TextPlace::Field(type_fields::MAPTEXT), string()?)],
 		"icon" => vec![Word(type_fields::ICON, match value {
 			ConstValue::Null => NONE,
 			ConstValue::Resource(file) => AssembleEnv
@@ -2310,7 +2344,7 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 			let name = StringRef::new(var).map_err(|_| format!("could not create string {}", var))?;
 			vec![Listed(name, words, text)]
 		}
-		"key" => vec![Text(MOB_KEY, string()?)],
+		"key" => vec![Text(TextPlace::MobKey, string()?)],
 		"sight" => vec![Mob("sight", number()? as u32)],
 		"see_in_dark" => vec![Mob("see_in_dark", number()? as u32)],
 		"see_invisible" => vec![Mob("see_invisible", number()? as u32)],
@@ -2430,6 +2464,30 @@ pub fn locals_references(path: &str) -> Result<(u32, u16, u32), String> {
 }
 
 #[cfg(feature = "test-commands")]
+pub fn proc_entry_words(path: &str) -> Result<String, String> {
+	let proc = Proc::find(path).ok_or_else(|| format!("proc not found: {}", path))?;
+	let words = runtime_tables::proc_entry(proc.id)
+		.ok_or_else(|| format!("could not read proc table entry for {}", path))?
+		.0;
+	let text = |word: usize| match words[word] {
+		NONE => "-".to_owned(),
+		id => format!("{:?}", String::from(unsafe { StringRef::from_id(raw_types::strings::StringId(id)) }))
+	};
+	Ok(format!(
+		"flags={:#x} settings={:#x} locals={} params={} next={} name={} desc={} category={} basename={}",
+		words[ProcEntryWords::FLAGS],
+		words[ProcEntryWords::SETTINGS],
+		words[ProcEntryWords::LOCALS],
+		words[ProcEntryWords::PARAMETERS],
+		words[ProcEntryWords::NEXT_OVERRIDE],
+		text(ProcEntryWords::NAME),
+		text(ProcEntryWords::DESC),
+		text(ProcEntryWords::CATEGORY),
+		text(ProcEntryWords::PATH_BASENAME)
+	))
+}
+
+#[cfg(feature = "test-commands")]
 pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 	let proc = Proc::find(path).ok_or_else(|| format!("proc not found: {}", path))?;
 	let entry = runtime_tables::proc_entry(proc.id).ok_or_else(|| format!("could not read proc table entry for {}", path))?;
@@ -2439,7 +2497,7 @@ pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 		.find(|words| words.len() == 4 && unsafe { StringRef::from_variable_id(raw_types::strings::VariableId(words[2])) }.data() == param.as_bytes())
 		.map(|words| words[1])
 		.ok_or_else(|| format!("{} has no parameter {}", path, param))?;
-	if in_list & 0xFF != 0x40 {
+	if in_list & 0xFF != ChoiceSource::List.word() {
 		return Err(format!("parameter {}'s `in` list is built-in", param));
 	}
 	let id = *runtime_tables::in_list_procs()?
@@ -2495,7 +2553,6 @@ fn prepare_new_var(
 	pending: &mut Pending,
 	warnings: &mut Vec<String>
 ) -> Result<(), String> {
-	const STATIC: u32 = 1;
 	let fail = |e: String| format!("{}/var/{}: {}", new.type_path, new.var, e);
 
 	if !new.type_path.is_empty() {
@@ -2509,7 +2566,7 @@ fn prepare_new_var(
 						.to_owned()
 				));
 			}
-			if new.flags & STATIC != 0 {
+			if new.flags & var_flags::STATIC != 0 {
 				pending
 					.globals
 					.insert((StaticScope::of_type(&new.type_path), new.var.as_bytes().to_vec()), pair[0]);
@@ -2556,7 +2613,7 @@ fn prepare_new_var(
 				}
 			}
 
-			if new.flags & STATIC == 0 {
+			if new.flags & var_flags::STATIC == 0 {
 				let table = type_vars.table(sub).map_err(fail)?;
 				let at = table.chunks(4).position(|entry| entry[0] >= name).unwrap_or(table.len() / 4);
 				if table.get(at * 4) == Some(&name) {
@@ -2570,7 +2627,7 @@ fn prepare_new_var(
 		}
 	}
 
-	if new.type_path.is_empty() || new.flags & STATIC != 0 {
+	if new.type_path.is_empty() || new.flags & var_flags::STATIC != 0 {
 		pending
 			.globals
 			.insert((StaticScope::of_type(&new.type_path), new.var.as_bytes().to_vec()), id);
@@ -2615,7 +2672,6 @@ fn prepare_redeclared(
 	pending: &mut Pending,
 	global_values: &mut Vec<(u32, (u32, u32), Option<StringRef>)>
 ) -> Result<(), String> {
-	const STATIC: u32 = 1;
 	let fail = |e: String| format!("{}/var/{}: {}", var.type_path, var.var, e);
 
 	if var.type_path.is_empty() {
@@ -2676,7 +2732,7 @@ fn prepare_redeclared(
 		let table = type_vars.table(sub).map_err(fail)?;
 		let at = table.chunks(4).position(|entry| entry[0] >= name).unwrap_or(table.len() / 4);
 		let there = table.get(at * 4) == Some(&name);
-		if var.flags & STATIC != 0 {
+		if var.flags & var_flags::STATIC != 0 {
 			if there {
 				table.drain(at * 4..at * 4 + 4);
 			}
@@ -2685,7 +2741,7 @@ fn prepare_redeclared(
 		}
 	}
 
-	if var.flags & STATIC != 0 {
+	if var.flags & var_flags::STATIC != 0 {
 		pending
 			.globals
 			.insert((StaticScope::of_type(&var.type_path), var.var.as_bytes().to_vec()), id);
@@ -2840,6 +2896,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 		let id = failing(FailAt::Append)
 			.and_then(|()| runtime_tables::append_proc(&new.entry))
 			.map_err(|e| format!("could not add proc: {}", e))?;
+		reference_empty_tables(&new.entry);
 		let mut held = PROC_STRINGS.lock().unwrap();
 		held.insert((id.0, ProcEntryWords::PATH), new.path.get_id().0);
 		for setting in new.settings.iter().filter(|setting| setting.made.is_some()) {
@@ -2854,6 +2911,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	for (expected, instance, entry, path) in &prepared.instances {
 		let fail = |e: String| format!("could not add prefab: {}", e);
 		let init = runtime_tables::add_proc(entry).map_err(fail)?;
+		reference_empty_tables(entry);
 		std::mem::forget(path.clone());
 		let id = runtime_tables::add_instance(runtime_tables::Instance { init: init.0, ..*instance }).map_err(fail)?;
 		added.prefabs += 1;
@@ -2863,6 +2921,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	}
 	for (expected, entry) in &prepared.in_lists {
 		let index = runtime_tables::add_proc(entry)
+			.inspect(|_| reference_empty_tables(entry))
 			.and_then(runtime_tables::add_in_list)
 			.map_err(|e| format!("could not add `in` list: {}", e))?;
 		added.in_lists += 1;
@@ -2874,8 +2933,9 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	for init in &prepared.init_procs {
 		init_procs.push(match &init.proc {
 			None => NONE,
-			Some((entry, _)) => {
-				let id = runtime_tables::add_proc(entry).map_err(|e| format!("could not add init proc: {}", e))?;
+			Some(init) => {
+				let id = runtime_tables::add_proc(&init.entry).map_err(|e| format!("could not add init proc: {}", e))?;
+				reference_empty_tables(&init.entry);
 				std::mem::forget(init.path.clone());
 				id.0
 			}
@@ -2989,7 +3049,7 @@ pub fn apply<K: Claimant, T>(
 		}
 	}
 	for (init, id) in prepared.init_procs.iter().zip(init_procs) {
-		if let Some((_, local_names)) = &init.proc {
+		if let Some(InitProcEntry { local_names, .. }) = &init.proc {
 			if let Some(proc) = Proc::from_id(raw_types::procs::ProcId(id)) {
 				let (ptr, _) = unsafe { proc.bytecode_mut_ptr() };
 				auxtools::debug::set_local_names(&proc, ptr, local_names.clone());
@@ -3561,13 +3621,6 @@ fn renumber(removed: &[PreparedRemoval], added: &[PreparedNewProc]) {
 		}
 		Proc::set_overrides(path.as_str(), procs);
 	}
-}
-
-fn proc_template() -> Result<ProcEntryWords, String> {
-	Proc::find("/proc/auxtools_expr_stub")
-		.or_else(|| Proc::find("/icon/proc/Width"))
-		.and_then(|proc| runtime_tables::proc_entry(proc.id))
-		.ok_or_else(|| "could not find a proc entry to copy (/proc/auxtools_expr_stub or /icon/proc/Width)".to_owned())
 }
 
 static WORLD_HAS_DEBUG_INFO: Mutex<Option<bool>> = Mutex::new(None);
@@ -4202,7 +4255,7 @@ fn declared_global(path: &str, name: &str) -> Option<u32> {
 	let declared = runtime_tables::misc_words(runtime_tables::type_field(type_id, type_fields::DECLARED_VARS).ok()?)?;
 	let found: Vec<u32> = declared
 		.chunks(2)
-		.filter(|c| c.len() == 2 && c[1] & 3 != 0 && runtime_tables::variable_name(c[0]) == Some(name))
+		.filter(|c| c.len() == 2 && c[1] & (var_flags::STATIC | var_flags::CONST) != 0 && runtime_tables::variable_name(c[0]) == Some(name))
 		.map(|c| c[0])
 		.collect();
 	match found[..] {

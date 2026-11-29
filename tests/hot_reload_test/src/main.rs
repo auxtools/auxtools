@@ -2811,6 +2811,35 @@ fn types(built: Built) {
 	);
 	println!("ok: a retried reload sets other values for a type that a failed reload added");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/first_def()\n",
+		"/obj/crate/logged\n\tvar/list/sub_log = list(\"sub\")\n\n/proc/added_plain()\n\treturn 1\n\n/proc/first_def()\n"
+	);
+	assert_eq!(changes.plan.init_procs.len(), 1, "{:?}", changes.plan);
+	let (empty, before) = locals_references(&mut client, "/obj/crate/proc/describe_crate");
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		locals_references(&mut client, "/obj/crate/proc/describe_crate"),
+		(empty, before + 4),
+		"the empty table after two new entries named it for their locals and parameters"
+	);
+	let logs = "var/obj/crate/logged/c = new\nreturn \"[c.contents_log[1]] [c.sub_log[1]]\"";
+	assert_eq!(eval(&mut client, logs), "\"empty sub\"");
+	let entry = |client: &mut Client, proc: &str| eval(client, &format!("#proc-entry {}", proc));
+	assert_eq!(
+		entry(&mut client, "/obj/crate/logged/proc/(init)"),
+		entry(&mut client, "/obj/crate/proc/(init)"),
+		"the new type's init proc against the one DreamMaker built for its parent"
+	);
+	let settings = |entry: String| entry.split(" name=").next().unwrap().to_owned();
+	assert_eq!(
+		settings(entry(&mut client, "/proc/added_plain")),
+		settings(entry(&mut client, "/obj/crate/proc/describe_crate")),
+		"a new proc against one DreamMaker built"
+	);
+	println!("ok: new proc entries match DreamMaker's and reference the empty table, and a new type's init proc has its own path");
+
 	let moved = "/obj/crate/moved\n\tdesc = \"moved\"\n\n/proc/moved_maker()\n\treturn new /obj/crate/moved\n\n";
 	assert_eq!(eval(&mut client, "#fail-reload append"), "the next reload fails at Append");
 	let changes = source.edit("reload.dm", "/proc/first_def()\n", &format!("{}/proc/first_def()\n", moved));
@@ -2884,6 +2913,12 @@ fn types(built: Built) {
 	);
 	reload(&mut watcher, &changes);
 	assert_eq!(eval(&mut client, "prefab_report()"), "\"custom 11 11 crate 3 1\"");
+	let entry = |client: &mut Client, proc: &str| eval(client, &format!("#proc-entry {}", proc));
+	assert_eq!(
+		entry(&mut client, "/obj/crate/proc/(map_init)"),
+		entry(&mut client, "/obj/crate/proc/(init)"),
+		"a new prefab's init proc against the init proc DreamMaker built"
+	);
 	println!("ok: new prefabs");
 
 	let changes = source.edit(

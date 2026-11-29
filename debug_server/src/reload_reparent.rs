@@ -302,8 +302,8 @@ pub(super) fn inherit_all_builtins(type_id: u32, parent: u32) -> Result<(), Stri
 		parent,
 		own: HashSet::new(),
 		own_names: HashSet::new(),
-		name: type_string(parent, type_fields::NAME)?,
-		text: type_string(parent, type_fields::TEXT)?
+		name: type_string(parent, TextPlace::Field(type_fields::NAME))?,
+		text: type_string(parent, TextPlace::Field(type_fields::TEXT))?
 	})
 	.map(|_| ())
 }
@@ -345,8 +345,8 @@ fn inherit_builtins(b: &InheritedBuiltins) -> Result<Option<String>, String> {
 	if !b.own_names.contains("color") {
 		runtime_tables::copy_type_matrix(t, p, type_fields::COLOR_MATRIX)?;
 	}
-	set_type_string(t, type_fields::NAME, b.name.clone())?;
-	set_type_string(t, type_fields::TEXT, b.text.clone())?;
+	set_type_string(t, TextPlace::Field(type_fields::NAME), b.name.clone())?;
+	set_type_string(t, TextPlace::Field(type_fields::TEXT), b.text.clone())?;
 
 	let parent_list = inherit::listed_entries(&runtime_tables::misc_words(type_field(p, type_fields::BUILTIN_VALUES)?).unwrap_or_default());
 	let own_values = runtime_tables::misc_words(type_field(t, type_fields::BUILTIN_VALUES)?).unwrap_or_default();

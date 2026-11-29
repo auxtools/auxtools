@@ -17,6 +17,8 @@ pub enum Command<'a> {
 	#[cfg(feature = "test-commands")]
 	DeclaredReferences(&'a str),
 	#[cfg(feature = "test-commands")]
+	ProcEntry(&'a str),
+	#[cfg(feature = "test-commands")]
 	NextSpawn(u64),
 	#[cfg(feature = "test-commands")]
 	InList {
@@ -72,6 +74,9 @@ const LOCALS_REFS_USAGE: &str = "locals-refs <proc>";
 
 #[cfg(feature = "test-commands")]
 const DECLARED_REFS_USAGE: &str = "declared-refs <type>";
+
+#[cfg(feature = "test-commands")]
+const PROC_ENTRY_USAGE: &str = "proc-entry <proc>";
 
 #[cfg(feature = "test-commands")]
 const FAIL_RELOAD_USAGE: &str = "fail-reload <append|change|copy>";
@@ -158,6 +163,14 @@ pub fn parse(command: &str) -> Result<Command<'_>, String> {
 			}
 		}
 		#[cfg(feature = "test-commands")]
+		"proc-entry" => {
+			at_most(&args, 1, PROC_ENTRY_USAGE)?;
+			match args.first() {
+				Some(proc) => Ok(Command::ProcEntry(proc)),
+				None => Err(format!("error: a proc is required\n\nUsage: {}\n", PROC_ENTRY_USAGE))
+			}
+		}
+		#[cfg(feature = "test-commands")]
 		"next-spawn" => {
 			at_most(&args, 1, NEXT_SPAWN_USAGE)?;
 			match args.first().map(|number| number.parse()) {
@@ -228,6 +241,8 @@ mod tests {
 		assert_eq!(parse("locals-refs /proc/leaf"), Ok(Command::LocalsReferences("/proc/leaf")));
 		#[cfg(feature = "test-commands")]
 		assert_eq!(parse("declared-refs /datum/a"), Ok(Command::DeclaredReferences("/datum/a")));
+		#[cfg(feature = "test-commands")]
+		assert_eq!(parse("proc-entry /proc/leaf"), Ok(Command::ProcEntry("/proc/leaf")));
 		#[cfg(feature = "test-commands")]
 		assert_eq!(parse("next-spawn 16777217"), Ok(Command::NextSpawn(16777217)));
 		#[cfg(feature = "test-commands")]

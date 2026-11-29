@@ -14,9 +14,13 @@ Hot reloads follow the same conventions and maintain locals-table reference coun
   reload transfers to the proc receiving the table.
 - A locals table shared with another proc (`LocalsTable::Shared`) carries no reference for its new
   owner, so the reload takes one for the proc receiving it.
+- When a reload adds a new proc entry to BYOND's proc table, it takes a reference to the shared
+  empty table for each of the entry's locals and parameters words that names it. A table the reload
+  creates for an entry is never empty, so an empty table on a new entry is always the shared one.
 
 ## Applies to
 
 - `debug_server/src/hot_reload.rs`: `TypeVars::intern`, `LocalsTable`, `apply_code`, the proc list
-  update in `apply`, and `misc_references` (used by test commands)
+  update in `apply`, `reference_empty_tables`, `append_entries`, and `misc_references` (used by test
+  commands)
 - `debug_server/src/reload_inherit.rs`: `set_listed`
