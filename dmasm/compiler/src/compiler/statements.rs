@@ -824,6 +824,9 @@ fn emit_statement_inner(
             res?;
             compiler.emit_ins(Instruction::Catch(Label::Named(end.clone())));
             compiler.emit_label(catch);
+            if catch_params.len() > 1 {
+                return Err(CompileError::TooManyCatchParameters);
+            }
             ctx(compiler).scopes.push(vec![]);
             match catch_params.first().map(|param| param.as_slice()) {
                 Some([var, ty @ .., name]) if var.as_str() == "var" => {

@@ -4301,7 +4301,7 @@ fn a_write_to_a_const_global_is_refused() {
 }
 
 #[test]
-fn a_catch_into_a_const_or_a_path_without_var_is_refused() {
+fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
     let catch = |target: &str| format!("\ttry\n\t\tthrow 1\n\tcatch({target})\n");
     let globals = "var/const/GC = 1\n";
     for (body, error) in [
@@ -4314,6 +4314,14 @@ fn a_catch_into_a_const_or_a_path_without_var_is_refused() {
         (
             catch("obj/o"),
             "line 3: unsupported: `catch` parameter other than a `var/` declaration or a single variable name",
+        ),
+        (
+            "\ttry\n\t\tthrow 1\n\tcatch(var/a, var/b)\n".to_owned(),
+            "line 3: `catch` takes at most one parameter",
+        ),
+        (
+            "\ttry\n\t\tthrow 1\n\tcatch(var/a, GC)\n".to_owned(),
+            "line 3: `catch` takes at most one parameter",
         ),
         (
             catch("src.n"),

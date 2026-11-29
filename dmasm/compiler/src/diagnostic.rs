@@ -85,6 +85,7 @@ pub enum Id {
     ConstRefusedByDreamMaker,
     ConstUsesEditedResource,
     GlobalInitKept,
+    TooManyCatchParameters,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

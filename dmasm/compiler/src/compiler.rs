@@ -152,6 +152,7 @@ pub enum CompileError {
     IncorrectArgCount(String),
     MissingArgument { proc: String, index: u32 },
     TooManyArguments { proc: String, expected: u32 },
+    TooManyCatchParameters,
 }
 
 impl CompileError {
@@ -186,6 +187,7 @@ impl CompileError {
             CompileError::IncorrectArgCount(_) => Id::IncorrectArgCount,
             CompileError::MissingArgument { .. } => Id::MissingArgument,
             CompileError::TooManyArguments { .. } => Id::TooManyArguments,
+            CompileError::TooManyCatchParameters => Id::TooManyCatchParameters,
         }
     }
 
@@ -289,6 +291,9 @@ impl fmt::Display for CompileError {
                 "too many arguments for `{}` (expected at most {})",
                 proc, expected
             ),
+            CompileError::TooManyCatchParameters => {
+                write!(f, "`catch` takes at most one parameter")
+            }
             CompileError::AtLine(line, err) => write!(f, "line {}: {}", line, err),
             CompileError::UnsupportedStatement(what) => {
                 write!(f, "unsupported: {}", what)
