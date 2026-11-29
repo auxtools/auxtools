@@ -3,13 +3,12 @@ use std::{
 	collections::HashMap,
 	sync::{
 		atomic::{AtomicU16, Ordering},
-		Mutex, PoisonError
+		LazyLock, Mutex, PoisonError
 	}
 };
 
 use auxtools::*;
 use instruction_hooking::InstructionHook;
-use lazy_static::lazy_static;
 
 use auxtools_protocol::{BreakpointReason, ContinueKind};
 
@@ -172,9 +171,7 @@ impl PtrKey {
 	}
 }
 
-lazy_static! {
-	static ref ORIGINAL_BYTECODE: Mutex<HashMap<PtrKey, Vec<u32>>> = Mutex::new(HashMap::new());
-}
+static ORIGINAL_BYTECODE: LazyLock<Mutex<HashMap<PtrKey, Vec<u32>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 static STEPPED_OVER_WHILE_HELD: Mutex<Vec<PtrKey>> = Mutex::new(Vec::new());
 

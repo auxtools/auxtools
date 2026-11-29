@@ -12,11 +12,10 @@ use std::{
 	cell::RefCell,
 	collections::HashMap,
 	ffi::{c_void, CStr},
-	hash::BuildHasherDefault,
+	hash::{BuildHasherDefault, DefaultHasher},
 	os::raw::c_char
 };
 
-use fxhash::FxHashMap;
 use retour::RawDetour;
 
 use super::{proc::Proc, raw_types, value::Value};
@@ -165,7 +164,7 @@ struct GameThreadOnly<T>(T);
 
 unsafe impl<T> Sync for GameThreadOnly<T> {}
 
-static PROC_HOOKS: GameThreadOnly<RefCell<FxHashMap<raw_types::procs::ProcId, (ProcHook, String)>>> =
+static PROC_HOOKS: GameThreadOnly<RefCell<HashMap<raw_types::procs::ProcId, (ProcHook, String), BuildHasherDefault<DefaultHasher>>>> =
 	GameThreadOnly(RefCell::new(HashMap::with_hasher(BuildHasherDefault::new())));
 
 static mut HOOKED_LOW_WORDS: [u8; 0x10000] = [0; 0x10000];
