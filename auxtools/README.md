@@ -66,6 +66,22 @@ on startup, and call `auxtools_shutdown` before rebooting or exiting:
 	. = ..()
 ```
 
+More complete examples are in
+[`auxtools/examples`](https://github.com/auxtools/auxtools/tree/master/auxtools/examples). Build
+any of them with `cargo build --release --example NAME --target i686-unknown-linux-gnu`, and check
+the top comment of each file for the DM side:
+
+- [`text_distance.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/text_distance.rs):
+  a native function exposed with `byond_ffi_fn!` and with `#[hook]`
+- [`list_queries.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/list_queries.rs):
+  reading and building lists
+- [`weak_watchers.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/weak_watchers.rs):
+  keeping `WeakValue`s across calls
+- [`world_state.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/world_state.rs):
+  state for one world with `#[init]` and `#[shutdown]`
+- [`error_handling.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/error_handling.rs):
+  runtime errors, `catch_panic`, and `#[runtime_handler]`
+
 ## License
 
 Licensed under `MIT AND MPL-2.0`: the crate is under the

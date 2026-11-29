@@ -57,6 +57,26 @@
 //! message to `/proc/auxtools_stack_trace(msg)` when the world defines it.
 //! Without that proc, the error is silent.
 //!
+//! Complete examples live in
+//! [`auxtools/examples`](https://github.com/auxtools/auxtools/tree/master/auxtools/examples)
+//! on GitHub. Build any example with
+//! `cargo build --release --example NAME --target i686-unknown-linux-gnu` and
+//! see its top comment for the DM side:
+//!
+//! - [`text_distance.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/text_distance.rs):
+//!   a native function exposed with [`byond_ffi_fn!`](byond_ffi_fn) and with
+//!   [`#[hook]`](macro@hook)
+//! - [`list_queries.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/list_queries.rs):
+//!   reading and building lists
+//! - [`weak_watchers.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/weak_watchers.rs):
+//!   keeping [`WeakValue`]s across calls
+//! - [`world_state.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/world_state.rs):
+//!   state for one world with [`#[init]`](macro@init) and
+//!   [`#[shutdown]`](macro@shutdown)
+//! - [`error_handling.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/error_handling.rs):
+//!   runtime errors, [`catch_panic`], and
+//!   [`#[runtime_handler]`](macro@runtime_handler)
+//!
 //! # Lifecycle
 //!
 //! Linking `auxtools` automatically exports `auxtools_init`,

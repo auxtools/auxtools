@@ -76,5 +76,20 @@ Touch BYOND values only on BYOND's main thread while a world is live (between `a
 `auxtools_shutdown`), and do not store a `Value` past the hook call that produced it. Keep a
 `WeakValue` instead.
 
+## Examples
+
+Complete example libraries live in [`auxtools/examples`](../auxtools/examples). Build any of them
+with `cargo build --release --example NAME --target i686-unknown-linux-gnu`, and check the top
+comment of each file for the DM side:
+
+- [`text_distance.rs`](../auxtools/examples/text_distance.rs): a native function exposed with
+  `byond_ffi_fn!` and with `#[hook]`
+- [`list_queries.rs`](../auxtools/examples/list_queries.rs): reading and building lists
+- [`weak_watchers.rs`](../auxtools/examples/weak_watchers.rs): keeping `WeakValue`s across calls
+- [`world_state.rs`](../auxtools/examples/world_state.rs): state for one world with `#[init]` and
+  `#[shutdown]`
+- [`error_handling.rs`](../auxtools/examples/error_handling.rs): runtime errors, `catch_panic`, and
+  `#[runtime_handler]`
+
 [tests/auxtest](../tests/auxtest) and its host world in [tests/auxtest_host](../tests/auxtest_host)
 exercise most of the public API.
