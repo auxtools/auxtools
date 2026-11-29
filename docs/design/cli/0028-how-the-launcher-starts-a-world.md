@@ -33,13 +33,18 @@ functions reside at the same addresses in both processes.
    inside the process) and resumes execution at the entry point. If `LoadLibraryW` or
    `GetProcAddress` fails, the stub skips calling the export and only restores the entry point.
 
-To tie the world's lifetime to the launcher on Windows, the launcher attaches the world to a job
-object created with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Because the job handle is used only to
-terminate and close the job, and Windows allows those operations from any thread, the
+To tie the world's lifetime to the launcher on Windows, the launcher assigns the world process to a
+job object configured with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` before resuming it. When a world is
+in a job object, `Game::kill` terminates the job with `TerminateJobObject`, which also terminates
+any child processes started by the world. If `Job::new` fails to create the job object, set the
+limit, or assign the process, the launcher still starts the world, warns that the world's child
+processes will not be terminated with it and that the world will keep running if the launcher exits,
+and falls back to `TerminateProcess` by process ID in `Game::kill`. Because the job handle is used
+only to terminate and close the job, and Windows allows those operations from any thread, the
 `windows::Job` wrapper is marked `Send`.
 
 ## Applies to
 
 - `auxtools-cli/src/adapter/lifecycle.rs`: `Prepared::of`
-- `auxtools-cli/src/game.rs`: `Game::start`, `windows::Job`
+- `auxtools-cli/src/game.rs`: `Game::start`, `Game::kill`, `windows::Job`
 - `auxtools-cli/src/inject.rs`: `attach_on_entry`, `PATCH_LEN`, `ATTACH_EXPORT`

@@ -163,7 +163,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `pre_exec` in `Game::start`
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `Game::start`
-- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Game::start`, `windows::Job`
+- [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Game::start`, `Game::kill`, `windows::Job`
 
 ### `auxtools-cli/src/inject.rs`
 
