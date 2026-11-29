@@ -597,10 +597,10 @@ pub struct Snapshot {
     byond: ByondVersion,
     root: Option<PathBuf>,
     debug_names: HashMap<PathBuf, String>,
-    default_lines: std::sync::Mutex<HashMap<ProcKey, DefaultLines>>,
+    recorded_lines: std::sync::Mutex<HashMap<ProcKey, RecordedLines>>,
     folded: std::collections::BTreeSet<dreammaker::Location>,
     mended: HashSet<FileId>,
-    moved_defaults: Vec<(FileId, String, u32)>,
+    built_defaults: Vec<MovedDefault>,
     skin: Option<PathBuf>,
     maps: Vec<PathBuf>,
     resource_index: std::sync::OnceLock<resources::Index>,
@@ -610,10 +610,20 @@ pub struct FileReload {
     pub changes: Changes,
     patched: Vec<(ProcKey, ProcValue)>,
     files: Vec<FileId>,
-    moved: Vec<(FileId, String, u32)>,
+    moved: Vec<MovedDefault>,
+    readers: Vec<ProcKey>,
 }
 
-type DefaultLines = Vec<(Vec<u8>, u32)>;
+#[derive(Clone)]
+struct MovedDefault {
+    ty: dreammaker::objtree::TypeIndex,
+    name: dreammaker::ast::Ident,
+    from: Vec<dreammaker::Location>,
+    to: dreammaker::Location,
+    expression: Option<dreammaker::ast::Expression>,
+}
+
+type RecordedLines = std::collections::BTreeSet<u32>;
 
 type ProcDeclaration = (
     dreammaker::ast::ProcDeclKind,
@@ -634,7 +644,7 @@ struct ValueOf<'a> {
 struct Reparsed {
     file: FileId,
     procs: Vec<(ProcKey, ProcValue, ProcValue)>,
-    moved: Vec<(String, u32)>,
+    moved: Vec<MovedDefault>,
 }
 
 impl Snapshot {
@@ -732,6 +742,23 @@ impl Snapshot {
                 before.insert((*key).clone(), self.compile(key));
             }
         }
+        let moved: Vec<MovedDefault> = reparsed
+            .iter()
+            .flat_map(|file| file.moved.iter().cloned())
+            .collect();
+        let readers: Vec<(ProcKey, Result<CompiledProc, Diagnostic>)> = self
+            .default_readers(&moved)
+            .into_iter()
+            .filter(|key| {
+                !pairs.iter().any(|(had, old_value, new_value)| {
+                    *had == key && old_value.code != new_value.code
+                })
+            })
+            .map(|key| {
+                let compiled = self.compile(&key);
+                (key, compiled)
+            })
+            .collect();
         let previous: Vec<(ProcKey, Option<ProcValue>)> = pairs
             .iter()
             .map(|(key, _, new_value)| {
@@ -741,62 +768,60 @@ impl Snapshot {
                 )
             })
             .collect();
-        let moved: Vec<(FileId, String, u32)> = reparsed
-            .iter()
-            .flat_map(|file| {
-                file.moved
-                    .iter()
-                    .map(move |(name, line)| (file.file, name.clone(), *line))
-            })
-            .collect();
-        let reader = {
-            let all: Vec<&(FileId, String, u32)> =
-                moved.iter().chain(&self.moved_defaults).collect();
-            let changed = pairs
-                .iter()
-                .filter(|(_, old_value, new_value)| old_value.code != new_value.code)
-                .map(|(key, ..)| *key);
-            self.records_moved_default(&all, changed)
-        };
-        if reader.is_none() {
-            for (key, old_value, new_value) in &pairs {
-                let recompiled = |snapshot: &Snapshot| {
-                    snapshot.compile_code(key).and_then(|mut reload| {
-                        snapshot.compile_in_lists(key, &mut reload, |_, _| false)?;
-                        Ok(reload)
-                    })
-                };
-                let reload = if old_value.code != new_value.code {
-                    recompiled(self)
-                } else if let Some(old_code) = before.remove(*key) {
-                    match line_change(old_code, self.compile(key), old_value, new_value) {
-                        LineChange::Same => continue,
-                        LineChange::Moved(lines) => {
-                            changes.plan.line_moves.push(LineMove {
-                                proc: (*key).clone(),
-                                lines,
-                            });
-                            continue;
-                        }
-                        LineChange::Recompile => recompiled(self),
+        let built = self.move_defaults(&moved);
+        for (key, old_value, new_value) in &pairs {
+            let reload = if old_value.code != new_value.code {
+                self.compile_with_lists(key)
+            } else if let Some(old_code) = before.remove(*key) {
+                match line_change(old_code, self.compile(key), old_value, new_value) {
+                    LineChange::Same => continue,
+                    LineChange::Moved(lines) => {
+                        changes.plan.line_moves.push(LineMove {
+                            proc: (*key).clone(),
+                            lines,
+                        });
+                        continue;
                     }
-                } else {
-                    continue;
-                };
-                match reload {
-                    Ok(reload) => changes.plan.reloads.push(reload),
-                    Err(e) => changes.refused.push(self.uncompiled(key, &e)),
+                    LineChange::Recompile => self.compile_with_lists(key),
                 }
+            } else {
+                continue;
+            };
+            match reload {
+                Ok(reload) => changes.plan.reloads.push(reload),
+                Err(e) => changes.refused.push(self.uncompiled(key, &e)),
             }
         }
+        let reloaded: HashSet<ProcKey> = changes
+            .plan
+            .reloads
+            .iter()
+            .map(|r| r.proc.clone())
+            .collect();
+        for (key, before) in &readers {
+            if reloaded.contains(key) {
+                continue;
+            }
+            let (Ok(before), Ok(after)) = (before, self.compile(key)) else {
+                continue;
+            };
+            follow_reader(
+                &mut changes.plan,
+                &mut changes.refused,
+                key,
+                reader_change(before, &after),
+                || {
+                    self.compile_with_lists(key)
+                        .map_err(|e| self.uncompiled(key, &e))
+                },
+            );
+        }
+        self.move_defaults(&built);
         for (key, value) in previous {
             match value {
                 Some(value) => self.patched.insert(key, value),
                 None => self.patched.remove(&key),
             };
-        }
-        if let Some(key) = reader {
-            return Err(format!("{key} reads a moved variable default via `::`"));
         }
         changes.keep_new_code(|key| {
             let (.., new_value) = pairs.iter().find(|(had, ..)| *had == key)?;
@@ -813,6 +838,7 @@ impl Snapshot {
                 .collect(),
             files,
             moved,
+            readers: readers.into_iter().map(|(key, _)| key).collect(),
         })
     }
 
@@ -874,19 +900,27 @@ impl Snapshot {
         if old.declarations != new.declarations {
             return Err("proc declarations changed".to_owned());
         }
-        let moved: Vec<(&String, u32)> = old
-            .var_lines
-            .iter()
-            .filter_map(|(k, line)| {
-                new.var_lines
-                    .get(k)
-                    .filter(|n| *n != line)
-                    .map(|_| (&k.1, *line))
-            })
-            .collect();
-        if !moved.is_empty() {
-            if let Some(key) = self.reads_moved_default(id, &moved) {
-                return Err(format!("{key} reads a moved variable default via `::`"));
+        let mut moved = vec![];
+        for ty in tree.iter_types() {
+            let Some(built) = self.find_type(&ty.get().path) else {
+                continue;
+            };
+            for (name, var) in ty.get().vars.iter() {
+                let Some(had) = built.get().vars.get(name) else {
+                    continue;
+                };
+                if var.value.location.file == id
+                    && had.value.location.file == id
+                    && default_locations(&had.value) != default_locations(&var.value)
+                {
+                    moved.push(MovedDefault {
+                        ty: built.index(),
+                        name: name.clone(),
+                        from: default_locations(&had.value),
+                        to: var.value.location,
+                        expression: var.value.expression.clone(),
+                    });
+                }
             }
         }
         let mut pairs = vec![];
@@ -957,23 +991,29 @@ impl Snapshot {
         Ok(Reparsed {
             file: id,
             procs: pairs,
-            moved: moved
-                .into_iter()
-                .map(|(name, line)| (name.clone(), line))
-                .collect(),
+            moved,
         })
     }
 
     pub fn keep(&mut self, reload: FileReload) {
-        let default_lines = self.default_lines.get_mut().unwrap();
-        for (key, _) in &reload.patched {
-            default_lines.remove(key);
+        let recorded_lines = self.recorded_lines.get_mut().unwrap();
+        for key in reload
+            .patched
+            .iter()
+            .map(|(key, _)| key)
+            .chain(&reload.readers)
+        {
+            recorded_lines.remove(key);
         }
         self.patched.extend(reload.patched);
         self.mended.extend(reload.files);
-        for moved in reload.moved {
-            if !self.moved_defaults.contains(&moved) {
-                self.moved_defaults.push(moved);
+        for built in self.move_defaults(&reload.moved) {
+            if !self
+                .built_defaults
+                .iter()
+                .any(|had| had.ty == built.ty && had.name == built.name)
+            {
+                self.built_defaults.push(built);
             }
         }
         self.resource_index = Default::default();
@@ -985,7 +1025,11 @@ impl Snapshot {
 
     pub fn without_patches<R>(&mut self, f: impl FnOnce(&Snapshot) -> R) -> R {
         let patched = std::mem::take(&mut self.patched);
+        let built = std::mem::take(&mut self.built_defaults);
+        let moved = self.move_defaults(&built);
         let result = f(self);
+        self.move_defaults(&moved);
+        self.built_defaults = built;
         self.patched = patched;
         result
     }
@@ -993,8 +1037,30 @@ impl Snapshot {
     pub fn clear_patches(&mut self) {
         self.patched.clear();
         self.mended.clear();
-        self.moved_defaults.clear();
+        let built = std::mem::take(&mut self.built_defaults);
+        self.move_defaults(&built);
+        self.recorded_lines.get_mut().unwrap().clear();
         self.resource_index = Default::default();
+    }
+
+    fn move_defaults(&mut self, moved: &[MovedDefault]) -> Vec<MovedDefault> {
+        let mut back = vec![];
+        for moved in moved {
+            let Some(var) = self.tree[moved.ty].vars.get_mut(&moved.name) else {
+                continue;
+            };
+            let to = var.value.location;
+            let expression = std::mem::replace(&mut var.value.expression, moved.expression.clone());
+            var.value.location = moved.to;
+            back.push(MovedDefault {
+                ty: moved.ty,
+                name: moved.name.clone(),
+                from: default_locations(&var.value),
+                to,
+                expression,
+            });
+        }
+        back
     }
 
     fn contents_of(&self, file: FileId) -> Result<FileContents<'_>, String> {
@@ -1054,10 +1120,10 @@ impl Snapshot {
             byond: ByondVersion::LATEST,
             root: None,
             debug_names: HashMap::new(),
-            default_lines: std::sync::Mutex::new(HashMap::new()),
+            recorded_lines: std::sync::Mutex::new(HashMap::new()),
             folded: Default::default(),
             mended: Default::default(),
-            moved_defaults: vec![],
+            built_defaults: vec![],
             skin: None,
             maps: vec![],
             resource_index: Default::default(),
@@ -1599,92 +1665,55 @@ impl Snapshot {
         }
     }
 
-    fn reads_moved_default(&self, file: FileId, moved: &[(&String, u32)]) -> Option<ProcKey> {
-        let file_name = self.debug_file_name(file).into_bytes();
-        let names: HashSet<&str> = moved.iter().map(|(name, _)| name.as_str()).collect();
-        let candidates: Vec<ProcKey> = self
+    fn default_readers(&self, moved: &[MovedDefault]) -> Vec<ProcKey> {
+        let lines = |locations: &[dreammaker::Location]| -> Vec<(FileId, u32)> {
+            locations.iter().map(|l| (l.file, l.line)).collect()
+        };
+        let moved: Vec<&MovedDefault> = moved
+            .iter()
+            .filter(|m| {
+                m.expression.is_some()
+                    && lines(&m.from) != lines(&locations_of(m.to, m.expression.as_ref()))
+            })
+            .collect();
+        if moved.is_empty() {
+            return vec![];
+        }
+        let names: HashSet<&str> = moved.iter().map(|m| m.name.as_str()).collect();
+        let old_lines: HashSet<u32> = moved
+            .iter()
+            .flat_map(|m| m.from.iter().map(|l| l.line))
+            .collect();
+        let candidates: Vec<&ProcKey> = self
             .procs
             .keys()
             .filter(|key| {
                 self.find(key)
                     .is_some_and(|(_, value)| names_any(value, &HashSet::new(), &names))
             })
-            .cloned()
             .collect();
-        let mut default_lines = self.default_lines.lock().unwrap();
-        for key in candidates {
-            if !default_lines.contains_key(&key) {
-                let lines = self.recorded_defaults(&key);
-                default_lines.insert(key.clone(), lines);
-            }
-            if default_lines[&key]
-                .iter()
-                .any(|(f, line)| *f == file_name && moved.iter().any(|(_, old)| old == line))
-            {
-                return Some(key);
-            }
-        }
-        None
-    }
-
-    fn records_moved_default<'k>(
-        &self,
-        moved: &[&(FileId, String, u32)],
-        mut keys: impl Iterator<Item = &'k ProcKey>,
-    ) -> Option<ProcKey> {
-        if moved.is_empty() {
-            return None;
-        }
-        let names: HashSet<&str> = moved.iter().map(|(_, name, _)| name.as_str()).collect();
-        let places: Vec<(Vec<u8>, u32)> = moved
-            .iter()
-            .map(|(file, _, line)| (self.debug_file_name(*file).into_bytes(), *line))
-            .collect();
-        keys.find(|key| {
-            let Some((_, value)) = self.find(key) else {
-                return false;
-            };
-            if !names_any(value, &HashSet::new(), &names) {
-                return false;
-            }
-            let Ok(code) = self.compile(key) else {
-                return false;
-            };
-            let mut at = self.debug_file_name(value.location.file).into_bytes();
-            code.nodes.iter().any(|node| match node {
-                Node::Instruction(Instruction::DbgFile(name), _) => {
-                    at = name.0.clone();
-                    false
-                }
-                Node::Instruction(Instruction::DbgLine(line), _) => places
+        let mut recorded_lines = self.recorded_lines.lock().unwrap();
+        candidates
+            .into_iter()
+            .filter(|key| {
+                recorded_lines
+                    .entry((*key).clone())
+                    .or_insert_with(|| {
+                        self.compile(key)
+                            .map(|code| dbg_lines(&code.nodes).into_iter().collect())
+                            .unwrap_or_default()
+                    })
                     .iter()
-                    .any(|(file, moved)| *file == at && moved == line),
-                _ => false,
+                    .any(|line| old_lines.contains(line))
             })
-        })
-        .cloned()
+            .cloned()
+            .collect()
     }
 
-    fn recorded_defaults(&self, key: &ProcKey) -> Vec<(Vec<u8>, u32)> {
-        let (Some((_, value)), Ok(code)) = (self.find(key), self.compile(key)) else {
-            return vec![];
-        };
-        let own_file = self.debug_file_name(value.location.file).into_bytes();
-        let own = proc_lines(value);
-        let mut file = own_file.clone();
-        let mut lines = vec![];
-        for node in &code.nodes {
-            match node {
-                Node::Instruction(Instruction::DbgFile(name), _) => file = name.0.clone(),
-                Node::Instruction(Instruction::DbgLine(line), _)
-                    if !(file == own_file && own.contains(line)) =>
-                {
-                    lines.push((file.clone(), *line))
-                }
-                _ => {}
-            }
-        }
-        lines
+    fn compile_with_lists(&self, key: &ProcKey) -> Result<ProcReload, Diagnostic> {
+        let mut reload = self.compile_code(key)?;
+        self.compile_in_lists(key, &mut reload, |_, _| false)?;
+        Ok(reload)
     }
 
     fn place(&self, location: dreammaker::Location) -> (String, u32, u16) {
@@ -1849,10 +1878,7 @@ pub fn diff(old: &Snapshot, new: &Snapshot, changed_files: Option<&HashSet<PathB
                     proc: old_key,
                     lines,
                 }),
-                LineChange::Recompile => match new.compile_code(key).and_then(|mut reload| {
-                    new.compile_in_lists(key, &mut reload, |_, _| false)?;
-                    Ok(reload)
-                }) {
+                LineChange::Recompile => match new.compile_with_lists(key) {
                     Ok(reload) => changes.plan.reloads.push(ProcReload {
                         settings: None,
                         proc: old_key,
@@ -2097,45 +2123,49 @@ fn const_users(old: &Snapshot, new: &Snapshot, realigned: &Realigned, changes: &
                 None
             }
         };
-        let code = |nodes: &[Node]| -> Vec<Node> {
-            nodes
-                .iter()
-                .filter(|n| !matches!(n, Node::Instruction(Instruction::DbgLine(_), _)))
-                .cloned()
-                .collect()
+        let change = match compiled {
+            Some((before, after)) => reader_change(&before, &after),
+            None => LineChange::Recompile,
         };
-        if let Some((before, after)) = compiled.filter(|(b, a)| code(&b.nodes) == code(&a.nodes)) {
-            if let Some(lines) = line_map(&before.nodes, &after.nodes) {
-                let lines: Vec<(u32, u32)> = lines.into_iter().collect();
-                match changes
-                    .plan
-                    .line_moves
-                    .iter_mut()
-                    .find(|m| m.proc == old_key)
-                {
-                    Some(found) => found.lines = lines,
-                    None if lines.iter().any(|(o, n)| o != n) => {
-                        changes.plan.line_moves.push(LineMove {
-                            proc: old_key,
-                            lines,
-                        })
-                    }
-                    None => {}
-                }
-                continue;
-            }
-        }
-        let reload = new.compile_code(key).and_then(|mut reload| {
-            new.compile_in_lists(key, &mut reload, |_, _| false)?;
-            Ok(reload)
-        });
-        changes.plan.line_moves.retain(|m| m.proc != old_key);
-        match reload {
-            Ok(reload) => changes.plan.reloads.push(ProcReload {
-                proc: old_key,
-                ..reload
+        follow_reader(
+            &mut changes.plan,
+            &mut changes.refused,
+            &old_key,
+            change,
+            || {
+                new.compile_with_lists(key)
+                    .map(|reload| ProcReload {
+                        proc: old_key.clone(),
+                        ..reload
+                    })
+                    .map_err(|e| new.uncompiled(key, &e))
+            },
+        );
+    }
+}
+
+fn follow_reader(
+    plan: &mut Plan,
+    refused: &mut Vec<Refusal>,
+    key: &ProcKey,
+    change: LineChange,
+    recompile: impl FnOnce() -> Result<ProcReload, Refusal>,
+) {
+    match change {
+        LineChange::Same => {}
+        LineChange::Moved(lines) => match plan.line_moves.iter_mut().find(|m| m.proc == *key) {
+            Some(found) => found.lines = lines,
+            None => plan.line_moves.push(LineMove {
+                proc: key.clone(),
+                lines,
             }),
-            Err(e) => changes.refused.push(new.uncompiled(key, &e)),
+        },
+        LineChange::Recompile => {
+            plan.line_moves.retain(|m| m.proc != *key);
+            match recompile() {
+                Ok(reload) => plan.reloads.push(reload),
+                Err(refusal) => refused.push(refusal),
+            }
         }
     }
 }
@@ -2217,10 +2247,7 @@ fn local_const_users(old: &Snapshot, new: &Snapshot, realigned: &Realigned, chan
         if now.is_empty() || local_consts(old, old_ty, old_value) == now {
             continue;
         }
-        let reload = new.compile_code(key).and_then(|mut reload| {
-            new.compile_in_lists(key, &mut reload, |_, _| false)?;
-            Ok(reload)
-        });
+        let reload = new.compile_with_lists(key);
         changes.plan.line_moves.retain(|m| m.proc != old_key);
         match reload {
             Ok(reload) => changes.plan.reloads.push(ProcReload {
@@ -2651,6 +2678,26 @@ fn line_change(
     LineChange::Moved(lines.into_iter().collect())
 }
 
+fn without_lines(nodes: &[Node]) -> Vec<&Node> {
+    nodes
+        .iter()
+        .filter(|n| !matches!(n, Node::Instruction(Instruction::DbgLine(_), _)))
+        .collect()
+}
+
+fn reader_change(before: &CompiledProc, after: &CompiledProc) -> LineChange {
+    if without_lines(&before.nodes) != without_lines(&after.nodes)
+        || dbg_lines(&before.nodes).len() != dbg_lines(&after.nodes).len()
+    {
+        return LineChange::Recompile;
+    }
+    match line_map(&before.nodes, &after.nodes) {
+        Some(lines) if lines.iter().all(|(o, n)| o == n) => LineChange::Same,
+        Some(lines) => LineChange::Moved(lines.into_iter().collect()),
+        None => LineChange::Recompile,
+    }
+}
+
 fn line_map(old: &[Node], new: &[Node]) -> Option<BTreeMap<u32, u32>> {
     let (old_lines, new_lines) = (dbg_lines(old), dbg_lines(new));
     let mut lines = BTreeMap::new();
@@ -2733,7 +2780,6 @@ struct FileContents<'a> {
             Option<dreammaker::ast::Expression>,
         ),
     >,
-    var_lines: BTreeMap<(String, String), u32>,
     declarations: BTreeMap<(String, String), ProcDeclaration>,
     procs: BTreeMap<(String, String), Vec<KeyedProc<'a>>>,
 }
@@ -2743,10 +2789,6 @@ impl<'a> FileContents<'a> {
         let path = &ty.get().path;
         for (name, var) in ty.get().vars.iter() {
             let declared = var.declaration.as_ref().filter(|d| d.location.file == file);
-            if var.value.location.file == file && var.value.expression.is_some() {
-                self.var_lines
-                    .insert((path.clone(), name.to_string()), var.value.location.line);
-            }
             if var.value.location.file == file || declared.is_some() {
                 self.vars.insert(
                     (path.clone(), name.to_string()),
@@ -3629,9 +3671,7 @@ fn compare_types(
                 {
                     var_default(old, new, path, name.as_str(), false, changes);
                 }
-                Some(old_var)
-                    if old.place(old_var.value.location) != new.place(var.value.location) =>
-                {
+                Some(old_var) if !same_default(old, &old_var.value, new, &var.value) => {
                     if !changes.defaults_moved.iter().any(|c| c == name.as_str()) {
                         changes.defaults_moved.push(name.to_string());
                     }
@@ -4243,9 +4283,16 @@ fn var_constant(var: &dreammaker::objtree::TypeVar) -> Option<ConstValue> {
 }
 
 fn default_locations(value: &dreammaker::objtree::VarValue) -> Vec<dreammaker::Location> {
+    locations_of(value.location, value.expression.as_ref())
+}
+
+fn locations_of(
+    location: dreammaker::Location,
+    expression: Option<&dreammaker::ast::Expression>,
+) -> Vec<dreammaker::Location> {
     use dreammaker::ast::Expression;
-    let mut locations = vec![value.location];
-    if let Some(expression) = &value.expression {
+    let mut locations = vec![location];
+    if let Some(expression) = expression {
         syntax::walk_expression(expression, &mut |node| {
             if let syntax::Node::Expression(Expression::Base { term, follow }) = node {
                 locations.push(term.location);
@@ -4675,16 +4722,6 @@ fn const_value(constant: &dreammaker::constants::Constant) -> Option<ConstValue>
     })
 }
 
-fn proc_lines(value: &ProcValue) -> std::ops::RangeInclusive<u32> {
-    let start = value.location.line;
-    let end = match &value.body_range {
-        Some(r) if r.end.file == value.location.file && r.end.line >= start => r.end.line,
-        Some(_) => u32::MAX,
-        None => start,
-    };
-    start..=end
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4806,8 +4843,27 @@ mod tests {
         assert!(reload.changes.plan.line_moves.is_empty());
     }
 
+    fn lines_of(changes: &Changes, proc: &str) -> Vec<u32> {
+        let reload = changes
+            .plan
+            .reloads
+            .iter()
+            .find(|reload| reload.proc.to_string() == proc)
+            .unwrap_or_else(|| panic!("{proc} is not reloaded: {:#?}", changes.plan));
+        dbg_lines(&reload.nodes)
+    }
+
+    fn moves_of(changes: &Changes) -> Vec<String> {
+        changes
+            .plan
+            .line_moves
+            .iter()
+            .map(|moved| format!("{} {:?}", moved.proc, moved.lines))
+            .collect()
+    }
+
     #[test]
-    fn a_body_that_starts_reading_a_moved_default_needs_the_full_parse() {
+    fn a_body_that_starts_reading_a_moved_default_compiles_its_new_line() {
         let one = "/proc/g()\n\treturn 1\n\n/datum/u\n\tvar/x = 3\n";
         let project = Project::new("moved-in-one", &[("a.dm", one)]);
         let mut old = project.parse();
@@ -4815,14 +4871,10 @@ mod tests {
             "a.dm",
             &one.replace("\treturn 1\n", "\tworld.log << 0\n\treturn /datum/u::x\n"),
         );
-        match old.reload_file(&project.dir, Path::new("a.dm")) {
-            Ok(_) => panic!("reloaded on its own"),
-            Err(e) => assert!(
-                e.contains("/g reads a moved variable default via `::`"),
-                "{}",
-                e
-            ),
-        }
+        let (own, full) = project.both(&mut old, &["a.dm"]);
+        assert_eq!(own.unwrap(), full);
+        let reload = old.reload_file(&project.dir, Path::new("a.dm")).unwrap();
+        assert_eq!(lines_of(&reload.changes, "/g"), [2, 3, 6]);
 
         let (a, b) = (
             "/proc/g()\n\treturn 1\n/datum/u\n\tvar/x = 3\n",
@@ -4831,25 +4883,32 @@ mod tests {
         let reads = b.replace("return 1", "return /datum/u::x");
         let project = Project::new("moved-kept", &[("a.dm", a), ("b.dm", b)]);
         let mut old = project.parse();
-        project.write(
-            "a.dm",
-            &a.replace("\treturn 1\n", "\tworld.log << 0\n\treturn 1\n"),
-        );
+        let moved = a.replace("\treturn 1\n", "\tworld.log << 0\n\treturn 1\n");
+        project.write("a.dm", &moved);
         let reload = old.reload_file(&project.dir, Path::new("a.dm")).unwrap();
         old.keep(reload);
         project.write("b.dm", &reads);
-        match old.reload_file(&project.dir, Path::new("b.dm")) {
-            Ok(_) => panic!("reloaded on its own"),
-            Err(e) => assert!(
-                e.contains("/f reads a moved variable default via `::`"),
-                "{}",
-                e
-            ),
-        }
+        let (own, full) = project.both(&mut old, &["b.dm"]);
+        assert_eq!(own.unwrap(), full);
+        let reload = old.reload_file(&project.dir, Path::new("b.dm")).unwrap();
+        assert_eq!(lines_of(&reload.changes, "/f"), [2, 5]);
+        old.keep(reload);
+
+        project.write(
+            "a.dm",
+            &moved.replace("\treturn 1\n", "\tworld.log << 1\n\treturn 1\n"),
+        );
+        let (own, full) = project.both(&mut old, &["a.dm"]);
+        assert_eq!(own.unwrap(), full);
+        let reload = old.reload_file(&project.dir, Path::new("a.dm")).unwrap();
+        assert_eq!(moves_of(&reload.changes), ["/f [(2, 2), (5, 6)]"]);
+
         old.clear_patches();
         project.write("a.dm", a);
         let (own, full) = project.both(&mut old, &["b.dm"]);
         assert_eq!(own.unwrap(), full);
+        let reload = old.reload_file(&project.dir, Path::new("b.dm")).unwrap();
+        assert_eq!(lines_of(&reload.changes, "/f"), [2, 4]);
     }
 
     const FILE_A: &str = "#define TWO 2
@@ -5005,7 +5064,7 @@ mod tests {
     }
 
     #[test]
-    fn a_body_that_reads_a_default_another_file_moves_needs_the_full_parse() {
+    fn a_body_that_reads_a_default_another_file_moves_reloads_with_it() {
         let (a, b) = (
             "/proc/g()\n\treturn 1\n/datum/u\n\tvar/x = 3\n",
             "/proc/f()\n\treturn 1\n/proc/h()\n\treturn 2\n",
@@ -5017,15 +5076,11 @@ mod tests {
         project.write("a.dm", &moved);
         project.write("b.dm", &reads);
         for files in [["a.dm", "b.dm"], ["b.dm", "a.dm"]] {
+            let (own, full) = project.both(&mut old, &files);
+            assert_eq!(own.unwrap(), full);
             let paths: Vec<&Path> = files.iter().map(Path::new).collect();
-            match old.reload_files(&project.dir, &paths) {
-                Ok(_) => panic!("reloaded on their own"),
-                Err(e) => assert!(
-                    e.contains("/f reads a moved variable default via `::`"),
-                    "{}",
-                    e
-                ),
-            }
+            let reload = old.reload_files(&project.dir, &paths).unwrap();
+            assert_eq!(lines_of(&reload.changes, "/f"), [2, 5]);
         }
         assert!(!old.has_patches());
         project.write("b.dm", b);
@@ -5039,6 +5094,85 @@ mod tests {
         project.write("b.dm", &b.replace("return 2", "return 22"));
         let (own, full) = project.both(&mut old, &["a.dm", "b.dm"]);
         assert_eq!(own.unwrap(), full);
+    }
+
+    #[test]
+    fn a_body_in_a_file_left_alone_follows_a_default_moved_under_it() {
+        let (a, b) = (
+            "/proc/g()\n\treturn 1\n/datum/u\n\tvar/x = 3\n",
+            "/proc/f()\n\treturn /datum/u::x\n/proc/h()\n\treturn list(/datum/u::x)\n",
+        );
+        let project = Project::new("moved-under", &[("a.dm", a), ("b.dm", b)]);
+        let mut old = project.parse();
+        let moved = a.replace("\treturn 1\n", "\tworld.log << 0\n\treturn 1\n");
+        project.write("a.dm", &moved);
+        let (own, full) = project.both(&mut old, &["a.dm"]);
+        assert_eq!(own.unwrap(), full);
+        let reload = old.reload_file(&project.dir, Path::new("a.dm")).unwrap();
+        assert_eq!(reloaded(&reload.changes), ["/g", "/h"]);
+        assert_eq!(lines_of(&reload.changes, "/h"), [4, 5]);
+        assert_eq!(moves_of(&reload.changes), ["/f [(2, 2), (4, 5)]"]);
+        let line_of_x = |s: &Snapshot| {
+            s.find_type("/datum/u").unwrap().get().vars["x"]
+                .value
+                .location
+                .line
+        };
+        assert_eq!(line_of_x(&old), 4);
+        old.keep(reload);
+        assert_eq!(line_of_x(&old), 5);
+        assert_eq!(old.without_patches(line_of_x), 4);
+        assert_eq!(line_of_x(&old), 5);
+
+        let twice = moved.replace("\treturn 1\n", "\tworld.log << 1\n\treturn 1\n");
+        project.write("a.dm", &twice);
+        let (own, full) = project.both(&mut old, &["a.dm"]);
+        assert_eq!(own.unwrap(), full);
+        let reload = old.reload_file(&project.dir, Path::new("a.dm")).unwrap();
+        assert_eq!(reloaded(&reload.changes), ["/g"]);
+        assert_eq!(
+            moves_of(&reload.changes),
+            ["/f [(2, 2), (5, 6)]", "/h [(4, 4), (5, 6)]"]
+        );
+
+        old.clear_patches();
+        assert_eq!(line_of_x(&old), 4);
+        let (own, full) = project.both(&mut old, &["a.dm"]);
+        assert_eq!(own.unwrap(), full);
+        let reload = old.reload_file(&project.dir, Path::new("a.dm")).unwrap();
+        assert_eq!(reloaded(&reload.changes), ["/g", "/h"]);
+        assert_eq!(lines_of(&reload.changes, "/h"), [4, 6]);
+        assert_eq!(moves_of(&reload.changes), ["/f [(2, 2), (4, 6)]"]);
+    }
+
+    #[test]
+    fn a_default_whose_lines_inside_it_change_moves_its_readers_as_a_full_parse_does() {
+        let a = "/proc/g()\n\treturn 1\n/datum/u\n\tvar/x = list(1, \"a\" = 2,\n\t\t\"b\" = list(3,\n\t\t4))\n";
+        let b = "/proc/f()\n\treturn /datum/u::x\n";
+        let added = a.replace("\treturn 1\n", "\tworld.log << 0\n\treturn 1\n");
+        for (name, edited, reloads, moves) in [
+            (
+                "joined",
+                added.replace("2,\n\t\t\"b\"", "2, \"b\""),
+                vec!["/g", "/f"],
+                vec![],
+            ),
+            (
+                "inner",
+                a.replace("\"a\" = 2,\n", "\"a\" = 2,\n\n"),
+                vec![],
+                vec!["/f [(2, 2), (4, 4), (5, 6)]"],
+            ),
+        ] {
+            let project = Project::new(&format!("inner-lines-{name}"), &[("a.dm", a), ("b.dm", b)]);
+            let mut old = project.parse();
+            project.write("a.dm", &edited);
+            let (own, full) = project.both(&mut old, &["a.dm"]);
+            assert_eq!(own.unwrap(), full, "{name}");
+            let reload = old.reload_file(&project.dir, Path::new("a.dm")).unwrap();
+            assert_eq!(reloaded(&reload.changes), reloads, "{name}");
+            assert_eq!(moves_of(&reload.changes), moves, "{name}");
+        }
     }
 
     #[test]

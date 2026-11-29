@@ -321,20 +321,10 @@ pub(super) fn reparented_users(
         if before.nodes == after.nodes {
             continue;
         }
-        let code = |nodes: &[Node]| -> Vec<Node> {
-            nodes
-                .iter()
-                .filter(|n| !matches!(n, Node::Instruction(Instruction::DbgLine(_), _)))
-                .cloned()
-                .collect()
-        };
-        if !own && code(&before.nodes) == code(&after.nodes) {
+        if !own && without_lines(&before.nodes) == without_lines(&after.nodes) {
             continue;
         }
-        match new.compile_code(key).and_then(|mut reload| {
-            new.compile_in_lists(key, &mut reload, |_, _| false)?;
-            Ok(reload)
-        }) {
+        match new.compile_with_lists(key) {
             Ok(reload) => reloads.push(ProcReload {
                 proc: old_key,
                 ..reload
