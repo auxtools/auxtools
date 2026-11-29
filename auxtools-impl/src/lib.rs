@@ -154,12 +154,10 @@ pub fn full_shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 pub fn pin_dll(attr: TokenStream) -> TokenStream {
 	let flag = syn::parse_macro_input!(attr as syn::LitBool);
 	let code = quote! {
-		use std::sync::atomic::{AtomicBool, Ordering};
-
 		#[auxtools::ctor::ctor]
 		#[cfg(windows)]
 		fn set_pin_dll() {
-			auxtools::PIN_DLL.store(#flag, Ordering::Relaxed);
+			auxtools::PIN_DLL.store(#flag, ::std::sync::atomic::Ordering::Relaxed);
 		}
 	};
 
