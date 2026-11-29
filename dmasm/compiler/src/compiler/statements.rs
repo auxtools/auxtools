@@ -830,20 +830,15 @@ fn emit_statement_inner(
                     return Err(CompileError::ExpectedLValue)
                 }
                 Some(CatchParameter::Declared { name, var_type }) => {
-                    let ty = var_type.type_path.to_string();
-                    let slot = ctx(compiler).declare_typed_local(name.as_str(), ty);
-                    if !ctx(compiler).loops.is_empty() || ctx(compiler).clear_new_vars {
-                        compiler.emit_ins(Instruction::PushVal(Value::Null));
-                        compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
-                    }
-                    compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
+                    let var = VarStatement {
+                        var_type,
+                        name: name.clone(),
+                        value: None,
+                    };
+                    emit_var_statement(compiler, &var, false)?;
+                    emit_catch_store(compiler, name.clone())?;
                 }
-                Some(CatchParameter::Named(name)) => {
-                    let target = Expression::from(Term::Ident(name.clone()));
-                    let kind = compiler.emit_place(AssignOp::Assign, target)?.kind;
-                    let var = lvalue_var(compiler, kind)?;
-                    compiler.emit_ins(Instruction::SetVar(var));
-                }
+                Some(CatchParameter::Named(name)) => emit_catch_store(compiler, name.clone())?,
                 Some(CatchParameter::Path) => return Err(CompileError::UnsupportedStatement(
                     "`catch` parameter other than a `var/` declaration or a single variable name",
                 )),
@@ -1436,6 +1431,17 @@ fn unparenthesised(expr: &Expression) -> Expression {
         }
     }
     expr.clone()
+}
+
+fn emit_catch_store(
+    compiler: &mut Compiler,
+    name: dreammaker::ast::Ident,
+) -> Result<(), CompileError> {
+    let target = Expression::from(Term::Ident(name));
+    let kind = compiler.emit_place(AssignOp::Assign, target)?.kind;
+    let var = lvalue_var(compiler, kind)?;
+    compiler.emit_ins(Instruction::SetVar(var));
+    Ok(())
 }
 
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {

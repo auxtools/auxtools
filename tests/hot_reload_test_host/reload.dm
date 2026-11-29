@@ -66,6 +66,13 @@ var/catch_global = "start"
 /proc/catch_into_targets()
 	return "none"
 
+/proc/catch_into_static(n)
+	try
+		if (n)
+			throw n
+	catch(var/static/kept)
+	return kept
+
 /proc/arm_runtime()
 	runtime_armed = TRUE
 

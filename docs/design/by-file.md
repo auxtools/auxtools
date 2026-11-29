@@ -974,12 +974,14 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/reload/global_init.rs`
 
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `static_statements`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `changed`, `global_init_proc`
 - [Rebuilding the global init proc for reboots after a hot reload](reload/0004-a-reboot-after-a-reload-runs-dmasms-global-init-proc.md): `GlobalInit`, `StaticOwner`, `owners`, `renumber_old_statics`, `global_init_proc`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `Walk`, `Walk::finish`, `Walk::absolute`, `Walk::absolute_order`, `include_chains`, `var_blocks`, `LATE_TYPES`, `visited_late`, `LIST_PROCS`
 
 ### `dmasm/reload/src/reload/locals.rs`
 
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `declared`
 - [Matching `static` and `const` locals by enclosing blocks](reload/0016-static-and-const-locals-are-matched-by-their-blocks.md): `Declared`, `Step`, `declared`, `visible_at`, `matched`
 
 ### `dmasm/reload/src/reload/resources.rs`

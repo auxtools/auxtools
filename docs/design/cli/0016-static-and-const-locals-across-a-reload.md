@@ -71,10 +71,13 @@ lines. `ReadOf::Either` occurs only for a read of a later declaration when two d
 name share a line. A parameter, an ordinary (non-static) local, a loop variable, or a non-static
 `catch(var/...)` variable of the same name hides the static, and its reads are not recorded (a catch
 variable hides it from the `catch` onward in the block enclosing the `try`). Without `var/`,
-`catch(n)` writes the visible `n` and counts as a read of it. DreamMaker gives the store of a catch
-parameter no line of its own, so it falls on the last line marked in the `try` block, and the read's
-range runs from the `try` line to the furthest line reached by any statement or expression in the
-`try` block.
+`catch(n)` writes the visible `n` and counts as a read of it, while `catch(var/static/n)` declares a
+static (counted with the proc's other statics in source order) whose store counts as a read of that
+static. A bare read of the name before a later `catch(var/static/n)` in the same block or an
+enclosing one resolves to that catch static, as for a later `var/static` declaration. DreamMaker
+gives the store of a catch parameter no line of its own, so it falls on the last line marked in the
+`try` block, and in both cases the read's range runs from the `try` line to the furthest line
+reached by any statement or expression in the `try` block.
 
 Line by line, agreeing parsed reads covering a line decide that slot, while mixed kinds or
 `ReadOf::Either` give no information. Nothing is told apart for that name if any slot is read on an

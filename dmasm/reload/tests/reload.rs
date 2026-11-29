@@ -4805,6 +4805,17 @@ fn a_global_initializer_naming_a_retargeted_path_is_given_to_a_reboot() {
 }
 
 #[test]
+fn a_static_declared_by_a_catch_takes_its_place_in_the_numbering_of_its_procs_statics() {
+    let before = "/datum/t/proc/f()\n\treturn 0\n\n/datum/t/f()\n\treturn 1\n\n/datum/t/f()\n\treturn 2\n\n\
+                  /proc/caught(a)\n\tif (a)\n\t\ttry\n\t\t\tthrow 1\n\t\tcatch(var/static/s)\n\t\treturn s\n\
+                  \tvar/static/list/s = list(/datum/t/f)\n\treturn s\n";
+    let removed = before.replace("/datum/t/f()\n\treturn 1\n\n", "");
+    let changes = changes("global-init-catch-static", before, &removed);
+    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
+    assert_eq!(global_init_sets(&changes), ["/proc/caught#1:s @13"]);
+}
+
+#[test]
 fn an_implicit_new_follows_the_vars_declared_type() {
     let before = "/datum/a\n/datum/b\n\n\
                   /datum/holder\n\tvar/datum/a/item = new\n\n\

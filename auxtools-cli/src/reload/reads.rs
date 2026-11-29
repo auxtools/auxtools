@@ -98,13 +98,17 @@ impl<'a> Scan<'_, 'a> {
 
 	fn declared_later(&self, rest: &[Spanned<Statement>]) -> Option<Visible> {
 		rest.iter().find_map(|statement| {
-			let declares = |var: &VarStatement| var.name.as_str() == self.name;
-			let var = match &statement.elem {
-				Statement::Var(var) => Some(&**var).filter(|var| declares(var)),
-				Statement::Vars(vars) => vars.iter().find(|var| declares(var)),
+			let declares = |var: &&VarStatement| var.name.as_str() == self.name;
+			let flags = match &statement.elem {
+				Statement::Var(var) => Some(&**var).filter(declares).map(|var| var.var_type.flags),
+				Statement::Vars(vars) => vars.iter().find(declares).map(|var| var.var_type.flags),
+				Statement::TryCatch { catch_params, .. } => match catch_parameter(catch_params) {
+					Some(CatchParameter::Declared { name, var_type }) if name.as_str() == self.name => Some(var_type.flags),
+					_ => None
+				},
 				_ => None
 			}?;
-			if !(var.var_type.flags.is_static() || var.var_type.flags.is_const()) {
+			if !(flags.is_static() || flags.is_const()) {
 				return Some(Visible::Other);
 			}
 			let on_line: Vec<u32> = (self.declared.iter())
@@ -289,7 +293,16 @@ impl<'a> Scan<'_, 'a> {
 				let last = std::mem::replace(&mut self.reached, reached);
 				self.reached = reached.max(last);
 				match catch_parameter(catch_params) {
-					Some(CatchParameter::Declared { name, .. }) if name.as_str() == self.name => self.visible(Visible::Other),
+					Some(CatchParameter::Declared { name, var_type }) if name.as_str() == self.name => {
+						if var_type.flags.is_static() {
+							self.visible(Visible::Local(self.statics));
+							self.statics += 1;
+							self.lines = (line, last);
+							self.bare();
+						} else {
+							self.visible(Visible::Other);
+						}
+					}
 					Some(CatchParameter::Named(name)) if name.as_str() == self.name => {
 						self.lines = (line, last);
 						self.bare();
@@ -420,6 +433,8 @@ mod tests {
 			"8:1", "0:1"
 		]);
 		assert!(reads("\t. = n\n\tvar/n = 0\n", "n").is_empty());
+		let body = "\t. = n\n\ttry\n\t\tthrow 1\n\tcatch(var/static/n)\n";
+		assert_eq!(reads(body, "n"), ["6:0", "0:0", "7-8:0"]);
 	}
 
 	#[test]
@@ -462,6 +477,12 @@ mod tests {
 	fn a_catch_declaration_hides_a_static_of_its_name_after_its_try() {
 		let body = "\tif (x)\n\t\tvar/static/n = 0\n\t\treturn n\n\ttry\n\t\tthrow 1\n\tcatch(var/n)\n\treturn n\n";
 		assert_eq!(reads(body, "n"), ["8:0"]);
+	}
+
+	#[test]
+	fn a_catch_into_a_static_declaration_writes_that_static_on_the_lines_of_its_try_block() {
+		let body = "\tif (x)\n\t\tvar/static/n = 0\n\t\treturn n\n\ttry\n\t\tthrow 1\n\tcatch(var/static/n)\n\t\tx = n\n\treturn n\n";
+		assert_eq!(reads(body, "n"), ["8:0", "9-10:1", "12:1", "13:1"]);
 	}
 
 	#[test]

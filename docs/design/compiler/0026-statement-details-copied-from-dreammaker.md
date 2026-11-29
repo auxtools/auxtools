@@ -27,16 +27,18 @@ on these details, except for the two deliberate divergences and one deliberate l
   constant ternary (also inside parentheses), where DreamMaker emits `Call`, so that opcode differs.
 - **`catch` parameter:** DreamMaker refuses a `catch` with more than one parameter ("bad catch").
   With `var/`, it declares the variable in the block enclosing the `try` so it remains visible after
-  the `catch` block, and refuses `catch(var/const/x)` ("cannot change constant value"), wherever
-  `const` stands in the path. Without `var/`, DreamMaker treats the parameter as an assignment
-  target: it accepts any assignable expression (`catch(x)` for an existing local, parameter, global,
-  or variable of `src`, as well as `catch(a.n)`, `catch(global.gv)`, and `catch(L[1])`), refuses
-  writes to constants ("cannot change constant value"), and refuses paths without `var/` such as
-  `catch(obj/o)` or `catch(src/n)` ("bad catch"). Deliberate limit: dmasm compiles only a valid
-  `var/` declaration or a single name and refuses every other catch parameter, because the parser
-  stores the parameter as a path of names without separators (making accepted `catch(a.n)` and
-  refused `catch(a/n)` indistinguishable) and does not parse `catch(L[1])`. Refusing prevents hot
-  reload from compiling code that differs from DreamMaker.
+  the `catch` block, treats `catch(var/static/s)` and `catch(var/global/s)` as proc statics numbered
+  in source order with the proc's other statics, and refuses `catch(var/const/x)` ("cannot change
+  constant value"), wherever `const` stands in the path. Without `var/`, DreamMaker treats the
+  parameter as an assignment target: it accepts any assignable expression (`catch(x)` for an
+  existing local, parameter, global, or variable of `src`, as well as `catch(a.n)`,
+  `catch(global.gv)`, and `catch(L[1])`), refuses writes to constants ("cannot change constant
+  value"), and refuses paths without `var/` such as `catch(obj/o)` or `catch(src/n)` ("bad catch").
+  Deliberate limit: dmasm compiles only a valid `var/` declaration or a single name and refuses
+  every other catch parameter, because the parser stores the parameter as a path of names without
+  separators (making accepted `catch(a.n)` and refused `catch(a/n)` indistinguishable) and does not
+  parse `catch(L[1])`. Refusing prevents hot reload from compiling code that differs from
+  DreamMaker.
 - **Parameter defaults:** DreamMaker reads a parameter default that is a variable, or a `.` field
   chain of one, divided by a number without spaces (`a/2`, `a.b/10`) as a path, dropping the
   division. Deliberate divergence: dmasm performs the division and warns
@@ -54,3 +56,5 @@ on these details, except for the two deliberate divergences and one deliberate l
 - `dmasm/compiler/src/compiler/statements.rs`: overload start, folded `If`, `Switch`,
   `TryCatch` and `Del` arms, `constant_value`, `in` case and fallback arm of
   `emit_expr_statement_inner`, `path_division`
+- `dmasm/reload/src/reload/global_init.rs`: `static_statements`
+- `dmasm/reload/src/reload/locals.rs`: `declared`

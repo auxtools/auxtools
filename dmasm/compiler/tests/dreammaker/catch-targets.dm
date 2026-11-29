@@ -61,3 +61,37 @@ var/gv = "start"
 			throw i
 		catch(var/e)
 		return e
+/proc/c10()
+	try
+		throw "thrown"
+	catch(var/static/s)
+	return s
+/proc/c11()
+	try
+		throw "thrown"
+	catch(var/global/g)
+		return g
+/proc/c12(a)
+	if (a)
+		try
+			throw "thrown"
+		catch(var/static/s)
+			return s
+	if (!a)
+		var/static/s = 5
+		return s
+/proc/c13(a)
+	if (a)
+		var/static/s = 5
+		return s
+	if (!a)
+		try
+			throw "thrown"
+		catch(var/list/static/s)
+			return s
+/proc/c14()
+	for (var/i in 1 to 2)
+		try
+			throw i
+		catch(var/static/s)
+	return

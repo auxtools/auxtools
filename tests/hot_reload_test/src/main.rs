@@ -437,6 +437,19 @@ fn procs(built: Built) {
 	);
 	println!("ok: catch without var stores the exception in an existing variable");
 
+	assert_eq!(eval(&mut client, "catch_into_static(5)"), "5");
+	assert_eq!(eval(&mut client, "catch_into_static(0)"), "5");
+	let changes = source.edit("reload.dm", "\treturn kept\n", "\treturn kept * 10\n");
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "catch_into_static(0)"),
+		"50",
+		"the static DreamMaker's code caught into, read by reloaded code"
+	);
+	assert_eq!(eval(&mut client, "catch_into_static(7)"), "70");
+	assert_eq!(eval(&mut client, "catch_into_static(0)"), "70", "the static reloaded code caught into");
+	println!("ok: catch into a static declaration stores the exception in the static");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");
