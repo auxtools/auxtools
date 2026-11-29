@@ -105,20 +105,16 @@ impl StagedInstances {
 			return Ok(count + id as u32);
 		}
 
-		let mut entry = proc_template()?;
-		for word in [
-			ProcEntryWords::NAME,
-			ProcEntryWords::DESC,
-			ProcEntryWords::CATEGORY,
-			ProcEntryWords::PATH_BASENAME,
-			ProcEntryWords::PARAMETERS,
-			ProcEntryWords::NEXT_OVERRIDE
-		] {
-			entry.0[word] = NONE;
-		}
 		let path = new_string(&format!("{}/proc/(map_init)", path))?;
-		entry.0[ProcEntryWords::PATH] = path.get_id().0;
-		entry.0[ProcEntryWords::BYTECODE] = runtime_tables::intern_misc(init)?;
+		let empty = empty_table()?;
+		let entry = NewEntry {
+			path: path.get_id().0,
+			basename: NONE,
+			bytecode: runtime_tables::intern_misc(init)?,
+			locals: empty,
+			parameters: empty
+		}
+		.words();
 		self.new
 			.push((runtime_tables::Instance { tag, data, init: NONE }, entry, init.to_vec(), path));
 		Ok(count + self.new.len() as u32 - 1)
@@ -359,8 +355,13 @@ enum LocalsTable {
 
 struct PreparedInitProc {
 	type_id: u32,
-	proc: Option<(ProcEntryWords, Vec<String>)>,
-	path: Option<StringRef>
+	proc: Option<InitProcEntry>
+}
+
+struct InitProcEntry {
+	entry: ProcEntryWords,
+	path: StringRef,
+	local_names: Vec<String>
 }
 
 struct PreparedNewProc {
@@ -853,7 +854,9 @@ fn prepared_code(
 	let locals = if reload.locals.len() == proc.locals_count() {
 		None
 	} else if reload.locals.is_empty() {
-		Some(LocalsTable::Shared(empty_locals().map_err(|e| format!("{}: {}", name, e))?))
+		Some(LocalsTable::Shared(empty_table().map_err(|e| {
+			format!("{}: {}. Rebuild the .dmb to remove its last local variable", name, e)
+		})?))
 	} else {
 		Some(LocalsTable::Made(
 			locals_table(&reload.locals, NONE).map_err(|e| format!("{}: {}", name, e))?
@@ -1370,12 +1373,56 @@ pub(crate) fn locals_table(names: &[String], empty: u32) -> Result<u32, String> 
 	runtime_tables::intern_misc(&words)
 }
 
-fn empty_locals() -> Result<u32, String> {
+fn empty_table() -> Result<u32, String> {
 	(0..)
 		.map_while(|id| runtime_tables::proc_entry(raw_types::procs::ProcId(id)))
 		.map(|entry| entry.0[ProcEntryWords::LOCALS])
 		.find(|&id| id != NONE && runtime_tables::misc_words(id).is_some_and(|names| names.is_empty()))
-		.ok_or_else(|| "no proc in the world has an empty locals table to share. Rebuild to remove its last local".to_owned())
+		.ok_or_else(|| "no proc in the running world has an empty locals table to share".to_owned())
+}
+
+fn reference_empty_tables(entry: &ProcEntryWords) {
+	for word in [ProcEntryWords::LOCALS, ProcEntryWords::PARAMETERS] {
+		let table = entry.0[word];
+		if runtime_tables::misc_words(table).is_some_and(|ids| ids.is_empty()) {
+			raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(table));
+		}
+	}
+}
+
+fn new_locals(names: &[String]) -> Result<u32, String> {
+	if names.is_empty() {
+		empty_table()
+	} else {
+		locals_table(names, NONE)
+	}
+}
+
+struct NewEntry {
+	path: u32,
+	basename: u32,
+	bytecode: u32,
+	locals: u32,
+	parameters: u32
+}
+
+impl NewEntry {
+	fn words(&self) -> ProcEntryWords {
+		let defaults = ProcSettings::default();
+		let mut words = [NONE; 11];
+		words[ProcEntryWords::PATH] = self.path;
+		words[ProcEntryWords::NAME] = NONE;
+		words[ProcEntryWords::DESC] = NONE;
+		words[ProcEntryWords::CATEGORY] = NONE;
+		words[ProcEntryWords::PATH_BASENAME] = self.basename;
+		words[ProcEntryWords::FLAGS] = defaults.flags();
+		words[ProcEntryWords::SETTINGS] = defaults.packed();
+		words[ProcEntryWords::BYTECODE] = self.bytecode;
+		words[ProcEntryWords::LOCALS] = self.locals;
+		words[ProcEntryWords::PARAMETERS] = self.parameters;
+		words[ProcEntryWords::NEXT_OVERRIDE] = NONE;
+		ProcEntryWords(words)
+	}
 }
 
 fn value_code(code: ProcReload) -> ProcReload {
@@ -1395,23 +1442,17 @@ fn value_code(code: ProcReload) -> ProcReload {
 
 fn in_list_proc(param: &str, code: &ProcReload, pending: &Pending, world_globals: &mut WorldGlobals, added: &mut AddedVars) -> Result<u32, String> {
 	let shown = format!("parameter {}'s `in` list", param);
-	let template = proc_template()?;
 	let code = value_code(code.clone());
 	let bytecode = assemble(&shown, &code, None, pending, world_globals, added)?;
 
-	let mut entry = template;
-	for word in [
-		ProcEntryWords::PATH,
-		ProcEntryWords::NAME,
-		ProcEntryWords::DESC,
-		ProcEntryWords::CATEGORY,
-		ProcEntryWords::PATH_BASENAME,
-		ProcEntryWords::NEXT_OVERRIDE
-	] {
-		entry.0[word] = NONE;
+	let entry = NewEntry {
+		path: NONE,
+		basename: NONE,
+		bytecode: runtime_tables::intern_misc(&bytecode)?,
+		locals: new_locals(&code.locals)?,
+		parameters: empty_table()?
 	}
-	entry.0[ProcEntryWords::BYTECODE] = runtime_tables::intern_misc(&bytecode)?;
-	entry.0[ProcEntryWords::LOCALS] = locals_table(&code.locals, template.0[ProcEntryWords::LOCALS])?;
+	.words();
 
 	let index = added.in_lists_before + added.in_lists.len() as u32;
 	added.in_lists.push((index, entry));
@@ -1538,41 +1579,29 @@ fn prepare_init_proc(
 	let fail = |e: String| format!("{}: {}", shown, e);
 	let type_id = find_type(&init.type_path).map_err(fail)?;
 	let Some(code) = &init.code else {
-		return Ok(PreparedInitProc {
-			type_id,
-			proc: None,
-			path: None
-		});
+		return Ok(PreparedInitProc { type_id, proc: None });
 	};
 
 	let current = runtime_tables::type_field(type_id, type_fields::INIT_PROC).map_err(fail)?;
 	let current = (current != NONE).then(|| Proc::from_id(raw_types::procs::ProcId(current))).flatten();
-	let template = match &current {
-		Some(proc) => runtime_tables::proc_entry(proc.id),
-		None => proc_template().ok()
-	}
-	.ok_or_else(|| fail("could not find a proc entry to copy".to_owned()))?;
 	let bytecode = assemble(&shown, code, current.as_ref(), pending, world_globals, added)?;
-	let mut entry = template;
-	let mut path = None;
-	if current.is_none() {
-		let made = new_string(&format!("{}/proc/(init)", init.type_path)).map_err(fail)?;
-		entry.0[ProcEntryWords::PATH] = made.get_id().0;
-		path = Some(made);
-		entry.0[ProcEntryWords::NAME] = NONE;
-		entry.0[ProcEntryWords::DESC] = NONE;
-		entry.0[ProcEntryWords::CATEGORY] = NONE;
-		entry.0[ProcEntryWords::PATH_BASENAME] = NONE;
-		entry.0[ProcEntryWords::PARAMETERS] = NONE;
+	let path = new_string(&format!("{}/proc/(init)", init.type_path)).map_err(fail)?;
+	let entry = NewEntry {
+		path: path.get_id().0,
+		basename: NONE,
+		bytecode: runtime_tables::intern_misc(&bytecode).map_err(fail)?,
+		locals: new_locals(&code.locals).map_err(fail)?,
+		parameters: empty_table().map_err(fail)?
 	}
-	entry.0[ProcEntryWords::BYTECODE] = runtime_tables::intern_misc(&bytecode).map_err(fail)?;
-	entry.0[ProcEntryWords::LOCALS] = locals_table(&code.locals, template.0[ProcEntryWords::LOCALS]).map_err(fail)?;
-	entry.0[ProcEntryWords::NEXT_OVERRIDE] = NONE;
+	.words();
 
 	Ok(PreparedInitProc {
 		type_id,
-		proc: Some((entry, code.locals.clone())),
-		path
+		proc: Some(InitProcEntry {
+			entry,
+			path,
+			local_names: code.locals.clone()
+		})
 	})
 }
 
@@ -1668,8 +1697,6 @@ fn prepare_new_proc(
 	let shown = describe(&new.code.proc);
 	let fail = |e: String| format!("{}: {}", shown, e);
 
-	let template = proc_template().map_err(fail)?;
-
 	let bytecode = assemble(&shown, &new.code, None, pending, world_globals, added)?;
 
 	let string = |text: &str| StringRef::new(text).map_err(|_| fail(format!("could not create string {}", text)));
@@ -1677,24 +1704,26 @@ fn prepare_new_proc(
 	let path = new_proc_path(new);
 
 	let (path, basename) = (string(&path)?, string(&new.name)?);
-	let mut entry = template;
-	entry.0[ProcEntryWords::PATH] = path.get_id().0;
-	entry.0[ProcEntryWords::PATH_BASENAME] = basename.get_id().0;
-	let settings = new.code.settings.clone().unwrap_or_default();
-	let settings = settings_words(&entry, &settings, &new.name).map_err(fail)?;
-	for setting in &settings {
-		entry.0[setting.word] = setting.value;
-	}
-	entry.0[ProcEntryWords::BYTECODE] = runtime_tables::intern_misc(&bytecode).map_err(fail)?;
-	entry.0[ProcEntryWords::LOCALS] = locals_table(&new.code.locals, template.0[ProcEntryWords::LOCALS]).map_err(fail)?;
-	entry.0[ProcEntryWords::PARAMETERS] = if new.code.params.is_empty() {
-		template.0[ProcEntryWords::PARAMETERS]
+	let parameters = if new.code.params.is_empty() {
+		empty_table().map_err(fail)?
 	} else {
 		params_table(&new.code.params, NONE, pending, world_globals, added)
 			.map_err(fail)?
 			.unwrap()
 	};
-	entry.0[ProcEntryWords::NEXT_OVERRIDE] = NONE;
+	let mut entry = NewEntry {
+		path: path.get_id().0,
+		basename: basename.get_id().0,
+		bytecode: runtime_tables::intern_misc(&bytecode).map_err(fail)?,
+		locals: new_locals(&new.code.locals).map_err(fail)?,
+		parameters
+	}
+	.words();
+	let settings = new.code.settings.clone().unwrap_or_default();
+	let settings = settings_words(&entry, &settings, &new.name).map_err(fail)?;
+	for setting in &settings {
+		entry.0[setting.word] = setting.value;
+	}
 
 	let at = new.code.proc.override_id as usize;
 	let mut on_world = None;
@@ -2434,6 +2463,30 @@ pub fn locals_references(path: &str) -> Result<(u32, u16, u32), String> {
 }
 
 #[cfg(feature = "test-commands")]
+pub fn proc_entry_words(path: &str) -> Result<String, String> {
+	let proc = Proc::find(path).ok_or_else(|| format!("proc not found: {}", path))?;
+	let words = runtime_tables::proc_entry(proc.id)
+		.ok_or_else(|| format!("could not read proc table entry for {}", path))?
+		.0;
+	let text = |word: usize| match words[word] {
+		NONE => "-".to_owned(),
+		id => format!("{:?}", String::from(unsafe { StringRef::from_id(raw_types::strings::StringId(id)) }))
+	};
+	Ok(format!(
+		"flags={:#x} settings={:#x} locals={} params={} next={} name={} desc={} category={} basename={}",
+		words[ProcEntryWords::FLAGS],
+		words[ProcEntryWords::SETTINGS],
+		words[ProcEntryWords::LOCALS],
+		words[ProcEntryWords::PARAMETERS],
+		words[ProcEntryWords::NEXT_OVERRIDE],
+		text(ProcEntryWords::NAME),
+		text(ProcEntryWords::DESC),
+		text(ProcEntryWords::CATEGORY),
+		text(ProcEntryWords::PATH_BASENAME)
+	))
+}
+
+#[cfg(feature = "test-commands")]
 pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 	let proc = Proc::find(path).ok_or_else(|| format!("proc not found: {}", path))?;
 	let entry = runtime_tables::proc_entry(proc.id).ok_or_else(|| format!("could not read proc table entry for {}", path))?;
@@ -2844,6 +2897,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 		let id = failing(FailAt::Append)
 			.and_then(|()| runtime_tables::append_proc(&new.entry))
 			.map_err(|e| format!("could not add proc: {}", e))?;
+		reference_empty_tables(&new.entry);
 		let mut held = PROC_STRINGS.lock().unwrap();
 		held.insert((id.0, ProcEntryWords::PATH), new.path.get_id().0);
 		for setting in new.settings.iter().filter(|setting| setting.made.is_some()) {
@@ -2858,6 +2912,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	for (expected, instance, entry, path) in &prepared.instances {
 		let fail = |e: String| format!("could not add prefab: {}", e);
 		let init = runtime_tables::add_proc(entry).map_err(fail)?;
+		reference_empty_tables(entry);
 		std::mem::forget(path.clone());
 		let id = runtime_tables::add_instance(runtime_tables::Instance { init: init.0, ..*instance }).map_err(fail)?;
 		added.prefabs += 1;
@@ -2867,6 +2922,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	}
 	for (expected, entry) in &prepared.in_lists {
 		let index = runtime_tables::add_proc(entry)
+			.inspect(|_| reference_empty_tables(entry))
 			.and_then(runtime_tables::add_in_list)
 			.map_err(|e| format!("could not add `in` list: {}", e))?;
 		added.in_lists += 1;
@@ -2878,8 +2934,9 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	for init in &prepared.init_procs {
 		init_procs.push(match &init.proc {
 			None => NONE,
-			Some((entry, _)) => {
-				let id = runtime_tables::add_proc(entry).map_err(|e| format!("could not add init proc: {}", e))?;
+			Some(init) => {
+				let id = runtime_tables::add_proc(&init.entry).map_err(|e| format!("could not add init proc: {}", e))?;
+				reference_empty_tables(&init.entry);
 				std::mem::forget(init.path.clone());
 				id.0
 			}
@@ -2993,7 +3050,7 @@ pub fn apply<K: Claimant, T>(
 		}
 	}
 	for (init, id) in prepared.init_procs.iter().zip(init_procs) {
-		if let Some((_, local_names)) = &init.proc {
+		if let Some(InitProcEntry { local_names, .. }) = &init.proc {
 			if let Some(proc) = Proc::from_id(raw_types::procs::ProcId(id)) {
 				let (ptr, _) = unsafe { proc.bytecode_mut_ptr() };
 				auxtools::debug::set_local_names(&proc, ptr, local_names.clone());
@@ -3565,13 +3622,6 @@ fn renumber(removed: &[PreparedRemoval], added: &[PreparedNewProc]) {
 		}
 		Proc::set_overrides(path.as_str(), procs);
 	}
-}
-
-fn proc_template() -> Result<ProcEntryWords, String> {
-	Proc::find("/proc/auxtools_expr_stub")
-		.or_else(|| Proc::find("/icon/proc/Width"))
-		.and_then(|proc| runtime_tables::proc_entry(proc.id))
-		.ok_or_else(|| "could not find a proc entry to copy (/proc/auxtools_expr_stub or /icon/proc/Width)".to_owned())
 }
 
 static WORLD_HAS_DEBUG_INFO: Mutex<Option<bool>> = Mutex::new(None);

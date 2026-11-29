@@ -22,9 +22,10 @@ initialize before global init runs.
 
 ## Prefab initializers
 
-A prefab init proc added by a reload is constructed the same way DreamMaker builds them: a copy of
-a template entry with its `name`, `desc`, `category`, `basename`, parameters, and next override set
-to `NONE`, and its path set to `TYPE/proc/(map_init)` (the name BYOND would give it).
+A prefab init proc added by a hot reload gets the path `TYPE/proc/(map_init)`, matching the name
+BYOND assigns at world load. All of its other words are populated the same way as any other proc
+entry added by a reload (see
+[building new proc entries explicitly](0052-new-proc-entries-set-every-word.md)).
 
 ## Reloading global init
 
@@ -46,5 +47,5 @@ replaces global init drops the separate initializers of its new variables.
 
 - `debug_server/src/unnamed.rs`: `proc_ref`, `UnnamedProcKinds`, `IN_LIST`, `OTHER`
 - `debug_server/src/server/journaling.rs`: `journal_stack`
-- `debug_server/src/hot_reload.rs`: `StagedInstances::find_or_add`, `proc_template`,
-  `prepare_global_init`, `global_init_proc`
+- `debug_server/src/hot_reload.rs`: `StagedInstances::find_or_add`, `prepare_global_init`,
+  `global_init_proc`

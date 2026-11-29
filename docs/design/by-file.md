@@ -529,8 +529,8 @@ file after adding a note or changing an `## Applies to` list.
 - [Breakpoints follow a reloaded proc](debug-server/0029-breakpoints-follow-a-reloaded-proc.md): `Claimant`, `restore_breakpoints`, `keep_claims`
 - [Matching lines between old and new code](debug-server/0030-matching-lines-between-old-and-new-code.md): `line_code`, `kept_lines`, `unique_lines`, `named_words`, `same_place`, `jump_target`
 - [Local names are kept per code address](debug-server/0031-local-names-are-kept-per-code-address.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
-- [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `locals_table`, `empty_locals`, `prepared_code`, `AddedVars::param_name`
-- [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `TypeVars::intern`, `LocalsTable`, `apply_code`, the proc list update in `apply`, and `misc_references` (used by test commands)
+- [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `locals_table`, `empty_table`, `prepared_code`, `AddedVars::param_name`
+- [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `TypeVars::intern`, `LocalsTable`, `apply_code`, the proc list update in `apply`, `reference_empty_tables`, `append_entries`, and `misc_references` (used by test commands)
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `PROC_STRINGS`, `hold_setting`, `TYPE_STRINGS`, `TABLE_STRINGS`, `hold_table_strings`, `LISTED_STRINGS`, `hold_listed`, `inherit_listed`, `append_entries`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `builtin_writes`, `write_builtins`, `inherited`, `add_type`
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): the variable-default step handling `builtin_in_table`
@@ -539,7 +539,8 @@ file after adding a note or changing an `## Applies to` list.
 - [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): the relinking step of the new-proc code
 - [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `image_type`, `removed_path_type`, `removed_proc`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `PROC_LOCALS`, `owned_slots`, `prepare_redeclared`, `ReloadEnv::get_global_index`
-- [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `proc_template`, `prepare_global_init`, `global_init_proc`
+- [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `prepare_global_init`, `global_init_proc`
+- [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `new_locals`, `reference_empty_tables`, `StagedInstances::find_or_add`, `in_list_proc`, `prepare_init_proc`, `prepare_new_proc`
 - [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `adapt_debug_info`
 - [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `edit_world_names`
 

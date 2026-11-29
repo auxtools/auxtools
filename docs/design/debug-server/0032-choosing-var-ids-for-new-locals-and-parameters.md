@@ -14,7 +14,8 @@ If no ID with that name has a `null` slot, it takes the first variable ID of any
 
 An empty list of locals reuses an existing empty table instead of creating a new one:
 
-- A new proc with no locals receives the template proc's table.
+- A proc entry added by a reload with no locals or no parameters shares an empty table found on
+  another proc in the world. DreamMaker's procs share a single empty table the same way.
 - The evaluation and spawn stubs return to the empty table they were built with.
 - A changed proc that loses all of its locals shares an empty table found on another proc in the
   world. If no proc has one, the reload fails and asks for a rebuild.
@@ -29,7 +30,7 @@ reload adds a new variable name with a `null` value for it.
 
 ## Applies to
 
-- `debug_server/src/hot_reload.rs`: `locals_table`, `empty_locals`, `prepared_code`,
+- `debug_server/src/hot_reload.rs`: `locals_table`, `empty_table`, `prepared_code`,
   `AddedVars::param_name`
 - `debug_server/src/server/eval.rs`: `call_with_locals`
 - `debug_server/src/server/spawn.rs`: `set_stub_locals`
