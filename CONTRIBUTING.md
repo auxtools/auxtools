@@ -198,9 +198,9 @@ Useful environment variables for `ci/run-tests.sh`:
 ## Design notes
 
 [docs/design/](docs/design/README.md) holds reference notes for people changing the code. Each note
-records something auxtools does that is not obvious from its code and why: a design decision, how
-an internal mechanism works, or a fact about BYOND or DreamMaker found by experiment that the code
-depends on. User documentation belongs in `docs/*.md` and [README.md](README.md), not here.
+records what the code alone cannot say: a design decision, an invariant, a deliberate limit, or a
+fact about BYOND or DreamMaker found by experiment that the code relies on. User documentation
+belongs in `docs/*.md` and [README.md](README.md), not here.
 
 The notes are organized into subdirectories under `docs/design/`, and
 [docs/design/README.md](docs/design/README.md) indexes every note by its title under one heading
@@ -245,17 +245,25 @@ Every note follows the same structure:
   [docs/design/by-file.md](docs/design/by-file.md), which lists every note that names that file
   along with the items it covers.
 - **Updating an existing note:** Update a note in the same change as the code it describes,
-  including its `## Applies to` list when files or items are renamed or moved. Keep existing file
-  names and numbers unchanged, because other notes and the indexes link to them. If a note's title
-  no longer fits, update the title and its link text in `docs/design/README.md` rather than
-  renaming the file. After changing a title or an `## Applies to` list, run `ci/design-notes.py`
-  to regenerate `docs/design/by-file.md`.
-- **When to add a note:** Add a note when a change makes a decision that the code alone does not
-  explain, depends on BYOND or DreamMaker behavior established by experiment, or introduces a
-  mechanism that spans several files. Do not add a note for what the code already makes clear, or
-  for how to use a feature (which belongs in user documentation).
+  including its `## Applies to` list when files or items are renamed or moved. Rewrite the note to
+  match the code as it now is and cut what no longer applies, rather than appending to it. Keep
+  existing file names and numbers unchanged, because other notes and the indexes link to them. If a
+  note's title no longer fits, update the title and its link text in `docs/design/README.md` rather
+  than renaming the file. After changing a title or an `## Applies to` list, run
+  `ci/design-notes.py` to regenerate `docs/design/by-file.md`.
+- **When to add a note:** Add a note only for what the code cannot say: a decision and its reason, a
+  rejected alternative, a BYOND or DreamMaker fact found by experiment that the code relies on, an
+  invariant, or a deliberate limit. A note does not narrate what the code or the tests do, list
+  tests, tell the history of the code, or explain how to use a feature (which belongs in user
+  documentation). One fact lives in one note: link to it rather than repeat it.
+- **Shrinking, merging, and deleting notes:** Shrinking, merging, or deleting a note is as normal as
+  adding one, for example when a design changes or two notes cover the same thing. When two notes
+  merge, the surviving note keeps its file name and number. A deleted note's number is not reused
+  (new notes take the next number after the highest in the directory). Fix every link to a merged or
+  deleted note, remove a deleted note's line from `docs/design/README.md`, and run
+  `ci/design-notes.py` to regenerate `docs/design/by-file.md`.
 - **Placing and indexing a new note:** Put the file in the directory for its area using the next
-  four-digit number there, add one line at the end of that directory's list in
+  four-digit number after the highest one there, add one line at the end of that directory's list in
   `docs/design/README.md` with the note's title as the link text, and run `ci/design-notes.py` to
   regenerate `docs/design/by-file.md`. CI runs `ci/design-notes.py --check` to verify that every
   note's `## Applies to` files and items exist and that `docs/design/by-file.md` is up to date.
