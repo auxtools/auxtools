@@ -1164,9 +1164,7 @@ fn debugger(built: Built) {
 	assert_eq!(changes.plan.builtin_defaults.len(), 1, "{:?}", changes.plan.builtin_defaults);
 	let result = reload(&mut client, &changes);
 	assert_eq!(result.failures, ["could not set built-in variable: requested by #fail-reload"]);
-	assert_eq!(result.warnings, [
-		"verb and built-in variable changes apply only to new instances. Existing instances keep their current values"
-	]);
+	assert_eq!(result.warnings, ["verb and built-in variable changes apply only to new instances"]);
 	assert_eq!(eval(&mut client, "answer()"), "7");
 	assert_eq!(eval(&mut client, "(new /obj/crate).density"), "0");
 	println!("ok: a step that fails after others changed the world is a failure, not a note");
@@ -1665,9 +1663,9 @@ fn debugger(built: Built) {
 		"a line move that needed a copy of 65,535 words was applied: {:?}",
 		result
 	);
-	assert_eq!(result.errors, ["/big_proc: updated line numbers match existing bytecode with different \
-	                            local or parameter names, and a 65535-word proc cannot be copied. \
-	                            Rebuild to apply the change"]);
+	assert_eq!(result.errors, [
+		"/big_proc: cannot update a 65535-word proc whose local or parameter names differ. Rebuild to apply the change"
+	]);
 	println!("ok: a line move refuses a 65,535-word proc's old code that has other names");
 }
 
@@ -2892,7 +2890,7 @@ fn types(built: Built) {
 	assert_eq!(changes.plan.new_types.len(), 1, "{:?}", changes.plan);
 	let result = reload(&mut watcher, &changes);
 	assert!(
-		result.warnings.iter().any(|w| w.contains("Existing instances keep their current values")),
+		result.warnings.iter().any(|w| w.contains("apply only to new instances")),
 		"a reset type gave no warning about existing instances: {:?}",
 		result.warnings
 	);
@@ -3227,10 +3225,7 @@ fn declarations(built: Built) {
 	);
 	let result = reload(&mut watcher, &changes);
 	assert!(
-		result
-			.warnings
-			.iter()
-			.any(|w| w.contains("subtypes keep their declarations, values, and variable IDs")),
+		result.warnings.iter().any(|w| w.contains("subtypes keep their declarations and values")),
 		"{:?}",
 		result.warnings
 	);
@@ -3435,7 +3430,11 @@ fn declarations(built: Built) {
 	assert_eq!(eval(&mut client, "verb_names(new /mob/chain_verbs)"), "\"speak,speak,other,speak\"");
 	assert_eq!(eval(&mut client, "world.chant()"), "\"xyz\"");
 	assert_eq!(eval(&mut client, "solo()"), "\"declared\"");
-	assert!(result.warnings.iter().all(|w| w.contains("Existing instances")), "{:?}", result.warnings);
+	assert!(
+		result.warnings.iter().all(|w| w.contains("apply only to new instances")),
+		"{:?}",
+		result.warnings
+	);
 	for (path, needle) in [
 		("/mob/chain_verbs/speak", "\treturn ..() + \"c\""),
 		("/world/chant", "\treturn ..() + \"z\""),

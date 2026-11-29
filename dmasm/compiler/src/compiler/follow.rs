@@ -755,8 +755,7 @@ fn emit_safe_inner<'a>(
                 if !decl.is_some_and(|decl| super::procs::is_global_member(&decl)) {
                     compiler.warn_bug(
                         crate::diagnostic::Id::ByondSafeScopeReceiver,
-                        "`::` on a variable after `?.` (such as `a?.b::c`): DreamMaker restores \
-                     the cache first and reads the initial value of `a`'s variable instead of `b`'s",
+                        "`::` on a variable after `?.` (such as `a?.b::c`): DreamMaker reads the initial value of `a`'s variable instead of `b`'s",
                         ", whereas dmasm reads `b`'s",
                     );
                 }

@@ -55,12 +55,15 @@ pub fn run() {
 	}
 	let (_, line) = world.marks.place("leaf_1");
 	let said = format!(
-		"Breakpoint at stepping.dm:{}: condition `x.len > 3` failed: runtime error: Cannot read 3.len. Hits where the condition fails are skipped. \
-		 This message is shown once.",
+		"Breakpoint at stepping.dm:{}: condition `x.len > 3` failed: runtime error: Cannot read 3.len. Hits where the condition fails are skipped.",
 		line
 	);
 	assert_eq!(world.count(&said), 1, "expected exactly one diagnostic matching {:?}", said);
-	assert_eq!(world.count("This message is shown once."), 1, "diagnostic was reported more than once");
+	assert_eq!(
+		world.count("Hits where the condition fails are skipped."),
+		1,
+		"diagnostic was reported more than once"
+	);
 	ok("condition runtime errors reported once");
 
 	world.break_if(&[("leaf_1", "x == 8 || x.len")]);

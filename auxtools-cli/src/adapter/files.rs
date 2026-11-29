@@ -21,7 +21,7 @@ impl fmt::Display for Shared {
 		let paths: Vec<String> = self.paths.iter().map(|path| path.display().to_string()).collect();
 		write!(
 			f,
-			"DreamMaker records {} as the file name for multiple files ({}), so their code cannot be distinguished",
+			"DreamMaker records {} as the file name for multiple files ({})",
 			self.name,
 			paths.join(", ")
 		)

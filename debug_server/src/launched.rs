@@ -100,9 +100,7 @@ pub fn can_spawn() -> Result<(), String> {
 		return Ok(());
 	}
 	if !KEEPALIVE_OURS.load(Ordering::Relaxed) && Proc::find("/proc/auxtools_keepalive").is_some() {
-		return Err(
-			"cannot run spawned code: this world defines its own /proc/auxtools_keepalive, so auxtools did not add its keepalive proc".to_owned()
-		);
+		return Err("cannot run spawned code: this world defines its own /proc/auxtools_keepalive".to_owned());
 	}
 	Err("cannot run spawned code: the auxtools spawn helper procs are missing or not hooked".to_owned())
 }
@@ -141,7 +139,7 @@ pub extern "C" fn auxtools_debug_attach() {
 		} else {
 			match crate::socket_hold_windows::install() {
 				Ok(_) => eprintln!(
-					"auxtools: socket reuse workaround enabled (90-second hold). Set {}=0 to disable it.",
+					"auxtools: socket reuse workaround enabled. Set {}=0 to disable it.",
 					crate::socket_hold_windows::HOLD_VAR
 				),
 				Err(e) => eprintln!("auxtools: socket reuse workaround failed: {}", e)

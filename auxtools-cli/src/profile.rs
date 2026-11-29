@@ -341,7 +341,7 @@ mod tests {
 			Ok(match request {
 				Request::Profile(ProfileRequest::Stop) => Response::Profile(Ok(ProfileReply::Totals(totals.clone()))),
 				Request::Profile(ProfileRequest::Code { code }) if code.old == u16::MAX => {
-					Response::Profile(Err("/b is running replaced code without an ID".to_owned()))
+					Response::Profile(Err("/b: debugger reached its limit of 65534 old code versions".to_owned()))
 				}
 				Request::Profile(ProfileRequest::Code { .. }) => Response::Profile(Ok(ProfileReply::Code(vec![ProfiledInstruction {
 					offset: 0,
@@ -350,7 +350,7 @@ mod tests {
 					callee_ns: 0
 				}]))),
 				Request::Disassemble { code } if code.old == u16::MAX => {
-					Response::Disassemble(Err("/b is running replaced code without an ID".to_owned()))
+					Response::Disassemble(Err("/b: debugger reached its limit of 65534 old code versions".to_owned()))
 				}
 				Request::Disassemble { .. } => Response::Disassemble(Ok(Disassembly {
 					proc: ProcRef {

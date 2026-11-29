@@ -104,15 +104,12 @@ fn execute(raw: &[String]) -> Result<()> {
 		return help::show(&[]);
 	};
 	if cli.pid.is_some() && !command.selects_world() {
-		return Err(format!("--pid cannot be used with '{}': it does not select an existing world", command.name()).into());
+		return Err(format!("--pid cannot be used with '{}'", command.name()).into());
 	}
 	if cli.response_timeout.is_some() && !command.awaits_responses() {
 		return Err(match command {
 			Command::Stop(_) => "--response-timeout cannot be used with 'stop'. Use --timeout to set the shutdown timeout.".to_owned(),
-			_ => format!(
-				"--response-timeout cannot be used with '{}': it does not select an existing world",
-				command.name()
-			)
+			_ => format!("--response-timeout cannot be used with '{}'", command.name())
 		}
 		.into());
 	}
@@ -572,7 +569,7 @@ impl World {
 		Failure(
 			TIMED_OUT,
 			format!(
-				"timed out after {} waiting for the world to {} (it may be busy or hung). Pass --response-timeout to wait longer.",
+				"timed out after {} waiting for the world to {}. Pass --response-timeout to wait longer.",
 				seconds_text(self.patience),
 				act
 			)
@@ -1190,7 +1187,7 @@ impl World {
 				Err(Failure(
 					TIMED_OUT,
 					format!(
-						"timed out after {} waiting for the step to complete. The timeout did not pause or resume the world.",
+						"timed out after {} waiting for the step to complete",
 						seconds_text(timeout.unwrap_or_default())
 					)
 				))
@@ -1403,7 +1400,7 @@ impl Bound {
 		let mut text = format!("breakpoint set at {}", self.spot());
 		if let (Some(asked), Some(line)) = (self.asked_line, self.line) {
 			if asked != line {
-				text += &format!(" (moved from line {}, which has no code)", asked);
+				text += &format!(" (moved from line {})", asked);
 			}
 		}
 		if self.at.proc.path == GLOBAL_INIT {
@@ -1432,10 +1429,7 @@ fn spot(proc: &ProcRef, old_code: bool, file: Option<&str>, line: Option<u32>) -
 }
 
 fn hung_up() -> Failure {
-	Failure(
-		HUNG_UP,
-		"world connection ended before the operation completed. The world exited or rebooted.".to_owned()
-	)
+	Failure(HUNG_UP, "world connection ended before the operation completed".to_owned())
 }
 
 fn unexpected(response: &Response) -> Failure {

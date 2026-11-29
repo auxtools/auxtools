@@ -41,11 +41,7 @@ struct Options {
 pub fn launch(args: &args::Launch, replaces_args: bool) -> Result<()> {
 	let dmb = absolute(&args.dmb)?;
 	if !dmb.is_file() {
-		return Err(format!(
-			"{} does not exist. The launcher does not build the .dmb, so compile it first.",
-			dmb.display()
-		)
-		.into());
+		return Err(format!("{} does not exist. Compile the .dmb first.", dmb.display()).into());
 	}
 
 	let program = match &args.server {

@@ -9,11 +9,7 @@ impl Server {
 		let expanded = crate::macros::expand(expression)?;
 		let parsed = dmasm::compiler::parse_expr(&expanded, crate::world_byond()).map_err(|e| e.to_string())?;
 		let frame = match frame_id {
-			Some(id) => Some(
-				self.pause
-					.get_stack_frame(id)
-					.ok_or_else(|| format!("frame {} does not exist. The world is not paused or has already resumed", id))?
-			),
+			Some(id) => Some(self.pause.get_stack_frame(id).ok_or_else(|| format!("frame {} does not exist", id))?),
 			None => None
 		};
 		auxtools::instruction_hook::hear_all();

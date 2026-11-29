@@ -48,11 +48,7 @@ impl Codes {
 
 	pub(super) fn old_code(&self, path: &str, old: u16) -> Result<usize, String> {
 		if old == UNNUMBERED {
-			return Err(format!(
-				"{} is running replaced code without an ID: the debugger has reached its limit of {} old code versions",
-				path,
-				UNNUMBERED - 1
-			));
+			return Err(format!("{}: debugger reached its limit of {} old code versions", path, UNNUMBERED - 1));
 		}
 		let running = self.old_codes.borrow().get(usize::from(old).wrapping_sub(1)).copied();
 		running.ok_or_else(|| format!("{} has no old code version {}", path, old))
@@ -291,7 +287,7 @@ mod tests {
 		assert_eq!(codes.old_code("/f", UNNUMBERED - 1), Ok(last));
 		assert_eq!(
 			codes.old_code("/f", UNNUMBERED),
-			Err("/f is running replaced code without an ID: the debugger has reached its limit of 65534 old code versions".to_owned())
+			Err("/f: debugger reached its limit of 65534 old code versions".to_owned())
 		);
 		assert_eq!(codes.old_code("/f", 0), Err("/f has no old code version 0".to_owned()));
 	}

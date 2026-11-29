@@ -46,8 +46,7 @@ impl Reloads {
 			if shared {
 				self.resource_ids.remove(&resource.path);
 				warnings.push(format!(
-					"resource reload: {} has the same bytes as resource {}, so they share an ID. Later edits to {} will not change appearances that \
-					 use the shared ID",
+					"resource reload: {} has the same bytes as resource {}. Later edits to {} will not change appearances",
 					resource.path, resource.id, resource.path
 				));
 			} else {
@@ -145,8 +144,7 @@ impl Server {
 					"queued behind an earlier reload and will apply when world/New starts".to_owned()
 				} else {
 					format!(
-						"deferred until world/New because these resource files require the loaded resource cache: {}. Map atoms use the compiled \
-						 code until then",
+						"deferred until world/New for resource files: {}. Map atoms use the compiled code until then",
 						files.join(", ")
 					)
 				};
@@ -193,8 +191,7 @@ impl Server {
 				for &id in &resource.ids {
 					match owner(id) {
 						Some(other) => id_warnings.push(format!(
-							"resource reload: {} and {} have the same bytes and share an ID. Appearances using that ID will not update. Rebuild to \
-							 separate them",
+							"resource reload: {} and {} have the same bytes, so appearances using them will not update. Rebuild to separate them",
 							path, other
 						)),
 						None => kept.push(id)

@@ -44,13 +44,7 @@ pub fn open(pid: u32) -> io::Result<Stream> {
 }
 
 fn not_listening(e: io::Error) -> io::Error {
-	io::Error::new(
-		e.kind(),
-		format!(
-			"no debug server is listening: {}. The process may not have the auxtools debug library loaded, or the world may still be loading.",
-			e
-		)
-	)
+	io::Error::new(e.kind(), format!("no debug server is listening: {}", e))
 }
 
 pub fn incompatible(theirs: u32) -> io::Error {

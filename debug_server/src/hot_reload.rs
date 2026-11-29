@@ -644,8 +644,7 @@ pub fn prepare(
 		if let Some(bytecode) = remap_lines(&original_code(&proc), &moved.lines) {
 			match runtime_tables::intern_misc(&bytecode) {
 				Ok(bytecode_id) if bytecode.len() >= u16::MAX as usize && moved_names_need_copy(&proc, bytecode_id) => errors.push(format!(
-					"{}: updated line numbers match existing bytecode with different local or parameter names, and a {}-word proc cannot be copied. \
-					 Rebuild to apply the change",
+					"{}: cannot update a {}-word proc whose local or parameter names differ. Rebuild to apply the change",
 					describe(&moved.proc),
 					bytecode.len()
 				)),
@@ -710,7 +709,7 @@ pub fn prepare(
 	}
 
 	if !prepared.appearances.is_empty() {
-		warnings.push("verb and built-in variable changes apply only to new instances. Existing instances keep their current values".to_owned());
+		warnings.push("verb and built-in variable changes apply only to new instances".to_owned());
 	}
 
 	prepared.global_values.append(&mut added.const_values);
@@ -887,7 +886,7 @@ fn prepared_code(
 		failing(FailAt::Copy).map_err(|e| format!("{}: {}", name, e))?;
 		if bytecode.len() >= u16::MAX as usize {
 			return Err(format!(
-				"{}: renaming only locals or parameters requires copying the code, and a {}-word proc cannot be copied. Rebuild to rename them",
+				"{}: cannot rename locals or parameters in a {}-word proc. Rebuild to rename them",
 				name,
 				bytecode.len()
 			));
@@ -2243,7 +2242,7 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 		"appearance_flags" => {
 			let flags = number()? as u32;
 			if flags >= 1 << 12 {
-				return Err("exceeds the 12-bit type record limit (maximum 4095)".to_owned());
+				return Err("exceeds BYOND's maximum of 4095".to_owned());
 			}
 			vec![
 				Bits(type_fields::FLAGS, 0x7FF << 21, (flags & 0x7FF) << 21),
@@ -2608,8 +2607,8 @@ fn moved_var_warning(declaring: &str, var: &str, kept: &[u32]) -> Option<String>
 	}
 	let (they, them) = if tops.len() == 1 { ("its", "it") } else { ("their", "them") };
 	Some(format!(
-		"{}: variable {} moved here. In the running world, {} and {} subtypes keep their declarations, values, and variable IDs. Rebuild to give {} \
-		 the new declaration",
+		"{}: variable {} moved here. In the running world, {} and {} subtypes keep their declarations and values. Rebuild to give {} the new \
+		 declaration",
 		declaring,
 		var,
 		tops.join(", "),
@@ -3264,7 +3263,7 @@ fn restore_breakpoints<K: Claimant, T>(
 				Ok((old_offset, format!("at instruction {}", old_offset)))
 			}
 			None => Err(format!(
-				"{}: removed breakpoint at instruction {}: no instruction at that offset before the first line after reload",
+				"{}: removed breakpoint at instruction {}: offset no longer exists after reload",
 				p.name, old_offset
 			)),
 			Some(old_line) => {

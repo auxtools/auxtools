@@ -369,7 +369,7 @@ impl Server {
 			None => String::new()
 		};
 		let message = format!(
-			"Breakpoint{}: condition `{}` failed: {}. Hits where the condition fails are skipped. This message is shown once.",
+			"Breakpoint{}: condition `{}` failed: {}. Hits where the condition fails are skipped.",
 			place, condition, error
 		);
 		self.tell(client.client, Response::ConditionFailed { message });

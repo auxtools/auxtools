@@ -601,11 +601,8 @@ impl Adapter {
 		if self.world.rebooting && self.debuggee.as_ref().is_some_and(|d| d.generation == generation) {
 			self.world.rebooting = false;
 			self.progress_end(RESTARTING);
-			self.out.console(format!(
-				"The world has not rebooted after {} seconds. Its world/Reboot() proc may still be running, or it may have returned without \
-				 rebooting.",
-				REBOOT_PATIENCE.as_secs()
-			));
+			self.out
+				.console(format!("The world has not rebooted after {} seconds.", REBOOT_PATIENCE.as_secs()));
 		}
 	}
 

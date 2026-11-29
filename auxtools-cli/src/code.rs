@@ -617,8 +617,7 @@ impl Code {
 			if !sharing.is_empty() {
 				let sharing: Vec<String> = sharing.iter().map(|other| other.display().to_string()).collect();
 				self.log(format!(
-					"{} has the same contents as {} and shares its resource ID, so appearances using that ID will not update. Rebuild to separate \
-					 them.",
+					"{} has the same contents as {}, so appearances using it will not update. Rebuild to separate them.",
 					path.display(),
 					sharing.join(", ")
 				));
@@ -961,7 +960,7 @@ impl Code {
 
 	fn reload_script(&self, watching: &mut Watching, restored: bool) -> AdapterConnected {
 		if let Some(why) = watching.script.problem() {
-			self.log(format!("client script not reloaded (keeping the current script): {}", why));
+			self.log(format!("client script not reloaded: {}", why));
 		}
 		let Some(change) = watching.script.change() else {
 			return true;

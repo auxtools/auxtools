@@ -248,7 +248,7 @@ impl Evaluation {
 			return error;
 		}
 		format!(
-			"{}. If it is a #define, evaluation can use it only after the launcher or debugger has parsed the project for hot reload",
+			"{}. #define macros can be used only after the launcher or debugger has parsed the project for hot reload",
 			error
 		)
 	}
@@ -439,7 +439,7 @@ impl Server {
 						let proc = unnamed::proc_ref(&frame.proc);
 						self.codes.handle_disassemble(&proc.path, proc.override_id)
 					}
-					None => "Could not find the stack frame. The world may not be paused.".to_owned()
+					None => "Could not find the stack frame.".to_owned()
 				},
 				None => "No stack frame selected".to_owned()
 			},
@@ -560,10 +560,7 @@ impl Server {
 
 			Some(frame_id) => {
 				let Some(frame) = self.pause.get_stack_frame(frame_id) else {
-					return Err(format!(
-						"frame {} does not exist. The world is not paused or has already resumed",
-						frame_id
-					));
+					return Err(format!("frame {} does not exist", frame_id));
 				};
 
 				let frame_args = List::new();
@@ -713,22 +710,19 @@ impl Server {
 				let background = background.unwrap_or_else(|| !Evaluation::ran().is_null() && unsafe { *(*Evaluation::ran()).background() } != 0);
 				if background_known() && background {
 					Err(
-						"evaluation aborted: BYOND moved the code to the background, so its result is unavailable (`world.loop_checks` triggers \
-						 this after about a million loop iterations, and `set background = 1` does too). The code is still running. Use `auxtools \
-						 eval --spawn --wait` to wait for a result"
+						"evaluation aborted: BYOND moved the code to the background. The code is still running. Use `auxtools eval --spawn --wait` \
+						 to wait for a result"
 							.to_owned()
 					)
 				} else if !background_known() {
 					Err(
-						"evaluation aborted: the code slept or BYOND moved it to the background, so its result is unavailable (`world.loop_checks` \
-						 triggers this after about a million loop iterations, and `set background = 1` does too). The code is still running. Use \
-						 `auxtools eval --spawn --wait` to wait for a result"
+						"evaluation aborted: the code slept or BYOND moved it to the background. The code is still running. Use `auxtools eval \
+						 --spawn --wait` to wait for a result"
 							.to_owned()
 					)
 				} else {
 					Err(
-						"evaluation aborted: the code slept, so its result is unavailable. The code is still running. Use `auxtools eval --spawn \
-						 --wait` to wait for a result"
+						"evaluation aborted: the code slept. The code is still running. Use `auxtools eval --spawn --wait` to wait for a result"
 							.to_owned()
 					)
 				}

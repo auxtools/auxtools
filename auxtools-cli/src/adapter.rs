@@ -805,10 +805,8 @@ impl Adapter {
 				macros
 			} => {
 				let applied = if self.debuggee.as_ref().is_some_and(|d| d.generation != world) {
-					self.out.console(format!(
-						"Hot reload skipped because the world restarted after it was prepared: {}",
-						summary.text(&[])
-					));
+					self.out
+						.console(format!("Hot reload skipped because the world restarted: {}", summary.text(&[])));
 					false
 				} else {
 					self.reload_seen = Some(std::time::SystemTime::now());
@@ -959,8 +957,8 @@ impl Adapter {
 					return None;
 				}
 				Some(format!(
-					"{}: removed from source. Calls by name no longer find it, but direct references such as call(/proc/name)() still run the old \
-					 definition until the world restarts.",
+					"{}: removed from source. Calls by name no longer find it, but direct references still run the old definition until the world \
+					 restarts.",
 					path
 				))
 			})
@@ -1200,8 +1198,7 @@ impl Adapter {
 
 		if saved_since && !reloading && self.said_changed.insert(path.clone()) {
 			self.out.console(format!(
-				"{} has changed since the world was built, and hot reload is off. Breakpoints in this file follow the compiled code and may not \
-				 match the current line numbers.",
+				"{} has changed since the world was built, and hot reload is off. Breakpoints in this file use the compiled line numbers.",
 				Path::new(&path).file_name().unwrap_or_default().to_string_lossy()
 			));
 		}
@@ -2526,7 +2523,7 @@ pub const SHARED_REMEDY: &str = "Rename one of the files or change how it is inc
 
 fn shared_text(shared: &files::Shared) -> String {
 	format!(
-		"{}. Breakpoints cannot be set in these files, and stack frames, log output, and runtime errors in them show no source file. {}",
+		"{}. Breakpoints and source locations are unavailable for these files. {}",
 		shared, SHARED_REMEDY
 	)
 }

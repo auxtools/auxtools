@@ -358,8 +358,8 @@ fn command_line(pid: u64, code: &Path) {
 		assert_eq!(
 			printed.trim(),
 			format!(
-				"error: cannot set breakpoint at {}: DreamMaker records shared.dm as the file name for multiple files ({}, {}), so their code \
-				 cannot be distinguished. Rename one of the files or change how it is included to resolve this.",
+				"error: cannot set breakpoint at {}: DreamMaker records shared.dm as the file name for multiple files ({}, {}). Rename one of the \
+				 files or change how it is included to resolve this.",
 				place,
 				dir.join("shared.dm").display(),
 				inner_shared.display()
@@ -531,17 +531,11 @@ fn command_line_shape() {
 			"error: --no-hold and --hold-max cannot be used together."
 		),
 		(&["launch", "nothing.dmb", "--json"], "error: --json requires --detach."),
-		(
-			&["--pid", "1", "list"],
-			"error: --pid cannot be used with 'list': it does not select an existing world"
-		),
-		(
-			&["version", "--pid", "1"],
-			"error: --pid cannot be used with 'version': it does not select an existing world"
-		),
+		(&["--pid", "1", "list"], "error: --pid cannot be used with 'list'"),
+		(&["version", "--pid", "1"], "error: --pid cannot be used with 'version'"),
 		(
 			&["list", "--response-timeout", "1"],
-			"error: --response-timeout cannot be used with 'list': it does not select an existing world"
+			"error: --response-timeout cannot be used with 'list'"
 		),
 		(
 			&["--response-timeout", "1", "stop"],
@@ -1081,7 +1075,7 @@ fn command_line_more(pid: u64, dir: &Path) {
 		2
 	);
 	assert_eq!(
-		printed.matches("This message is shown once.").count(),
+		printed.matches("Hits where the condition fails are skipped.").count(),
 		1,
 		"unexpected wait --if output: {}",
 		printed
@@ -1237,7 +1231,7 @@ fn command_line_trace(pid: u64, code: &Path) {
 
 	let printed = cli.run(&["trace", "/proc/tick", "--if", "n.len > 0", "--for", "1"], 0);
 	assert_eq!(
-		printed.matches("This message is shown once.").count(),
+		printed.matches("Hits where the condition fails are skipped.").count(),
 		1,
 		"unexpected trace --if output: {}",
 		printed
@@ -1837,7 +1831,7 @@ fn foreground(server: &str) {
 		let (got, printed) = launcher_command(&args.iter().map(String::as_str).collect::<Vec<_>>());
 		assert_eq!(got, 1, "launch of a world that isn't there gave {}: {}", got, printed);
 		assert!(
-			printed.contains("nothing.dmb does not exist. The launcher does not build the .dmb, so compile it first."),
+			printed.contains("nothing.dmb does not exist. Compile the .dmb first."),
 			"launch said {}",
 			printed
 		);
@@ -2137,8 +2131,7 @@ fn detached(server: &str) {
 				(
 					2,
 					format!(
-						"error: timed out after {} waiting for the world to respond (it may be busy or hung). Pass --response-timeout to wait \
-						 longer.\n",
+						"error: timed out after {} waiting for the world to respond. Pass --response-timeout to wait longer.\n",
 						seconds
 					)
 					.as_str()
@@ -2330,7 +2323,7 @@ fn stops(server: &str) {
 	let cli = Cli::new(&pid_text);
 	let printed = cli.run(&["eval", "DOUBLE_IT(1)"], 1);
 	assert!(
-		printed.starts_with("error: proc not found: /proc/DOUBLE_IT. If it is a #define, evaluation can use it only after"),
+		printed.starts_with("error: proc not found: /proc/DOUBLE_IT. #define macros can be used only after"),
 		"unexpected eval output: {}",
 		printed
 	);

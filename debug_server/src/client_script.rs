@@ -94,11 +94,7 @@ fn check_built(fields: &Fields, built: Option<&str>) -> Result<(), String> {
 	if found == expected.as_ref().map_or(NO_TEXT, |string| string.get_id().0) {
 		return Ok(());
 	}
-	Err(
-		"the running client script does not match the build. Rebuild the world. If the source already matches, auxtools does not support this BYOND \
-		 script layout"
-			.to_owned()
-	)
+	Err("the running client script does not match the build. Rebuild the world".to_owned())
 }
 
 fn write_text(fields: &Fields, text: Option<Value>) {

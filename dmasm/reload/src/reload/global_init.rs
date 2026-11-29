@@ -1726,9 +1726,7 @@ where
                 Node::Instruction(Instruction::End, _)
             ]
         ) {
-            return Err(format!(
-                "{shown}: failed to compile initializer: generated code does not end with a return"
-            ));
+            return Err(format!("{shown}: failed to compile initializer"));
         }
         value.truncate(value.len() - 2);
         let own = |label: &mut Label| {

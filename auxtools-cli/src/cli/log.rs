@@ -27,11 +27,7 @@ pub fn log(world: &mut World, args: &args::Log) -> Result<()> {
 		other => return Err(unexpected(&other))
 	};
 	if let Some(since) = args.since.filter(|since| first > since + 1) {
-		eprintln!(
-			"entries {} to {} are no longer in the journal (only the latest 4,000 entries are retained)",
-			since + 1,
-			first - 1
-		);
+		eprintln!("entries {} to {} are no longer in the journal", since + 1, first - 1);
 	}
 	let entries: Vec<&JournalEntry> = entries.iter().filter(|entry| shown(entry)).collect();
 	let skip = args.last.map_or(0, |last| entries.len().saturating_sub(last as usize));
