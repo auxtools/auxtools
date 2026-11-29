@@ -930,6 +930,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/syntax.rs`
 
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `catch_parameter`
 - [Walking SpacemanDMM syntax trees exhaustively](compiler/0034-exhaustive-syntax-walk.md): `Node`, `walk_proc`, and the walk functions
 
 ### `dmasm/compiler/src/target.rs`

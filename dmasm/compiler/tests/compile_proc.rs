@@ -4307,6 +4307,9 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
     for (body, error) in [
         (catch("GC"), "line 3: expected an assignable expression"),
         (catch("vars"), "line 3: expected an assignable expression"),
+        (catch("var/const/c"), "line 3: expected an assignable expression"),
+        (catch("var/static/const/c"), "line 3: expected an assignable expression"),
+        (catch("var/list/const/c"), "line 3: expected an assignable expression"),
         (
             format!("\tvar/const/L = 1\n{}", catch("L")),
             "line 4: expected an assignable expression",

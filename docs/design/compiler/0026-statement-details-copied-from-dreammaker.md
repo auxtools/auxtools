@@ -25,15 +25,16 @@ on these details, except for the two deliberate divergences and one deliberate l
   `PushCache` and `PopCache` around the arguments (`l[1].g()`). Deliberate difference: dmasm also
   emits `CallStatement` for the call left by a folded `&&` or `||` chain or the chosen branch of a
   constant ternary (also inside parentheses), where DreamMaker emits `Call`, so that opcode differs.
-- **`catch` parameter:** DreamMaker refuses a `catch` with more than one parameter ("bad catch").
-  Without `var/`, it treats the parameter as an assignment target: it accepts any assignable
+- **`catch` parameter:** DreamMaker refuses a `catch` with more than one parameter ("bad catch") and
+  refuses `catch(var/const/x)` ("cannot change constant value"), wherever `const` stands in the
+  path. Without `var/`, it treats the parameter as an assignment target: it accepts any assignable
   expression (`catch(x)` for an existing local, parameter, global, or variable of `src`, as well as
   `catch(a.n)`, `catch(global.gv)`, and `catch(L[1])`), refuses writes to constants ("cannot change
   constant value"), and refuses paths without `var/` such as `catch(obj/o)` or `catch(src/n)` ("bad
-  catch"). Deliberate limit: dmasm compiles only a `var/` declaration or a single name and refuses
-  every other catch parameter, because the parser stores the parameter as a path of names without
-  separators (making accepted `catch(a.n)` and refused `catch(a/n)` indistinguishable) and does not
-  parse `catch(L[1])`. Refusing prevents hot reload from compiling code that differs from
+  catch"). Deliberate limit: dmasm compiles only a valid `var/` declaration or a single name and
+  refuses every other catch parameter, because the parser stores the parameter as a path of names
+  without separators (making accepted `catch(a.n)` and refused `catch(a/n)` indistinguishable) and
+  does not parse `catch(L[1])`. Refusing prevents hot reload from compiling code that differs from
   DreamMaker.
 - **Parameter defaults:** DreamMaker reads a parameter default that is a variable, or a `.` field
   chain of one, divided by a number without spaces (`a/2`, `a.b/10`) as a path, dropping the
@@ -48,6 +49,7 @@ on these details, except for the two deliberate divergences and one deliberate l
 - `dmasm/compiler/src/compiler/follow.rs`: the method call arms of the chain
 - `dmasm/compiler/src/compiler/procs.rs`: `clear_new_vars` in `ProcCtx` (set in
   `Compiler::emit_ins` and `emit_statement`)
+- `dmasm/compiler/src/syntax.rs`: `catch_parameter`
 - `dmasm/compiler/src/compiler/statements.rs`: overload start, folded `If`, `Switch`,
   `TryCatch` and `Del` arms, `constant_value`, `in` case and fallback arm of
   `emit_expr_statement_inner`, `path_division`

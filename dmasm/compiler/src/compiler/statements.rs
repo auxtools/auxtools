@@ -7,6 +7,7 @@ use super::procs::{LoopLabels, ProcSource};
 use super::{CompileError, Compiler, EvalKind};
 use crate::diagnostic::Id;
 use crate::operands::{Label, Value, Variable};
+use crate::syntax::CatchParameter;
 use crate::{ByondVersion, Instruction, Node};
 
 pub(super) fn emit_proc_body(
@@ -824,17 +825,13 @@ fn emit_statement_inner(
             res?;
             compiler.emit_ins(Instruction::Catch(Label::Named(end.clone())));
             compiler.emit_label(catch);
-            if catch_params.len() > 1 {
-                return Err(CompileError::TooManyCatchParameters);
-            }
             ctx(compiler).scopes.push(vec![]);
-            match catch_params.first().map(|param| param.as_slice()) {
-                Some([var, ty @ .., name]) if var.as_str() == "var" => {
-                    let ty = if ty.is_empty() {
-                        String::new()
-                    } else {
-                        dreammaker::ast::AbsolutePath::display(ty).to_string()
-                    };
+            match crate::syntax::catch_parameter(catch_params) {
+                Some(CatchParameter::Declared { var_type, .. }) if var_type.flags.is_const() => {
+                    return Err(CompileError::ExpectedLValue)
+                }
+                Some(CatchParameter::Declared { name, var_type }) => {
+                    let ty = var_type.type_path.to_string();
                     let slot = ctx(compiler).declare_typed_local(name.as_str(), ty);
                     if !ctx(compiler).loops.is_empty() || ctx(compiler).clear_new_vars {
                         compiler.emit_ins(Instruction::PushVal(Value::Null));
@@ -842,15 +839,16 @@ fn emit_statement_inner(
                     }
                     compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
                 }
-                Some([name]) => {
+                Some(CatchParameter::Named(name)) => {
                     let target = Expression::from(Term::Ident(name.clone()));
                     let kind = compiler.emit_place(AssignOp::Assign, target)?.kind;
                     let var = lvalue_var(compiler, kind)?;
                     compiler.emit_ins(Instruction::SetVar(var));
                 }
-                Some(_) => return Err(CompileError::UnsupportedStatement(
+                Some(CatchParameter::Path) => return Err(CompileError::UnsupportedStatement(
                     "`catch` parameter other than a `var/` declaration or a single variable name",
                 )),
+                Some(CatchParameter::Several) => return Err(CompileError::TooManyCatchParameters),
                 None => compiler.emit_ins(Instruction::Pop),
             }
             let res = emit_block(compiler, catch_block);
