@@ -22,8 +22,6 @@ cc = "1.0"
 [dependencies]
 auxtools-impl = { path = "../auxtools-impl", version = "=4.0.1-dev" }
 inventory = "0.3"
-ahash = "0.8"
-fxhash = "0.2"
 ctor = "0.2"
 retour = { workspace = true }
 iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder"] }

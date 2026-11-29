@@ -5,9 +5,6 @@ use std::{
 	marker::PhantomData
 };
 
-use ahash::RandomState;
-use fxhash::FxHashMap;
-
 use crate::*;
 
 /// A handle to a single DM proc definition.
@@ -412,9 +409,9 @@ impl fmt::Debug for Proc {
 	}
 }
 
-thread_local!(static PROCS_BY_NAME: RefCell<HashMap<String, Vec<Proc>, RandomState>> = RefCell::new(HashMap::with_hasher(RandomState::default())));
-thread_local!(static PROC_OVERRIDE_IDS: RefCell<FxHashMap<raw_types::procs::ProcId, u32>> = RefCell::new(FxHashMap::default()));
-thread_local!(static PROCS_APART: RefCell<HashMap<String, Proc, RandomState>> = RefCell::new(HashMap::with_hasher(RandomState::default())));
+thread_local!(static PROCS_BY_NAME: RefCell<HashMap<String, Vec<Proc>>> = RefCell::new(HashMap::new()));
+thread_local!(static PROC_OVERRIDE_IDS: RefCell<HashMap<raw_types::procs::ProcId, u32>> = RefCell::new(HashMap::new()));
+thread_local!(static PROCS_APART: RefCell<HashMap<String, Proc>> = RefCell::new(HashMap::new()));
 
 fn strip_path(p: String) -> String {
 	p.replace("/proc/", "/").replace("/verb/", "/")
