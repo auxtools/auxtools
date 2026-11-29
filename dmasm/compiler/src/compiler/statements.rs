@@ -825,7 +825,6 @@ fn emit_statement_inner(
             res?;
             compiler.emit_ins(Instruction::Catch(Label::Named(end.clone())));
             compiler.emit_label(catch);
-            ctx(compiler).scopes.push(vec![]);
             match crate::syntax::catch_parameter(catch_params) {
                 Some(CatchParameter::Declared { var_type, .. }) if var_type.flags.is_const() => {
                     return Err(CompileError::ExpectedLValue)
@@ -851,9 +850,7 @@ fn emit_statement_inner(
                 Some(CatchParameter::Several) => return Err(CompileError::TooManyCatchParameters),
                 None => compiler.emit_ins(Instruction::Pop),
             }
-            let res = emit_block(compiler, catch_block);
-            ctx(compiler).scopes.pop();
-            res?;
+            emit_block(compiler, catch_block)?;
             compiler.emit_label(end);
             Ok(())
         }

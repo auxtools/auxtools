@@ -1,7 +1,7 @@
 use auxtools_protocol::{ParsedRead, ReadOf};
 use dmasm::{
 	reload::locals,
-	syntax::{walk_expression, Node}
+	syntax::{catch_parameter, walk_expression, CatchParameter, Node}
 };
 use dreammaker::ast::{Case, Expression, Follow, Parameter, Spanned, Statement, Term, VarStatement};
 
@@ -288,17 +288,15 @@ impl<'a> Scan<'_, 'a> {
 				self.block(try_block);
 				let last = std::mem::replace(&mut self.reached, reached);
 				self.reached = reached.max(last);
-				self.scoped(|scan| {
-					match catch_params.first().map(|path| path.as_slice()) {
-						Some([var, .., name]) if var.as_str() == "var" && name.as_str() == scan.name => scan.visible(Visible::Other),
-						Some([name]) if name.as_str() == scan.name => {
-							scan.lines = (line, last);
-							scan.bare();
-						}
-						_ => {}
+				match catch_parameter(catch_params) {
+					Some(CatchParameter::Declared { name, .. }) if name.as_str() == self.name => self.visible(Visible::Other),
+					Some(CatchParameter::Named(name)) if name.as_str() == self.name => {
+						self.lines = (line, last);
+						self.bare();
 					}
-					scan.block(catch_block);
-				});
+					_ => {}
+				}
+				self.block(catch_block);
 			}
 			Statement::Continue(_) | Statement::Break(_) | Statement::Goto(_) => {}
 		}
@@ -458,6 +456,12 @@ mod tests {
 		assert_eq!(reads(body, "n"), ["7-10:0", "12:0"]);
 		let body = "\tvar/static/n = 0\n\ttry\n\t\tg(1,\n\t\t\tg(2,\n\t\t\t\t3))\n\tcatch(n)\n\treturn n\n";
 		assert_eq!(reads(body, "n"), ["7-10:0", "12:0"]);
+	}
+
+	#[test]
+	fn a_catch_declaration_hides_a_static_of_its_name_after_its_try() {
+		let body = "\tif (x)\n\t\tvar/static/n = 0\n\t\treturn n\n\ttry\n\t\tthrow 1\n\tcatch(var/n)\n\treturn n\n";
+		assert_eq!(reads(body, "n"), ["8:0"]);
 	}
 
 	#[test]

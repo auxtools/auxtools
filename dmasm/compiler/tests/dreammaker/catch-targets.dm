@@ -45,3 +45,19 @@ var/gv = "start"
 		throw "thrown"
 	catch(args)
 	return args
+/proc/c08()
+	try
+		throw "thrown"
+	catch(var/e)
+	return e
+/proc/c09(a)
+	if (a)
+		try
+			throw "thrown"
+		catch(var/datum/t/e)
+		return e
+	for (var/i in 1 to 2)
+		try
+			throw i
+		catch(var/e)
+		return e
