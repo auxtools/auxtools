@@ -651,6 +651,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/server/eval.rs`
 
 - [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): evaluation path
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `Evaluation::run_stub`
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `eval_expr_plain`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
 - [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `background_known`, `handle_eval`

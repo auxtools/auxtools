@@ -42,7 +42,7 @@ mod watches;
 
 use breakpoints::Breakpoints;
 use code::Codes;
-pub(crate) use eval::{is_expression_frame, Evaluation};
+pub(crate) use eval::{is_expression_frame, Evaluation, ExprReturn, StubRun};
 use eval::{EvalMode, EvalNotes, EvalRequest};
 use pause::{Pausing, State};
 use reload::Reloads;

@@ -161,16 +161,16 @@ impl Server {
 		let Some((expression, error)) = self.spawns.spawned.remove(&number) else {
 			return;
 		};
-		let result = match (error, returned.as_list()) {
+		let result = match (error, ExprReturn::of(returned)) {
 			(Some(error), _) => Err(error),
-			(None, Ok(list)) => {
-				let value = list.get(1).unwrap_or(Value::NULL);
+			(None, Some(returned)) => {
+				let value = returned.result();
 				Ok(SpawnedValue {
 					text: values::stringify(&value),
 					rendered: render::render(&value, 1)
 				})
 			}
-			(None, Err(_)) => Err("spawned code ended without returning a value".to_owned())
+			(None, None) => Err("spawned code ended without returning a value".to_owned())
 		};
 		self.journal(
 			JournalEvent::Spawned {

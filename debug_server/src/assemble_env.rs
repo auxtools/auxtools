@@ -32,9 +32,11 @@ impl AssembleEnv {
 		let assembly = dmasm::assembler::assemble(&expr, &mut Self).unwrap();
 
 		let proc = Proc::find("/proc/auxtools_expr_stub")?;
-		proc.set_bytecode(assembly).ok()?;
-
-		let res = proc.call(&values).ok()?.as_list().ok()?.get(1).ok()?;
+		let crate::server::StubRun::Returned(returned) = crate::server::Evaluation::run_stub(&proc, assembly, &[], &values, |call| call()).ok()?
+		else {
+			return None;
+		};
+		let res = returned.result();
 
 		if res == Value::NULL {
 			return None;

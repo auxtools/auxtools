@@ -31,8 +31,10 @@ value unless a real global named `vars` exists, allowing its entries to be read 
   (`safe_place`).
 
 The caller in the debug server must pass parameters in the order the compiled proc expects and copy
-returned values back into the frame. Because a debugger expression has no source file, its
-diagnostics have no file name and the caller supplies one.
+returned values back into the frame. The returned list is `list(result, params...)`, and only
+`ExprReturn` reads it in the debug server. `Evaluation::run_stub` runs compiled debugger code in
+`/proc/auxtools_expr_stub` and returns the outcome with that list. Because a debugger expression has
+no source file, its diagnostics have no file name and the caller supplies one.
 
 ## Applies to
 
@@ -40,3 +42,4 @@ diagnostics have no file name and the caller supplies one.
   `safe_place` field
 - `dmasm/compiler/src/compiler/follow.rs`: `Global` arm
 - `dmasm/compiler/src/compiler/procs.rs`: `vars` check in `const_lookup`
+- `debug_server/src/server/eval.rs`: `ExprReturn`, `Evaluation::run_stub`
