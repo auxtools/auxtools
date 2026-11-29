@@ -80,6 +80,14 @@ impl std::fmt::Debug for HookFailure {
 	}
 }
 
+impl std::fmt::Display for HookFailure {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		std::fmt::Debug::fmt(self, f)
+	}
+}
+
+impl std::error::Error for HookFailure {}
+
 pub(crate) fn init() -> Result<(), String> {
 	unsafe {
 		let runtime_hook = RawDetour::new(raw_types::funcs::runtime_byond as *const (), runtime_hook as *const ()).unwrap();
