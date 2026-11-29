@@ -7,6 +7,15 @@ pub(super) fn number_next(number: u64) {
 	NEXT_SPAWN.store(number, Ordering::Relaxed);
 }
 
+fn proc_of(at: *mut raw_types::procs::ExecutionContext) -> raw_types::procs::ProcId {
+	unsafe { (**(*at).proc_instance()).proc }
+}
+
+fn spawn_number(spawned: *mut raw_types::procs::ExecutionContext) -> Option<u64> {
+	let number = unsafe { Value::from_raw(*(**(*spawned).proc_instance()).args()) }.as_string().ok()?;
+	number.parse().ok()
+}
+
 pub(super) struct Spawn {
 	pub(super) number: u64,
 	pub(super) bytecode: Vec<u32>,
@@ -38,7 +47,6 @@ impl Spawns {
 		let (Some(stub), Some(spawned)) = (Proc::find("/proc/auxtools_spawn_stub"), Proc::find("/proc/auxtools_spawned")) else {
 			return;
 		};
-		let proc_of = |at: *mut raw_types::procs::ExecutionContext| unsafe { (**(*at).proc_instance()).proc };
 		let mut at = ctx;
 		let mut in_stub = false;
 		while !at.is_null() {
@@ -52,9 +60,7 @@ impl Spawns {
 				}
 				in_stub = true;
 			} else if in_stub && id == spawned.id {
-				let number = unsafe { Value::from_raw(*(**(*at).proc_instance()).args()) }.as_string().ok();
-				let number = number.and_then(|number| number.parse::<u64>().ok());
-				if let Some((_, error @ None)) = number.and_then(|number| self.spawned.get_mut(&number)) {
+				if let Some((_, error @ None)) = spawn_number(at).and_then(|number| self.spawned.get_mut(&number)) {
 					*error = Some(format!("runtime error: {}", Evaluation::error_with_stack(message, ctx)));
 				}
 				return;
@@ -63,6 +69,23 @@ impl Spawns {
 			}
 			at = unsafe { *(*at).parent_context() };
 		}
+	}
+
+	pub(super) fn spawn_running(&self, ctx: *mut raw_types::procs::ExecutionContext) -> Option<u64> {
+		if self.spawned.is_empty() {
+			return None;
+		}
+		let (stub, spawned) = (Proc::find("/proc/auxtools_spawn_stub")?, Proc::find("/proc/auxtools_spawned")?);
+		let mut at = ctx;
+		while !at.is_null() {
+			let parent = unsafe { *(*at).parent_context() };
+			if proc_of(at) == stub.id {
+				let run_by_spawned = !parent.is_null() && proc_of(parent) == spawned.id;
+				return if run_by_spawned { spawn_number(parent) } else { None };
+			}
+			at = parent;
+		}
+		None
 	}
 
 	pub(super) fn spawn_inbox(&mut self) -> Value {

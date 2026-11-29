@@ -933,8 +933,9 @@ impl World {
 				JournalEvent::Runtime {
 					message,
 					caught: false,
-					stack
-				} if stack.len() > 1 && stack.last().is_some_and(|frame| frame.proc == "/auxtools_spawn_stub") => {
+					stack,
+					spawn: Some(spawn)
+				} if spawn == number && stack.first().is_some_and(|frame| frame.proc != "/auxtools_spawn_stub") => {
 					eprintln!("{}", log::callee_runtime(&message, &stack));
 				}
 				_ => {}
@@ -1117,7 +1118,8 @@ impl World {
 			if let JournalEvent::Runtime {
 				message,
 				caught: false,
-				stack
+				stack,
+				..
 			} = entry.event
 			{
 				if let Some(at) = stack.iter().position(|frame| frame.proc == from) {

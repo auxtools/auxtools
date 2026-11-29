@@ -691,6 +691,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/spawn.rs`
 
+- [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Spawns::spawn_running`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `spawn_inbox`
 - [One spawn stub runs every spawn](debug-server/0023-one-spawn-stub-for-every-spawn.md): `next_spawn`, `set_stub_locals`
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `set_stub_locals`

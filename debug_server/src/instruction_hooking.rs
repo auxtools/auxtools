@@ -585,7 +585,7 @@ impl InstructionHook for Server {
 			unsafe {
 				let (message, caught) = (thrown(ctx), in_try(ctx));
 				if did_breakpoint {
-					server.journal_runtime(&message, caught);
+					server.journal_runtime(ctx, &message, caught);
 				} else if let Some(action) = handle_breakpoint(server, ctx, BreakpointReason::Runtime { message, caught }) {
 					server.stepping.action = action;
 					did_breakpoint = true;

@@ -307,7 +307,7 @@ pub fn block(entry: &JournalEntry) -> String {
 
 pub fn describe(event: &JournalEvent) -> (String, Vec<String>) {
 	match event {
-		JournalEvent::Runtime { message, caught, stack } => {
+		JournalEvent::Runtime { message, caught, stack, .. } => {
 			let kind = if *caught { "caught runtime error" } else { "runtime error" };
 			(format!("{}: {}", kind, message), stack.iter().map(frame).collect())
 		}
@@ -397,12 +397,18 @@ pub fn clock(ms: u64) -> String {
 
 pub fn to_json(entry: &JournalEntry) -> serde_json::Value {
 	let mut value = match &entry.event {
-		JournalEvent::Runtime { message, caught, stack } => {
+		JournalEvent::Runtime {
+			message,
+			caught,
+			stack,
+			spawn
+		} => {
 			let top = stack.first();
 			json!({
 				"kind": "runtime",
 				"message": message,
 				"caught": caught,
+				"spawn": spawn,
 				"proc": top.map(|frame| &frame.proc),
 				"file": top.and_then(|frame| frame.file.as_ref()),
 				"line": top.and_then(|frame| frame.line),
@@ -466,7 +472,8 @@ mod tests {
 						file: None,
 						line: None
 					},
-				]
+				],
+				spawn: None
 			}
 		}
 	}
