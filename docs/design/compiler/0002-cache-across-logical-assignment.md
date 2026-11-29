@@ -21,9 +21,9 @@ same way (including the separate cache rule for `src.x` and bare `x` in
 
 ## Safe chains
 
-On a safe chain such as `a?.b.c ||= v`, DreamMaker does not preserve the cache when the value
-changes it and instead rewrites the place through the whole chain from whatever the cache then
-holds, so `a?.b.c ||= x.c` writes `a.b.b.c` or fails on `null`.
+On a safe chain such as `a?.b.c ||= v`, DreamMaker saves the cache across the value in the same
+cases as on plain chains, then rewrites the place through the whole chain from the saved cache
+(which holds the object the test read), so `a?.b.c ||= x.c` writes `a.b.b.c` or fails on `null`.
 
 dmasm diverges on purpose: it saves the cache (and the key if the value changes it), writes only
 the last variable from the saved cache (the one the test read), and warns `ByondSafeLogicalWrite`.

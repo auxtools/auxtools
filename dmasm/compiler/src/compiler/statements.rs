@@ -2535,6 +2535,7 @@ pub(super) fn aug_instruction(op: AssignOp, var: Variable) -> Instruction {
 }
 
 fn keep_tested_place(compiler: &mut Compiler, start: usize, var: &Variable) -> Variable {
+    let saves = saves_cache(compiler, start);
     let value = &compiler.nodes[start..];
     let touches = |f: fn(&Instruction) -> bool| {
         value
@@ -2542,7 +2543,7 @@ fn keep_tested_place(compiler: &mut Compiler, start: usize, var: &Variable) -> V
             .any(|n| matches!(n, Node::Instruction(i, _) if f(i)))
     };
     let key = *var == Variable::CacheIndex && touches(touches_cache_key);
-    if touches(super::procs::touches_cache) {
+    if saves {
         if key {
             compiler
                 .nodes
