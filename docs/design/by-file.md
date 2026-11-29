@@ -398,7 +398,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of `functions.crt_realloc`, `functions`, `LeakedCache`, `reset`
 - [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `add_type`, `copy_type_matrix`, `forget_type_appearance`, `add_mob_type`, `NONE`
 - [Global variable defaults and the sorted global variable list](auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md): `global_values`, `global_vars`, `set_global_value`, `set_global_words`, `global_value`, `add_global_vars`, `add_variable`
-- [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `global_vars`, `add_global_vars`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): `add_proc`, `append_proc`
 - [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `set_named_procs`, `world_names_built`
 
@@ -513,10 +512,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `ProcGlobals::told_apart_by_line`, `GlobalUses::lines_of`
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ADDED_GLOBALS`, `added_global`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `restore_breakpoints` loop in `apply`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `adapt_debug_info`, `remap_lines`, `map_line`
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `restore_breakpoints`
-- [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `ADDED_GLOBALS`, `added_global`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `pin_world_proc`
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `add_types`, `add_type_again`, `append`, `apply`, `UNSETTLED_TYPES`, `mob_writes_fit`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): ID reservation in `prepare`, `AddedVars`, `append`, `append_entries`
@@ -640,11 +639,10 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/server/eval.rs`
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): evaluation path
-- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `Evaluation::run_stub`
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `GLOBALS`, `compile_and_run_expr`
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `eval_expr_plain`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
 - [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`
-- [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `GLOBALS`, `global` scope callback in `compile_and_run_expr`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
@@ -758,6 +756,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `STRING_NOT_MODIFIER_BIT`, `is_access_modifier`
 
+### `dmasm/bytecode/src/assembler.rs`
+
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `get_instance`
+
 ### `dmasm/bytecode/src/bytecode.rs`
 
 - [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `reads_caller`
@@ -768,7 +770,6 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/bytecode/src/instructions.rs`
 
-- [Emitting `PowSquare` for `x ** 2` and `x * x`](compiler/0017-multiplication-and-powsquare.md): `PowSquare`, `PowNegativeOne`
 - [Copying BYOND's shared scratch list after `range()` and `orange()`](compiler/0022-shared-scratch-list.md): `View`, `ViewTarget`, `OViewTarget`, `BlockTarget`, `Range`, `ORange`
 - [Opcode table omissions and stack effects](compiler/0032-opcode-table.md): `Instruction` and its opcode list
 
@@ -796,7 +797,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/examples/compare_dreammaker/dmb.rs`
 
 - [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `object`
-- [Reading `.dmb` and `.rsc` tables in the comparison tool](compiler/0030-dmb-and-rsc-layout.md): `Reader`, `Dmb::load`, `header_lines`, `read_type`, `read_strings`, `read_resources`, `Dmb::read_rsc`
+- [The comparison tool's `.dmb` reader](compiler/0030-dmb-and-rsc-layout.md): `Dmb::load`, `header_lines`, `read_type`, `read_strings`, `read_resources`, `Dmb::read_rsc`
 
 ### `dmasm/compiler/examples/compare_dreammaker/env.rs`
 
@@ -810,21 +811,21 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler.rs`
 
-- [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `Compiler::emit_ins`, `emit_label`, `emit_loop_label`, `end_assignment_statement`, and the folded-logic check in `Compiler::emit_expr`
+- [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `Compiler::emit_ins`, `emit_label`, `emit_loop_label`, `end_assignment_statement`, and the folded-logic check in `Compiler::emit_inner_expr`
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `global_field` flag on `Compiler`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `chain_targets_in_proc`, `Compiler::is_writable`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `Compiler::is_writable`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `implicit_type` field, `assignment_destination`, `destination_type`, `place_type_name`, `implied_type`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): line handling at the start of `Compiler::emit_expr`
-- [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `other_file` check in `Compiler::emit_expr`
+- [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `Compiler::emit_ins`, `Compiler::emit_inner_expr`, `names_other_file`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `EvalKind::Flag`
 - [Emitting `PowSquare` for `x ** 2` and `x * x`](compiler/0017-multiplication-and-powsquare.md): `mul_lhs` field of `Compiler`
-- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, exit rewriting in `compile_statements`, `safe_place` field
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, `ExprGlobal`, `emit_global_by_name`, exit rewriting in `compile_statements`, `safe_place` field
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `Compiler::emit_place`, `cached_values` field
 - [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `EvalKind::ListRef` and the parenthesis case in `Compiler::emit_expr`
 
 ### `dmasm/compiler/src/compiler/args.rs`
 
-- [Named arguments and list keys from source shape](compiler/0023-named-arguments-and-list-keys.md): `emit` (the plain-name test is `can_short_circuit(unroll(lhs))`)
+- [Named arguments and list keys from source shape](compiler/0023-named-arguments-and-list-keys.md): `has_assoc_argument`, `do_assoc`, `can_short_circuit`
 
 ### `dmasm/compiler/src/compiler/assignment.rs`
 
@@ -860,7 +861,7 @@ file after adding a note or changing an `## Applies to` list.
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `constant` (for the `isnan()` and `isinf()` cases)
 - [Integer and bit conversions during constant folding](compiler/0011-integer-and-bit-conversions.md): `int`, `bits`, `not_bits`, `wide`, `warn_bits`, `mod_int`, `numbers`
 - [Folding trigonometry and NaN signs with BYOND's algorithms](compiler/0012-trigonometry-and-nan-signs.md): `math1`, `arctan2_radians`
-- [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `warn_angle`, `inverse_trig_folds_to_dreammakers_bits`
+- [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `warn_angle`
 - [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `share`, `channel`, `hsv_text`, `hcy_text`
 - [Matching DreamMaker's constant folding and edge cases](compiler/0015-other-constant-folding.md): `constant`, `numbers`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `is_logic`
@@ -885,7 +886,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `proc_path`, `compile_proc_as`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`, `VisitingOrder`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `expr_type`, `place_typed`
-- [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): `ProcSource::debug_info`
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `ProcSource::file`, `ProcSource::file_names`, and the `/type::var` read
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `vars` check in `const_lookup`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `clear_new_vars` in `ProcCtx` (set in `Compiler::emit_ins` and `emit_statement`)
@@ -897,15 +897,15 @@ file after adding a note or changing an `## Applies to` list.
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): the `untyped` field of the safe write segments
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement
-- [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, and the assignment place
+- [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
-- [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, list type check
+- [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch` and `Del` arms, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
 
-- [Encoding text macros with BYOND's sentence, color, and embed rules](compiler/0019-text-macros.md): `text_byte` and macro handling
+- [Encoding text macros with BYOND's sentence, color, and embed rules](compiler/0019-text-macros.md): `text_byte`, `push`, and macro handling
 
 ### `dmasm/compiler/src/compiler/term.rs`
 
@@ -944,11 +944,7 @@ file after adding a note or changing an `## Applies to` list.
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `derefs_made_pointer`
-
-### `dmasm/compiler/tests/compile_proc.rs`
-
-- [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `a_for_with_an_empty_first_part_is_read_past_it`
+- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`
 
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`
 
@@ -962,7 +958,6 @@ file after adding a note or changing an `## Applies to` list.
 
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `Snapshot::debug_names`, `debug_file_name`
 - [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`, `Snapshot::known_bugs_describing`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): caller of `chain_targets_in_proc`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `Snapshot::from_tree`
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `ProcReload`
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `VAR_TABLE_BUILTINS`
@@ -1041,10 +1036,6 @@ file after adding a note or changing an `## Applies to` list.
 
 - [BYOND reallocates the proc table as it grows](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `test_procs`
 
-### `tests/auxtest/src/strings.rs`
-
-- [Byte escapes in DreamMaker strings are encoded as UTF-8](tests/0024-dreammaker-fact-a-byte-escape-is-encoded-as-utf-8.md): `test_string`
-
 ### `tests/auxtest/src/weak.rs`
 
 - [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `test_weak_values`
@@ -1067,7 +1058,6 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `before_the_world_runs`
 - [Global variable initializers across files compile into one proc](tests/0028-dreammaker-fact-one-proc-sets-all-global-vars.md): `before_the_world_runs`
-- [DreamMaker line records for no-code lines and read-ahead lines](tests/0029-dreammaker-fact-line-records-without-code-and-read-ahead.md): no-code breakpoint check
 
 ### `tests/dap_test/src/groups/bytecode.rs`
 
@@ -1090,7 +1080,6 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Updating file modification times when tests edit or replace files](tests/0009-tests-set-file-times-when-they-edit-files.md): `resource_saved`
 - [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): `long_name`
-- [DreamMaker line records for no-code lines and read-ahead lines](tests/0029-dreammaker-fact-line-records-without-code-and-read-ahead.md): `nothing_to_run`, `read_ahead_stop`
 - [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): macro hover check
 - [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `override_restored_before_map`
 - [Restored code using built resource IDs after a reboot](tests/0046-restored-code-uses-the-builds-resource-ids.md): "restored reload names a built resource" check
@@ -1141,7 +1130,6 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/dap_test_host/stepping.dm`
 
-- [DreamMaker line records for no-code lines and read-ahead lines](tests/0029-dreammaker-fact-line-records-without-code-and-read-ahead.md): `nothing_to_run`
 - [Skipping BYOND's `spawn(-1)` frame copy on Step Over](tests/0036-byond-fact-spawn-minus-1-runs-at-once-in-a-copy.md): `spawns_now`
 - [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `/datum/made`
 - [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `/datum/thing/twice`
@@ -1150,7 +1138,6 @@ file after adding a note or changing an `## Applies to` list.
 
 - [DreamMaker names included files relative to the including `.dme`](tests/0027-dreammaker-fact-files-are-named-as-the-including-dme-names-them.md)
 - [Global variable initializers across files compile into one proc](tests/0028-dreammaker-fact-one-proc-sets-all-global-vars.md): `tooled`
-- [DreamMaker line records for no-code lines and read-ahead lines](tests/0029-dreammaker-fact-line-records-without-code-and-read-ahead.md): `sub_declares`
 
 ### `tests/debug_test/src/main.rs`
 

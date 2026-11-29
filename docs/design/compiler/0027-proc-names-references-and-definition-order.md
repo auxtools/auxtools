@@ -1,45 +1,40 @@
 # Proc names, references, and definition order
 
-A proc can be reached by a dynamic call through its runtime name, by a path such as
-`/type/proc/name`, by `.proc/name`, or by `type::name()`. Which definition each form resolves to
-depends on DreamMaker's ordering of a type's definitions for that proc, which differs from the
-order the parser produces. DreamMaker also rejects some of these forms in cases the parser accepts.
+Which definition a proc reference reaches depends on DreamMaker's ordering of a type's definitions
+for that proc, which differs from the parser's order. DreamMaker also rejects several reference
+forms that the parser accepts.
 
 ## Runtime names and parameters
 
-- A dynamic call finds a proc by its runtime name. That name comes from `set name`, or otherwise
-  from the proc's name with underscores replaced by spaces.
+- A dynamic call finds a proc by its runtime name: `set name`, or otherwise the proc's name with
+  underscores replaced by spaces.
 - BYOND omits `...` and absolute-path parameters from a proc's parameter list, so the compiler
   gives them no argument slots.
 
 ## Definition order
 
-- An override keeps its position in the source.
-- A declaration takes the position of the type's first declaration of the same kind (`proc` or
-  `verb`).
-- Because of this, an override can precede the declaration. SpacemanDMM always places the
-  declaration first, so the compiler reorders them.
-- In `stddef.dm`, the `proc` blocks of `/sound`, `/icon`, `/matrix`, `/database`,
-  `/database/query`, `/regex`, and `/generator` precede all user code (`STDDEF_PROC_BLOCKS`), which
-  affects the definition order DreamMaker sees for those types.
-
-Definition order decides which override `type::name()` reaches. Hot reload moves definitions and
-recomputes the order with `definition_order_at`.
+- Definition order decides which override `type::name()` reaches. An override keeps its source
+  position, while a declaration takes the position of the type's first declaration of the same kind
+  (`proc` or `verb`). An override can therefore precede the declaration. SpacemanDMM always puts
+  the declaration first, so dmasm reorders them.
+- In `stddef.dm`, the `proc` blocks of the types in `STDDEF_PROC_BLOCKS` precede all user code,
+  which affects the definition order DreamMaker sees for those types.
 
 ## Proc references
 
-- DreamMaker requires `/type/proc/name` to name the type that declares the proc and refuses it
-  otherwise. dmasm compiles it and emits a `ProcPathNotDeclared` warning.
+- DreamMaker requires `/type/proc/name` to name the declaring type and refuses it otherwise. dmasm
+  compiles it and warns `ProcPathNotDeclared`.
 - `.proc/name` searches ancestor types.
-- `type::name()` resolves, on the nearest type that defines the proc, to the last of that type's
-  definitions in DreamMaker's order. The declaration itself is reached with `.proc/name` rather
-  than `type::name()`, and a path names only the first override.
+- `type::name()` resolves, on the nearest type that defines the proc, to that type's last
+  definition in DreamMaker's order. The declaration is reached with `.proc/name` rather than
+  `type::name()`, and a path names only the first override (see
+  [resolving proc paths as DreamMaker does](../debug-server/0040-resolving-proc-paths-as-dreammaker-does.md)).
 - DreamMaker never resolves `type::name()` to a verb's declaration and refuses `type::verb()` when
-  there is no override. dmasm refuses it as well.
-- SpacemanDMM folds a `type::name()` default to the path of the definition it resolves to. When a
-  default is exactly `type::name()` and the target definition is a later override, dmasm drops the
-  folded value and refuses the initializer because a path can name only a type's first override. A
-  reference inside a larger expression keeps SpacemanDMM's folded path.
+  there is no override. dmasm refuses it too.
+- SpacemanDMM folds a `type::name()` default to the path of its target. When a default is exactly
+  `type::name()` and the target is a later override, dmasm drops the folded value and refuses the
+  initializer, because a path can name only the first override. Inside a larger expression, the
+  folded path stays.
 
 ## Applies to
 
