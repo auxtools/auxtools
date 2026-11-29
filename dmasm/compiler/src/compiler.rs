@@ -153,6 +153,7 @@ pub enum CompileError {
     MissingArgument { proc: String, index: u32 },
     TooManyArguments { proc: String, expected: u32 },
     TooManyCatchParameters,
+    DuplicateDefinition(String),
 }
 
 impl CompileError {
@@ -188,6 +189,7 @@ impl CompileError {
             CompileError::MissingArgument { .. } => Id::MissingArgument,
             CompileError::TooManyArguments { .. } => Id::TooManyArguments,
             CompileError::TooManyCatchParameters => Id::TooManyCatchParameters,
+            CompileError::DuplicateDefinition(_) => Id::DuplicateDefinition,
         }
     }
 
@@ -293,6 +295,9 @@ impl fmt::Display for CompileError {
             ),
             CompileError::TooManyCatchParameters => {
                 write!(f, "`catch` takes at most one parameter")
+            }
+            CompileError::DuplicateDefinition(name) => {
+                write!(f, "duplicate definition of `{}`", name)
             }
             CompileError::AtLine(line, err) => write!(f, "line {}: {}", line, err),
             CompileError::UnsupportedStatement(what) => {

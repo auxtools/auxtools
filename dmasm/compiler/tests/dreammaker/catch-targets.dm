@@ -1,4 +1,4 @@
-// Guards: `catch(x)` without `var/` assigning to existing locals, parameters, `src` variables, globals, `usr`, and `args`
+// Guards: `catch(x)` assignment targets, `catch(var/...)` enclosing-block scope, `var/static` and `var/global` catch statics, and name reuse after ended branches
 var/gv = "start"
 /datum/t
 	var/n
@@ -95,3 +95,11 @@ var/gv = "start"
 			throw i
 		catch(var/static/s)
 	return
+/proc/c15(a)
+	if (a)
+		var/e = a
+		return e
+	try
+		throw "thrown"
+	catch(var/e)
+		return e

@@ -4311,6 +4311,18 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
         (catch("var/static/const/c"), "line 3: expected an assignable expression"),
         (catch("var/list/const/c"), "line 3: expected an assignable expression"),
         (
+            format!("\tvar/e = 1\n{}", catch("var/e")),
+            "line 4: duplicate definition of `e`",
+        ),
+        (
+            format!("\tvar/static/e = 1\n\tif (e)\n\t{}", catch("var/e").replace("\n\t", "\n\t\t")),
+            "line 5: duplicate definition of `e`",
+        ),
+        (
+            format!("{}{}", catch("var/e"), catch("var/datum/e")),
+            "line 6: duplicate definition of `e`",
+        ),
+        (
             format!("\tvar/const/L = 1\n{}", catch("L")),
             "line 4: expected an assignable expression",
         ),
@@ -4334,4 +4346,8 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
         let code = format!("{globals}/proc/g()\n{body}");
         assert_eq!(compile_error(&code), error, "{body}");
     }
+    assert_eq!(
+        compile_error(&format!("/proc/g(e)\n{}", catch("var/e"))),
+        "line 2: duplicate definition of `e`"
+    );
 }

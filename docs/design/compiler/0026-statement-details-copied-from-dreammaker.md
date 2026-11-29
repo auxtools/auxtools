@@ -27,10 +27,12 @@ on these details, except for the two deliberate divergences and one deliberate l
   constant ternary (also inside parentheses), where DreamMaker emits `Call`, so that opcode differs.
 - **`catch` parameter:** DreamMaker refuses a `catch` with more than one parameter ("bad catch").
   With `var/`, it declares the variable in the block enclosing the `try` so it remains visible after
-  the `catch` block, treats `catch(var/static/s)` and `catch(var/global/s)` as proc statics numbered
-  in source order with the proc's other statics, and refuses `catch(var/const/x)` ("cannot change
-  constant value"), wherever `const` stands in the path. Without `var/`, DreamMaker treats the
-  parameter as an assignment target: it accepts any assignable expression (`catch(x)` for an
+  the `catch` block, and treats `catch(var/static/s)` and `catch(var/global/s)` as proc statics
+  numbered in source order with the proc's other statics. It refuses `const` anywhere in the path
+  ("cannot change constant value") and refuses any declaration whose name is already visible at that
+  point (a local, static, parameter, or earlier catch variable in the same block) with "duplicate
+  definition", while allowing reuse of a name from an ended block. Without `var/`, DreamMaker treats
+  the parameter as an assignment target: it accepts any assignable expression (`catch(x)` for an
   existing local, parameter, global, or variable of `src`, as well as `catch(a.n)`,
   `catch(global.gv)`, and `catch(L[1])`), refuses writes to constants ("cannot change constant
   value"), and refuses paths without `var/` such as `catch(obj/o)` or `catch(src/n)` ("bad catch").

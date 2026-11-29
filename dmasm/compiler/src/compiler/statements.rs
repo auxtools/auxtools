@@ -829,6 +829,13 @@ fn emit_statement_inner(
                 Some(CatchParameter::Declared { var_type, .. }) if var_type.flags.is_const() => {
                     return Err(CompileError::ExpectedLValue)
                 }
+                Some(CatchParameter::Declared { name, .. })
+                    if ctx(compiler).find_local(name.as_str()).is_some()
+                        || ctx(compiler).find_static(name.as_str()).is_some()
+                        || compiler.params.iter().any(|param| param == name.as_str()) =>
+                {
+                    return Err(CompileError::DuplicateDefinition(name.to_string()))
+                }
                 Some(CatchParameter::Declared { name, var_type }) => {
                     let var = VarStatement {
                         var_type,
