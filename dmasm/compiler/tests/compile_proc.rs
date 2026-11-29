@@ -4299,3 +4299,28 @@ fn a_write_to_a_const_global_is_refused() {
         assert!(code.contains(want), "{}: {}", body, code);
     }
 }
+
+#[test]
+fn a_catch_into_a_const_or_a_path_without_var_is_refused() {
+    let catch = |target: &str| format!("\ttry\n\t\tthrow 1\n\tcatch({target})\n");
+    let globals = "var/const/GC = 1\n";
+    for (body, error) in [
+        (catch("GC"), "line 3: expected an assignable expression"),
+        (catch("vars"), "line 3: expected an assignable expression"),
+        (
+            format!("\tvar/const/L = 1\n{}", catch("L")),
+            "line 4: expected an assignable expression",
+        ),
+        (
+            catch("obj/o"),
+            "line 3: unsupported: `catch` parameter other than a `var/` declaration or a single variable name",
+        ),
+        (
+            catch("src.n"),
+            "line 3: unsupported: `catch` parameter other than a `var/` declaration or a single variable name",
+        ),
+    ] {
+        let code = format!("{globals}/proc/g()\n{body}");
+        assert_eq!(compile_error(&code), error, "{body}");
+    }
+}

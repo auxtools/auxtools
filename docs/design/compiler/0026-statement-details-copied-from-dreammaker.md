@@ -1,7 +1,7 @@
 # Statement compilation details matched to DreamMaker
 
 Several DM statements compile in ways the source syntax does not suggest. dmasm matches DreamMaker
-on these details, except for the two deliberate divergences noted below.
+on these details, except for the two deliberate divergences and one deliberate limit noted below.
 
 - **Local declarations:** Locals without a value are initialized to `null` only after the first
   `for` loop with a head, label, `switch`, or `pick()` in the proc. A `for ()` with no head does
@@ -25,6 +25,15 @@ on these details, except for the two deliberate divergences noted below.
   `PushCache` and `PopCache` around the arguments (`l[1].g()`). Deliberate difference: dmasm also
   emits `CallStatement` for the call left by a folded `&&` or `||` chain or the chosen branch of a
   constant ternary (also inside parentheses), where DreamMaker emits `Call`, so that opcode differs.
+- **`catch` parameter:** Without `var/`, DreamMaker treats the parameter as an assignment target.
+  It accepts any assignable expression (`catch(x)` for an existing local, parameter, global, or
+  variable of `src`, as well as `catch(a.n)`, `catch(global.gv)`, and `catch(L[1])`), refuses writes
+  to constants ("cannot change constant value"), and refuses paths without `var/` such as
+  `catch(obj/o)` or `catch(src/n)` ("bad catch"). Deliberate limit: dmasm compiles a `var/`
+  declaration or a single name and refuses a single parameter that is a path of two or more names
+  without `var/`, because the parser stores the parameter as a path of names without separators
+  (making accepted `catch(a.n)` and refused `catch(a/n)` indistinguishable) and does not parse
+  `catch(L[1])`. Refusing prevents hot reload from compiling code that differs from DreamMaker.
 - **Parameter defaults:** DreamMaker reads a parameter default that is a variable, or a `.` field
   chain of one, divided by a number without spaces (`a/2`, `a.b/10`) as a path, dropping the
   division. Deliberate divergence: dmasm performs the division and warns
@@ -38,5 +47,6 @@ on these details, except for the two deliberate divergences noted below.
 - `dmasm/compiler/src/compiler/follow.rs`: the method call arms of the chain
 - `dmasm/compiler/src/compiler/procs.rs`: `clear_new_vars` in `ProcCtx` (set in
   `Compiler::emit_ins` and `emit_statement`)
-- `dmasm/compiler/src/compiler/statements.rs`: overload start, folded `If`, `Switch` and `Del`
-  arms, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
+- `dmasm/compiler/src/compiler/statements.rs`: overload start, folded `If`, `Switch`,
+  `TryCatch` and `Del` arms, `constant_value`, `in` case and fallback arm of
+  `emit_expr_statement_inner`, `path_division`

@@ -825,26 +825,29 @@ fn emit_statement_inner(
             compiler.emit_ins(Instruction::Catch(Label::Named(end.clone())));
             compiler.emit_label(catch);
             ctx(compiler).scopes.push(vec![]);
-            match catch_params.first() {
-                Some(param) => {
-                    let path = param.to_string();
-                    let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
-                    let name = parts.pop().unwrap_or("e").to_owned();
-                    if parts.first() == Some(&"var") {
-                        parts.remove(0);
-                    }
-                    let ty = if parts.is_empty() {
+            match catch_params.first().map(|param| param.as_slice()) {
+                Some([var, ty @ .., name]) if var.as_str() == "var" => {
+                    let ty = if ty.is_empty() {
                         String::new()
                     } else {
-                        format!("/{}", parts.join("/"))
+                        dreammaker::ast::AbsolutePath::display(ty).to_string()
                     };
-                    let slot = ctx(compiler).declare_typed_local(&name, ty);
+                    let slot = ctx(compiler).declare_typed_local(name.as_str(), ty);
                     if !ctx(compiler).loops.is_empty() || ctx(compiler).clear_new_vars {
                         compiler.emit_ins(Instruction::PushVal(Value::Null));
                         compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
                     }
                     compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
                 }
+                Some([name]) => {
+                    let target = Expression::from(Term::Ident(name.clone()));
+                    let kind = compiler.emit_place(AssignOp::Assign, target)?.kind;
+                    let var = lvalue_var(compiler, kind)?;
+                    compiler.emit_ins(Instruction::SetVar(var));
+                }
+                Some(_) => return Err(CompileError::UnsupportedStatement(
+                    "`catch` parameter other than a `var/` declaration or a single variable name",
+                )),
                 None => compiler.emit_ins(Instruction::Pop),
             }
             let res = emit_block(compiler, catch_block);

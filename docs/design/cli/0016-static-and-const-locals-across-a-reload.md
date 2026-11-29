@@ -68,8 +68,12 @@ wins, and declarations in ended or later nested blocks do not count. Because Dre
 reads with line 0 in some places (`n++`, or a parameter default that is the bare name alone) and
 with the statement or parameter line in others, the read counts on line 0 as well as on its own
 lines. `ReadOf::Either` occurs only for a read of a later declaration when two declarations of that
-name share a line. A parameter, an ordinary (non-static) local, a loop variable, or a catch variable
-of the same name hides the static, and its reads are not recorded.
+name share a line. A parameter, an ordinary (non-static) local, a loop variable, or a
+`catch(var/...)` variable of the same name hides the static, and its reads are not recorded (a catch
+variable hides it within the `catch` block). Without `var/`, `catch(n)` writes the visible `n` and
+counts as a read of it. DreamMaker gives the store of a catch parameter no line of its own, so it
+falls on the last line marked in the `try` block, and the read's range runs from the `try` line to
+the furthest line reached by any statement or expression in the `try` block.
 
 Line by line, agreeing parsed reads covering a line decide that slot, while mixed kinds or
 `ReadOf::Either` give no information. Nothing is told apart for that name if any slot is read on an
