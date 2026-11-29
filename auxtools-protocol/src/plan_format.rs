@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use dmasm::{
 	diagnostic::{Diagnostic, Id},
 	reload::{
@@ -9,9 +7,9 @@ use dmasm::{
 	DMString, GlobalVar, Instruction, Label, Node, StaticScope, Value, Variable
 };
 
-use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedReads, ShadowingProc, PROTOCOL_VERSION};
+use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, PROTOCOL_VERSION};
 
-const RECORDED: (u32, u64) = (17, 0x8F5D_90B7_3013_FAAB);
+const RECORDED: (u32, u64) = (18, 0x449A_7091_496B_D437);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -214,7 +212,6 @@ fn sample() -> HotReloadRequest {
 		global_init: Some(GlobalInit {
 			code: code("(global init)"),
 			table: 1,
-			proc_statics: BTreeMap::from([("/datum/a/proc/f".to_owned(), BTreeMap::from([("seen".to_owned(), 2)]))]),
 			owners: vec![None, Some(StaticOwner { proc: key("/datum/a/f", 1) })]
 		}),
 		shadowing_procs: vec![ShadowingProc {
@@ -226,7 +223,23 @@ fn sample() -> HotReloadRequest {
 			proc: key("/datum/a/f", 1),
 			name: "seen".to_owned(),
 			reads: vec![Some(1), None],
-			parsed: Some(ParsedReads::Only(2)),
+			parsed: vec![
+				ParsedRead {
+					first_line: 4,
+					last_line: 5,
+					of: ReadOf::Local(2)
+				},
+				ParsedRead {
+					first_line: 5,
+					last_line: 5,
+					of: ReadOf::Global
+				},
+				ParsedRead {
+					first_line: 0,
+					last_line: 0,
+					of: ReadOf::Either
+				},
+			],
 			kept: vec![(0, 1)]
 		}]
 	}

@@ -10,7 +10,7 @@ use auxtools::{
 	runtime_tables::{self, type_fields, ProcEntryWords, NONE},
 	shutdown, Proc, StringRef
 };
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedReads, Reloaded, ShadowingProc};
+use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc};
 use dmasm::{
 	encodings::{var_flags, ChoiceSource},
 	reload::{
@@ -789,7 +789,11 @@ fn assemble_with(
 ) -> Result<Vec<u32>, String> {
 	let nodes = adapt_debug_info(&code.nodes, &original.map(original_code).unwrap_or_default());
 
-	let uses = original.map(|proc| world_globals.of(proc)).unwrap_or_default();
+	let place = match original {
+		Some(_) if PLACES_AT_INIT.lock().unwrap().global_init_ahead => GlobalUses::of_nodes(&nodes).place(),
+		Some(proc) => world_globals.place_at_init(proc),
+		None => None
+	};
 	let proc_globals = original.map(|proc| world_globals.globals_of(proc)).unwrap_or_default();
 	added
 		.proc_locals
@@ -804,7 +808,7 @@ fn assemble_with(
 		known,
 		proc_locals: &added.proc_locals,
 		instances: &mut added.instances,
-		place: uses.place(),
+		place,
 		strings: CodeStrings::default(),
 		error: None
 	};
@@ -959,7 +963,7 @@ fn prepare_global_init(
 	let (owned, _) = owned_slots(init, world_globals, &added.owned_statics)?;
 	let code = value_code(owned.code);
 	let Some(proc) = global_init_proc() else {
-		let known = global_slots(&code, init, pending, added, world_globals);
+		let known = global_slots(&code, init, pending, added);
 		let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
 		return Ok(Some(StartingInit::Now(bytecode)));
 	};
@@ -967,7 +971,7 @@ fn prepare_global_init(
 		warnings.push(ran());
 		return Ok(None);
 	}
-	let known = global_slots(&code, init, pending, added, world_globals);
+	let known = global_slots(&code, init, pending, added);
 	let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
 	let at_start = proc.id == start;
 	prepared_code(proc, NAME.to_owned(), &code, bytecode, pending, world_globals, added).map(|code| Some(StartingInit::Proc(code, at_start)))
@@ -1018,7 +1022,7 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 		.collect();
 	let (init, waits) = owned_slots(init, &mut world_globals, &allocated_later)?;
 	let code = value_code(init.code.clone());
-	let known = global_slots(&code, &init, &Pending::default(), &added, &mut world_globals);
+	let known = global_slots(&code, &init, &Pending::default(), &added);
 	let (mut left, mut set) = (0, 0);
 	let init = init.without(|var| {
 		let key = (var.scope.clone().unwrap_or_default(), var.name.0.clone());
@@ -1031,23 +1035,11 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 	Ok((init, left))
 }
 
-fn global_slots(
-	code: &ProcReload,
-	init: &dmasm::reload::GlobalInit,
-	pending: &Pending,
-	added: &AddedVars,
-	world_globals: &mut WorldGlobals
-) -> HashMap<(StaticScope, Vec<u8>), u32> {
-	let counts = &init.proc_statics;
+fn global_slots(code: &ProcReload, init: &dmasm::reload::GlobalInit, pending: &Pending, added: &AddedVars) -> HashMap<(StaticScope, Vec<u8>), u32> {
 	let mut known = HashMap::new();
-	let mut file = vec![];
 	let mut set = 0;
 	for node in &code.nodes {
 		let global = match node {
-			Node::Instruction(dmasm::Instruction::DbgFile(name), _) => {
-				file = name.0.clone();
-				continue;
-			}
 			Node::Instruction(dmasm::Instruction::SetVar(dmasm::Variable::Global(global)), _) => {
 				set += 1;
 				let owned = init.owners.get(set - 1).is_some_and(Option::is_some);
@@ -1077,27 +1069,7 @@ fn global_slots(
 						_ => None
 					}
 				}
-				StaticScope::Proc { path, nth } => proc_static(path, *nth, name, counts, world_globals).or_else(|| {
-					let unique = |ids: BTreeSet<u32>| (ids.len() == 1).then(|| ids.first().copied()).flatten();
-					let places: Vec<_> = Proc::overrides(strip_path(path))
-						.iter()
-						.filter_map(|proc| world_globals.of(proc).place())
-						.collect();
-					let initialized = world_globals.initialized();
-					let in_proc = initialized
-						.iter()
-						.filter(|(at, global, line, _)| {
-							global == name && places.iter().any(|(file, first, last)| at == file && (*first..=*last).contains(line))
-						})
-						.map(|(.., id)| *id)
-						.collect();
-					let in_file = initialized
-						.iter()
-						.filter(|(at, global, ..)| *at == file && global == name)
-						.map(|(.., id)| *id)
-						.collect();
-					unique(in_proc).or_else(|| unique(in_file))
-				}),
+				StaticScope::Proc { .. } => None,
 				StaticScope::Type(path) => declared_global(path, &String::from_utf8_lossy(name))
 			});
 		if let Some(id) = id {
@@ -1172,7 +1144,7 @@ fn owned_slot(owner: &dmasm::reload::StaticOwner, nth: u32, name: &[u8], world_g
 	if let Some(id) = world_globals.globals_of(&proc).local(name, nth) {
 		return Some(id);
 	}
-	let (file, first, last) = world_globals.of(&proc).place()?;
+	let (file, first, last) = world_globals.place_at_init(&proc)?;
 	let ids: BTreeSet<u32> = (world_globals.assigned().iter())
 		.filter(|(at, global, line, _)| *at == file && global == name && (first..=last).contains(line))
 		.map(|(.., id)| *id)
@@ -1185,27 +1157,6 @@ fn global_init_proc() -> Option<Proc> {
 	let types = runtime_tables::type_count().ok()?;
 	let a_types = (0..types).any(|type_id| runtime_tables::type_field(type_id, type_fields::INIT_PROC).ok() == Some(proc.id.0));
 	(!a_types).then_some(proc)
-}
-
-fn proc_static(
-	path: &str,
-	nth: u32,
-	name: &[u8],
-	counts: &BTreeMap<String, BTreeMap<String, usize>>,
-	world_globals: &mut WorldGlobals
-) -> Option<u32> {
-	let declared = *counts.get(path)?.get(String::from_utf8_lossy(name).as_ref())?;
-	let ids: BTreeSet<u32> = Proc::overrides(strip_path(path))
-		.iter()
-		.filter_map(|proc| {
-			let named = world_globals.of(proc).by_name().remove(name)?;
-			(named.len() == declared).then(|| named.get(nth as usize).copied())?
-		})
-		.collect();
-	match ids.len() {
-		1 => ids.first().copied(),
-		_ => None
-	}
 }
 
 #[derive(Clone)]
@@ -1949,6 +1900,10 @@ fn new_statics(
 		if let (true, Some(id), Some(value)) = (local.constant, existing, &local.value) {
 			let (value, text) = owned_value(value, pending).map_err(|e| format!("local const {}: {}", local.name, e))?;
 			added.const_values.push((id, value, text));
+			out.insert((local.scope.clone(), name), id);
+			continue;
+		}
+		if let (false, Some(id)) = (local.constant, existing) {
 			out.insert((local.scope.clone(), name), id);
 			continue;
 		}
@@ -3068,10 +3023,17 @@ pub fn apply<K: Claimant, T>(
 
 	let mut renames = prepared.renames;
 	let mut unhooked = vec![];
+	let replaces_global_init = prepared.code.iter().any(|p| p.name == auxtools_protocol::GLOBAL_INIT);
 	for p in prepared.code {
 		renames.extend(p.rename);
 		unhooked.extend(apply_code(p, breakpoints, failures));
 	}
+	let mut places = PLACES_AT_INIT.lock().unwrap();
+	places.replaced_global_init = replaces_global_init;
+	if replaces_global_init {
+		places.places.clear();
+	}
+	drop(places);
 	for code in unhooked {
 		restore_breakpoints(code, breakpoints, warnings);
 	}
@@ -3198,6 +3160,7 @@ fn apply_code<K: Claimant, T>(
 		.unwrap_or_else(|| auxtools::debug::local_names_for(&p.proc, old_ptr));
 	let old_bytecode = original_code(&p.proc).into_owned();
 	auxtools::remember_bytecode(old_ptr, &old_bytecode);
+	PLACES_AT_INIT.lock().unwrap().record(p.proc.id.0, &old_bytecode);
 	let old_file = debug_file(&old_bytecode);
 	let old_locals = auxtools::debug::local_names_for(&p.proc, old_ptr);
 	let lines = match &p.lines {
@@ -3491,6 +3454,39 @@ static ADDED_GLOBALS: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new())
 
 static PROC_LOCALS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
+static PLACES_AT_INIT: Mutex<PlacesAtInit> = Mutex::new(PlacesAtInit::new());
+
+struct PlacesAtInit {
+	places: BTreeMap<u32, Option<(Vec<u8>, u32, u32)>>,
+	replaced_global_init: bool,
+	global_init_ahead: bool
+}
+
+impl PlacesAtInit {
+	const fn new() -> Self {
+		Self {
+			places: BTreeMap::new(),
+			replaced_global_init: false,
+			global_init_ahead: false
+		}
+	}
+
+	fn record(&mut self, proc: u32, bytecode: &[u32]) {
+		if !self.global_init_ahead {
+			self.places.entry(proc).or_insert_with(|| GlobalUses::read(bytecode).place());
+		}
+	}
+}
+
+pub fn reload_applied_ahead_of_its_procs() {
+	let mut places = PLACES_AT_INIT.lock().unwrap();
+	places.global_init_ahead |= places.replaced_global_init;
+}
+
+pub fn deferred_reloads_applied() {
+	PLACES_AT_INIT.lock().unwrap().global_init_ahead = false;
+}
+
 pub fn added_global(name: &str) -> Option<u32> {
 	ADDED_GLOBALS.lock().unwrap().get(name).copied()
 }
@@ -3641,6 +3637,7 @@ pub(crate) fn world_has_debug_info() -> bool {
 fn forget_world() {
 	ADDED_GLOBALS.lock().unwrap().clear();
 	PROC_LOCALS.lock().unwrap().clear();
+	*PLACES_AT_INIT.lock().unwrap() = PlacesAtInit::new();
 	TYPE_STRINGS.lock().unwrap().clear();
 	PROC_STRINGS.lock().unwrap().clear();
 	TABLE_STRINGS.lock().unwrap().clear();
@@ -3804,6 +3801,9 @@ fn unique_lines<'b, 'a>(lines: &'b [(Option<u32>, Vec<Word<'a>>)], paired: &Hash
 }
 
 fn map_line(line: u32, lines: &[(u32, u32)]) -> u32 {
+	if line == 0 {
+		return 0;
+	}
 	let mut sorted = lines.to_vec();
 	sorted.sort_unstable();
 
@@ -3863,10 +3863,14 @@ struct GlobalUses {
 
 impl GlobalUses {
 	fn read(bytecode: &[u32]) -> Self {
-		let mut read = Self::default();
 		let (nodes, _) = dmasm::disassembler::disassemble(bytecode, &mut LenientDisassembleEnv);
+		Self::of_nodes(&nodes)
+	}
+
+	fn of_nodes<D>(nodes: &[Node<D>]) -> Self {
+		let mut read = Self::default();
 		let (mut file, mut line) = (None, 0);
-		for node in &nodes {
+		for node in nodes {
 			let Node::Instruction(ins, _) = node else { continue };
 			match ins {
 				dmasm::Instruction::DbgFile(name) => {
@@ -3877,7 +3881,9 @@ impl GlobalUses {
 				}
 				dmasm::Instruction::DbgLine(at) => {
 					line = *at;
-					read.lines = Some(read.lines.map_or((line, line), |(first, last)| (first.min(line), last.max(line))));
+					if line != 0 {
+						read.lines = Some(read.lines.map_or((line, line), |(first, last)| (first.min(line), last.max(line))));
+					}
 				}
 				_ => {
 					if let dmasm::Instruction::SetVar(dmasm::Variable::Global(dmasm::GlobalVar { id: Some(_), .. })) = ins {
@@ -3911,6 +3917,31 @@ impl GlobalUses {
 		self.uses.iter().filter(|(_, used, ..)| used == name).map(|(.., id)| *id).collect()
 	}
 
+	fn lines_of(&self, name: &[u8]) -> Option<Vec<(u32, u32)>> {
+		let in_own_file = |file: &Option<usize>| self.lines.is_none() || *file == Some(0);
+		(self.uses.iter())
+			.filter(|(_, used, ..)| used == name)
+			.map(|(file, _, line, id)| in_own_file(file).then_some((*line, *id)))
+			.collect()
+	}
+
+	fn parsed_lines(&self, parsed: &[ParsedRead]) -> Vec<ParsedRead> {
+		let lines = |read: &ParsedRead| {
+			if self.lines.is_some() {
+				(read.first_line, read.last_line)
+			} else {
+				(0, 0)
+			}
+		};
+		(parsed.iter())
+			.map(|read| ParsedRead {
+				first_line: lines(read).0,
+				last_line: lines(read).1,
+				of: read.of
+			})
+			.collect()
+	}
+
 	fn place(&self) -> Option<(Vec<u8>, u32, u32)> {
 		let (first, last) = self.lines?;
 		Some((self.files.first()?.clone(), first, last))
@@ -3933,15 +3964,16 @@ impl ProcGlobals {
 			let name = reads.name.as_bytes().to_vec();
 			kept.insert(name.clone(), reads.kept.iter().copied().collect());
 			let ids = uses.ids_of(&name);
-			let told = match reads.parsed {
-				Some(ParsedReads::Only(nth)) => Self::only_local(&ids, nth),
-				Some(ParsedReads::Unknown) => None,
-				None => Self::told_apart(&ids, &reads.reads).or_else(|| {
+			let told = if reads.parsed.is_empty() {
+				Self::told_apart(&ids, &reads.reads).or_else(|| {
 					let [Some(nth), ..] = reads.reads[..] else {
 						return None;
 					};
 					reads.reads.iter().all(|read| *read == Some(nth)).then(|| Self::only_local(&ids, nth))?
 				})
+			} else {
+				uses.lines_of(&name)
+					.and_then(|read| Self::told_apart_by_line(&read, &uses.parsed_lines(&reads.parsed)))
 			};
 			match told {
 				Some((own, globals)) => {
@@ -3987,6 +4019,35 @@ impl ProcGlobals {
 		(!own.values().any(|id| globals.contains(id))).then_some((own, globals))
 	}
 
+	fn told_apart_by_line(read: &[(u32, u32)], parsed: &[ParsedRead]) -> Option<(HashMap<u32, u32>, Vec<u32>)> {
+		let mut own: HashMap<u32, u32> = HashMap::new();
+		let mut globals = vec![];
+		for &(line, id) in read {
+			let mut on_line = (parsed.iter())
+				.filter(|read| (read.first_line..=read.last_line).contains(&line))
+				.map(|read| read.of);
+			let first = on_line.next()?;
+			if on_line.any(|of| of != first) {
+				continue;
+			}
+			match first {
+				ReadOf::Local(nth) => {
+					if *own.entry(nth).or_insert(id) != id {
+						return None;
+					}
+				}
+				ReadOf::Global => {
+					if let Err(at) = globals.binary_search(&id) {
+						globals.insert(at, id);
+					}
+				}
+				ReadOf::Either => {}
+			}
+		}
+		let slots: BTreeSet<u32> = own.values().copied().collect();
+		(slots.len() == own.len() && !slots.iter().any(|id| globals.binary_search(id).is_ok())).then_some((own, globals))
+	}
+
 	fn local(&self, name: &[u8], nth: u32) -> Option<u32> {
 		let old = self.kept.get(name)?.get(&nth)?;
 		self.locals.get(name)?.get(old).copied()
@@ -4012,6 +4073,11 @@ impl WorldGlobals {
 		let read = Rc::new(GlobalUses::read(&original_code(proc)));
 		self.procs.insert(proc.id.0, (at, len, read.clone()));
 		read
+	}
+
+	fn place_at_init(&mut self, proc: &Proc) -> Option<(Vec<u8>, u32, u32)> {
+		let recorded = PLACES_AT_INIT.lock().unwrap().places.get(&proc.id.0).cloned();
+		recorded.unwrap_or_else(|| self.of(proc).place())
 	}
 
 	fn globals_of(&mut self, proc: &Proc) -> ProcGlobals {
@@ -4292,10 +4358,82 @@ impl dmasm::disassembler::DisassembleEnv for LenientDisassembleEnv {
 
 #[cfg(test)]
 mod tests {
-	use super::{kept_lines, map_line, remap_lines};
+	use auxtools_protocol::{
+		ParsedRead,
+		ReadOf::{self, Either, Global, Local}
+	};
+
+	use super::{kept_lines, map_line, remap_lines, GlobalUses, ProcGlobals};
+
+	fn by_line(read: &[(u32, u32)], parsed: &[(u32, u32, ReadOf)]) -> Option<(Vec<(u32, u32)>, Vec<u32>)> {
+		let parsed: Vec<ParsedRead> = (parsed.iter())
+			.map(|&(first_line, last_line, of)| ParsedRead { first_line, last_line, of })
+			.collect();
+		let (own, globals) = ProcGlobals::told_apart_by_line(read, &parsed)?;
+		let mut own: Vec<(u32, u32)> = own.into_iter().collect();
+		own.sort_unstable();
+		Some((own, globals))
+	}
+
+	#[test]
+	fn a_slot_read_on_a_line_that_reads_only_one_local_is_that_local_s() {
+		let read = [(5, 70), (6, 70), (6, 12), (7, 12)];
+		let parsed = [(5, 5, Local(0)), (6, 6, Local(0)), (6, 6, Global), (7, 7, Global)];
+		assert_eq!(by_line(&read, &parsed), Some((vec![(0, 70)], vec![12])));
+		let blocks = [(4, 81), (8, 82), (9, 82)];
+		let parsed = [(4, 4, Local(0)), (8, 8, Local(1)), (9, 9, Local(1)), (10, 10, Local(1))];
+		assert_eq!(by_line(&blocks, &parsed), Some((vec![(0, 81), (1, 82)], vec![])));
+	}
+
+	#[test]
+	fn a_read_counts_on_every_line_of_its_statement() {
+		let parsed = [(28, 30, Local(0)), (28, 30, Global), (31, 31, Local(0))];
+		assert_eq!(by_line(&[(29, 70), (29, 12), (31, 70)], &parsed), Some((vec![(0, 70)], vec![])));
+		let parsed = [(48, 49, Local(0)), (49, 49, Global)];
+		assert_eq!(by_line(&[(49, 12), (49, 12)], &parsed), Some((vec![], vec![])));
+	}
+
+	#[test]
+	fn a_slot_read_on_a_line_with_no_parsed_read_tells_nothing_apart() {
+		assert_eq!(by_line(&[(5, 70), (9, 12)], &[(5, 5, Local(0)), (6, 8, Global)]), None);
+	}
+
+	#[test]
+	fn slots_that_disagree_with_the_parsed_reads_tell_nothing_apart() {
+		assert_eq!(by_line(&[(5, 70), (6, 71)], &[(5, 5, Local(0)), (6, 6, Local(0))]), None);
+		assert_eq!(by_line(&[(5, 70), (6, 70)], &[(5, 5, Local(0)), (6, 6, Local(1))]), None);
+		assert_eq!(by_line(&[(5, 70), (6, 70)], &[(5, 5, Local(0)), (6, 6, Global)]), None);
+	}
+
+	#[test]
+	fn a_slot_read_only_on_lines_that_read_both_or_either_stays_unknown() {
+		let parsed = [(5, 5, Local(0)), (5, 5, Global), (6, 6, Either)];
+		assert_eq!(by_line(&[(5, 70), (5, 12), (6, 13)], &parsed), Some((vec![], vec![])));
+		assert_eq!(by_line(&[], &parsed), Some((vec![], vec![])));
+	}
 
 	fn names(names: &[&str]) -> Vec<String> {
 		names.iter().map(|name| name.to_string()).collect()
+	}
+
+	#[test]
+	fn code_without_a_line_is_not_part_of_a_procs_place() {
+		let nodes: Vec<dmasm::Node> = [
+			dmasm::Instruction::DbgFile(dmasm::DMString(b"a.dm".to_vec())),
+			dmasm::Instruction::DbgLine(5),
+			dmasm::Instruction::DbgLine(0),
+			dmasm::Instruction::DbgLine(7)
+		]
+		.into_iter()
+		.map(|ins| dmasm::Node::Instruction(ins, ()))
+		.collect();
+		assert_eq!(GlobalUses::of_nodes(&nodes).place(), Some((b"a.dm".to_vec(), 5, 7)));
+	}
+
+	#[test]
+	fn code_without_a_line_stays_on_line_zero() {
+		assert_eq!(map_line(0, &[(10, 12), (14, 20)]), 0);
+		assert_eq!(map_line(0, &[(10, 8)]), 0);
 	}
 
 	#[test]

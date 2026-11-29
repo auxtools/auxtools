@@ -4083,23 +4083,6 @@ fn global_init_without_some_vars() {
 }
 
 #[test]
-fn global_init_counts_a_procs_statics_of_a_name() {
-    let before = "/proc/f()\n\tif (prob(50))\n\t\tvar/static/z = rand(1, 2)\n\t\treturn z\n\telse\n\t\tvar/static/z = rand(3, 4)\n\t\treturn z\n\
-                  /proc/g()\n\tvar/static/y = rand(1, 2)\n\tvar/static/w = 1\n\treturn y + w\n";
-    let changes = changes_of(
-        "global_init_counts",
-        before,
-        &before.replace("rand(1, 2)", "rand(5, 6)"),
-    );
-    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
-    let counts = &changes.global_init.as_ref().unwrap().proc_statics;
-    assert_eq!(
-        format!("{:?}", counts),
-        r#"{"/proc/f": {"z": 2}, "/proc/g": {"y": 1}}"#
-    );
-}
-
-#[test]
 fn global_init_reads_a_procs_earlier_statics() {
     let before = "var/list/base = list(1)\n/proc/f()\n\tvar/static/list/d = base\n\tvar/static/list/w = list(d)\n\treturn w\n\
                   /proc/g()\n\tvar/static/list/d = list(base)\n\treturn d\n/datum/t\n\tvar/static/flag = list(1)\n";

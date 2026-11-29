@@ -22,7 +22,7 @@ protocol even if no type in `auxtools-protocol` changes.
   the world's auxtools version from `Hello` first. No request requires that check yet, because
   `Request::GuestKey` was appended before the first release that speaks this protocol version.
 - **Bump `PROTOCOL_VERSION` on breaking changes:** Raise `PROTOCOL_VERSION` for any incompatible
-  wire change, including changes to dmasm's plan types or instructions. `PROTOCOL_VERSION` is 17 at
+  wire change, including changes to dmasm's plan types or instructions. `PROTOCOL_VERSION` is 18 at
   the time of writing. A compile-time assertion keeps it above `LAST_NAMED_PROTOCOL` (12), ensuring
   a current world can never be mistaken for an auxtools 3 world.
 

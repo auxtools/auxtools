@@ -43,11 +43,12 @@ During a hot reload, `adapt_debug_info` decides which debug instructions new byt
 
 When a reload shifts line numbers without changing bytecode, `remap_lines` updates only the lines of
 the proc's own file (the first file named by its bytecode). Lines belonging to any other file, such
-as the `.dme`, stay unchanged.
+as the `.dme`, stay unchanged. Line 0, which DreamMaker assigns to some code that has no line of its
+own (for example, a read of a static before its declaration), also remains 0.
 
 ## Applies to
 
 - `debug_server/src/code_index.rs`: `Code::place`
 - `debug_server/src/server/code.rs`: `Codes::place_running`, `place_of`, `frame_place`
 - `debug_server/src/instruction_hooking.rs`: `BreakOnNext` arm of `Server::handle_instruction`
-- `debug_server/src/hot_reload.rs`: `adapt_debug_info`, `remap_lines`
+- `debug_server/src/hot_reload.rs`: `adapt_debug_info`, `remap_lines`, `map_line`

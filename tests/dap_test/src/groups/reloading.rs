@@ -575,6 +575,17 @@ var/rb_late = rb_a
 /proc/rb_held()
 	var/datum/rb_holder/H = new
 	return list(H.held, 'lamp.dmi')
+
+var/rb_hidden = 1
+
+/proc/rb_hidden_global()
+	return rb_hidden
+
+/proc/rb_hidden_seed()
+	return 3
+
+/proc/rb_hidden_value()
+	var/static/rb_hidden = rb_hidden_seed()
 ";
 
 fn held_changes(world: &mut World) -> Vec<(String, String)> {
@@ -656,6 +667,9 @@ fn initializers_after_reboot() {
 	);
 	assert_eq!(world.eval_global(VALUES), "\"7 14 1 2 17 27 null 14\"");
 	ok("updated global initialization with deferred restore");
+	edit(&mut world, "inits.dm", "= rb_hidden_seed()\n", "= rb_hidden_seed()\n\treturn rb_hidden\n");
+	assert_eq!(world.eval_global("\"[rb_hidden_value()] [rb_hidden_global()]\""), "\"3 1\"");
+	ok("a static that only the deferred global init set is found after the restore moved its proc's lines");
 	assert_eq!(world.eval_global("var/list/I = rb_icon()\n\"[length(I)] [I[3]]\""), "\"3 8\"");
 	resource_saved(&mut world, &dir, "lamp_edited.dmi");
 	let held = "var/list/L = rb_held()\n\"[length(icon_states(L[1]))] [length(icon_states(L[2]))]\"";

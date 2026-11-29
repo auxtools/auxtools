@@ -199,6 +199,80 @@ pub fn statics(built: Built) {
 	);
 	println!("ok: a new static's initializer reads a const through a typed static of its proc");
 
+	assert_eq!(eval(&mut client, "st_hidden_count()"), "\"2 100\"");
+	let changes = source.edit(
+		"statics.dm",
+		"\tst_hidden++\n\tif (/datum/st_twice::f())\n\t\treturn",
+		"\tst_hidden += 2\n\treturn"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_hidden_count()"),
+		"\"4 100\"",
+		"the static's count and the global of its name"
+	);
+	println!("ok: a static read beside a global of its name keeps its value when its proc's old code doesn't compile");
+
+	let blocks = "\"[st_blocks(1)] [st_blocks(0)]\"";
+	assert_eq!(eval(&mut client, blocks), "\"11 21\"");
+	let changes = source.edit_many("statics.dm", &[
+		("\t\tst_block++\n", "\t\tst_block += 2\n"),
+		("\tif (/datum/st_twice::f())\n\t\treturn st_block", "\treturn st_block")
+	]);
+	reload(&mut watcher, &changes);
+	assert_eq!(eval(&mut client, blocks), "\"13 22\"", "the counts of the statics in the two blocks");
+	println!("ok: statics of one name in two blocks keep their values when their proc's old code doesn't compile");
+
+	assert_eq!(eval(&mut client, "st_shared_count()"), "\"1 100\"");
+	let changes = source.edit(
+		"statics.dm",
+		"\tif (/datum/st_twice::f())\n\t\treturn \"[st_shared++] [global.st_shared]\"",
+		"\treturn \"[st_shared++]\""
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "\"[st_shared_count()] [st_shared_global()]\""),
+		"\"1 100\"",
+		"the static's count from its initial value, and the global of its name"
+	);
+	println!("ok: a static read only on lines that also read a global of its name gets a new slot when its proc's old code doesn't compile");
+
+	assert_eq!(eval(&mut client, "st_early_count()"), "\"11 100\"");
+	let changes = source.edit(
+		"statics.dm",
+		"\tst_early++\n\tvar/static/st_early = 10\n\tif (/datum/st_twice::f())\n\t\treturn",
+		"\tvar/static/st_early = 10\n\tst_early += 2\n\treturn"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_early_count()"),
+		"\"13 100\"",
+		"the static's count and the global of its name"
+	);
+	println!("ok: a static read before its declaration keeps its value when its proc's old code doesn't compile");
+
+	assert_eq!(eval(&mut client, "st_spread()"), "2");
+	let changes = source.edit_many("statics.dm", &[
+		("max(st_spread, 0)) + 1", "max(st_spread, 0)) + 2"),
+		("\tif (/datum/st_twice::f())\n\t\treturn st_spread", "\treturn st_spread")
+	]);
+	reload(&mut watcher, &changes);
+	assert_eq!(eval(&mut client, "st_spread()"), "4", "the static's count");
+	println!("ok: a static read in a call on a later line of its statement keeps its value when its proc's old code doesn't compile");
+
+	let late = "\"[st_late_value()] [st_late_runs] [st_late_global()]\"";
+	assert_eq!(eval(&mut client, late), "\"0 1 50\"");
+	let changes = source.edit("statics.dm", "\n/proc/st_late_value()\n", "\n\n/proc/st_late_value()\n");
+	reload(&mut watcher, &changes);
+	let changes = source.edit("statics.dm", "= st_late_seed()\n\treturn 0", "= st_late_seed()\n\treturn st_late");
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, late),
+		"\"7 1 50\"",
+		"the static's value, the runs of its initializer and the global of its name"
+	);
+	println!("ok: a static that only its initializer set keeps its value after an edit moved its proc's lines");
+
 	if source.options.byond.is_some_and(|(version, _)| version >= 516) {
 		let changes = source.edit(
 			"statics.dm",
