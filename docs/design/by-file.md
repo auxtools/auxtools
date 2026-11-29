@@ -542,6 +542,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `prepare_global_init`, `global_init_proc`
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `new_locals`, `reference_empty_tables`, `StagedInstances::find_or_add`, `in_list_proc`, `prepare_init_proc`, `prepare_new_proc`
 - [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `adapt_debug_info`
+- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `declared_global`, `prepare_new_var`, `prepare_redeclared`
 - [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `edit_world_names`
 
 ### `debug_server/src/instruction_hooking.rs`
@@ -752,6 +753,10 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/bytecode/src/bytecode.rs`
 
 - [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `reads_caller`
+
+### `dmasm/bytecode/src/encodings.rs`
+
+- [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `var_flags`
 
 ### `dmasm/bytecode/src/instructions.rs`
 

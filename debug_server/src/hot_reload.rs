@@ -13,6 +13,7 @@ use auxtools::{
 use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedReads, Reloaded, ShadowingProc};
 use dmasm::{
 	assembler::AssembleEnv as _,
+	encodings::var_flags,
 	reload::{
 		BuiltinInherited, ConstValue, InList, InitProc, NewProc, NewType, NewVar, Plan, ProcKey, ProcReload, ProcSettings, Redeclared, RemovedProc,
 		RemovedVar, Reparented, VarDefault
@@ -2552,7 +2553,6 @@ fn prepare_new_var(
 	pending: &mut Pending,
 	warnings: &mut Vec<String>
 ) -> Result<(), String> {
-	const STATIC: u32 = 1;
 	let fail = |e: String| format!("{}/var/{}: {}", new.type_path, new.var, e);
 
 	if !new.type_path.is_empty() {
@@ -2566,7 +2566,7 @@ fn prepare_new_var(
 						.to_owned()
 				));
 			}
-			if new.flags & STATIC != 0 {
+			if new.flags & var_flags::STATIC != 0 {
 				pending
 					.globals
 					.insert((StaticScope::of_type(&new.type_path), new.var.as_bytes().to_vec()), pair[0]);
@@ -2613,7 +2613,7 @@ fn prepare_new_var(
 				}
 			}
 
-			if new.flags & STATIC == 0 {
+			if new.flags & var_flags::STATIC == 0 {
 				let table = type_vars.table(sub).map_err(fail)?;
 				let at = table.chunks(4).position(|entry| entry[0] >= name).unwrap_or(table.len() / 4);
 				if table.get(at * 4) == Some(&name) {
@@ -2627,7 +2627,7 @@ fn prepare_new_var(
 		}
 	}
 
-	if new.type_path.is_empty() || new.flags & STATIC != 0 {
+	if new.type_path.is_empty() || new.flags & var_flags::STATIC != 0 {
 		pending
 			.globals
 			.insert((StaticScope::of_type(&new.type_path), new.var.as_bytes().to_vec()), id);
@@ -2672,7 +2672,6 @@ fn prepare_redeclared(
 	pending: &mut Pending,
 	global_values: &mut Vec<(u32, (u32, u32), Option<StringRef>)>
 ) -> Result<(), String> {
-	const STATIC: u32 = 1;
 	let fail = |e: String| format!("{}/var/{}: {}", var.type_path, var.var, e);
 
 	if var.type_path.is_empty() {
@@ -2733,7 +2732,7 @@ fn prepare_redeclared(
 		let table = type_vars.table(sub).map_err(fail)?;
 		let at = table.chunks(4).position(|entry| entry[0] >= name).unwrap_or(table.len() / 4);
 		let there = table.get(at * 4) == Some(&name);
-		if var.flags & STATIC != 0 {
+		if var.flags & var_flags::STATIC != 0 {
 			if there {
 				table.drain(at * 4..at * 4 + 4);
 			}
@@ -2742,7 +2741,7 @@ fn prepare_redeclared(
 		}
 	}
 
-	if var.flags & STATIC != 0 {
+	if var.flags & var_flags::STATIC != 0 {
 		pending
 			.globals
 			.insert((StaticScope::of_type(&var.type_path), var.var.as_bytes().to_vec()), id);
@@ -4256,7 +4255,7 @@ fn declared_global(path: &str, name: &str) -> Option<u32> {
 	let declared = runtime_tables::misc_words(runtime_tables::type_field(type_id, type_fields::DECLARED_VARS).ok()?)?;
 	let found: Vec<u32> = declared
 		.chunks(2)
-		.filter(|c| c.len() == 2 && c[1] & 3 != 0 && runtime_tables::variable_name(c[0]) == Some(name))
+		.filter(|c| c.len() == 2 && c[1] & (var_flags::STATIC | var_flags::CONST) != 0 && runtime_tables::variable_name(c[0]) == Some(name))
 		.map(|c| c[0])
 		.collect();
 	match found[..] {

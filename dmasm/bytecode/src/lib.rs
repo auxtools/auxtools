@@ -2,6 +2,7 @@ mod access_modifiers;
 pub mod assembler;
 mod bytecode;
 pub mod disassembler;
+pub mod encodings;
 mod instructions;
 mod list_operands;
 pub mod operands;

@@ -18,6 +18,7 @@ mod moved;
 mod reparent;
 #[path = "reload_retargeted.rs"]
 mod retargeted;
+use crate::encodings::var_flags;
 use crate::{ByondVersion, Instruction, Node, StaticScope};
 pub use reparent::{Reparented, ReparentedType};
 
@@ -4046,13 +4047,13 @@ fn refused_const_warning(place: &str, name: &str, why: &str) -> Diagnostic {
 fn byond_flags(flags: dreammaker::ast::VarTypeFlags, global: bool) -> u32 {
     let mut byond_flags = 0;
     if flags.is_static() || global {
-        byond_flags |= 1;
+        byond_flags |= var_flags::STATIC;
     }
     if flags.is_const() {
-        byond_flags |= 3;
+        byond_flags |= var_flags::STATIC | var_flags::CONST;
     }
     if flags.is_tmp() {
-        byond_flags |= 4;
+        byond_flags |= var_flags::TMP;
     }
     byond_flags
 }

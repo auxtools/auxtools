@@ -36,4 +36,6 @@ also name `usr`. Any other clause is not built in and is represented either as `
 
 ## Applies to
 
+- `dmasm/bytecode/src/encodings.rs`: `var_flags`
 - `dmasm/reload/src/reload.rs`: `NewVar`, `Redeclared`, `byond_flags`, `InList`, `builtin_in_list`
+- `debug_server/src/hot_reload.rs`: `declared_global`, `prepare_new_var`, `prepare_redeclared`
