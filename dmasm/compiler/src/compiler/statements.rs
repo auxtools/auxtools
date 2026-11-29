@@ -1016,7 +1016,7 @@ fn emit_statement_inner(
         Statement::Del(expr) => {
             emit_value(compiler, expr)?;
             let target = strip_parens(expr);
-            if is_deletable_place(target) {
+            if is_deletable_place(target) && clears_place(compiler, target) {
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
                 let kind = compiler.emit_inner_expr(target.clone())?;
                 if kind == EvalKind::ListRef {
@@ -1462,6 +1462,29 @@ fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, Compi
         }
         _ => Err(CompileError::ExpectedLValue),
     }
+}
+
+const BUILTIN_CONSTS: [&[u8]; 3] = [b"type", b"parent_type", b"vars"];
+
+fn clears_place(compiler: &mut Compiler, place: &Expression) -> bool {
+    compiler.speculate(
+        |compiler, _| match compiler.emit_inner_expr(place.clone()) {
+            Ok(EvalKind::Var(var)) => compiler.is_writable(&var),
+            Ok(EvalKind::Field(builder, field)) => {
+                let mut var = builder.get_field(field);
+                while let Variable::SetCache(_, rest) = var {
+                    var = *rest;
+                }
+                match &var {
+                    Variable::Global(_) => compiler.is_writable(&var),
+                    Variable::Field(name) => !BUILTIN_CONSTS.contains(&name.0.as_slice()),
+                    _ => true,
+                }
+            }
+            Ok(EvalKind::ListRef) => true,
+            _ => false,
+        },
+    )
 }
 
 fn is_deletable_place(expr: &Expression) -> bool {
