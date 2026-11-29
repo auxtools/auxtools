@@ -52,6 +52,9 @@ with side effects) and produce different bytecode.
   any default that reads that variable with `type::var` loses its folded value too.
 - Reading a non-const static with `type::var` is unaffected, because DreamMaker reads a static's
   current value at runtime.
+- In a global proc, bare `vars` refers to the built-in `global.vars`, which is declared const with
+  no foldable value. Rather than folding it to `null`, dmasm matches DreamMaker and reads the
+  global slot directly (`GetVar global("vars")`).
 
 ## Hot reload tracking
 

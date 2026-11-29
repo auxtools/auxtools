@@ -209,3 +209,8 @@ var/datum/st_cast_source = new /datum/st_cast_other
 	receivers.next = new
 	receivers.st_receiver = new /datum/st_receiver(1)
 	return -1
+
+var/st_vars_value = 7
+
+/proc/st_vars_read()
+	return 0

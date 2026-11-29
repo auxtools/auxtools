@@ -242,6 +242,20 @@ pub fn statics(built: Built) {
 		"number of the object the static after `?.` held before the argument replaced it"
 	);
 	println!("ok: call through `::` static after `?.` reads receiver before arguments");
+
+	assert_eq!(eval(&mut client, "st_vars_read()"), "0");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_vars_read()\n\treturn 0",
+		"/proc/st_vars_read()\n\treturn vars[\"st_vars_value\"] + global.vars[\"st_vars_value\"] * 10"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_vars_read()"),
+		"77",
+		"global variable reads through bare `vars` and `global.vars` in a reloaded global proc"
+	);
+	println!("ok: bare `vars` and `global.vars` in a reloaded global proc read the global `vars` list");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {

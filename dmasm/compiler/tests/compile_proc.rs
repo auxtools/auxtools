@@ -4235,3 +4235,17 @@ fn a_scoped_static_followed_by_a_field_or_call_is_read_into_the_cache() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn vars_named_alone_in_a_global_proc_reads_the_global_vars_list() {
+    for (body, want) in [
+        ("\treturn vars\n", "GetVar global(\"vars\");Ret;End"),
+        (
+            "\treturn vars[\"gv\"]\n",
+            "GetVar global(\"vars\");PushVal \"gv\";ListGet;Ret;End",
+        ),
+    ] {
+        let code = compile(&format!("var/gv = 1\n/proc/f()\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}

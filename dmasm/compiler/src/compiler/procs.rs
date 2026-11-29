@@ -1202,7 +1202,7 @@ fn const_lookup(
     if ctx.find_local(name).is_some() || compiler.params.iter().any(|p| p == name) {
         return None;
     }
-    if compiler.debugger && name == "vars" {
+    if name == "vars" {
         return None;
     }
     if let Some(number) = ctx.find_static(name) {
