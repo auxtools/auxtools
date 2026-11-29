@@ -1,70 +1,31 @@
 # Catching BYOND runtime errors in C++
 
-BYOND raises DM runtime errors as C++ exceptions. Because Rust cannot catch a C++ exception, an
-exception that unwinds into a Rust stack frame terminates the process. Rust therefore never directly
-calls a BYOND function that can raise a runtime error. Every such function goes through a C++
-wrapper in `funcs.cpp` that catches exceptions and returns a status code (`1` for success, `0` when
-an error was caught).
+BYOND raises DM runtime errors as C++ exceptions, and an exception unwinding into a Rust frame
+terminates the process. Every call to a BYOND function that can raise a runtime error therefore goes
+through a C++ wrapper in `funcs.cpp` that catches it and returns a status. Always add a wrapper for
+a new BYOND function and never call a `*_byond` pointer directly from Rust.
 
-Many BYOND functions called by auxtools raise runtime errors to report their own failures. For
-example, `call_datum_proc_by_name` raises one for an unknown proc or a `null` receiver, and some
-BYOND builds raise one when `Byond_ReadPointer` reads a variable of a deleted object.
+BYOND functions also report their own failures as runtime errors, such as `call_datum_proc_by_name`
+for an unknown proc or a `null` receiver, and on some builds `Byond_ReadPointer` when reading a
+variable of a deleted object. When `runtime_intercepted` is set, `runtime_hook` throws so the
+wrapper catches the error. When it is clear, `runtime_hook` runs the registered runtime-error hooks
+and then BYOND's own `runtime`, so the error takes BYOND's normal path.
 
-## Runtime interception
+Every wrapper uses `RuntimeContext(true)` to turn errors into failed calls, except
+`call_proc_by_id`, which uses `RuntimeContext(false)` so a runtime error in the called DM proc is
+reported by BYOND as usual. Choose `RuntimeContext(false)` only when BYOND should handle the error
+itself. Whenever `runtime_intercepted` is set, `call_proc_by_id_entry` routes through
+`call_proc_by_id_hook_trampoline`, which resets to `RuntimeContext(false)` before running the hook
+or the original proc. Without that reset, a DM runtime error in a proc called beneath an outer
+`RuntimeContext(true)` wrapper would unwind into that wrapper instead of being reported by BYOND.
 
-auxtools detours BYOND's `runtime` function with `runtime_hook`. The `runtime_intercepted` flag
-controls how the detour handles an error:
-
-- When `runtime_intercepted` is set, the detour throws an `AuxtoolsException` carrying the error
-  message. On MinGW builds (`USE_SJLJ`), it calls `longjmp` to the current `setjmp` buffer instead.
-- When `runtime_intercepted` is clear, the detour invokes each registered `RuntimeErrorHook` under a
-  panic guard and then calls BYOND's original `runtime` function so the error follows BYOND's normal
-  path.
-
-`RuntimeContext` sets `runtime_intercepted` for a C++ scope and restores the previous value when the
-scope exits.
-
-## C++ wrappers and the proc-call trampoline
-
-The BYOND function pointers (`call_proc_by_id_byond`, `get_variable_byond`, and the other `*_byond`
-statics in `raw_types/funcs.rs`) are populated from Rust in `symbols::resolve_full`, but only the
-C++ wrappers in `funcs.cpp` call them. Each wrapper opens a `RuntimeContext` and invokes BYOND
-inside `BYOND_TRY`:
-
-- Every wrapper except `call_proc_by_id` opens `RuntimeContext(true)`, converting BYOND runtime
-  errors into exceptions that the wrapper catches. This turns failures such as an unknown proc or
-  `null` receiver in `call_datum_proc_by_name`, or a deleted-object read in `read_pointer` (which
-  is reported as a failed read), into failed calls.
-- The `call_proc_by_id` wrapper opens `RuntimeContext(false)` so runtime errors raised by the called
-  DM proc follow BYOND's normal path. The wrapper still keeps `BYOND_TRY`, though the detour does
-  not throw under `RuntimeContext(false)` and the catch branch is not expected to run.
-
-DM procs invoked from a hook must report their runtime errors through BYOND rather than unwinding
-into an outer wrapper. Whenever `runtime_intercepted` is set, the proc-call detour routes calls
-through `call_proc_by_id_hook_trampoline`, which opens `RuntimeContext(false)` before running the
-hook or the original proc. Without this reset, a DM runtime error inside a proc called beneath an
-outer `RuntimeContext(true)` wrapper would unwind into that wrapper instead of being reported by
-BYOND.
-
-When a hook replaces a proc, `call_proc_by_id_hook_trampoline` also performs `exec_proc`'s result
-handling in C++, after masking the result's tag to a single byte with `clean`:
-
-- If the caller supplied a callback, the trampoline invokes it with the result and the callback
-  value.
-- If the caller supplied a callback, or ignores the result (`proc_type` bit `0x04`,
-  `PROC_TYPE_DISCARD_RESULT`), the trampoline releases the result and returns `null`.
-- Otherwise, it returns the result.
-
-This result handling stays in C++ because a callback can raise a BYOND runtime error as a C++
-exception, which must not unwind through Rust frames.
-
-## Rules for new wrappers
-
-- Never call a `*_byond` function pointer directly from Rust, because an uncaught runtime error will
-  unwind into Rust and terminate the process. Add a C++ wrapper in `funcs.cpp` for any new BYOND
-  function.
-- Choose `RuntimeContext(true)` when a BYOND error should be returned to Rust as a failed call, and
-  `RuntimeContext(false)` only when BYOND should handle the error itself.
+When a hook replaces a proc, `call_proc_by_id_hook_trampoline` does what BYOND's `exec_proc` would
+do with the result: it calls the caller's callback if there is one, and if there is a callback or
+the discard-result bit (`0x04`, `PROC_TYPE_DISCARD_RESULT`) is set, it releases the result and
+returns `null`. BYOND calls `New()` with the discard-result bit set and never releases its result,
+so without that release every hooked `New()` would leak one reference. This result handling stays in
+C++ because the callback can raise a BYOND runtime error as a C++ exception, which must not unwind
+through Rust.
 
 ## Applies to
 

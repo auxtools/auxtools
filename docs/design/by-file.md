@@ -287,7 +287,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/appearance_tables.rs`
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): offset constants, `UNUSED_ID`, `find`, `Appearances::insert`, `Appearances::check`, `shown_in`, `bounds_order`, `equal_neighbour`, `repoint`
-- [Reserved blank node at appearance ID `0xFFFF` past 65,535 appearances](tests/0025-byond-fact-appearance-id-0xffff-is-a-blank-node.md): `UNUSED_ID`
 
 ### `auxtools/src/byond_ffi.rs`
 
@@ -301,21 +300,19 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Owning a proc's bytecode entry before modifying it](auxtools/0011-auxtools-writes-a-procs-code-entry-only-when-the-proc-owns-it.md): `State`, `new_entry`, `owned_entry`, `give_own_entry`, `own_code`, `copy_code`, `set_bytecode`, `remember_bytecode`, `bytecode_at`, `shutdown`
 - [BYOND misc entry layout and interning](auxtools/0012-byond-misc-entry-layout-and-how-auxtools-interns-one.md): `misc_entry`, `references`, `code_at`
-- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `keep_frame_names`, `give_own_entry`
+- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `keep_frame_names`, `give_own_entry`, `copy_code`, `new_entry`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `give_own_entry`
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `set_bytecode`
-- [Local names are kept per code address](debug-server/0031-local-names-are-kept-per-code-address.md): `copy_code`, `give_own_entry`, `new_entry`
 
 ### `auxtools/src/debug.rs`
 
-- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `CallStacks::from_context`, `LOCAL_NAMES`, `set_local_names`, `local_names_for`, `parameter_names_for`, `copy_local_names`, `clear_local_names`
+- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `CallStacks::from_context`, `LOCAL_NAMES`, `set_local_names`, `local_names_for`, `parameter_names_for`
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `CallStacks::from_context`
 
 ### `auxtools/src/hooks.cpp`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `runtime_hook`, `call_proc_by_id_hook_trampoline`, `PROC_TYPE_DISCARD_RESULT`
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_keeping_registers`, `call_original`, `CallProcById_Ptr`
-- [Releasing hook results for `New()` calls that discard their result](tests/0023-byond-fact-new-discards-its-result.md): `PROC_TYPE_DISCARD_RESULT`, `call_proc_by_id_hook_trampoline`
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `call_keeping_registers`, `call_original`
 
 ### `auxtools/src/hooks.h`
@@ -340,18 +337,15 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/instruction_hook.rs`
 
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `init`, `handle_instruction`, `instruction_first`, the `first_stub_*` stubs
-- [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): `take_table`, `detour`, `handle_instruction`, `instruction_dispatched`, `about_to_run`, `FrameStart`, `MOST_OPCODES`, `table_stub!`, `unknown_stub!`, `execute_instruction_hook`
+- [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): `take_table`, `writable`, `detour`, `handle_instruction`, `instruction_dispatched`, `about_to_run`, `FrameStart`, `MOST_OPCODES`, `table_stub!`, `unknown_stub!`, `execute_instruction_hook`
 - [Synchronizing rewrites to the opcode jump table](auxtools/0009-the-opcode-jump-table-is-rewritten-only-under-one-lock.md): `Table`, `LISTENING`, `ALL`, `hear_all`, `hear_only`, `ORIGINAL_TABLE`, `DISPATCH_START`, `UNKNOWN_ORIGINAL`, `UNKNOWN_NEXT`, `PASS`, `PASS_UNKNOWN`
-- [Preserving execute access when making the jump table writable](auxtools/0010-making-the-jump-table-writable-keeps-execute-access.md): `writable`, `take_table`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `hears_all`, `hear_only`, `hear_all`
 
 ### `auxtools/src/lib.rs`
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
-- [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `start_runs_new_code`
-- [Two-stage initialization and world-load deferral](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `init_on_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`
-- [Failed `auxtools_init` is final for the process](tests/0016-auxtools-fact-a-failed-init-is-final-for-the-process.md): `INIT_FAILURE`, `auxtools_init`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `init_on_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
 
 ### `auxtools/src/list.rs`
 
@@ -409,7 +403,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of `functions.crt_realloc`, `functions`, `LeakedCache`, `reset`
 - [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `add_type`, `copy_type_matrix`, `forget_type_appearance`, `add_mob_type`, `NONE`
 - [Global variable defaults and the sorted global variable list](auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md): `global_values`, `global_vars`, `set_global_value`, `set_global_words`, `global_value`, `add_global_vars`, `add_variable`
-- [Appended procs always get a new proc entry](auxtools/0017-appended-procs-always-get-a-new-proc-entry.md): `append_proc`, `add_proc`
 - [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `global_vars`, `add_global_vars`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): `add_proc`, `append_proc`
 - [Restoring proc overrides before BYOND builds proc name maps](tests/0045-byond-fact-proc-name-maps-are-built-during-startup.md): `set_named_procs`, `world_names_built`
@@ -417,7 +410,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/symbols.rs`
 
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `remove_from_list_in_registers`, `get_length_returns_count`
-- [Two-stage initialization and world-load deferral](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `resolve_partial`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `resolve_partial`
 
 ### `auxtools/src/value.rs`
 
@@ -427,7 +420,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/weak_value.rs`
 
 - [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `Issuer`, `id_text`, `parse_id`, `id_of`, `WeakValue`
-- [BYOND reuses a deleted datum's ID for the next datum](tests/0017-byond-fact-a-new-datum-takes-a-deleted-datums-id.md): `WeakValue`
 
 ## `ci/`
 
@@ -523,6 +515,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/hot_reload.rs`
 
+- [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `ProcGlobals::told_apart_by_line`, `GlobalUses::lines_of`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `restore_breakpoints` loop in `apply`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `adapt_debug_info`, `remap_lines`, `map_line`
@@ -535,7 +528,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Removed definitions stay in the world](debug-server/0028-removed-definitions-stay-in-the-world.md): `prepare_removal`, `prepare_new_var`
 - [Breakpoints follow a reloaded proc](debug-server/0029-breakpoints-follow-a-reloaded-proc.md): `Claimant`, `restore_breakpoints`, `keep_claims`
 - [Matching lines between old and new code](debug-server/0030-matching-lines-between-old-and-new-code.md): `line_code`, `kept_lines`, `unique_lines`, `named_words`, `same_place`, `jump_target`
-- [Local names are kept per code address](debug-server/0031-local-names-are-kept-per-code-address.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `locals_table`, `empty_table`, `prepared_code`, `AddedVars::param_name`
 - [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `TypeVars::intern`, `LocalsTable`, `apply_code`, the proc list update in `apply`, `reference_empty_tables`, `append_entries`, and `misc_references` (used by test commands)
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `PROC_STRINGS`, `hold_setting`, `TYPE_STRINGS`, `TABLE_STRINGS`, `hold_table_strings`, `LISTED_STRINGS`, `hold_listed`, `inherit_listed`, `append_entries`, `append`, `assemble_with`
@@ -1037,14 +1029,10 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `tests/`
 
-### `tests/auxtest/src/hooks.rs`
-
-- [Releasing hook results for `New()` calls that discard their result](tests/0023-byond-fact-new-discards-its-result.md): `test_hooks`
-
 ### `tests/auxtest/src/lib.rs`
 
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `auxtest_fail_next_init`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
-- [Failed `auxtools_init` is final for the process](tests/0016-auxtools-fact-a-failed-init-is-final-for-the-process.md): `auxtest_fail_next_init`, `fail_init_on_request`
 
 ### `tests/auxtest/src/lists.rs`
 
@@ -1060,18 +1048,17 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/auxtest/src/weak.rs`
 
-- [BYOND reuses a deleted datum's ID for the next datum](tests/0017-byond-fact-a-new-datum-takes-a-deleted-datums-id.md): `test_weak_values`
+- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `test_weak_values`
 
 ### `tests/auxtest_host/auxtest_host.dm`
 
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `do_tests`, `auxtest_failed_init`
+- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `create_datum_for_weak`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
-- [Failed `auxtools_init` is final for the process](tests/0016-auxtools-fact-a-failed-init-is-final-for-the-process.md): `do_tests`, `auxtest_failed_init`
-- [BYOND reuses a deleted datum's ID for the next datum](tests/0017-byond-fact-a-new-datum-takes-a-deleted-datums-id.md): `create_datum_for_weak`, `weak_test_datum`
 - [Temporary savefiles clash under Wine when worlds start in the same second](tests/0018-byond-fact-temporary-savefiles-clash-under-wine.md): `auxtest_open_savefile`, `auxtest_close_savefile`
 - [`M.filters[1]` shares the value tag of its filters list](tests/0019-byond-fact-a-filters-entry-has-its-lists-tag.md): `auxtest_islist_samples`
 - [BYOND reallocates the proc table as it grows](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `auxtest_grow_proc_table`
 - [Building maximum-size 65,535-word test procs from macros](tests/0021-procs-of-the-most-words-are-built-from-macros.md): `BIG1` to `BIG_MAX`, `BIG_TWINS`
-- [Releasing hook results for `New()` calls that discard their result](tests/0023-byond-fact-new-discards-its-result.md): `/datum/auxtest_discard`, `auxtest_new_discard`
 
 ### `tests/dap_test/src/groups/basics.rs`
 
@@ -1189,10 +1176,10 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/hot_reload_test/src/main.rs`
 
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): "resource reload past 65,535 appearances" check
 - [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `wait_for_world_new`, section loop in `main`
 - [Ordering `TempDir` declarations so worlds drop first](tests/0007-declare-a-temporary-directory-before-what-uses-it.md): `Built`
 - [Shared code entries for identical procs and twin test macros](tests/0022-dreammaker-gives-procs-with-the-same-code-one-entry.md): "lines are located where a reload moved them" check
-- [Reserved blank node at appearance ID `0xFFFF` past 65,535 appearances](tests/0025-byond-fact-appearance-id-0xffff-is-a-blank-node.md): "resource reload past 65,535 appearances" check
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `/last_in_file` breakpoint check
 - [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `early_global` checks
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): "var-table built-ins and bounds" checks
@@ -1220,7 +1207,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/hot_reload_test_host/resources.dm`
 
-- [Reserved blank node at appearance ID `0xFFFF` past 65,535 appearances](tests/0025-byond-fact-appearance-id-0xffff-is-a-blank-node.md): `make_many_appearances`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `make_many_appearances`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
 
 ### `tests/launcher_test/src/check.rs`
