@@ -20,6 +20,12 @@ dmasm matches:
   dmasm diverges by restoring the cache first so it evaluates `a.o`, and warns
   `ByondSafeChainReceiver`. When the static is read alone, nothing after the value reads the cache,
   and neither compiler restores it.
+- `del` through a safe chain (`?.`, `?:`, or `?[]`) clears the place before `Del` by pushing
+  `null`, walking the chain again with `SetCachePopJmpIfNull` at each safe access, and writing
+  `null` only if every safe access found an object (`del a?.g()` and `del a?.type` write nothing).
+  When the final segment consists of plain fields, the write omits the `PushCache` and `PopCache`
+  wrapper used by an assignment or `++` through the same chain. A segment with a call, a `::`
+  static, or a list element still saves the cache around its write.
 - From BYOND build 516.1685, `a?.L[k] += v` restores the cache after the right-hand side. Earlier
   builds read the list from whatever the right-hand side left in the cache. dmasm follows the
   target build.
@@ -29,5 +35,6 @@ dmasm matches:
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_safe` and the `initial()` arm of
   `emit_code`
 - `dmasm/compiler/src/compiler/follow.rs`: `emit_safe_inner`, `emit_from_cache`
-- `dmasm/compiler/src/compiler/statements.rs`: the `untyped` field of the safe write segments
+- `dmasm/compiler/src/compiler/statements.rs`: the `untyped` field of the safe write segments,
+  `emit_safe_clear`
 - `dmasm/compiler/src/target.rs`: `restores_cache_for_safe_element`

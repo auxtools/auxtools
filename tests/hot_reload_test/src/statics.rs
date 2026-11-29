@@ -373,6 +373,32 @@ pub fn statics(built: Built) {
 	);
 	println!("ok: `del` clears a `::` static and a field through it before `Del()` runs");
 
+	assert_eq!(eval(&mut client, "st_safe_doomed()"), "0");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_safe_doomed()\n\treturn 0",
+		&[
+			"/proc/st_safe_doomed()",
+			"st_doomed_seen = \"\"",
+			"/datum/st_doomed::st_doomed_static = new /datum/st_doomed",
+			"/datum/st_doomed::st_doomed_static.st_doomed_inner = new /datum/st_doomed",
+			"var/datum/st_doomed/a = new",
+			"var/datum/st_doomed/none",
+			"del none?.st_doomed_inner",
+			"del /datum/st_doomed::st_doomed_static?.st_doomed_inner",
+			"del a?.st_doomed_inner::st_doomed_static",
+			"return st_doomed_seen"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_safe_doomed()"),
+		"\"static none \"",
+		"places still holding an object during each `Del()` call when deleting through `?.`"
+	);
+	println!("ok: `del` clears a place reached through `?.` before `Del()` runs");
+
 	assert_eq!(eval(&mut client, "st_safe()"), "0");
 	let changes = source.edit(
 		"statics.dm",

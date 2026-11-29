@@ -4427,3 +4427,21 @@ fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn deleting_through_a_safe_chain_clears_the_place_when_the_chain_reaches_it() {
+    let types = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/datum/t/d\n";
+    for (body, want) in [
+        (
+            "\tdel a?.o.d\n",
+            "GetVar arg(0);SetCacheJmpIfNull LAB_0001;GetVar cache = cache[\"o\"]; cache[\"d\"];LAB_0001:;PushVal null;GetVar arg(0);SetCachePopJmpIfNull LAB_0003;SetVar cache = cache[\"o\"]; cache[\"d\"];LAB_0003:;Del;End",
+        ),
+        (
+            "\tdel a?.o::s\n",
+            "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;GetVar global(\"s\");PopCache;LAB_0001:;PushVal null;GetVar arg(0);SetCachePopJmpIfNull LAB_0003;PushCache;PopCache;SetVar global(\"s\");LAB_0003:;Del;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}

@@ -298,6 +298,9 @@ var/st_doomed_seen = ""
 /proc/st_doomed()
 	return 0
 
+/proc/st_safe_doomed()
+	return 0
+
 /datum/st_safe
 	var/static/datum/st_safe/st_safe_static
 	var/datum/st_safe/st_safe_next
