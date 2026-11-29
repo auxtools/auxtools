@@ -43,12 +43,12 @@ fn test_strings() {
 
 		let concatenated = Proc::find("/proc/concat_strings").unwrap().call(&[&value_a, &value_b])?;
 
-		if concatenated.raw.tag != values::ValueTag::String {
+		if concatenated.raw().tag != values::ValueTag::String {
 			return Err(runtime!("test_string: concat_strings did not return a string"));
 		}
 
 		let mut concatenated_entry: *mut strings::StringEntry = std::ptr::null_mut();
-		assert_eq!(funcs::get_string_table_entry(&mut concatenated_entry, concatenated.raw.data.string), 1);
+		assert_eq!(funcs::get_string_table_entry(&mut concatenated_entry, concatenated.raw().data.string), 1);
 
 		if (*concatenated_entry).ref_count != 1 {
 			return Err(runtime!("test_string: concatenated's reference count != 1 after concat_strings()"));
@@ -81,7 +81,7 @@ fn test_strings() {
 			));
 		}
 
-		let escaped = Value::from_string_raw(b"\xc3\xbf\x41")?;
+		let escaped = Value::from_string_bytes(b"\xc3\xbf\x41")?;
 		let lengths = Proc::find("/proc/text_lengths").unwrap().call(&[&escaped])?.as_list()?;
 		let second = lengths.get(3.0).and_then(|v| v.as_number())?;
 		if second != 65.0 {

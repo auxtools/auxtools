@@ -7,17 +7,22 @@ and strings, call DM procs, and subscribe to runtime errors. For supported BYOND
 
 ## Setup
 
-The `auxtools` crate is not published on crates.io, so depend on this repository by Git release tag.
-Build your crate as a 32-bit `cdylib` targeting `i686-unknown-linux-gnu` or `i686-pc-windows-msvc`
-(minimum supported Rust version: `1.88`):
+Add `auxtools` from crates.io and build your crate as a 32-bit `cdylib` targeting
+`i686-unknown-linux-gnu` or `i686-pc-windows-msvc` (minimum supported Rust version: `1.88`):
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-auxtools = { git = "https://github.com/auxtools/auxtools", tag = "v4.0.0" }
+auxtools = "4"
+
+[profile.dev.package.auxtools]
+opt-level = 3
 ```
+
+Without `[profile.dev.package.auxtools]`, dev builds compile `auxtools` unoptimized and the first
+`auxtools_init` call takes minutes instead of seconds, making the world appear to hang on startup.
 
 ## Writing a hook
 
@@ -70,6 +75,21 @@ or exiting:
 Touch BYOND values only on BYOND's main thread while a world is live (between `auxtools_init` and
 `auxtools_shutdown`), and do not store a `Value` past the hook call that produced it. Keep a
 `WeakValue` instead.
+
+## Examples
+
+Complete example libraries live in [`auxtools/examples`](../auxtools/examples). Build any of them
+with `cargo build --release --example NAME --target i686-unknown-linux-gnu`, and check the top
+comment of each file for the DM side:
+
+- [`text_distance.rs`](../auxtools/examples/text_distance.rs): a native function exposed with
+  `byond_ffi_fn!` and with `#[hook]`
+- [`list_queries.rs`](../auxtools/examples/list_queries.rs): reading and building lists
+- [`weak_watchers.rs`](../auxtools/examples/weak_watchers.rs): keeping `WeakValue`s across calls
+- [`world_state.rs`](../auxtools/examples/world_state.rs): state for one world with `#[init]` and
+  `#[shutdown]`
+- [`error_handling.rs`](../auxtools/examples/error_handling.rs): runtime errors, `catch_panic`, and
+  `#[runtime_handler]`
 
 [tests/auxtest](../tests/auxtest) and its host world in [tests/auxtest_host](../tests/auxtest_host)
 exercise most of the public API.

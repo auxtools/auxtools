@@ -1,4 +1,8 @@
 fn main() {
+	println!("cargo:rerun-if-env-changed=DOCS_RS");
+	if std::env::var_os("DOCS_RS").is_some() {
+		return;
+	}
 	println!("cargo:rerun-if-changed=src/hooks.cpp");
 	println!("cargo:rerun-if-changed=src/hooks.h");
 	println!("cargo:rerun-if-changed=src/raw_types/funcs.cpp");

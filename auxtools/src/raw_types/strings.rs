@@ -1,19 +1,42 @@
+//! Raw table identifiers for BYOND's string and variable-name tables.
+//!
+//! Contains `StringId` for the string table and `VariableId` for the
+//! variable-name table.
+
 use std::os::raw::c_char;
 
+/// An index identifying a string in BYOND's string table.
+///
+/// Holds no BYOND reference. When the last reference to a string is released,
+/// BYOND frees it and the ID may later name a different string or nothing. Hold
+/// a `StringRef` to keep the string alive.
+///
+/// [`crate::StringRef::id`] returns a string's `StringId`, and
+/// [`crate::StringRef::from_id`] converts a live ID back into a `StringRef`.
+/// This type is also stored in the `string` field of `ValueData`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Hash, PartialEq, Eq)]
 pub struct StringId(pub u32);
 
 impl StringId {
-	pub const fn valid(&self) -> bool {
+	/// Returns `true` if this ID is not BYOND's sentinel for "no string".
+	///
+	/// Does not check whether a live entry exists in BYOND's string table for
+	/// this ID.
+	pub const fn is_valid(&self) -> bool {
 		self.0 != 0xFFFF
 	}
 }
 
+/// An index identifying a variable name in BYOND's variable-name table.
+///
+/// This indexes a separate table from BYOND's string table (`StringId`). Use
+/// [`crate::StringRef::from_variable_id`] to resolve the ID to a `StringRef`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct VariableId(pub u32);
 
+#[doc(hidden)]
 #[repr(C)]
 #[derive(Debug)]
 pub struct StringEntry {

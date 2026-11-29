@@ -14,7 +14,7 @@ use winapi::{
 use auxtools_protocol::BreakpointReason;
 
 extern "system" fn exception_filter(info: *mut EXCEPTION_POINTERS) -> LONG {
-	let _ = auxtools::guard(|| unsafe { report(info) });
+	let _ = auxtools::catch_panic(|| unsafe { report(info) });
 	crate::on_server(|dbg| {
 		let ctx = unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT };
 
@@ -60,7 +60,7 @@ unsafe fn report(info: *mut EXCEPTION_POINTERS) {
 	if let Some(ctx) = ctx.as_ref() {
 		let instance = *ctx.proc_instance();
 		if let Some(proc) = instance.as_ref().and_then(|instance| Proc::from_id(instance.proc)) {
-			eprintln!("auxtools: running {} at line {}", proc.path, ctx.line());
+			eprintln!("auxtools: running {} at line {}", proc.path(), ctx.line());
 		}
 	}
 }

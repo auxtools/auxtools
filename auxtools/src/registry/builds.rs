@@ -1,4 +1,4 @@
-use byond_scan::VersionRange;
+use crate::byond_scan::VersionRange;
 
 pub const FIRST_515: u32 = 1637;
 

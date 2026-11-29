@@ -1,3 +1,13 @@
+//! Runtime installation and removal of DM proc hooks.
+//!
+//! Use [`hook`] to hook a proc by path and `clear_hooks` to remove all hooks
+//! installed by this library. To hook a specific definition by proc ID, use
+//! `Proc::hook`. Most libraries use the [`#[hook]`](macro@crate::hook)
+//! attribute macro instead, which installs its hook automatically at every
+//! initialization.
+//!
+//! `HookFailure` and `ProcHook` are also re-exported at the crate root.
+
 use std::{
 	cell::RefCell,
 	collections::HashMap,
@@ -63,37 +73,43 @@ thread_local!(static DETOURS: RefCell<Detours> = const { RefCell::new(Detours::n
 
 /// Reasons installing a proc hook can fail.
 ///
-/// Only `ProcNotFound` and `AlreadyHooked` are returned. `NotInitialized` and
-/// `UnknownFailure` are never produced. The `Debug` output formats each variant
-/// as a human-readable message used in initialization errors.
+/// Implements `Display` and `std::error::Error`. Both `Display` and `Debug`
+/// format each variant as a human-readable message (`"proc not found"` or
+/// `"proc is already hooked"`) used in initialization errors.
 pub enum HookFailure {
-	NotInitialized,
+	/// No proc exists at the given path.
+	///
+	/// Also returned by `hooks::hook` when the library is not initialized for
+	/// the current world, because the proc lookup table is empty after
+	/// shutdown. Formats as `proc not found` with `Debug`.
 	ProcNotFound,
-	AlreadyHooked,
-	UnknownFailure
+	/// This library already has a hook installed on that proc ID.
+	///
+	/// Applies to hooks installed via `hooks::hook`, `Proc::hook`, or
+	/// `#[hook("...")]`. Hooks installed by other auxtools libraries in the
+	/// same world are not detected. Formats as `proc is already hooked` with
+	/// `Debug`.
+	AlreadyHooked
 }
 
 impl std::fmt::Debug for HookFailure {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Self::NotInitialized => write!(f, "library not initialized"),
 			Self::ProcNotFound => write!(f, "proc not found"),
-			Self::AlreadyHooked => write!(f, "proc is already hooked"),
-			Self::UnknownFailure => write!(f, "unknown failure")
+			Self::AlreadyHooked => write!(f, "proc is already hooked")
 		}
 	}
 }
 
-/// Installs the library's detours on BYOND's runtime-error and proc-call
-/// functions.
-///
-/// Called internally during the library's first initialization. Library authors
-/// should not call this directly.
-///
-/// # Panics
-///
-/// Panics if either detour cannot be created or enabled.
-pub fn init() -> Result<(), String> {
+impl std::fmt::Display for HookFailure {
+	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+		std::fmt::Debug::fmt(self, f)
+	}
+}
+
+impl std::error::Error for HookFailure {}
+
+pub(crate) fn init() -> Result<(), String> {
 	unsafe {
 		let runtime_hook = RawDetour::new(raw_types::funcs::runtime_byond as *const (), runtime_hook as *const ()).unwrap();
 
@@ -114,15 +130,7 @@ pub fn init() -> Result<(), String> {
 	Ok(())
 }
 
-/// Disables the detours installed by [`init`].
-///
-/// Called internally by `auxtools_full_shutdown`. Library authors should not
-/// call this directly.
-///
-/// # Panics
-///
-/// Panics if called on a thread other than the one that ran [`init`].
-pub fn shutdown() {
+pub(crate) fn shutdown() {
 	unsafe {
 		DETOURS.with(|detours_cell| {
 			let detours = detours_cell.borrow();
@@ -137,16 +145,20 @@ pub fn shutdown() {
 /// Function signature for a DM proc hook, receiving `src`, `usr`, and the call
 /// arguments.
 ///
-/// While a proc is hooked, every call invokes the hook on BYOND's thread in
-/// place of the proc's DM bytecode. Returning `Ok(value)` sets the proc's
-/// return value. Returning `Err` or panicking (caught and formatted as
-/// `panicked: MESSAGE`) returns `null` to DM and passes
-/// `MESSAGE HookPath: PATH` to `/proc/auxtools_stack_trace` if the world
-/// defines it, without raising a BYOND runtime error.
+/// Used with [`hooks::hook`](crate::hooks::hook) and [`Proc::hook`]. While a
+/// proc is hooked, every call invokes the hook on BYOND's thread in place of
+/// the proc's DM bytecode. `src` and `usr` may be `null`. Returning
+/// `Ok(value)` sets the proc's return value. Returning `Err` or panicking
+/// (caught and formatted as `panicked: MESSAGE`) returns `null` to DM without
+/// raising a BYOND runtime error. If the world defines
+/// `/proc/auxtools_stack_trace`, the hook passes `MESSAGE HookPath: PATH` to
+/// it, using the hooked proc's normalized path (`/proc/` and `/verb/`
+/// removed).
 ///
-/// `args` contains only the arguments passed by the caller (whereas the
-/// `#[hook]` attribute fills missing parameters with `null`). Invoking the
-/// hooked proc from inside its own hook re-enters the hook.
+/// Unlike the [`#[hook]`](macro@crate::hook) attribute, `args` holds the
+/// unpadded argument list provided by BYOND and is not padded with `null` to
+/// match the proc's parameter count. Invoking the hooked proc from inside its
+/// own hook re-enters the hook.
 pub type ProcHook = fn(&Value, &Value, Vec<Value>) -> DMResult;
 
 struct GameThreadOnly<T>(T);
@@ -247,11 +259,13 @@ fn hook_by_id(id: raw_types::procs::ProcId, hook: ProcHook, hook_path: String) -
 	}
 }
 
-/// Removes all proc hooks installed by this library.
+/// Removes all proc hooks installed by this library, including those
+/// registered with `#[hook("...")]`.
 ///
-/// Called automatically during shutdown and on a failed initialization. The
-/// hook table is unsynchronized, so this function may only be called on
-/// BYOND's thread.
+/// Called automatically during shutdown and on a failed initialization. Hooks
+/// registered with `#[hook("...")]` are installed again at the next
+/// initialization. The hook table is unsynchronized, so this function may
+/// only be called on BYOND's thread.
 ///
 /// # Panics
 ///
@@ -266,15 +280,22 @@ pub fn clear_hooks() {
 }
 
 /// Installs `hook` on the first definition (override ID 0) of the proc at
-/// `name`.
+/// `path`.
 ///
-/// Accepts proc paths in the same format as `Proc::find`. The hook remains
-/// active until shutdown removes it and must be re-installed for each new world
-/// (use `#[hook("/path")]` to install automatically on every initialization).
+/// Accepts proc paths in the same format as [`Proc::find`]. Only that single
+/// definition is hooked. Later overrides on the same type and overrides on
+/// subtypes are separate procs with their own IDs, so a call reaches this
+/// hook only when DM runs that definition (for example through `..()`). Use
+/// `Proc::overrides` or `Proc::find_override` with [`Proc::hook`] to hook
+/// other definitions.
+///
+/// The hook remains active until shutdown removes it and must be re-installed
+/// for each new world. Use [`#[hook]`](macro@crate::hook) with a path to
+/// install a hook automatically on every initialization.
 ///
 /// # Errors
 ///
-/// - `HookFailure::ProcNotFound` if no proc exists at `name`, or if called
+/// - `HookFailure::ProcNotFound` if no proc exists at `path`, or if called
 ///   after shutdown.
 /// - `HookFailure::AlreadyHooked` if this library already has a hook on that
 ///   proc.
@@ -283,19 +304,20 @@ pub fn clear_hooks() {
 ///
 /// Panics if called off BYOND's thread or before this library's first
 /// initialization.
-pub fn hook<S: Into<String>>(name: S, hook: ProcHook) -> Result<(), HookFailure> {
+pub fn hook<S: Into<String>>(path: S, hook: ProcHook) -> Result<(), HookFailure> {
 	byond_thread::assert_on_it("hooks::hook");
-	match super::proc::get_proc(name) {
-		Some(p) => hook_by_id(p.id, hook, p.path.to_owned()),
+	match super::proc::get_proc(path) {
+		Some(p) => hook_by_id(p.id(), hook, p.path().to_owned()),
 		None => Err(HookFailure::ProcNotFound)
 	}
 }
 
 impl Proc {
-	/// Installs `func` on this specific proc definition (by proc ID), allowing
+	/// Installs `hook` on this specific proc definition (by proc ID), allowing
 	/// individual overrides to be hooked independently.
 	///
-	/// The hook remains active until shutdown removes it.
+	/// The hook remains active until shutdown removes it. Does not check that
+	/// this proc ID exists in the current world.
 	///
 	/// # Errors
 	///
@@ -306,9 +328,9 @@ impl Proc {
 	///
 	/// Panics if called off BYOND's thread or before this library's first
 	/// initialization.
-	pub fn hook(&self, func: ProcHook) -> Result<(), HookFailure> {
+	pub fn hook(&self, hook: ProcHook) -> Result<(), HookFailure> {
 		byond_thread::assert_on_it("Proc::hook");
-		hook_by_id(self.id, func, self.path.to_owned())
+		hook_by_id(self.id(), hook, self.path().to_owned())
 	}
 
 	/// Returns `true` if this library currently has a hook installed on this
@@ -323,21 +345,21 @@ impl Proc {
 	/// initialization.
 	pub fn is_hooked(&self) -> bool {
 		byond_thread::assert_on_it("Proc::is_hooked");
-		PROC_HOOKS.0.borrow().contains_key(&self.id)
+		PROC_HOOKS.0.borrow().contains_key(&self.id())
 	}
 }
 
 #[no_mangle]
 extern "C" fn on_runtime(error: *const c_char) {
-	let str = crate::text_of(unsafe { CStr::from_ptr(error) }.to_bytes());
+	let str = crate::string::text_of(unsafe { CStr::from_ptr(error) }.to_bytes());
 
 	for func in inventory::iter::<RuntimeErrorHook> {
-		let _ = crate::guard(|| func.0(&str));
+		let _ = crate::catch_panic(|| func.0(&str));
 	}
 }
 
 fn call_hook(hook: ProcHook, src: &Value, usr: &Value, args: Vec<Value>) -> DMResult {
-	crate::guard(|| hook(src, usr, args)).unwrap_or_else(|panic| Err(crate::runtime!("panicked: {}", crate::panic_message(&*panic))))
+	crate::catch_panic(|| hook(src, usr, args)).unwrap_or_else(|panic| Err(crate::runtime!("panicked: {}", crate::panic_message(&*panic))))
 }
 
 fn hook_failed(proc_id: raw_types::procs::ProcId, error: &crate::Runtime) {
@@ -350,36 +372,13 @@ fn hook_failed(proc_id: raw_types::procs::ProcId, error: &crate::Runtime) {
 	}
 }
 
-/// Returns `true` on builds where BYOND's interpreter bypasses the proc-call
-/// detour.
-///
-/// This occurs on Linux before build 1664 (both BYOND 515 and 516), where GCC
-/// inlined the interpreter's proc calls. Always returns `false` on Windows. On
-/// affected builds, auxtools installs its instruction hook at initialization
-/// and dispatches proc hooks when each frame begins.
-///
-/// Reads the BYOND build recorded during the first initialization, so before
-/// initialization it returns `true` on Linux.
-pub fn calls_bypass_detour() -> bool {
+pub(crate) fn calls_bypass_detour() -> bool {
 	cfg!(unix) && crate::version::get().1 < 1664
 }
 
 static RETURN_DOT: [u32; 1] = [0x00];
 
-/// Runs per-call housekeeping and proc hook dispatch for a frame about to
-/// execute its first instruction.
-///
-/// Completes any pending world-load initialization, drains `at_proc_calls`
-/// work, increments the proc call counter, and invokes any installed hook on
-/// the frame's proc (returning the hook's result without executing the proc's
-/// bytecode). Called internally by the instruction hook on builds where
-/// [`calls_bypass_detour`] returns `true`. Library authors should not call this
-/// directly.
-///
-/// # Safety
-///
-/// `ctx` must point to the currently executing frame on BYOND's thread.
-pub unsafe fn proc_starting(ctx: *mut raw_types::procs::ExecutionContext) {
+pub(crate) unsafe fn proc_starting(ctx: *mut raw_types::procs::ExecutionContext) {
 	if std::ptr::eq(*(*ctx).bytecode() as *const u32, RETURN_DOT.as_ptr()) {
 		return;
 	}
@@ -398,11 +397,11 @@ pub unsafe fn proc_starting(ctx: *mut raw_types::procs::ExecutionContext) {
 	let Some(hook) = PROC_HOOKS.0.borrow().get(&proc_id).map(|(hook, _)| *hook) else {
 		return;
 	};
-	let src = Value::from_raw((*instance).src);
-	let usr = Value::from_raw((*instance).usr);
+	let src = Value::from_raw_borrowed((*instance).src);
+	let usr = Value::from_raw_borrowed((*instance).usr);
 	let args = std::slice::from_raw_parts((*instance).args(), (*instance).args_count() as usize)
 		.iter()
-		.map(|v| Value::from_raw(*v))
+		.map(|v| Value::from_raw_borrowed(*v))
 		.collect();
 	let result = match call_hook(hook, &src, &usr, args) {
 		Ok(r) => {
@@ -441,8 +440,8 @@ extern "C" fn call_proc_by_id_hook(
 
 	let (src, usr, args) = unsafe {
 		(
-			Value::from_raw(src_raw),
-			Value::from_raw(usr_raw),
+			Value::from_raw_borrowed(src_raw),
+			Value::from_raw_borrowed(usr_raw),
 			std::slice::from_raw_parts(args_ptr, num_args)
 				.iter()
 				.map(|v| Value::from_raw_owned(*v))

@@ -364,12 +364,12 @@ fn index_for_sure() -> MutexGuard<'static, Index> {
 pub fn of(proc: &Proc) -> Arc<Code> {
 	let (at, len) = unsafe { proc.bytecode_mut_ptr() };
 	let at = at as usize;
-	if let Some(code) = index().and_then(|index| index.get(proc.id.0, at, len)) {
+	if let Some(code) = index().and_then(|index| index.get(proc.id().0, at, len)) {
 		return code;
 	}
 	let code = Arc::new(Code::read(&original_code(proc), &mut crate::DisassembleEnv));
 	if let Some(mut index) = index() {
-		index.keep(proc.id.0, at, len, code.clone());
+		index.keep(proc.id().0, at, len, code.clone());
 	}
 	code
 }
@@ -410,7 +410,7 @@ pub fn start_file(bytecode: &[u32]) -> Option<String> {
 	match bytecode {
 		[op, id, ..] if *op == dmasm::Opcode::DbgFile.word() => {
 			let name = unsafe { StringRef::from_id(raw_types::strings::StringId(*id)) };
-			Some(String::from_utf8_lossy(name.data()).into_owned())
+			Some(String::from_utf8_lossy(name.as_bytes()).into_owned())
 		}
 		_ => None
 	}

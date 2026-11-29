@@ -22,8 +22,8 @@ static HELD_BY_INSTALLED: Mutex<BTreeMap<u32, Vec<u32>>> = Mutex::new(BTreeMap::
 
 impl CodeStrings {
 	pub fn intern(&mut self, string: &[u8]) -> Option<u32> {
-		let string = StringRef::from_raw(string).ok()?;
-		let id = string.get_id().0;
+		let string = StringRef::from_bytes(string).ok()?;
+		let id = string.id().0;
 		self.held.entry(id).or_insert(string);
 		Some(id)
 	}
@@ -55,7 +55,7 @@ impl CodeStrings {
 				id
 			})
 			.collect();
-		let replaced = HELD_BY_INSTALLED.lock().unwrap().insert(proc.id.0, held);
+		let replaced = HELD_BY_INSTALLED.lock().unwrap().insert(proc.id().0, held);
 		for id in replaced.into_iter().flatten() {
 			release_string(id);
 		}
@@ -95,7 +95,7 @@ pub struct Assembled {
 
 impl Assembled {
 	pub fn install(self, proc: &Proc) -> Result<CodeStrings, String> {
-		proc.set_bytecode(self.bytecode)?;
+		unsafe { proc.set_bytecode(self.bytecode) }?;
 		self.strings.hold_while_installed(proc);
 		Ok(self.strings)
 	}
@@ -112,7 +112,7 @@ pub fn assemble(nodes: &[dmasm::Node]) -> Result<Assembled, dmasm::assembler::As
 }
 
 pub fn variable_name_index(name: &[u8]) -> Option<u32> {
-	let id = StringRef::from_raw(name).ok()?.get_id();
+	let id = StringRef::from_bytes(name).ok()?.id();
 	unsafe {
 		let names = *raw_types::funcs::VARIABLE_NAME_ENTRIES;
 		(0..*raw_types::funcs::VARIABLE_NAME_COUNT).find(|&i| *names.add(i as usize) == id)
@@ -129,7 +129,7 @@ impl AssembleEnv {
 		}
 
 		if let Some(res) = Self::eval_with_name("text2path(name)", path) {
-			return Some((res.raw.tag.0, unsafe { res.raw.data.id }));
+			return Some((res.raw().tag.0, unsafe { res.raw().data.id }));
 		}
 		if let Some(id) = crate::hot_reload::image_type(path) {
 			return Some((raw_types::values::ValueTag::ImageTypepath.0, id));
@@ -204,7 +204,7 @@ fn added_type(path: &str) -> Option<(u8, u32)> {
 		.iter()
 		.skip(1)
 		.find_map(|parent| AssembleEnv::eval_with_name("text2path(name)", parent))?
-		.raw
+		.raw()
 		.tag
 		.0;
 	Some((tag, id))
@@ -227,7 +227,7 @@ fn ancestry(ty: &str) -> Vec<String> {
 fn found(proc: Proc, warning: Option<String>) -> dmasm::compiler::FoundProc {
 	dmasm::compiler::FoundProc {
 		tag: raw_types::values::ValueTag::ProcRef.0,
-		data: proc.id.0,
+		data: proc.id().0,
 		warning
 	}
 }
@@ -271,11 +271,11 @@ impl AssembleEnv {
 		} else {
 			Proc::find(path)
 		};
-		proc.map(|p| p.id.0)
+		proc.map(|p| p.id().0)
 	}
 
 	pub fn type_of(path: &str) -> Option<(u8, u32)> {
-		Self::type_value(path).or_else(|| first_override(path).map(|proc| (raw_types::values::ValueTag::ProcRef.0, proc.id.0)))
+		Self::type_value(path).or_else(|| first_override(path).map(|proc| (raw_types::values::ValueTag::ProcRef.0, proc.id().0)))
 	}
 
 	pub fn resource_index(path: &str) -> Option<u32> {
@@ -286,11 +286,11 @@ impl AssembleEnv {
 			Self::eval_with_name("fcopy_rsc(name)", &path).or_else(|| Self::eval_with_name("fcopy_rsc(name)", &case_insensitive_path(&path)?))
 		})?;
 
-		if res.raw.tag != raw_types::values::ValueTag::Resource {
+		if res.raw().tag != raw_types::values::ValueTag::Resource {
 			return None;
 		}
 
-		Some(unsafe { res.raw.data.id })
+		Some(unsafe { res.raw().data.id })
 	}
 }
 

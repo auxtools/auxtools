@@ -9,7 +9,7 @@ pub mod builds;
 mod linux;
 mod windows;
 
-use byond_scan::{resolve_recipe, Module, Recipe};
+use crate::byond_scan::{resolve_recipe, Module, Recipe};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -96,7 +96,7 @@ fn resolve_checked(module: &Module, (version, build): (u32, u32), recipe: &Recip
 
 fn module_and_build() -> Result<(Module, (u32, u32)), String> {
 	let module = Module::current().map_err(|err| format!("could not locate BYOND core ({err})"))?;
-	let build = byond_scan::version().map_err(|err| format!("could not read the BYOND version ({err})"))?;
+	let build = crate::byond_scan::version().map_err(|err| format!("could not read the BYOND version ({err})"))?;
 	Ok((module, build))
 }
 
@@ -117,7 +117,7 @@ pub fn address(name: &str) -> Result<usize, String> {
 }
 
 pub const fn defines(name: &str) -> bool {
-	byond_scan::defines(Platform::RUNNING.recipes(), name)
+	crate::byond_scan::defines(Platform::RUNNING.recipes(), name)
 }
 
 /// Resolves a BYOND symbol by string literal name, returning
@@ -136,23 +136,7 @@ macro_rules! __registry_find {
 #[doc(inline)]
 pub use __registry_find as find;
 
-/// Resolves a caller-supplied `byond_scan::Recipe` in the running BYOND
-/// process.
-///
-/// Refuses unsupported builds (per [`accepts`]) and builds older than the
-/// recipe's start without scanning, while still attempting builds newer than
-/// the recipe's end.
-///
-/// # Errors
-///
-/// Returns an error if BYOND's core library or version cannot be read, if the
-/// build is rejected, or if the recipe fails to match.
-pub fn find_recipe(recipe: &Recipe) -> Result<usize, String> {
-	let (module, build) = module_and_build()?;
-	resolve_checked(&module, build, recipe)
-}
-
-pub fn byond_build() -> Result<u32, String> {
+pub(crate) fn byond_build() -> Result<u32, String> {
 	Ok(module_and_build()?.1 .1)
 }
 

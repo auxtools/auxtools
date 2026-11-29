@@ -1,12 +1,7 @@
 use crate::*;
 use std::{ffi::CStr, fmt};
 
-/// Converts raw BYOND string bytes to a `String`, stripping text macros and
-/// replacing invalid UTF-8 with `U+FFFD`.
-///
-/// BYOND encodes text macros such as `\improper` as `0xFF` followed by a type
-/// byte. This is a pure function and may be called from any thread.
-pub fn text_of(bytes: &[u8]) -> String {
+pub(crate) fn text_of(bytes: &[u8]) -> String {
 	if !bytes.contains(&0xFF) {
 		return String::from_utf8_lossy(bytes).into_owned();
 	}
@@ -24,32 +19,81 @@ pub fn text_of(bytes: &[u8]) -> String {
 
 /// A reference-counted handle to a BYOND string.
 ///
-/// Holds one BYOND reference and is not `Send`. `String::from` extracts plain
-/// text with BYOND text macros removed, while `Display` (`to_string`) and
-/// `Debug` format a quoted DM string literal with escape sequences and
-/// spelled-out macros. `data` borrows the raw bytes for the lifetime of the
-/// `StringRef`.
+/// Holds one BYOND reference and is neither `Send` nor `Sync`, like
+/// [`Value`]. Stored handles are not released automatically at shutdown, so do
+/// not keep a `StringRef` past the hook that created it or across a shutdown.
 ///
-/// `new` and `from_raw` return `Err` if the input contains a NUL byte. There is
-/// no `From<&str>` implementation, so APIs accepting `Into<StringRef>` require
-/// a `StringRef`, `&StringRef`, or `byond_string!`.
+/// `String::from` extracts plain text with BYOND text macros removed and
+/// non-UTF-8 bytes replaced lossily. `Display` (`to_string`) and `Debug`
+/// format a quoted DM string literal with escape sequences and spelled-out
+/// macros. [`StringRef::as_bytes`] borrows the raw bytes for the lifetime of
+/// the `StringRef`.
+///
+/// `new` and `from_bytes` return `Err` if the input contains a NUL byte. There
+/// is no `From<&str>` implementation, so APIs accepting `Into<StringRef>`
+/// require a `StringRef`, `&StringRef`, or [`byond_string!`].
+///
+/// # Examples
+///
+/// ```no_run
+/// use auxtools::*;
+///
+/// #[hook("/proc/world_name")]
+/// fn world_name() {
+/// 	let name = Value::WORLD.get_string(byond_string!("name"))?;
+/// 	Value::from_string(format!("World: {name}"))
+/// }
+/// ```
 pub struct StringRef {
-	pub value: Value
+	pub(crate) value: Value
 }
 
 impl StringRef {
+	/// Creates a BYOND string from `string`, taking one reference.
+	///
+	/// Passes the UTF-8 bytes to BYOND unchanged without parsing text macros.
+	/// Must be called on BYOND's thread while the library is initialized
+	/// (calling before the first initialization dereferences a null function
+	/// pointer).
+	///
+	/// # Errors
+	///
+	/// Returns an error if `string` contains a NUL byte.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND fails to intern the string.
 	pub fn new(string: &str) -> DMResult<Self> {
 		Ok(StringRef {
 			value: Value::from_string(string)?
 		})
 	}
 
-	pub fn from_raw(data: &[u8]) -> DMResult<Self> {
+	/// Creates a BYOND string from raw bytes, taking one reference.
+	///
+	/// Passes `data` to BYOND unchanged, so it does not need to be valid UTF-8
+	/// and may contain BYOND's `0xFF` text-macro sequences (as returned by
+	/// `StringRef::as_bytes`). Must be called on BYOND's thread while the
+	/// library is initialized (calling before the first initialization
+	/// dereferences a null function pointer).
+	///
+	/// # Errors
+	///
+	/// Returns an error if `data` contains a NUL byte.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND fails to intern the string.
+	pub fn from_bytes(data: &[u8]) -> DMResult<Self> {
 		Ok(StringRef {
-			value: Value::from_string_raw(data)?
+			value: Value::from_string_bytes(data)?
 		})
 	}
 
+	/// Converts `value` into a `StringRef` if it holds a string, transferring
+	/// its reference.
+	///
+	/// Returns `None` and drops `value` for any non-string value.
 	pub fn from_value(value: Value) -> Option<Self> {
 		if value.raw.tag != raw_types::values::ValueTag::String {
 			return None;
@@ -62,11 +106,13 @@ impl StringRef {
 	///
 	/// # Safety
 	///
-	/// Must be called on BYOND's thread, and `id` must refer to a currently
-	/// live entry in BYOND's string table.
+	/// Must be called on BYOND's thread after the library has been initialized
+	/// (before the first initialization, the call goes through a null function
+	/// pointer), and `id` must refer to a currently live entry in BYOND's
+	/// string table.
 	pub unsafe fn from_id(id: raw_types::strings::StringId) -> Self {
 		StringRef {
-			value: Value::from_raw(raw_types::values::Value {
+			value: Value::from_raw_borrowed(raw_types::values::Value {
 				tag: raw_types::values::ValueTag::String,
 				data: raw_types::values::ValueData { string: id }
 			})
@@ -79,24 +125,40 @@ impl StringRef {
 	/// # Safety
 	///
 	/// Must be called on BYOND's thread while the library is initialized (the
-	/// variable name table pointer is null after shutdown), and `id` must be
-	/// less than BYOND's variable count.
+	/// variable-name table pointer is null before the first initialization and
+	/// after shutdown), and `id` must be less than BYOND's variable count.
 	pub unsafe fn from_variable_id(id: raw_types::strings::VariableId) -> Self {
 		let string_id = *(*raw_types::funcs::VARIABLE_NAME_ENTRIES).add(id.0 as usize);
 
 		StringRef {
-			value: Value::from_raw(raw_types::values::Value {
+			value: Value::from_raw_borrowed(raw_types::values::Value {
 				tag: raw_types::values::ValueTag::String,
 				data: raw_types::values::ValueData { string: string_id }
 			})
 		}
 	}
 
-	pub const fn get_id(&self) -> raw_types::strings::StringId {
+	/// Returns this string's [`raw_types::strings::StringId`] in BYOND's string
+	/// table.
+	///
+	/// Does not call into BYOND. The returned ID remains valid only while this
+	/// `StringRef` or another reference keeps the string alive.
+	pub const fn id(&self) -> raw_types::strings::StringId {
 		unsafe { self.value.raw.data.string }
 	}
 
-	pub fn data(&self) -> &[u8] {
+	/// Returns the string's raw bytes as stored by BYOND, without the
+	/// terminating NUL byte.
+	///
+	/// Reads BYOND's string table and must be called on BYOND's thread. The
+	/// bytes are not guaranteed to be UTF-8 and include BYOND's `0xFF`
+	/// text-macro sequences. Use `String::from` to extract plain text instead.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND's string table has no entry for this string's ID
+	/// (possible only with an invalid `StringRef`).
+	pub fn as_bytes(&self) -> &[u8] {
 		unsafe {
 			let id = self.value.raw.data.string;
 			let mut entry: *mut raw_types::strings::StringEntry = std::ptr::null_mut();
@@ -122,7 +184,7 @@ impl fmt::Debug for StringRef {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		let mut format = vec![];
 
-		let mut iter = self.data().iter();
+		let mut iter = self.as_bytes().iter();
 
 		while let Some(&byte) = iter.next() {
 			if byte == 0xFF {

@@ -26,6 +26,9 @@ fn test_turfs(first: Value, last: Value) {
 	if let Ok(past_end) = Value::turf(max_x + 1, max_y, max_z) {
 		return Err(runtime!("test_turfs: turf(maxx + 1, maxy, maxz) gave {}", past_end));
 	}
+	if let Ok(before_start) = Value::turf(0, 1, 1) {
+		return Err(runtime!("test_turfs: turf(0, 1, 1) gave {}", before_start));
+	}
 
 	Ok(Value::from(true))
 }

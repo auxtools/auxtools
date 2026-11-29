@@ -34,14 +34,14 @@ impl Server {
 				let proc = Proc::from_id(raw_types::procs::ProcId(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
 				let bytecode = match code.old {
 					0 => unsafe { proc.bytecode_mut_ptr() }.0 as usize,
-					old => self.codes.old_code(&proc.path, old)?
+					old => self.codes.old_code(proc.path(), old)?
 				};
 				if !profiler::exists() {
 					return Err(NO_PROFILE.to_owned());
 				}
-				profiler::instructions(proc.id.0, bytecode)
+				profiler::instructions(proc.id().0, bytecode)
 					.map(ProfileReply::Code)
-					.ok_or_else(|| format!("{} was not profiled", proc.path))
+					.ok_or_else(|| format!("{} was not profiled", proc.path()))
 			}
 		}
 	}
@@ -65,7 +65,7 @@ impl Server {
 				let (file, line) = start_of(bytecode, &proc);
 				Some(ProfiledCode {
 					proc: unnamed::proc_ref(&proc),
-					code: CodeRef { proc: proc.id.0, old },
+					code: CodeRef { proc: proc.id().0, old },
 					file,
 					line,
 					total
@@ -99,7 +99,7 @@ fn start_of(bytecode: usize, proc: &Proc) -> (Option<String>, Option<u32>) {
 				[line_op, line, ..] if *line_op == dbg_line => Some(*line),
 				_ => None
 			};
-			(Some(String::from_utf8_lossy(name.data()).into_owned()), line)
+			(Some(String::from_utf8_lossy(name.as_bytes()).into_owned()), line)
 		}
 		_ => (None, None)
 	}

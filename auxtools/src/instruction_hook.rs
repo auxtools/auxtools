@@ -41,7 +41,7 @@ static mut DETOURED: bool = false;
 /// handler may redirect the frame to different bytecode or another offset, and
 /// BYOND executes the instruction found there.
 ///
-/// The handler runs without [`crate::guard`]. A panic that unwinds out of
+/// The handler runs without [`crate::catch_panic`]. A panic that unwinds out of
 /// `handler` aborts the world process.
 ///
 /// # Errors

@@ -23,7 +23,10 @@ fn test_procs() {
 
 	for (proc, bytecode) in before {
 		if unsafe { proc.bytecode() } != bytecode {
-			return Err(runtime!("test_procs: {} reads different bytecode after the proc table moved", proc.path));
+			return Err(runtime!(
+				"test_procs: {} reads different bytecode after the proc table moved",
+				proc.path()
+			));
 		}
 	}
 

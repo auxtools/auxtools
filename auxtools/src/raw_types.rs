@@ -1,19 +1,27 @@
-//! Unchecked bindings to BYOND's internal data layouts and function entry
-//! points for supported builds.
+//! Plain `#[repr(C)]` types matching BYOND's internal value and ID layouts.
 //!
-//! Everything in this module is for BYOND's thread only. In `funcs`, each
-//! `extern "C"` wrapper calls BYOND and returns `1` on success or `0` if BYOND
-//! raised a runtime error, without taking or releasing references beyond what
-//! BYOND itself does. The `*_byond` function pointers and table pointers remain
-//! null until the library's first initialization.
+//! This module exposes BYOND's raw value ([`values::Value`],
+//! [`values::ValueTag`], and [`values::ValueData`]) and table index IDs
+//! ([`procs::ProcId`], [`strings::StringId`], and [`strings::VariableId`]).
+//! Every type here is `Copy` and holds no BYOND reference, so a raw value or
+//! ID can outlive the object it names and is meaningful only in the world that
+//! issued it.
 //!
-//! `procs::ExecutionContext` varies in layout across BYOND builds and must be
-//! read through its accessor methods rather than direct field access.
+//! Constructing or inspecting these types does not call into BYOND, except
+//! when formatting a raw string value with `Display` or `Debug`. That reads
+//! BYOND's string table and must run on BYOND's thread while the library is
+//! initialized.
+//!
+//! Most callers need these types only when converting to or from
+//! [`crate::Value`] (with `Value::new`, `Value::from_raw_borrowed`, or
+//! `Value::raw`) or `StringRef::from_id`.
 
+#[doc(hidden)]
 pub mod funcs;
+#[doc(hidden)]
 pub mod lists;
+#[doc(hidden)]
 pub mod misc;
 pub mod procs;
 pub mod strings;
 pub mod values;
-pub mod variables;

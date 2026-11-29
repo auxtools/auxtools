@@ -31,22 +31,22 @@ pub fn set_local_names(proc: &Proc, bytecode: *const u32, names: Vec<String>) {
 		locals: names,
 		parameters: proc.parameter_names().into_iter().map(String::from).collect()
 	};
-	LOCAL_NAMES.with(|map| map.borrow_mut().insert((proc.id, bytecode as usize), names));
+	LOCAL_NAMES.with(|map| map.borrow_mut().insert((proc.id(), bytecode as usize), names));
 }
 
 pub fn has_local_names(proc: &Proc, bytecode: *const u32) -> bool {
-	LOCAL_NAMES.with(|map| map.borrow().contains_key(&(proc.id, bytecode as usize)))
+	LOCAL_NAMES.with(|map| map.borrow().contains_key(&(proc.id(), bytecode as usize)))
 }
 
 pub fn local_names_for(proc: &Proc, bytecode: *const u32) -> Vec<String> {
 	LOCAL_NAMES
-		.with(|map| map.borrow().get(&(proc.id, bytecode as usize)).map(|names| names.locals.clone()))
+		.with(|map| map.borrow().get(&(proc.id(), bytecode as usize)).map(|names| names.locals.clone()))
 		.unwrap_or_else(|| proc.local_names().into_iter().map(String::from).collect())
 }
 
 pub fn parameter_names_for(proc: &Proc, bytecode: *const u32) -> Vec<String> {
 	LOCAL_NAMES
-		.with(|map| map.borrow().get(&(proc.id, bytecode as usize)).map(|names| names.parameters.clone()))
+		.with(|map| map.borrow().get(&(proc.id(), bytecode as usize)).map(|names| names.parameters.clone()))
 		.unwrap_or_else(|| proc.parameter_names().into_iter().map(String::from).collect())
 }
 
@@ -117,7 +117,7 @@ impl StackFrame {
 		let bytecode = *(*context).bytecode();
 		let interned = |names: &[String]| names.iter().map(|name| StringRef::new(name).ok()).collect::<Vec<_>>();
 		let names = LOCAL_NAMES
-			.with(|map| (map.borrow().get(&(proc.id, bytecode as usize))).map(|names| (interned(&names.parameters), interned(&names.locals))));
+			.with(|map| (map.borrow().get(&(proc.id(), bytecode as usize))).map(|names| (interned(&names.parameters), interned(&names.locals))));
 		let (param_names, local_names) = names.unwrap_or_else(|| {
 			(
 				proc.parameter_names().into_iter().map(Some).collect(),
@@ -125,14 +125,14 @@ impl StackFrame {
 			)
 		});
 
-		let usr = Value::from_raw((*instance).usr);
-		let src = Value::from_raw((*instance).src);
-		let dot = Value::from_raw(*(*context).dot());
+		let usr = Value::from_raw_borrowed((*instance).usr);
+		let src = Value::from_raw_borrowed((*instance).src);
+		let dot = Value::from_raw_borrowed(*(*context).dot());
 
 		let args = (0..(*instance).args_count())
 			.map(|i| {
 				let name = param_names.get(i as usize).cloned().flatten();
-				(name, Value::from_raw(*((*instance).args()).add(i as usize)))
+				(name, Value::from_raw_borrowed(*((*instance).args()).add(i as usize)))
 			})
 			.collect();
 
@@ -142,13 +142,13 @@ impl StackFrame {
 					Some(Some(name)) => name.clone(),
 					_ => StringRef::new(&format!("<local {}>", i)).unwrap()
 				};
-				(name, Value::from_raw(*(*(*context).locals()).add(i as usize)))
+				(name, Value::from_raw_borrowed(*(*(*context).locals()).add(i as usize)))
 			})
 			.collect();
 
 		let mut file_name = None;
 		let mut line_number = None;
-		if (*context).filename().valid() {
+		if (*context).filename().is_valid() {
 			file_name = Some(StringRef::from_id(*(*context).filename()));
 			line_number = Some(*(*context).line());
 		}

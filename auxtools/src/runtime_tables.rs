@@ -329,7 +329,7 @@ unsafe fn misc_intern(build: u32) -> Result<MiscIntern, String> {
 }
 
 fn resolve() -> Result<Functions, String> {
-	let build = crate::byond_build()?;
+	let build = crate::registry::byond_build()?;
 	let type_count = find!("obj_type_count")?;
 	#[cfg(windows)]
 	let type_table = type_count - 4;
@@ -913,7 +913,8 @@ pub fn set_global_words(var_id: u32, tag: u8, data: u32) -> Result<(), String> {
 /// Returns the raw value stored in the global variable slot for `var_id`
 /// without taking a BYOND reference.
 ///
-/// Pass the result to `Value::from_raw` to obtain a reference-counted `Value`.
+/// Pass the result to `Value::from_raw_borrowed` to obtain a reference-counted
+/// `Value`.
 ///
 /// # Errors
 ///

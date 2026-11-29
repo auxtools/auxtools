@@ -20,8 +20,8 @@ To build or test auxtools from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
   [GitHub Releases](https://github.com/auxtools/auxtools/releases) and extract both files into the
   same directory so the `auxtools` launcher finds `libdebug_server.so` (Linux) or `debug_server.dll`
   (Windows) beside it.
-- **Rust library:** The `auxtools` crate is not on crates.io. Depend on this repository by Git
-  release tag (see [The `auxtools` Rust library](docs/rust-library.md)).
+- **Rust library:** Add `auxtools = "4"` from crates.io to your `Cargo.toml` (see
+  [The `auxtools` Rust library](docs/rust-library.md) for setup).
 - **From source:** See [CONTRIBUTING.md](CONTRIBUTING.md) for toolchain setup and build commands.
 
 ## Quick start

@@ -84,22 +84,40 @@ pub fn byond_return(value: Option<Vec<u8>>) -> *const c_char {
 /// Exports a function that DM can invoke with `call_ext`.
 ///
 /// Supports zero arguments (`name() { ... }`), named arguments
-/// (`name(a, b) { ... }`), and a trailing variadic slice
-/// (`name(a, ...rest) { ... }`). Named arguments are `&str` values converted
-/// lossily from UTF-8, defaulting to `""` when DM passes fewer arguments.
+/// (`name(a, b) { ... }`), and a trailing variadic slice with at least one
+/// preceding named argument (`name(a, ...rest) { ... }`). Named arguments
+/// are `&str` values converted lossily from UTF-8, defaulting to `""` when
+/// DM passes fewer arguments, and `rest` is a slice of `Cow<str>` holding
+/// the remaining arguments.
 ///
-/// The body runs on BYOND's thread (including before `auxtools_init`) and must
-/// evaluate to an `Option` whose inner value converts to bytes (such as
-/// `Option<String>`). `None`, empty output, or a caught panic returns an empty
-/// string to DM. Output is truncated at the first NUL byte.
+/// The body runs on BYOND's thread as a closure (so `return` and `?` on
+/// `Option` work) and must evaluate to an `Option` whose inner value
+/// converts into `Vec<u8>` (such as `String`, `&str`, or `Vec<u8>`). `None`,
+/// empty output, or a caught panic returns an empty string to DM. Output is
+/// truncated at the first NUL byte.
+///
+/// Because `name` becomes an exported, unmangled symbol, it must be unique
+/// in the library and must not collide with `auxtools_init`,
+/// `auxtools_shutdown`, or `auxtools_full_shutdown`. Functions defined with
+/// this macro may be called before `auxtools_init`, though the rest of the
+/// `auxtools` API is unavailable until initialization completes (see the
+/// crate root documentation).
 ///
 /// # Examples
 ///
-/// ```ignore
-/// byond_ffi_fn! { my_proc(_input) {
-///     Some("Hello, BYOND!".to_owned())
+/// ```no_run
+/// use auxtools::byond_ffi_fn;
+///
+/// byond_ffi_fn! { greet(name) {
+/// 	Some(format!("Hello, {name}!"))
+/// } }
+///
+/// byond_ffi_fn! { count_args(first, ...rest) {
+/// 	Some(format!("{first} and {} more", rest.len()))
 /// } }
 /// ```
+///
+/// Call from DM with `call_ext("mylib.dll", "greet")("world")`.
 #[macro_export]
 macro_rules! byond_ffi_fn {
     ($name:ident() $body:block) => {
@@ -109,7 +127,7 @@ macro_rules! byond_ffi_fn {
             _argc: ::std::os::raw::c_int, _argv: *const *const ::std::os::raw::c_char
         ) -> *const ::std::os::raw::c_char {
             let closure = || ($body);
-            $crate::byond_ffi::byond_return($crate::guard(closure).unwrap_or(None).map(From::from))
+            $crate::byond_ffi::byond_return($crate::catch_panic(closure).unwrap_or(None).map(From::from))
         }
     };
 
@@ -134,7 +152,7 @@ macro_rules! byond_ffi_fn {
             )?
 
             let closure = || ($body);
-            $crate::byond_ffi::byond_return($crate::guard(closure).unwrap_or(None).map(From::from))
+            $crate::byond_ffi::byond_return($crate::catch_panic(closure).unwrap_or(None).map(From::from))
         }
     };
 }

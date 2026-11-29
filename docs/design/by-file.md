@@ -27,11 +27,14 @@ file after adding a note or changing an `## Applies to` list.
 - [Binary compatibility with Ubuntu 22.04 and Windows 10](reload/0023-build-and-release-oldest-supported-linux-and-windows.md): `build-linux` and `test-windows` jobs
 - [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md): `build-windows` job and `clippy` job
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): build jobs, `test-linux-wine`, `test-windows`, and `package`
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `crates` job
 
 ### `.github/workflows/release.yml`
 
 - [When CI runs and how it handles releases](reload/0020-build-and-release-when-ci-runs-and-release-commits.md): "Commit release and next development version" step
 - [Release workflow setup, checks, and step order](reload/0021-build-and-release-the-release-workflow.md)
+- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `RUST_VERSION`
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): "Publish crates to crates.io" step
 
 ## `.rustfmt.toml`
 
@@ -40,7 +43,7 @@ file after adding a note or changing an `## Applies to` list.
 ## `Cargo.toml`
 
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
-- [Dependency pins and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.byond-scan]`
+- [Git dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.auxtools]`
 
 ## `auxtools-cli/`
 
@@ -211,6 +214,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-impl/Cargo.toml`
 
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `include`, `version`
 
 ### `auxtools-impl/src/lib.rs`
 
@@ -264,10 +268,12 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/Cargo.toml`
 
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `include`, `license`, `[package.metadata.docs.rs]`, `auxtools-impl` requirement
 
 ### `auxtools/build.rs`
 
 - [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): assembly compilation
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `DOCS_RS`
 
 ### `auxtools/examples/check_recipes.rs`
 
@@ -280,6 +286,10 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/byond_ffi.rs`
 
 - [Strings returned to DM are truncated at a NUL](auxtools/0022-strings-returned-to-dm-are-truncated-at-a-nul.md): `byond_return`
+
+### `auxtools/src/byond_scan`
+
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md)
 
 ### `auxtools/src/byond_thread.rs`
 
@@ -340,7 +350,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `init_on_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `shut_down_until_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
 
 ### `auxtools/src/list.rs`
 
@@ -406,7 +416,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/value.rs`
 
-- [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Value::call`, `Value::from_raw`, `Value::from_raw_owned`
+- [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Value::call`, `Value::from_raw_borrowed`, `Value::from_raw_owned`
 - [Passing proc type `2` when calling DM procs from Rust](auxtools/0007-rust-calls-to-dm-procs-pass-proc-type-2.md): `Value::call`
 
 ### `auxtools/src/weak_value.rs`
@@ -451,6 +461,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `ci/set-version.py`
 
 - [Release workflow setup, checks, and step order](reload/0021-build-and-release-the-release-workflow.md)
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `AUXTOOLS_TOML`
 
 ### `ci/source-times.sh`
 
@@ -1003,6 +1014,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `joinAs`
 - [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `ensureExecutable`, `ConfigurationProvider.provideDebugConfigurations`, `resolveDebugConfiguration`, `resolveDebugConfigurationWithSubstitutedVariables`
 
+### `editors/vscode/package.py`
+
+- [Release workflow setup, checks, and step order](reload/0021-build-and-release-the-release-workflow.md): `--pre-release`
+
 ### `editors/vscode/report.js`
 
 - [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): `confined`
@@ -1024,7 +1039,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/auxtest/src/weak.rs`
 
-- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `test_weak_values`
+- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `test_weak_remember`, `test_weak_upgrades`
 
 ### `tests/auxtest_host/auxtest_host.dm`
 
@@ -1182,6 +1197,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/test_runner/src/main.rs`
 
+- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md)
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `main`
 
 ## `tools/`

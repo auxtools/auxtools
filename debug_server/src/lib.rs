@@ -80,7 +80,7 @@ pub(crate) fn guard<R>(work: impl FnOnce() -> R) -> Result<R, String> {
 	if lost() {
 		return Err(LOST_REASON.to_owned());
 	}
-	let done = auxtools::guard(work);
+	let done = auxtools::catch_panic(work);
 	settle(done, free_server)
 }
 
@@ -90,7 +90,7 @@ pub(crate) fn guard_server<R>(server: &mut server::Server, work: impl FnOnce(&mu
 	}
 	let ends = WORLD_ENDS.load(Ordering::Relaxed);
 	let held = SERVER_HELD.swap(true, Ordering::Relaxed);
-	let done = auxtools::guard(|| work(&mut *server));
+	let done = auxtools::catch_panic(|| work(&mut *server));
 	let settled = settle(done, || Some(&mut *server));
 	if !held {
 		if WORLD_ENDS.load(Ordering::Relaxed) == ends {
@@ -149,7 +149,7 @@ fn settle<'a, R>(done: Result<R, Box<dyn Any + Send>>, server: impl FnOnce() -> 
 	}
 	let panics = PANICS_IN_A_ROW.fetch_add(1, Ordering::Relaxed) + 1;
 	let mut server = server();
-	let recovered = auxtools::guard(|| {
+	let recovered = auxtools::catch_panic(|| {
 		if let Some(server) = server.as_deref_mut() {
 			server.recover_from_panic();
 		}
@@ -157,7 +157,7 @@ fn settle<'a, R>(done: Result<R, Box<dyn Any + Send>>, server: impl FnOnce() -> 
 	if recovered.is_err() || panics >= LOST {
 		PANICS_IN_A_ROW.store(LOST, Ordering::Relaxed);
 		eprintln!("auxtools: {}. The world keeps running without it.", LOST_REASON);
-		let _ = auxtools::guard(instruction_hooking::unhook_all);
+		let _ = auxtools::catch_panic(instruction_hooking::unhook_all);
 		let reason = format!("{}. The last panic was: {}", LOST_REASON, panic);
 		match server {
 			Some(server) => give_up(server, reason),
@@ -169,7 +169,7 @@ fn settle<'a, R>(done: Result<R, Box<dyn Any + Send>>, server: impl FnOnce() -> 
 
 fn give_up(server: &mut server::Server, reason: String) {
 	server.stepping.stop();
-	let _ = auxtools::guard(|| server.give_up(reason));
+	let _ = auxtools::catch_panic(|| server.give_up(reason));
 }
 
 #[shutdown]

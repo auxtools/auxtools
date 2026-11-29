@@ -2,7 +2,7 @@
 """Packages the extension as a .vsix, with the launcher and debug library for
 each platform built so far.
 
-    python3 editors/vscode/package.py [--profile release] [--out FILE]
+    python3 editors/vscode/package.py [--profile release] [--out FILE] [--pre-release]
 
 Run from the repository's root after building them, for example
 `cargo build --release -p auxtools-cli -p debug_server` with
@@ -51,7 +51,8 @@ def extension_files():
 	return found
 
 
-def manifest(package):
+def manifest(package, pre_release=False):
+	pre_release_property = '\n\t\t\t<Property Id="Microsoft.VisualStudio.Code.PreRelease" Value="true" />' if pre_release else ""
 	return f"""<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
 	<Metadata>
@@ -63,7 +64,7 @@ def manifest(package):
 		<GalleryFlags>Public</GalleryFlags>
 		<Properties>
 			<Property Id="Microsoft.VisualStudio.Code.Engine" Value="{escape(package["engines"]["vscode"])}" />
-			<Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace" />
+			<Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="workspace" />{pre_release_property}
 		</Properties>
 	</Metadata>
 	<Installation>
@@ -123,6 +124,7 @@ def main():
 	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	parser.add_argument("--profile", default="release", help="the cargo profile the binaries were built with")
 	parser.add_argument("--out", help="output .vsix path (default: NAME-VERSION.vsix in the current directory)")
+	parser.add_argument("--pre-release", action="store_true", help="mark the package as a pre-release for the VS Code Marketplace")
 	args = parser.parse_args()
 
 	package = json.loads((HERE / "package.json").read_text())
@@ -152,7 +154,7 @@ def main():
 		sys.exit("no platform binaries found, so build a target before packaging")
 
 	with zipfile.ZipFile(out, "w") as archive:
-		add(archive, "extension.vsixmanifest", manifest(package))
+		add(archive, "extension.vsixmanifest", manifest(package, args.pre_release))
 		add(archive, "[Content_Types].xml", content_types(list(files) + ["extension.vsixmanifest"]))
 		for name, (data, executable) in sorted(files.items()):
 			add(archive, name, data, executable)

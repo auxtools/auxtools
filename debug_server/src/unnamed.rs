@@ -8,15 +8,15 @@ const IN_LIST: &str = "(in list)";
 const OTHER: &str = "(var initializer)";
 
 pub fn proc_ref(proc: &Proc) -> ProcRef {
-	if !proc.path.is_empty() {
+	if !proc.path().is_empty() {
 		return ProcRef {
-			path: proc.path.clone(),
+			path: proc.path().to_owned(),
 			override_id: proc.override_id()
 		};
 	}
-	if let Some(now) = Proc::from_id(proc.id).filter(|now| !now.path.is_empty()) {
+	if let Some(now) = Proc::from_id(proc.id()).filter(|now| !now.path().is_empty()) {
 		return ProcRef {
-			path: now.path,
+			path: now.path().to_owned(),
 			override_id: 0
 		};
 	}
@@ -63,9 +63,9 @@ impl UnnamedProcKinds {
 		let in_lists = runtime_tables::in_list_procs()?;
 		let global_init = Proc::overrides("")
 			.iter()
-			.map(|proc| proc.id)
+			.map(|proc| proc.id())
 			.filter(|&id| {
-				Proc::from_id(id).is_some_and(|now| now.path.is_empty())
+				Proc::from_id(id).is_some_and(|now| now.path().is_empty())
 					&& !in_lists.contains(&id.0)
 					&& hot_reload::reloaded(id.0) != Some(Reloaded::Added)
 			})
@@ -75,7 +75,7 @@ impl UnnamedProcKinds {
 	}
 
 	fn name(&self, proc: &Proc) -> Option<ProcRef> {
-		let id = proc.id.0;
+		let id = proc.id().0;
 		let (path, override_id) = if self.global_init == Some(id) {
 			(GLOBAL_INIT, 0)
 		} else {

@@ -6,11 +6,12 @@ and which hook path runs.
 - **Detour arguments, `src`, and `usr`:** In the `call_proc_by_id` detour, the callee owns the
   argument references, so `call_proc_by_id_hook` takes them over (`Value::from_raw_owned`) to
   release them when the hook finishes. BYOND keeps its references to `src` and `usr`, so the hook
-  acquires new ones (`Value::from_raw`).
+  acquires new ones (`Value::from_raw_borrowed`).
 - **Detour return value:** BYOND takes over the reference carried by the detour's return value, so
   the detour forgets its `Value` instead of dropping it.
 - **Frame values in `proc_starting`:** The running frame keeps its references to `src`, `usr`, and
-  the arguments, so `Value` instances made from them acquire new references (`Value::from_raw`).
+  the arguments, so `Value` instances made from them acquire new references
+  (`Value::from_raw_borrowed`).
 - **Frame `.` in `proc_starting`:** A frame's `.` is `null` when a proc starts, so `proc_starting`
   moves the hook result's reference into `.` without releasing an old value. Writing `.` this way
   anywhere other than at a proc's start would leak the previous value.
@@ -22,4 +23,4 @@ and which hook path runs.
 
 - `auxtools/src/hooks.rs`: `call_proc_by_id_hook`, `proc_starting`
 - `auxtools/src/proc.rs`: `Proc::call`
-- `auxtools/src/value.rs`: `Value::call`, `Value::from_raw`, `Value::from_raw_owned`
+- `auxtools/src/value.rs`: `Value::call`, `Value::from_raw_borrowed`, `Value::from_raw_owned`

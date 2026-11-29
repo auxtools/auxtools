@@ -91,7 +91,7 @@ fn check_built(fields: &Fields, built: Option<&str>) -> Result<(), String> {
 		None => None
 	};
 	let found = unsafe { *fields.text };
-	if found == expected.as_ref().map_or(NO_TEXT, |string| string.get_id().0) {
+	if found == expected.as_ref().map_or(NO_TEXT, |string| string.id().0) {
 		return Ok(());
 	}
 	Err("the running client script does not match the build. Rebuild the world".to_owned())
@@ -100,7 +100,7 @@ fn check_built(fields: &Fields, built: Option<&str>) -> Result<(), String> {
 fn write_text(fields: &Fields, text: Option<Value>) {
 	let id = match text {
 		Some(value) => {
-			let id = unsafe { value.raw.data.id };
+			let id = unsafe { value.raw().data.id };
 			std::mem::forget(value);
 			Some(id)
 		}
