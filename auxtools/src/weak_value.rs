@@ -106,13 +106,12 @@ impl WeakValue {
 	///
 	/// Panics if called after shutdown.
 	pub fn upgrade(&self) -> Option<Value> {
-		let real_val = unsafe { Value::from_raw_borrowed(self.inner) };
-
-		if id_of(&real_val) != Some(self.id) {
+		let unowned = std::mem::ManuallyDrop::new(unsafe { Value::from_raw_owned(self.inner) });
+		if id_of(&unowned) != Some(self.id) {
 			return None;
 		}
 
-		Some(real_val)
+		Some(unsafe { Value::from_raw_borrowed(self.inner) })
 	}
 
 	/// Upgrades this weak reference to an owning `Value`, returning

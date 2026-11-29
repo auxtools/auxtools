@@ -1039,7 +1039,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/auxtest/src/weak.rs`
 
-- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `test_weak_values`
+- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `test_weak_remember`, `test_weak_upgrades`
 
 ### `tests/auxtest_host/auxtest_host.dm`
 
@@ -1197,6 +1197,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/test_runner/src/main.rs`
 
+- [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md)
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `main`
 
 ## `tools/`

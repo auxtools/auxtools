@@ -31,9 +31,6 @@
 /proc/text_lengths(t)
 	return list(length(t), length_char(t), text2ascii_char(t, 2))
 
-/proc/del_value(v)
-	del v
-
 var/datum/weak_test_datum
 /proc/create_datum_for_weak()
 	weak_test_datum = new
@@ -141,7 +138,10 @@ var/savefile/auxtest_savefile
 /proc/auxtest_tables()
 	CRASH()
 
-/proc/auxtest_weak_values()
+/proc/auxtest_weak_remember(datum)
+	CRASH()
+
+/proc/auxtest_weak_upgrades()
 	CRASH()
 
 /proc/auxtest_value_from()
@@ -234,8 +234,15 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	ASSERT(auxtest_entry_users() == TRUE)
 
 	var/datum/weak_test = new
-	ASSERT(auxtest_weak_values(weak_test) == TRUE)
-	ASSERT(weak_test == null)
+	ASSERT(auxtest_weak_remember(weak_test) == TRUE)
+	del weak_test
+	create_datum_for_weak()
+	ASSERT(auxtest_weak_upgrades() == FALSE)
+
+	var/datum/weak_gone = new
+	ASSERT(auxtest_weak_remember(weak_gone) == TRUE)
+	del weak_gone
+	ASSERT(auxtest_weak_upgrades() == FALSE)
 
 	if (auxtest_inc_counter() == 8)
 		auxtest_shut_down(auxtest_dll)
