@@ -1,8 +1,9 @@
 # Cross-compiling Windows binaries on Linux
 
-CI builds Windows binaries for `i686-pc-windows-msvc` on a Linux runner rather than on Windows.
-Because Microsoft's C++ headers require clang 19 or newer, the `build-windows` job runs on
-`ubuntu-26.04`, which ships a sufficiently recent clang.
+CI builds and lints the `i686-pc-windows-msvc` target on Linux runners rather than on Windows. Both
+`build-windows` and `clippy` run the Windows build scripts, which compile C++ with `clang-cl`
+against Microsoft's headers. Because those headers require clang 19 or newer, both jobs run on
+`ubuntu-26.04`.
 
 ## Toolchain and linker setup
 
@@ -33,5 +34,5 @@ Because Microsoft's C++ headers require clang 19 or newer, the `build-windows` j
 - `ci/msvc/fetch-sdk.sh`
 - `ci/msvc/bin/ml.exe`
 - `.cargo/config.toml`
-- `.github/workflows/ci.yml`: `build-windows` job
+- `.github/workflows/ci.yml`: `build-windows` job and `clippy` job
 - `auxtools/src/instruction_hook/`: instruction hook sources

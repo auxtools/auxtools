@@ -63,10 +63,6 @@ suites.
   crate's unit test executable `NAME-bin` so it does not collide with the launcher's filename.
   `ci/run-tests.sh` changes into each package directory before running those binaries so tests built
   on one machine run as Cargo would run them.
-- **Clippy deduplication (`ci/clippy.sh`):** Cargo reports a warning in a file compiled into two
-  binaries once for each binary. `ci/clippy.sh` deduplicates repeated rendered messages before
-  counting warnings. It reports warnings without failing on them and fails only when Cargo itself
-  fails.
 
 ## Build caching and file timestamps
 
@@ -105,7 +101,6 @@ of the workspace depends on (`auxtools` or the dmasm crates) still rebuilds most
 
 - `ci/run-tests.sh`
 - `ci/unit-tests.sh`
-- `ci/clippy.sh`
 - `ci/cloud.sh`
 - `ci/source-times.sh`
 - `ci/supported-builds.txt`
