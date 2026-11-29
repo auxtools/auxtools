@@ -2073,6 +2073,12 @@ pub(super) fn static_member(
     indexed: bool,
     after: super::procs::After,
 ) -> Option<Variable> {
+    if matches!(
+        follow.last(),
+        Some(Follow::Index(dreammaker::ast::ListAccessKind::Safe, _))
+    ) {
+        return None;
+    }
     let follow = &follow[..follow.len().checked_sub(indexed as usize)?];
     let (mut ty, mut after, mut decl) = (ty, after, None);
     for f in follow {
