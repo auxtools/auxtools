@@ -7,15 +7,15 @@ conditions). Other forks must trigger it manually through `workflow_dispatch`. N
 
 A release creates two commits: the release commit, which differs from the already linted and built
 `master` only in version numbers, and the next "-dev" commit, which differs from the tested release
-tree only in its version. Because of that, a release run skips `clippy` and `minimum-rust`. The
-[release workflow](0021-build-and-release-the-release-workflow.md) passes the release commits to
-`ci.yml` as the `release.bundle` artifact, and CI jobs check out the release tag from it, because
-the commits are pushed only after CI passes (in the Publish job). A release's build jobs restore no
-caches and no file timestamps.
+tree only in its version. Because of that, a release run skips `clippy`, `minimum-rust`, and
+`crates`. The [release workflow](0021-build-and-release-the-release-workflow.md) passes the release
+commits to `ci.yml` as the `release.bundle` artifact, and CI jobs check out the release tag from it,
+because the commits are pushed only after CI passes (in the Publish job). A release's build jobs
+restore no caches and no file timestamps.
 
 Each cache key has a single writer: only `build-linux` and `build-windows` save the crate cache
-(`actions/cache`), and only `build-windows` saves the Windows SDK cache. `clippy` and `minimum-rust`
-only restore caches (`actions/cache/restore`).
+(`actions/cache`), and only `build-windows` saves the Windows SDK cache. `clippy`, `minimum-rust`,
+and `crates` only restore caches (`actions/cache/restore`).
 
 ## Applies to
 

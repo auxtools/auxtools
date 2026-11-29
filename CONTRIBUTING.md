@@ -283,8 +283,8 @@ Every note follows the same structure:
 ## Continuous integration and artifacts
 
 [.github/workflows/ci.yml](.github/workflows/ci.yml) runs formatting, design note checks, Clippy,
-MSRV builds, Linux and Windows builds, binary compatibility checks, unit and extension tests, BYOND
-integration tests, and `.vsix` packaging.
+MSRV builds, crate packaging and docs.rs checks, Linux and Windows builds, binary compatibility
+checks, unit and extension tests, BYOND integration tests, and `.vsix` packaging.
 
 - **Binary compatibility checks:** `ci/check-linux.sh` enforces 32-bit x86 ELF output, glibc
   `<= 2.35`, libstdc++ (`GLIBCXX`) `<= 3.4.30`, and a fixed list of system shared libraries.
@@ -308,17 +308,30 @@ integration tests, and `.vsix` packaging.
 
 ## Releasing
 
-Trigger **Actions > Release > Run workflow** on `master` and provide a `MAJOR.MINOR.PATCH` version
-number (for example, `4.0.0`). [.github/workflows/release.yml](.github/workflows/release.yml)
-handles the entire release pipeline:
+Trigger **Actions > Release > Run workflow** on `master`:
 
-1. Validates that the workflow is running on `master` and that `VERSION` is valid and newer than
-   existing tags and `master`'s current version.
+- **`version`** (optional): A plain `MAJOR.MINOR.PATCH` version number. Leave it blank to use
+  `master`'s current version without its `-dev` suffix.
+- **`prerelease`** (off by default): Marks the GitHub release as a prerelease, publishes the VS Code
+  extension as a pre-release on the Visual Studio Marketplace while skipping Open VSX, and publishes
+  the crates as `VERSION-pre`.
+
+[.github/workflows/release.yml](.github/workflows/release.yml) handles the release pipeline:
+
+1. Validates that the workflow is running on `master` and that `VERSION` is plain
+   `MAJOR.MINOR.PATCH`, not older than `master`'s version or the latest release, and not already
+   tagged.
 2. Uses `ci/set-version.py` to commit `VERSION`, creates an annotated `vVERSION` tag, and commits
    the next patch version with a `-dev` suffix.
 3. Calls [.github/workflows/ci.yml](.github/workflows/ci.yml) against `vVERSION` to build, test all
-   supported BYOND builds, and package all artifacts.
-4. From the `release` environment, pushes `vVERSION` and the updated `master` branch, creates the
-   GitHub Release with the packaged artifacts, and publishes `auxtools-VERSION.vsix`
-   (`sohpea.auxtools`) to the Visual Studio Marketplace (`vsce --oidc`) and Open VSX
-   (`ovsx --trusted-publishing`).
+   supported BYOND builds, and package all artifacts (marking the `.vsix` manifest as a pre-release
+   when `prerelease` is checked).
+4. From the `release` environment, pushes `vVERSION` and the updated `master` branch, then creates
+   the GitHub release with the packaged artifacts, publishes `auxtools-VERSION.vsix`
+   (`sohpea.auxtools`) to the Visual Studio Marketplace (`vsce --oidc`), publishes it to Open VSX
+   (`ovsx --trusted-publishing`, except on prereleases), and finally publishes `auxtools-impl` then
+   `auxtools` to crates.io with trusted publishing.
+
+See [Release workflow setup, checks, and step order](docs/design/reload/0021-build-and-release-the-release-workflow.md)
+and [Publishing `auxtools` and `auxtools-impl` to crates.io](docs/design/reload/0031-build-and-release-publishing-the-crates.md)
+for external setup, retry behavior, and crate publishing details.

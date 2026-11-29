@@ -27,11 +27,14 @@ file after adding a note or changing an `## Applies to` list.
 - [Binary compatibility with Ubuntu 22.04 and Windows 10](reload/0023-build-and-release-oldest-supported-linux-and-windows.md): `build-linux` and `test-windows` jobs
 - [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md): `build-windows` job and `clippy` job
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): build jobs, `test-linux-wine`, `test-windows`, and `package`
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `crates` job
 
 ### `.github/workflows/release.yml`
 
 - [When CI runs and how it handles releases](reload/0020-build-and-release-when-ci-runs-and-release-commits.md): "Commit release and next development version" step
 - [Release workflow setup, checks, and step order](reload/0021-build-and-release-the-release-workflow.md)
+- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `RUST_VERSION`
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): "Publish crates to crates.io" step
 
 ## `.rustfmt.toml`
 
@@ -1010,6 +1013,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `joinAs`
 - [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `ensureExecutable`, `ConfigurationProvider.provideDebugConfigurations`, `resolveDebugConfiguration`, `resolveDebugConfigurationWithSubstitutedVariables`
+
+### `editors/vscode/package.py`
+
+- [Release workflow setup, checks, and step order](reload/0021-build-and-release-the-release-workflow.md): `--pre-release`
 
 ### `editors/vscode/report.js`
 
