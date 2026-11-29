@@ -1128,12 +1128,15 @@ fn files(snapshot: &Snapshot, dme: &Path) -> Vec<PathBuf> {
 	files
 }
 
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
 fn give_back_memory() {
-	#[cfg(all(target_os = "linux", target_env = "gnu"))]
 	unsafe {
 		libc::malloc_trim(0);
 	}
 }
+
+#[cfg(not(all(target_os = "linux", target_env = "gnu")))]
+const fn give_back_memory() {}
 
 fn modified_time(root: &Path, file: &Path) -> Option<SystemTime> {
 	std::fs::metadata(root.join(file)).and_then(|m| m.modified()).ok()

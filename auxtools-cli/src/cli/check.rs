@@ -91,7 +91,7 @@ pub fn check(args: &args::Check) -> Result<()> {
 		byond: Some((major, build))
 	};
 	let read = catching_panics(|| -> Result<_> {
-		let mut snapshot = Snapshot::parse(&name, &options).map_err(|e| format!("{}", e))?;
+		let mut snapshot = Snapshot::parse(&name, &options).map_err(|e| e.to_string())?;
 		snapshot.set_byond(ByondVersion::new(major, build));
 
 		let unread: Vec<String> = snapshot.parse_errors().iter().map(ToString::to_string).collect();
@@ -161,7 +161,7 @@ pub fn check(args: &args::Check) -> Result<()> {
 		summary += &format!(", {}", counted(unread.len(), "parse error", "parse errors"));
 	}
 	if !found.bugs.is_empty() {
-		return Err(Failure(FOUND, format!("{}", summary)));
+		return Err(Failure(FOUND, summary));
 	}
 	if !args.json {
 		say!("{}", summary);
