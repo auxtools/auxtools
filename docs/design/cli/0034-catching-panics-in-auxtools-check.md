@@ -18,12 +18,22 @@ scoped panic hook:
   still print normally and cannot be mistaken for the panic that ended the check.
 - After `catch_unwind` finishes, `catching_panics` puts the earlier hook back.
 
-A panic caught by the compiler never reaches `catching_panics` and leaves nothing to report. A
-panic that reaches `catching_panics` is returned as `Panicked { place, message }`, and `check`
+A panic caught inside `Snapshot::compile` never reaches `catching_panics`, but the panic hook runs
+before unwinding and has already recorded its place and message. `Snapshot::compile` returns only
+"the compiler panicked" (`Id::CompilerPanicked`), because a `catch_unwind` payload carries no
+location. `check` therefore passes `not_checked_because` to `Snapshot::known_bugs_describing`, which
+invokes the describer right after each failing proc to format its `not_checked` entry. Because procs
+are compiled sequentially on the calling thread, the last panic recorded by the hook
+(`Panics::take_last`) belongs to that proc, so `check` lists the proc with "the compiler panicked at
+PLACE: MESSAGE" and continues.
+
+A panic that reaches `catching_panics` is returned as `Panicked { place, message }`, and `check`
 prints "error: internal error in auxtools. Include this in a bug report: PLACE: MESSAGE" and exits
 with code 1.
 
 ## Applies to
 
-- `auxtools-cli/src/cli/check.rs`: `catching_panics`, `Panicked`, `check`
-- `dmasm/reload/src/reload.rs`: `Snapshot::compile`, `Snapshot::known_bugs`
+- `auxtools-cli/src/cli/check.rs`: `catching_panics`, `Panicked`, `Panics`, `not_checked_because`,
+  `check`
+- `dmasm/reload/src/reload.rs`: `Snapshot::compile`, `Snapshot::known_bugs`,
+  `Snapshot::known_bugs_describing`

@@ -98,7 +98,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/cli/check.rs`
 
-- [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `catching_panics`, `Panicked`, `check`
+- [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `catching_panics`, `Panicked`, `Panics`, `not_checked_because`, `check`
 
 ### `auxtools-cli/src/cli/hold.rs`
 
@@ -945,7 +945,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/reload.rs`
 
-- [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`
+- [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`, `Snapshot::known_bugs_describing`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): caller of `chain_targets_in_proc`
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `ProcReload`
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `VAR_TABLE_BUILTINS`

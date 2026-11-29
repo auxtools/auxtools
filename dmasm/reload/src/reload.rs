@@ -1460,6 +1460,13 @@ impl Snapshot {
     }
 
     pub fn known_bugs(&self) -> KnownBugs {
+        self.known_bugs_describing(Diagnostic::to_string)
+    }
+
+    pub fn known_bugs_describing(
+        &self,
+        mut not_checked_because: impl FnMut(&Diagnostic) -> String,
+    ) -> KnownBugs {
         let mut found = KnownBugs::default();
         for key in self.procs() {
             let file = self.proc_file(key).unwrap_or_default();
@@ -1473,9 +1480,11 @@ impl Snapshot {
                         proc: key.clone(),
                         text: bug.text,
                     })),
-                Err(error) => found
-                    .not_checked
-                    .push((key.clone(), file, error.to_string())),
+                Err(error) => {
+                    found
+                        .not_checked
+                        .push((key.clone(), file, not_checked_because(&error)))
+                }
             }
         }
         found

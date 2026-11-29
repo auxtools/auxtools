@@ -54,7 +54,7 @@ const CODE: &str = "\
 \ta?.next.n ||= b
 ";
 
-fn checked(byond: ByondVersion) -> KnownBugs {
+fn snapshot(byond: ByondVersion) -> Snapshot {
     let ctx = dreammaker::Context::default();
     byond.read_as(&ctx);
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, "code.dm".into(), CODE);
@@ -64,7 +64,11 @@ fn checked(byond: ByondVersion) -> KnownBugs {
     assert!(ctx.errors().is_empty(), "{:?}", ctx.errors());
     let mut snapshot = Snapshot::from_tree(ctx, tree);
     snapshot.set_byond(byond);
-    snapshot.known_bugs()
+    snapshot
+}
+
+fn checked(byond: ByondVersion) -> KnownBugs {
+    snapshot(byond).known_bugs()
 }
 
 fn found(byond: ByondVersion) -> (Vec<(u32, String, String)>, Vec<String>) {
@@ -144,6 +148,18 @@ fn a_codebase_is_checked_by_file_and_line() {
         "{:?}",
         not_checked
     );
+}
+
+#[test]
+fn a_proc_not_checked_is_described_by_the_caller() {
+    let found = snapshot(ByondVersion::new(516, 1689))
+        .known_bugs_describing(|error| format!("{:?}", error.id));
+    let described: Vec<_> = found
+        .not_checked
+        .iter()
+        .map(|(proc, _, why)| (proc.to_string(), why.as_str()))
+        .collect();
+    assert_eq!(described, [("/refused".to_owned(), "ExpectedLValue")]);
 }
 
 #[test]
