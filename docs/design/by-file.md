@@ -59,8 +59,6 @@ file after adding a note or changing an `## Applies to` list.
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `source_named`, `apply_breakpoints`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `LaunchArguments`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Adapter::reload`
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `hover_refuses`
-- [Deferring breakpoints sent on save until hot reload](tests/0051-breakpoints-sent-on-save-wait-for-the-reload.md): `sourceModified` handling
 
 ### `auxtools-cli/src/adapter/files.rs`
 
@@ -82,7 +80,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `same_code` check in `start`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `connected`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
-- [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `connection_closed`
 
 ### `auxtools-cli/src/byond.rs`
 
@@ -165,6 +162,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `pre_exec` in `Game::start`
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `Game::start`
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Game::start`, `Game::kill`, `windows::Job`
+- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `Game::start`
 
 ### `auxtools-cli/src/inject.rs`
 
@@ -176,7 +174,8 @@ file after adding a note or changing an `## Applies to` list.
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `connect_to`, `connect`, `open`, `read_hello`, `HELLO_PATIENCE`, `PROBE_PATIENCE`, `probe`, `alive`
 - [Reading and canceling Windows named pipe I/O](cli/0019-reading-named-pipes-on-windows.md): `read_hello`, `Shared`, `Connection`, `cancel_reads`
 - [Joining threads and skipping the pipe linger thread under Wine](cli/0020-avoid-threads-ending-as-the-process-exits-under-wine.md): `skip_linger`, `Shared::hang_up`, `Probe::finished_by`, and test helpers `threads_named` and `released`
-- [Process and pipe behavior of world test stand-ins](cli/0032-the-test-stand-in-behaves-like-a-world.md): `chatty` and the other fake servers in the `tests` module
+- [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): `chatty` and the other fake servers in the `tests` module
+- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `server_processes`
 
 ### `auxtools-cli/src/profile.rs`
 
@@ -198,7 +197,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/tests/standin.rs`
 
-- [Process and pipe behavior of world test stand-ins](cli/0032-the-test-stand-in-behaves-like-a-world.md): `world_process`
+- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process`
 
 ## `auxtools-dm/`
 
@@ -303,7 +302,6 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `runtime_hook`, `call_proc_by_id_hook_trampoline`, `PROC_TYPE_DISCARD_RESULT`
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_keeping_registers`, `call_original`, `CallProcById_Ptr`
-- [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `call_keeping_registers`, `call_original`
 
 ### `auxtools/src/hooks.h`
 
@@ -317,7 +315,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `call_proc_by_id_hook`, `proc_starting`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `calls_bypass_detour`, `RETURN_DOT`, `proc_starting`
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `call_proc_by_id_hook`, `proc_starting`
-- [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `call_proc_by_id_entry`
 
 ### `auxtools/src/instruction_hook`
 
@@ -349,13 +346,11 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `List::alist_pairs`
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `List::is_list`
-- [`M.filters[1]` shares the value tag of its filters list](tests/0019-byond-fact-a-filters-entry-has-its-lists-tag.md): `List::is_list`
 
 ### `auxtools/src/proc.rs`
 
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Proc::call`
 - [Passing proc type `2` when calling DM procs from Rust](auxtools/0007-rust-calls-to-dm-procs-pass-proc-type-2.md): `Proc::call`
-- [BYOND reallocates the proc table as it grows](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `Proc::entry`
 
 ### `auxtools/src/raw_types/funcs.cpp`
 
@@ -492,6 +487,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `of`, `running`, `proc_changed`, `by_file`, `world_ended`, `world_loaded`, `Code::read`
 - [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `index`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
+- [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `Code::offset_of`
 
 ### `debug_server/src/connection.rs`
 
@@ -551,7 +547,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`, `handle_runtime`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `rest`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Stepper`, `handle_runtime`, `passes`, `Server::handle_instruction`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`, `rearm_stepped_over_while_held`, `unhook_all`
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `is_generated_proc`
 
 ### `debug_server/src/journal.rs`
 
@@ -568,8 +563,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `world_del`, `start`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `start`, `world_new`, `world_del`, `world_reboot_declined`, `spawn_inbox`, `spawn_next`, `spawn_done`
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `auxtools_keepalive` in the launcher world code
-- [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `world_del`
-- [Hooking `auxtools_launched_world_del` in the debug library](tests/0048-the-debug-library-hooks-the-launchers-world-del-proc.md): `start`
+- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `start`
 
 ### `debug_server/src/lib.rs`
 
@@ -614,6 +608,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `recover_from_panic`
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `Server::handle_request`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::process`, `Server::handle_request`, `Server::stepping`
+- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `Server::process_until_configured`
 
 ### `debug_server/src/server/breakpoints.rs`
 
@@ -666,7 +661,6 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr`, `read`, `RUNS_CODE`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr`
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `RUNS_CODE`
 
 ### `debug_server/src/server/reload.rs`
 
@@ -687,7 +681,6 @@ file after adding a note or changing an `## Applies to` list.
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `remove_client`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`, `world_shutting_down`, `wait_until_sent`, `COVERAGE_PATIENCE`
-- [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `world_shutting_down`
 
 ### `debug_server/src/server/spawn.rs`
 
@@ -702,7 +695,6 @@ file after adding a note or changing an `## Applies to` list.
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
 - [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `each_proc`
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `MOST_COMPLETIONS`
 
 ### `debug_server/src/server/watches.rs`
 
@@ -716,7 +708,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `field`
 - [Keeping a sleeping world awake with an idle TCP connection](debug-server/0020-the-idle-world-waker.md): `clients`, `reconnect`
 - [A skin reload reaches only later logins](debug-server/0045-skin-reload-reaches-only-later-logins.md): `set`, `clients`, `reconnect`, `hosted`
-- [The idle-world waker's client has no key and receives no `winset()` calls](tests/0050-the-idle-world-wakers-client-has-no-key.md): client counting and `winset` code
 
 ### `debug_server/src/socket_hold_windows.rs`
 
@@ -725,19 +716,15 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/unnamed.rs`
 
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `proc_ref`, `UnnamedProcKinds`, `IN_LIST`, `OTHER`
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `find`, `proc_ref`
 
 ### `debug_server/src/waker.rs`
 
 - [Keeping a sleeping world awake with an idle TCP connection](debug-server/0020-the-idle-world-waker.md): `watch`, `open`, `activity`, `PATIENCE`, `CHECK_EVERY`
-- [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): idle-world waker
-- [The idle-world waker's client has no key and receives no `winset()` calls](tests/0050-the-idle-world-wakers-client-has-no-key.md)
 
 ### `debug_server/src/world_resources.rs`
 
 - [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `read_names`, `read_built`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `LOADED`, `loading`, `loaded`, `built_id`, `not_built`, `built_file`, `read_names`
-- [Restored code using built resource IDs after a reboot](tests/0046-restored-code-uses-the-builds-resource-ids.md)
 
 ## `dmasm/`
 
@@ -1031,13 +1018,9 @@ file after adding a note or changing an `## Applies to` list.
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `auxtest_fail_next_init`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
 
-### `tests/auxtest/src/lists.rs`
-
-- [`M.filters[1]` shares the value tag of its filters list](tests/0019-byond-fact-a-filters-entry-has-its-lists-tag.md): `test_lists`
-
 ### `tests/auxtest/src/procs.rs`
 
-- [BYOND reallocates the proc table as it grows](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `test_procs`
+- [Constructing a verb with a new name appends to BYOND's proc table](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `test_procs`
 
 ### `tests/auxtest/src/weak.rs`
 
@@ -1049,8 +1032,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `create_datum_for_weak`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
 - [Temporary savefiles clash under Wine when worlds start in the same second](tests/0018-byond-fact-temporary-savefiles-clash-under-wine.md): `auxtest_open_savefile`, `auxtest_close_savefile`
-- [`M.filters[1]` shares the value tag of its filters list](tests/0019-byond-fact-a-filters-entry-has-its-lists-tag.md): `auxtest_islist_samples`
-- [BYOND reallocates the proc table as it grows](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `auxtest_grow_proc_table`
+- [Constructing a verb with a new name appends to BYOND's proc table](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `auxtest_grow_proc_table`
 - [Building maximum-size 65,535-word test procs from macros](tests/0021-procs-of-the-most-words-are-built-from-macros.md): `BIG1` to `BIG_MAX`, `BIG_TWINS`
 
 ### `tests/dap_test/src/groups/basics.rs`
@@ -1059,32 +1041,16 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/dap_test/src/groups/breakpoints.rs`
 
-- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `before_the_world_runs`
-
-### `tests/dap_test/src/groups/bytecode.rs`
-
-- [Valid instruction offsets for instruction and proc breakpoints](tests/0031-where-breakpoints-can-go.md): instruction breakpoint checks
-
-### `tests/dap_test/src/groups/expressions.rs`
-
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): completion and body checks
+- [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): `files_with_one_name`
 
 ### `tests/dap_test/src/groups/pausing.rs`
 
-- [Ordering DAP responses and stopped events](tests/0033-order-of-dap-responses-and-stopped-events.md): pause and continue check
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): pause idle world check
+- [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md): pause idle world check
 
 ### `tests/dap_test/src/groups/reloading.rs`
 
 - [Updating file modification times when tests edit or replace files](tests/0009-tests-set-file-times-when-they-edit-files.md): `resource_saved`
 - [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): `long_name`
-- [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): macro hover check
-- [Restored code using built resource IDs after a reboot](tests/0046-restored-code-uses-the-builds-resource-ids.md): "restored reload names a built resource" check
-- [Deferring breakpoints sent on save until hot reload](tests/0051-breakpoints-sent-on-save-wait-for-the-reload.md): "defer sourceModified breakpoints until reload" check
-
-### `tests/dap_test/src/groups/runtimes.rs`
-
-- [Stopping on uncaught `throw` instructions in BYOND](tests/0039-byond-fact-a-throw-is-a-runtime-error-only-when-uncaught.md): "uncaught throw stops with its value" check
 
 ### `tests/dap_test/src/groups/scripts.rs`
 
@@ -1093,18 +1059,10 @@ file after adding a note or changing an `## Applies to` list.
 ### `tests/dap_test/src/groups/skins.rs`
 
 - [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): caller of `long_name`
-- [The idle-world waker's client has no key and receives no `winset()` calls](tests/0050-the-idle-world-wakers-client-has-no-key.md): waker connection
-
-### `tests/dap_test/src/groups/stepping.rs`
-
-- [Ordering DAP responses and stopped events](tests/0033-order-of-dap-responses-and-stopped-events.md): Step In ordering check
-- [Skipping BYOND's `spawn(-1)` frame copy on Step Over](tests/0036-byond-fact-spawn-minus-1-runs-at-once-in-a-copy.md): "Step Over a spawn (-1)" check
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): "Step Into New skips initializer" check
 
 ### `tests/dap_test/src/world.rs`
 
 - [Locating test lines in `dap_test` with `// @name` markers](tests/0026-dap-test-finds-lines-by-markers.md): `Marks`
-- [Ordering DAP responses and stopped events](tests/0033-order-of-dap-responses-and-stopped-events.md): `run_collecting`
 
 ### `tests/dap_test_host`
 
@@ -1121,13 +1079,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `tests/dap_test_host/main.dm`
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `main_loop`, `idle_from`
-
-### `tests/dap_test_host/stepping.dm`
-
-- [Skipping BYOND's `spawn(-1)` frame copy on Step Over](tests/0036-byond-fact-spawn-minus-1-runs-at-once-in-a-copy.md): `spawns_now`
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `/datum/made`
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `/datum/thing/twice`
+- [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md): `main_loop`, `idle_from`
 
 ### `tests/dap_test_host/sub/tool.dm`
 
@@ -1135,11 +1087,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/debug_test/src/main.rs`
 
-- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): verb call check after the first breakpoint
 - [Polling until a paused world resumes after debugging clients leave](tests/0004-tests-wait-for-a-paused-world-to-carry-on.md): `expect_carries_on`
-- [Valid instruction offsets for instruction and proc breakpoints](tests/0031-where-breakpoints-can-go.md): breakpoint offset checks
 - [Testing worlds built without `DEBUG` for loops jumping to offset 0](tests/0032-a-world-without-debug-jumps-back-to-offset-0.md): plain-world checks
-- [A `/callee` value is readable only while its proc runs](tests/0040-byond-fact-a-callee-is-readable-only-while-its-proc-runs.md): "a callee shows its proc" check
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `overrun()` check
 
 ### `tests/debug_test_host/debug_test_host.dm`
@@ -1147,7 +1096,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Rebooting test worlds from their own loop](tests/0002-test-worlds-reboot-from-their-own-loop.md): `request_reboot`, `main_loop`
 - [Shared code entries for identical procs and twin test macros](tests/0022-dreammaker-gives-procs-with-the-same-code-one-entry.md): `PROFILED_TWINS`
-- [A `/callee` value is readable only while its proc runs](tests/0040-byond-fact-a-callee-is-readable-only-while-its-proc-runs.md): `main_loop`
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `/datum/overrun`, `overrun`
 
 ### `tests/debug_test_host/debug_test_plain.dme`
@@ -1157,15 +1105,12 @@ file after adding a note or changing an `## Applies to` list.
 ### `tests/hot_reload_test/src/main.rs`
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): "resource reload past 65,535 appearances" check
-- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `wait_for_world_new`, section loop in `main`
-- [Ordering `TempDir` declarations so worlds drop first](tests/0007-declare-a-temporary-directory-before-what-uses-it.md): `Built`
+- [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): section loop in `main`
+- [Cleaning up PID-named resources and `TempDir` drop order](tests/0006-process-ids-recur-so-helpers-clean-up.md): `Built`
 - [Shared code entries for identical procs and twin test macros](tests/0022-dreammaker-gives-procs-with-the-same-code-one-entry.md): "lines are located where a reload moved them" check
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `/last_in_file` breakpoint check
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `early_global` checks
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): "var-table built-ins and bounds" checks
-- [Restoring the built world when auxtools shuts down](tests/0047-shutting-auxtools-down-restores-the-built-world.md): "reboot after reload" checks
-- [Hooking `auxtools_launched_world_del` in the debug library](tests/0048-the-debug-library-hooks-the-launchers-world-del-proc.md): "hooked-proc warning" check
-- [An evaluation holds references to the strings named in its code](tests/0049-an-evaluation-holds-references-to-its-names.md): reparenting checks in `declarations`
+- [Evaluation cache entries hold references to the strings they name](tests/0049-an-evaluation-holds-references-to-its-names.md): reparenting checks in `declarations`
 
 ### `tests/hot_reload_test_host/hot_reload_test_host.dme`
 
@@ -1175,51 +1120,35 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Rebooting test worlds from their own loop](tests/0002-test-worlds-reboot-from-their-own-loop.md): `request_reboot`, `main_loop`
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `/early_global`
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): `/sound/hr_sa`, `/sound/hr_sb`, `/sound/hr_st`
-- [Hooking `auxtools_launched_world_del` in the debug library](tests/0048-the-debug-library-hooks-the-launchers-world-del-proc.md): `/proc/auxtools_launched_world_del`
 
 ### `tests/hot_reload_test_host/reload.dm`
 
 - [Building maximum-size 65,535-word test procs from macros](tests/0021-procs-of-the-most-words-are-built-from-macros.md): `BIG1` to `BIG4K`, `BIG_PROC`
 - [Shared code entries for identical procs and twin test macros](tests/0022-dreammaker-gives-procs-with-the-same-code-one-entry.md): `PARAM_TWINS`, `TWINS`, `NAMED_TWINS`
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): `/proc/early_global`
 
 ### `tests/hot_reload_test_host/resources.dm`
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `make_many_appearances`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
 
-### `tests/launcher_test/src/check.rs`
-
-- [Testing BYOND bugs fixed in 516.1689](tests/0042-tests-of-byond-bugs-fixed-in-516-1689.md): `checks`
-
 ### `tests/launcher_test/src/inspect.rs`
 
-- [Valid instruction offsets for instruction and proc breakpoints](tests/0031-where-breakpoints-can-go.md): instruction Step Over check
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `procs`
-- [How DreamMaker numbers procs and resolves proc references](tests/0038-dreammaker-fact-how-procs-are-numbered-and-referenced.md): proc reference checks
-- [Testing BYOND bugs fixed in 516.1689](tests/0042-tests-of-byond-bugs-fixed-in-516-1689.md): evaluation warning check
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `steps_that_end_elsewhere`
+- [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `.dme` marker check after `disassemble /proc/last_in_file`
 
 ### `tests/launcher_test/src/main.rs`
 
 - [Polling until a paused world resumes after debugging clients leave](tests/0004-tests-wait-for-a-paused-world-to-carry-on.md): `carries_on`
-- [Cleaning up PID-named resources in test helpers](tests/0006-process-ids-recur-so-helpers-clean-up.md): `attach_host_copy`, `StandIn`, `KilledOnDrop`
+- [Cleaning up PID-named resources and `TempDir` drop order](tests/0006-process-ids-recur-so-helpers-clean-up.md): `attach_host_copy_with`, `StandIn`, `KilledOnDrop`
 - [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): `Drop` for `StandIn`
-- [Updating file modification times when tests edit or replace files](tests/0009-tests-set-file-times-when-they-edit-files.md): `edit` closure in the detached rebuild test
+- [Updating file modification times when tests edit or replace files](tests/0009-tests-set-file-times-when-they-edit-files.md): `edited_after_build`
 - [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): output check after `exited` in `launch`
-- [Early evaluation return when `world.Del()` or `world.Reboot()` sleeps](tests/0043-a-sleeping-del-or-reboot-ends-the-evaluation-early.md): `reboots`
-- [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `reboots`
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `no_debugger`, `StandIn::listen`
+- [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md): `no_debugger`
 
 ### `tests/launcher_test_host/attach_host.dm`
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `run_until_stopped`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
-- [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `/datum/inits`
-- [Early evaluation return when `world.Del()` or `world.Reboot()` sleeps](tests/0043-a-sleeping-del-or-reboot-ends-the-evaluation-early.md): `/world/Del`, `/world/Reboot`
-- [Waiting for signals instead of fixed sleeps in tests](tests/0053-tests-wait-for-signals-not-fixed-times.md): `slow_double`, `woken`
 
 ### `tests/launcher_test_host/attach_host.dme`
 
@@ -1227,7 +1156,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/support/src/cli.rs`
 
-- [Test time limits derived from Wine measurements](tests/0005-test-time-limits.md): `TIMEOUT`, `COMMAND_LIMIT`
+- [Test time limits derived from Wine measurements](tests/0005-test-time-limits.md): `TIMEOUT`, `COMMAND_LIMIT`, `Background`, `ran`
 - [Reading CLI output until stream close or deadline](tests/0011-cli-helpers-read-output-until-it-closes.md): `chunks_of`, `text_of`
 
 ### `tests/support/src/dap.rs`
@@ -1244,14 +1173,12 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/support/src/standin.rs`
 
-- [Process and pipe behavior of world test stand-ins](cli/0032-the-test-stand-in-behaves-like-a-world.md): `world_process`
-- [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): connection setup and reader thread
-- [Renaming the stand-in world process on Linux](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process`, `launch_arguments`
+- [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): `World::serve`
+- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process`, `launch_arguments`, `PROCESS_TEST`, `PROCESS_VAR`
 
 ### `tests/support/src/temp.rs`
 
-- [Cleaning up PID-named resources in test helpers](tests/0006-process-ids-recur-so-helpers-clean-up.md): `TempDir::new`
-- [Ordering `TempDir` declarations so worlds drop first](tests/0007-declare-a-temporary-directory-before-what-uses-it.md): `TempDir`
+- [Cleaning up PID-named resources and `TempDir` drop order](tests/0006-process-ids-recur-so-helpers-clean-up.md): `TempDir`, `TempDir::new`
 
 ### `tests/test_runner/src/main.rs`
 
