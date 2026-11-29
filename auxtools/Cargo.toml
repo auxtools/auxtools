@@ -20,7 +20,7 @@ targets = ["i686-unknown-linux-gnu", "i686-pc-windows-msvc"]
 cc = "1.0"
 
 [dependencies]
-auxtools-impl = { path = "../auxtools-impl", version = "=4.0.1" }
+auxtools-impl = { path = "../auxtools-impl", version = "=4.0.2-dev" }
 inventory = "0.3"
 ctor = "0.2"
 retour = { workspace = true }

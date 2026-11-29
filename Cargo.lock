@@ -51,7 +51,7 @@ dependencies = [
 
 [[package]]
 name = "auxtools"
-version = "4.0.1"
+version = "4.0.2-dev"
 dependencies = [
  "auxtools-impl",
  "cc",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "auxtools-cli"
-version = "4.0.1"
+version = "4.0.2-dev"
 dependencies = [
  "auxtools-dm",
  "auxtools-protocol",
@@ -84,14 +84,14 @@ dependencies = [
 
 [[package]]
 name = "auxtools-dm"
-version = "4.0.1"
+version = "4.0.2-dev"
 dependencies = [
  "dreammaker",
 ]
 
 [[package]]
 name = "auxtools-impl"
-version = "4.0.1"
+version = "4.0.2-dev"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -100,7 +100,7 @@ dependencies = [
 
 [[package]]
 name = "auxtools-protocol"
-version = "4.0.1"
+version = "4.0.2-dev"
 dependencies = [
  "bincode",
  "dmasm",
@@ -268,7 +268,7 @@ dependencies = [
 
 [[package]]
 name = "debug_server"
-version = "4.0.1"
+version = "4.0.2-dev"
 dependencies = [
  "auxtools",
  "auxtools-dm",
