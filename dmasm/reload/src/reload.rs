@@ -183,37 +183,50 @@ impl Default for ProcSettings {
 }
 
 impl ProcSettings {
+    pub const HIDDEN: u32 = 0x001;
+    pub const SRC_EQUALS: u32 = 0x002;
+    pub const WAITFOR: u32 = 0x004;
+    pub const INVISIBILITY_SET: u32 = 0x008;
+    pub const INVISIBILITY_NONZERO: u32 = 0x010;
+    pub const NO_CATEGORY: u32 = 0x020;
+    pub const NO_POPUP_MENU: u32 = 0x040;
+    pub const LONG_RECORD: u32 = 0x080;
+    pub const BACKGROUND: u32 = 0x100;
+    pub const INSTANT: u32 = 0x200;
+    const NEEDS_LONG_RECORD: u32 =
+        Self::INVISIBILITY_SET | Self::INVISIBILITY_NONZERO | Self::BACKGROUND | Self::INSTANT;
+
     pub fn flags(&self) -> u32 {
         let mut flags = 0;
         if self.hidden {
-            flags |= 0x01;
+            flags |= Self::HIDDEN;
         }
         if self.src.is_some_and(|(equals, _)| equals) {
-            flags |= 0x02;
+            flags |= Self::SRC_EQUALS;
         }
         if self.waitfor {
-            flags |= 0x04;
+            flags |= Self::WAITFOR;
         }
         if self.no_category {
-            flags |= 0x20;
+            flags |= Self::NO_CATEGORY;
         }
         if let Some(invisibility) = self.invisibility {
-            flags |= 0x08;
+            flags |= Self::INVISIBILITY_SET;
             if invisibility != 0 {
-                flags |= 0x10;
+                flags |= Self::INVISIBILITY_NONZERO;
             }
         }
         if !self.popup_menu {
-            flags |= 0x40;
+            flags |= Self::NO_POPUP_MENU;
         }
         if self.background {
-            flags |= 0x100;
+            flags |= Self::BACKGROUND;
         }
         if self.instant {
-            flags |= 0x200;
+            flags |= Self::INSTANT;
         }
-        if flags & 0x318 != 0 {
-            flags |= 0x80;
+        if flags & Self::NEEDS_LONG_RECORD != 0 {
+            flags |= Self::LONG_RECORD;
         }
         flags
     }
@@ -231,7 +244,16 @@ impl ProcSettings {
         range | kind << 8 | invisibility << 16
     }
 
-    pub const FLAGS: u32 = 0x3FF;
+    pub const FLAGS: u32 = Self::HIDDEN
+        | Self::SRC_EQUALS
+        | Self::WAITFOR
+        | Self::INVISIBILITY_SET
+        | Self::INVISIBILITY_NONZERO
+        | Self::NO_CATEGORY
+        | Self::NO_POPUP_MENU
+        | Self::LONG_RECORD
+        | Self::BACKGROUND
+        | Self::INSTANT;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
