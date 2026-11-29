@@ -1,27 +1,16 @@
 # Showing values without a `vars` list
 
-The Variables view displays an object's variables, but several BYOND value types do not expose a
-normal `vars` list:
+On BYOND 516, `vector`, `pixloc`, `callee`, and `savefile` have no `vars` list, so their fields
+are hardcoded in `primitive_fields`. A `callee`'s fields can be read only while its proc runs.
 
-- On BYOND 516, the primitive types `vector`, `pixloc`, `callee`, and `savefile` have no `vars`
-  list.
-- A `callee`'s fields can be read only while its proc is running.
-- BYOND does not reference-count a `savefile`'s `vars` list and reports "Bad ref" when it is
-  released.
-- Reading `vars` on a typepath returns a value, not a list.
-- In an `alist`, numbers act as keys, so entries cannot be reached by position.
+BYOND does not reference-count a `savefile`'s `vars` list and reports "Bad ref" when it is
+released, so that list must never be read and kept. Code listing an object's variables must check
+`primitive_fields` before reading `vars` (`is_object` short-circuits on `primitive_fields`).
+Reading `vars` on a typepath returns a value, not a list, so a value counts as an object only if it
+has primitive fields or its `vars` is a list. `global` (the world value with ID `1`) also counts.
 
-To handle these cases, the debug server inspects them without relying on a standard `vars` list:
-
-- `primitive_fields` hardcodes the fields of the BYOND 516 primitive types:
-  - `vector`: `x`, `y`, `z`, `len`, `size`
-  - `pixloc`: `x`, `y`, `z`, `step_x`, `step_y`, `loc`
-  - `callee`: `proc`, `file`, `line`, `src`, `usr`, `args`, `caller`
-  - `savefile`: `type`, `name`, `cd`, `dir`, `eof`, `byond_version`, `byond_build`
-- A `savefile`'s `vars` list is never kept.
-- `is_object` treats a value as an object only if it has known primitive fields or its `vars` is a
-  list. `global` (the world value with ID `1`) also counts as an object.
-- Entries in an `alist` are read as key and value pairs, and their expressions index by key only.
+In an `alist`, numbers are keys, so entries are read as key and value pairs and their expressions
+index by key only, never by position.
 
 ## Applies to
 
