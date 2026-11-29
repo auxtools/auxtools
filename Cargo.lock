@@ -277,7 +277,6 @@ dependencies = [
  "dreammaker",
  "instruction_hooking",
  "interprocess",
- "lazy_static",
  "region",
  "winapi",
 ]
