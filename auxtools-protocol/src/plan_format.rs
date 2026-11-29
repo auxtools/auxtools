@@ -9,9 +9,9 @@ use dmasm::{
 	DMString, GlobalVar, Instruction, Label, Node, StaticScope, Value, Variable
 };
 
-use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedReads, ShadowingProc, PROTOCOL_VERSION};
+use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, PROTOCOL_VERSION};
 
-const RECORDED: (u32, u64) = (17, 0x8F5D_90B7_3013_FAAB);
+const RECORDED: (u32, u64) = (18, 0xE1FF_3542_EAFC_05B3);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -226,7 +226,23 @@ fn sample() -> HotReloadRequest {
 			proc: key("/datum/a/f", 1),
 			name: "seen".to_owned(),
 			reads: vec![Some(1), None],
-			parsed: Some(ParsedReads::Only(2)),
+			parsed: vec![
+				ParsedRead {
+					first_line: 4,
+					last_line: 5,
+					of: ReadOf::Local(2)
+				},
+				ParsedRead {
+					first_line: 5,
+					last_line: 5,
+					of: ReadOf::Global
+				},
+				ParsedRead {
+					first_line: 0,
+					last_line: 0,
+					of: ReadOf::Either
+				},
+			],
 			kept: vec![(0, 1)]
 		}]
 	}

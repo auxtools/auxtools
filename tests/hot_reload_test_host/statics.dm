@@ -214,3 +214,46 @@ var/st_vars_value = 7
 
 /proc/st_vars_read()
 	return 0
+
+var/st_hidden = 100
+
+/proc/st_hidden_count()
+	var/static/st_hidden = 1
+	st_hidden++
+	if (/datum/st_twice::f())
+		return "[st_hidden] [global.st_hidden]"
+
+/proc/st_blocks(which)
+	if (which)
+		var/static/st_block = 10
+		st_block++
+		return st_block
+	var/static/st_block = 20
+	st_block++
+	if (/datum/st_twice::f())
+		return st_block
+
+var/st_shared = 100
+
+/proc/st_shared_global()
+	return st_shared
+
+/proc/st_shared_count()
+	var/static/st_shared = 1
+	if (/datum/st_twice::f())
+		return "[st_shared++] [global.st_shared]"
+
+var/st_early = 100
+
+/proc/st_early_count()
+	st_early++
+	var/static/st_early = 10
+	if (/datum/st_twice::f())
+		return "[st_early] [global.st_early]"
+
+/proc/st_spread()
+	var/static/st_spread = 1
+	st_spread = max(0,
+		max(st_spread, 0)) + 1
+	if (/datum/st_twice::f())
+		return st_spread

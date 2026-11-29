@@ -10,7 +10,7 @@ use auxtools::{
 	runtime_tables::{self, type_fields, ProcEntryWords, NONE},
 	shutdown, Proc, StringRef
 };
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedReads, Reloaded, ShadowingProc};
+use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc};
 use dmasm::{
 	encodings::{var_flags, ChoiceSource},
 	reload::{
@@ -1952,6 +1952,10 @@ fn new_statics(
 			out.insert((local.scope.clone(), name), id);
 			continue;
 		}
+		if let (false, Some(id)) = (local.constant, existing) {
+			out.insert((local.scope.clone(), name), id);
+			continue;
+		}
 		let value = match (&local.value, &local.init) {
 			(Some(value), _) => owned_value(value, pending).map_err(|e| format!("static local {}: {}", local.name, e))?,
 			(None, Some(_)) => ((0, 0), None),
@@ -3804,6 +3808,9 @@ fn unique_lines<'b, 'a>(lines: &'b [(Option<u32>, Vec<Word<'a>>)], paired: &Hash
 }
 
 fn map_line(line: u32, lines: &[(u32, u32)]) -> u32 {
+	if line == 0 {
+		return 0;
+	}
 	let mut sorted = lines.to_vec();
 	sorted.sort_unstable();
 
@@ -3911,6 +3918,31 @@ impl GlobalUses {
 		self.uses.iter().filter(|(_, used, ..)| used == name).map(|(.., id)| *id).collect()
 	}
 
+	fn lines_of(&self, name: &[u8]) -> Option<Vec<(u32, u32)>> {
+		let in_own_file = |file: &Option<usize>| self.lines.is_none() || *file == Some(0);
+		(self.uses.iter())
+			.filter(|(_, used, ..)| used == name)
+			.map(|(file, _, line, id)| in_own_file(file).then_some((*line, *id)))
+			.collect()
+	}
+
+	fn parsed_lines(&self, parsed: &[ParsedRead]) -> Vec<ParsedRead> {
+		let lines = |read: &ParsedRead| {
+			if self.lines.is_some() {
+				(read.first_line, read.last_line)
+			} else {
+				(0, 0)
+			}
+		};
+		(parsed.iter())
+			.map(|read| ParsedRead {
+				first_line: lines(read).0,
+				last_line: lines(read).1,
+				of: read.of
+			})
+			.collect()
+	}
+
 	fn place(&self) -> Option<(Vec<u8>, u32, u32)> {
 		let (first, last) = self.lines?;
 		Some((self.files.first()?.clone(), first, last))
@@ -3933,15 +3965,16 @@ impl ProcGlobals {
 			let name = reads.name.as_bytes().to_vec();
 			kept.insert(name.clone(), reads.kept.iter().copied().collect());
 			let ids = uses.ids_of(&name);
-			let told = match reads.parsed {
-				Some(ParsedReads::Only(nth)) => Self::only_local(&ids, nth),
-				Some(ParsedReads::Unknown) => None,
-				None => Self::told_apart(&ids, &reads.reads).or_else(|| {
+			let told = if reads.parsed.is_empty() {
+				Self::told_apart(&ids, &reads.reads).or_else(|| {
 					let [Some(nth), ..] = reads.reads[..] else {
 						return None;
 					};
 					reads.reads.iter().all(|read| *read == Some(nth)).then(|| Self::only_local(&ids, nth))?
 				})
+			} else {
+				uses.lines_of(&name)
+					.and_then(|read| Self::told_apart_by_line(&read, &uses.parsed_lines(&reads.parsed)))
 			};
 			match told {
 				Some((own, globals)) => {
@@ -3985,6 +4018,35 @@ impl ProcGlobals {
 			}
 		}
 		(!own.values().any(|id| globals.contains(id))).then_some((own, globals))
+	}
+
+	fn told_apart_by_line(read: &[(u32, u32)], parsed: &[ParsedRead]) -> Option<(HashMap<u32, u32>, Vec<u32>)> {
+		let mut own: HashMap<u32, u32> = HashMap::new();
+		let mut globals = vec![];
+		for &(line, id) in read {
+			let mut on_line = (parsed.iter())
+				.filter(|read| (read.first_line..=read.last_line).contains(&line))
+				.map(|read| read.of);
+			let first = on_line.next()?;
+			if on_line.any(|of| of != first) {
+				continue;
+			}
+			match first {
+				ReadOf::Local(nth) => {
+					if *own.entry(nth).or_insert(id) != id {
+						return None;
+					}
+				}
+				ReadOf::Global => {
+					if let Err(at) = globals.binary_search(&id) {
+						globals.insert(at, id);
+					}
+				}
+				ReadOf::Either => {}
+			}
+		}
+		let slots: BTreeSet<u32> = own.values().copied().collect();
+		(slots.len() == own.len() && !slots.iter().any(|id| globals.binary_search(id).is_ok())).then_some((own, globals))
 	}
 
 	fn local(&self, name: &[u8], nth: u32) -> Option<u32> {
@@ -4292,10 +4354,68 @@ impl dmasm::disassembler::DisassembleEnv for LenientDisassembleEnv {
 
 #[cfg(test)]
 mod tests {
-	use super::{kept_lines, map_line, remap_lines};
+	use auxtools_protocol::{
+		ParsedRead,
+		ReadOf::{self, Either, Global, Local}
+	};
+
+	use super::{kept_lines, map_line, remap_lines, ProcGlobals};
+
+	fn by_line(read: &[(u32, u32)], parsed: &[(u32, u32, ReadOf)]) -> Option<(Vec<(u32, u32)>, Vec<u32>)> {
+		let parsed: Vec<ParsedRead> = (parsed.iter())
+			.map(|&(first_line, last_line, of)| ParsedRead { first_line, last_line, of })
+			.collect();
+		let (own, globals) = ProcGlobals::told_apart_by_line(read, &parsed)?;
+		let mut own: Vec<(u32, u32)> = own.into_iter().collect();
+		own.sort_unstable();
+		Some((own, globals))
+	}
+
+	#[test]
+	fn a_slot_read_on_a_line_that_reads_only_one_local_is_that_local_s() {
+		let read = [(5, 70), (6, 70), (6, 12), (7, 12)];
+		let parsed = [(5, 5, Local(0)), (6, 6, Local(0)), (6, 6, Global), (7, 7, Global)];
+		assert_eq!(by_line(&read, &parsed), Some((vec![(0, 70)], vec![12])));
+		let blocks = [(4, 81), (8, 82), (9, 82)];
+		let parsed = [(4, 4, Local(0)), (8, 8, Local(1)), (9, 9, Local(1)), (10, 10, Local(1))];
+		assert_eq!(by_line(&blocks, &parsed), Some((vec![(0, 81), (1, 82)], vec![])));
+	}
+
+	#[test]
+	fn a_read_counts_on_every_line_of_its_statement() {
+		let parsed = [(28, 30, Local(0)), (28, 30, Global), (31, 31, Local(0))];
+		assert_eq!(by_line(&[(29, 70), (29, 12), (31, 70)], &parsed), Some((vec![(0, 70)], vec![])));
+		let parsed = [(48, 49, Local(0)), (49, 49, Global)];
+		assert_eq!(by_line(&[(49, 12), (49, 12)], &parsed), Some((vec![], vec![])));
+	}
+
+	#[test]
+	fn a_slot_read_on_a_line_with_no_parsed_read_tells_nothing_apart() {
+		assert_eq!(by_line(&[(5, 70), (9, 12)], &[(5, 5, Local(0)), (6, 8, Global)]), None);
+	}
+
+	#[test]
+	fn slots_that_disagree_with_the_parsed_reads_tell_nothing_apart() {
+		assert_eq!(by_line(&[(5, 70), (6, 71)], &[(5, 5, Local(0)), (6, 6, Local(0))]), None);
+		assert_eq!(by_line(&[(5, 70), (6, 70)], &[(5, 5, Local(0)), (6, 6, Local(1))]), None);
+		assert_eq!(by_line(&[(5, 70), (6, 70)], &[(5, 5, Local(0)), (6, 6, Global)]), None);
+	}
+
+	#[test]
+	fn a_slot_read_only_on_lines_that_read_both_or_either_stays_unknown() {
+		let parsed = [(5, 5, Local(0)), (5, 5, Global), (6, 6, Either)];
+		assert_eq!(by_line(&[(5, 70), (5, 12), (6, 13)], &parsed), Some((vec![], vec![])));
+		assert_eq!(by_line(&[], &parsed), Some((vec![], vec![])));
+	}
 
 	fn names(names: &[&str]) -> Vec<String> {
 		names.iter().map(|name| name.to_string()).collect()
+	}
+
+	#[test]
+	fn code_without_a_line_stays_on_line_zero() {
+		assert_eq!(map_line(0, &[(10, 12), (14, 20)]), 0);
+		assert_eq!(map_line(0, &[(10, 8)]), 0);
 	}
 
 	#[test]

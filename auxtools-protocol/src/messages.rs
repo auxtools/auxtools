@@ -817,15 +817,23 @@ pub struct LocalReads {
 	pub name: String,
 	pub reads: Vec<Option<u32>>,
 	#[serde(default)]
-	pub parsed: Option<ParsedReads>,
+	pub parsed: Vec<ParsedRead>,
 	#[serde(default)]
 	pub kept: Vec<(u32, u32)>
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParsedReads {
-	Only(u32),
-	Unknown
+pub struct ParsedRead {
+	pub first_line: u32,
+	pub last_line: u32,
+	pub of: ReadOf
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadOf {
+	Local(u32),
+	Global,
+	Either
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

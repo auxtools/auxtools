@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedReads, ShadowingProc};
+use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, ShadowingProc};
 use dmasm::{
 	diagnostic::Id,
 	reload::{locals, Changes, GlobalInit, Plan, ProcKey, ProcReload, Refusal, Snapshot, StaticVar},
@@ -123,7 +123,9 @@ fn without_existing_statics(plan: &mut Plan, changes: &Changes, before: &Snapsho
 			if !old_nth.is_some_and(|old_nth| old.read_as(&local.name, old_nth)) {
 				return (old_nth.is_none() || read_now && !initialized).then_some(false);
 			}
-			(local.constant && read_now).then_some(true)
+			(local.constant && read_now)
+				.then_some(true)
+				.or_else(|| (read_now && !initialized && old.parsed(&local.name)).then_some(false))
 		};
 		let run_once: Vec<&[Node]> = (code.statics.iter())
 			.filter(|local| !local.constant && local.value.is_none())
@@ -151,7 +153,7 @@ fn without_existing_statics(plan: &mut Plan, changes: &Changes, before: &Snapsho
 				proc: code.proc.clone(),
 				name: name.clone(),
 				reads: reads.clone(),
-				parsed: *parsed,
+				parsed: parsed.clone(),
 				kept: matched
 					.iter()
 					.filter(|(had, _, old_nth)| had == name && old.read_as(had, *old_nth))
@@ -193,7 +195,7 @@ fn owners_locals(init: &GlobalInit, plan: &Plan, before: &Snapshot) -> Vec<Local
 				proc: proc.clone(),
 				name: name.clone(),
 				reads: reads.clone(),
-				parsed: *parsed,
+				parsed: parsed.clone(),
 				kept: (old.declared.iter())
 					.filter(|local| local.name == name && old.read_as(name, local.nth))
 					.map(|local| (local.nth, local.nth))
@@ -206,7 +208,7 @@ fn owners_locals(init: &GlobalInit, plan: &Plan, before: &Snapshot) -> Vec<Local
 
 struct OldLocals<'a> {
 	declared: Vec<locals::Declared<'a>>,
-	reads: Vec<(String, Vec<Option<u32>>, Option<ParsedReads>)>
+	reads: Vec<(String, Vec<Option<u32>>, Vec<ParsedRead>)>
 }
 
 impl<'a> OldLocals<'a> {
@@ -223,27 +225,28 @@ impl<'a> OldLocals<'a> {
 			Ok(old) => local_reads(&old.nodes)
 				.into_iter()
 				.filter(|(name, _)| names.contains(&name.as_str()))
-				.map(|(name, reads)| (name, reads, None))
+				.map(|(name, reads)| (name, reads, vec![]))
 				.collect(),
 			Err(_) => {
 				let params = snapshot.proc_parameters(proc).unwrap_or_default();
 				names
 					.into_iter()
-					.filter_map(|name| Some((name.to_owned(), vec![], Some(reads::parsed_reads(params, body, name)?))))
+					.map(|name| (name.to_owned(), vec![], reads::parsed_reads(params, body, name)))
+					.filter(|(.., parsed)| !parsed.is_empty())
 					.collect()
 			}
 		};
 		Self { declared, reads }
 	}
 
+	fn parsed(&self, name: &str) -> bool {
+		self.reads.iter().any(|(had, _, parsed)| had == name && !parsed.is_empty())
+	}
+
 	fn read_as(&self, name: &str, nth: u32) -> bool {
-		self.reads.iter().any(|(had, reads, parsed)| {
-			had == name
-				&& match parsed {
-					Some(parsed) => *parsed == ParsedReads::Only(nth),
-					None => reads.contains(&Some(nth))
-				}
-		})
+		self.reads
+			.iter()
+			.any(|(had, reads, parsed)| had == name && (reads.contains(&Some(nth)) || parsed.iter().any(|read| read.of == ReadOf::Local(nth))))
 	}
 }
 
@@ -550,7 +553,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_request_leaves_out_the_statics_of_old_code_dmasm_cant_compile() {
+	fn a_request_sends_the_statics_that_old_code_dmasm_cant_compile_reads_with_their_values() {
 		let twice = "/datum/t/proc/f()\n\treturn 0\n/datum/t/f()\n\treturn 1\n/datum/t/f()\n\treturn 2\n";
 		let before = format!("{twice}/proc/f()\n\tvar/static/count = 0\n\tcount++\n\tif (/datum/t::f())\n\t\treturn count\n");
 		let after = before.replace("\tif (/datum/t::f())\n\t\treturn count", "\tvar/static/added = 1\n\treturn count + added");
@@ -558,7 +561,8 @@ mod tests {
 		assert!(old.compile(&changes.plan.reloads[0].proc).is_err(), "dmasm compiles the old code");
 		let sent = request(&changes, &old, false);
 		let statics: Vec<&str> = sent.plan.reloads[0].statics.iter().map(|local| local.name.as_str()).collect();
-		assert_eq!(statics, ["added"]);
+		assert_eq!(statics, ["count", "added"]);
+		assert_eq!(sent.local_reads[0].kept, [(0, 0)]);
 	}
 
 	#[test]
@@ -571,7 +575,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_request_sends_a_const_as_new_when_old_code_that_doesnt_compile_reads_a_global() {
+	fn a_request_sends_a_const_as_new_and_a_static_with_its_value_when_old_code_that_doesnt_compile_reads_a_global() {
 		let twice = "/datum/t/proc/f()\n\treturn 0\n/datum/t/f()\n\treturn 1\n/datum/t/f()\n\treturn 2\n";
 		let before = format!(
 			"var/LIMIT = 1\n{twice}/proc/f()\n\tvar/const/LIMIT = 5\n\tvar/static/count = 0\n\tcount++\n\tif (/datum/t::f())\n\t\treturn \
@@ -586,17 +590,14 @@ mod tests {
 			.iter()
 			.map(|local| format!("{} {}", local.name, local.constant))
 			.collect();
-		assert_eq!(statics, ["LIMIT false"]);
-		let reads: Vec<String> = sent
-			.local_reads
-			.iter()
-			.map(|reads| format!("{} {:?} {:?}", reads.name, reads.reads, reads.parsed))
-			.collect();
-		assert_eq!(reads, ["LIMIT [] Some(Unknown)", "count [] Some(Only(0))"]);
+		assert_eq!(statics, ["LIMIT false", "count false"]);
+		assert_eq!(parsed_reads(&sent), ["LIMIT [] 13-13:-", "count [] 11-11:0 13-13:0"]);
+		let kept: Vec<String> = sent.local_reads.iter().map(|reads| format!("{} {:?}", reads.name, reads.kept)).collect();
+		assert_eq!(kept, ["LIMIT []", "count [(0, 0)]"]);
 	}
 
 	#[test]
-	fn a_request_sends_a_const_as_new_when_a_parameter_default_of_old_code_that_doesnt_compile_reads_a_global() {
+	fn a_request_keeps_a_const_that_old_code_that_doesnt_compile_reads_beside_a_parameter_default_that_reads_a_global() {
 		let twice = "/datum/t/proc/f()\n\treturn 0\n/datum/t/f()\n\treturn 1\n/datum/t/f()\n\treturn 2\n";
 		let before =
 			format!("var/LIMIT = 1\n{twice}/proc/f(x = global.LIMIT)\n\tvar/const/LIMIT = 5\n\tif (/datum/t::f())\n\t\treturn list(LIMIT + 1, x)\n");
@@ -609,13 +610,25 @@ mod tests {
 			.iter()
 			.map(|local| format!("{} {}", local.name, local.constant))
 			.collect();
-		assert_eq!(statics, ["LIMIT false"]);
-		let reads: Vec<String> = sent
-			.local_reads
+		assert_eq!(statics, ["LIMIT true"]);
+		assert_eq!(parsed_reads(&sent), ["LIMIT [] 8-8:- 11-11:0"]);
+	}
+
+	fn parsed_reads(sent: &HotReloadRequest) -> Vec<String> {
+		sent.local_reads
 			.iter()
-			.map(|reads| format!("{} {:?}", reads.name, reads.parsed))
-			.collect();
-		assert_eq!(reads, ["LIMIT Some(Unknown)"]);
+			.map(|reads| {
+				let parsed = reads.parsed.iter().map(|read| {
+					let of = match read.of {
+						auxtools_protocol::ReadOf::Local(nth) => nth.to_string(),
+						auxtools_protocol::ReadOf::Global => "-".to_owned(),
+						auxtools_protocol::ReadOf::Either => "?".to_owned()
+					};
+					format!(" {}-{}:{}", read.first_line, read.last_line, of)
+				});
+				format!("{} {:?}{}", reads.name, reads.reads, parsed.collect::<String>())
+			})
+			.collect()
 	}
 
 	fn sent_statics(sent: &HotReloadRequest) -> Vec<String> {
