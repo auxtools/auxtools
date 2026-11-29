@@ -2812,45 +2812,55 @@ fn a_type_scope_default_moved_to_another_file_is_compiled_again() {
     assert_eq!(reloaded(&changes), [key("/f", 0)]);
 }
 
+fn reload_as_a_full_read(world: &World, old: &mut Snapshot) -> Changes {
+    let file = std::path::Path::new("code/code.dm");
+    let reload = old.reload_file(&world.dir, file).unwrap();
+    let edited: HashSet<PathBuf> = vec![PathBuf::from(file)].into_iter().collect();
+    let full = diff(old, &world.parse(), Some(&edited));
+    assert_eq!(
+        format!("{:#?}", reload.changes.plan),
+        format!("{:#?}", full.plan)
+    );
+    reload.changes
+}
+
+fn line_moves(changes: &Changes) -> Vec<String> {
+    changes
+        .plan
+        .line_moves
+        .iter()
+        .map(|moved| format!("{} {:?}", moved.proc, moved.lines))
+        .collect()
+}
+
 #[test]
-fn a_moved_default_read_with_scope_needs_the_full_read() {
+fn a_moved_default_read_with_scope_reloads_without_the_full_read() {
     let world = World::new(
         "moved-default-one-file",
         "/proc/g()\n\treturn 1\n/datum/u\n\tvar/x = 3\n/datum/w\n\tvar/name = \"w\"\n/proc/f()\n\treturn /datum/u::x\n",
     );
-    let file = std::path::Path::new("code/code.dm");
     let mut old = world.parse();
     world.write("/proc/g()\n\tworld.log << 0\n\treturn 1\n/datum/u\n\tvar/x = 3\n/datum/w\n\tvar/name = \"w\"\n/proc/f()\n\treturn /datum/u::x\n");
-    match old.reload_file(&world.dir, file) {
-        Ok(_) => panic!("reloaded on its own"),
-        Err(e) => assert!(
-            e.contains("/f reads a moved variable default via `::`"),
-            "{}",
-            e
-        ),
-    }
+    let changes = reload_as_a_full_read(&world, &mut old);
+    assert_eq!(reloaded(&changes), [key("/g", 0)]);
+    assert_eq!(line_moves(&changes), ["/f [(4, 5), (8, 9)]"]);
     let world = World::new(
         "moved-default-macro",
         "#define DEFAULT_OF(T, V) T::V\n/proc/g()\n\treturn 1\n/datum/u\n\tvar/x = 3\n/proc/f()\n\treturn DEFAULT_OF(/datum/u, x)\n",
     );
     let mut old = world.parse();
     world.write("#define DEFAULT_OF(T, V) T::V\n/proc/g()\n\tworld.log << 0\n\treturn 1\n/datum/u\n\tvar/x = 3\n/proc/f()\n\treturn DEFAULT_OF(/datum/u, x)\n");
-    match old.reload_file(&world.dir, file) {
-        Ok(_) => panic!("reloaded on its own"),
-        Err(e) => assert!(
-            e.contains("/f reads a moved variable default via `::`"),
-            "{}",
-            e
-        ),
-    }
+    let changes = reload_as_a_full_read(&world, &mut old);
+    assert_eq!(reloaded(&changes), [key("/g", 0)]);
+    assert_eq!(line_moves(&changes), ["/f [(5, 6), (7, 8)]"]);
     let world = World::new(
         "moved-unread-default",
         "/proc/g()\n\treturn 1\n/datum/w\n\tvar/name = \"w\"\n/proc/f(obj/o)\n\treturn o::name\n",
     );
     let mut old = world.parse();
     world.write("/proc/g()\n\tworld.log << 0\n\treturn 1\n/datum/w\n\tvar/name = \"w\"\n/proc/f(obj/o)\n\treturn o::name\n");
-    let reload = old.reload_file(&world.dir, file).unwrap();
-    assert_eq!(reloaded(&reload.changes), [key("/g", 0)]);
+    let changes = reload_as_a_full_read(&world, &mut old);
+    assert_eq!(reloaded(&changes), [key("/g", 0)]);
 }
 
 #[test]

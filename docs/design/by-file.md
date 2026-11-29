@@ -957,7 +957,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `VAR_TABLE_BUILTINS`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `Plan`, `Changes`, `Changes::deferred`, `Changes::settings_as_built`, `diff`, setting check (`in_world_record`) in `var_default`
 - [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `Plan`, `Plan::len`, `ProcReload`
-- [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `Snapshot::parse` (the `PRELUDE` file), `Snapshot::reload_files`, `Snapshot::place`, default comparison in `compare_types`
+- [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `Snapshot::parse` (the `PRELUDE` file), `Snapshot::reload_files`, `Snapshot::keep`, `Snapshot::clear_patches`, `Snapshot::place`, default comparison in `compare_types`, `default_locations`, `same_default`, `reader_change`, `const_users`
 - [Initializing new variables and updating global `const` values](reload/0006-how-new-vars-and-changed-consts-get-their-values.md): `NewVar`, `Redeclared`, `new_var`, `var_default`, `var_constant`, `dm_refused_const`, `refused_const_warning`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `read_alone`, `folds_changed`, `chain_rebinds`, `local_const_users`, `StaticVar::constant`
 - [Recompiling only `type::var` readers when a default changes](reload/0008-a-changed-default-recompiles-only-type-var-readers.md): `const_users`, `compare_types`, `var_default`
@@ -990,6 +990,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/reload_reparent.rs`
 
+- [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `inherited_changes`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `builtin_base`, reparenting checks
 
 ### `dmasm/reload/src/reload_retargeted.rs`
