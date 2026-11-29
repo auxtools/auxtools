@@ -204,9 +204,8 @@ impl Server {
 			}
 			&with_ids
 		};
-		self.eval.in_eval = true;
 		auxtools::instruction_hook::hear_all();
-		self.eval.eval_error = None;
+		Evaluation::forget_error();
 
 		let mut warnings = id_warnings;
 		let mut failures = vec![];
@@ -246,8 +245,7 @@ impl Server {
 			}
 		};
 
-		self.eval.in_eval = false;
-		if let Some(err) = self.eval.eval_error.take() {
+		if let Some(err) = Evaluation::take_error() {
 			self.notify(format!("Runtime error during hot reload: {}", err));
 		}
 

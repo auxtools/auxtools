@@ -72,6 +72,16 @@ PROFILED_TWINS(profiled_twin_a, profiled_twin_b)
 /proc/request_reboot()
 	reboot_requested = TRUE
 
+var/released_dels = 0
+
+/proc/released_breakpoint()
+	return 1
+
+/datum/released/Del()
+	released_dels++
+	released_breakpoint()
+	CRASH("released")
+
 /world
 	fps = 100
 

@@ -28,14 +28,21 @@ mod socket_hold_windows;
 use std::{
 	any::Any,
 	cell::UnsafeCell,
-	sync::atomic::{AtomicU32, Ordering}
+	sync::{
+		atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering},
+		Mutex, PoisonError
+	}
 };
 
 pub(crate) use ::instruction_hooking::disassemble_env::DisassembleEnv;
 use ::instruction_hooking::{InstructionHook, INSTRUCTION_HOOKS};
 use auxtools::*;
 
-pub static mut DEBUG_SERVER: UnsafeCell<Option<server::Server>> = UnsafeCell::new(None);
+static mut DEBUG_SERVER: UnsafeCell<Option<server::Server>> = UnsafeCell::new(None);
+
+static SERVER_HELD: AtomicBool = AtomicBool::new(false);
+
+static SERVER_LENT: AtomicPtr<server::Server> = AtomicPtr::new(std::ptr::null_mut());
 
 pub static WORLD_ENDS: AtomicU32 = AtomicU32::new(0);
 
@@ -52,8 +59,21 @@ const LOST: u32 = 3;
 
 const LOST_REASON: &str = "the debugger stopped after panicking repeatedly";
 
+static GIVING_UP: Mutex<Option<String>> = Mutex::new(None);
+
 fn lost() -> bool {
 	PANICS_IN_A_ROW.load(Ordering::Relaxed) >= LOST
+}
+
+pub(crate) fn server_held() -> bool {
+	SERVER_HELD.load(Ordering::Relaxed)
+}
+
+fn free_server() -> Option<&'static mut server::Server> {
+	if server_held() {
+		return None;
+	}
+	unsafe { (*DEBUG_SERVER.get()).as_mut() }
 }
 
 pub(crate) fn guard<R>(work: impl FnOnce() -> R) -> Result<R, String> {
@@ -61,20 +81,52 @@ pub(crate) fn guard<R>(work: impl FnOnce() -> R) -> Result<R, String> {
 		return Err(LOST_REASON.to_owned());
 	}
 	let done = auxtools::guard(work);
-	settle(done, || unsafe { (*DEBUG_SERVER.get()).as_mut() })
+	settle(done, free_server)
 }
 
 pub(crate) fn guard_server<R>(server: &mut server::Server, work: impl FnOnce(&mut server::Server) -> R) -> Result<R, String> {
 	if lost() {
 		return Err(LOST_REASON.to_owned());
 	}
+	let ends = WORLD_ENDS.load(Ordering::Relaxed);
+	let held = SERVER_HELD.swap(true, Ordering::Relaxed);
 	let done = auxtools::guard(|| work(&mut *server));
-	settle(done, || Some(server))
+	let settled = settle(done, || Some(&mut *server));
+	if !held {
+		if WORLD_ENDS.load(Ordering::Relaxed) == ends {
+			if let Some(reason) = GIVING_UP.lock().unwrap_or_else(PoisonError::into_inner).take() {
+				give_up(server, reason);
+			}
+		}
+		SERVER_HELD.store(false, Ordering::Relaxed);
+		instruction_hooking::rearm_stepped_over_while_held();
+	}
+	settled
 }
 
 pub(crate) fn on_server<R>(work: impl FnOnce(&mut server::Server) -> R) -> Option<R> {
-	let server = unsafe { (*DEBUG_SERVER.get()).as_mut() }?;
-	guard_server(server, work).ok()
+	if let Some(server) = free_server() {
+		return guard_server(server, work).ok();
+	}
+	let ends = WORLD_ENDS.load(Ordering::Relaxed);
+	let lent = SERVER_LENT.swap(std::ptr::null_mut(), Ordering::Relaxed);
+	let server = unsafe { lent.as_mut() }?;
+	let done = guard_server(server, work).ok();
+	if WORLD_ENDS.load(Ordering::Relaxed) == ends {
+		SERVER_LENT.store(lent, Ordering::Relaxed);
+	}
+	done
+}
+
+pub(crate) fn lend<R>(server: &mut server::Server, work: impl FnOnce() -> R) -> R {
+	struct Returned(*mut server::Server);
+	impl Drop for Returned {
+		fn drop(&mut self) {
+			SERVER_LENT.store(self.0, Ordering::Relaxed);
+		}
+	}
+	let _returned = Returned(SERVER_LENT.swap(std::ptr::from_mut(server), Ordering::Relaxed));
+	work()
 }
 
 fn settle<'a, R>(done: Result<R, Box<dyn Any + Send>>, server: impl FnOnce() -> Option<&'a mut server::Server>) -> Result<R, String> {
@@ -106,30 +158,42 @@ fn settle<'a, R>(done: Result<R, Box<dyn Any + Send>>, server: impl FnOnce() -> 
 		PANICS_IN_A_ROW.store(LOST, Ordering::Relaxed);
 		eprintln!("auxtools: {}. The world keeps running without it.", LOST_REASON);
 		let _ = auxtools::guard(instruction_hooking::unhook_all);
-		if let Some(server) = server {
-			server.stepping.stop();
-			let _ = auxtools::guard(|| server.give_up(format!("{}. The last panic was: {}", LOST_REASON, panic)));
+		let reason = format!("{}. The last panic was: {}", LOST_REASON, panic);
+		match server {
+			Some(server) => give_up(server, reason),
+			None => *GIVING_UP.lock().unwrap_or_else(PoisonError::into_inner) = Some(reason)
 		}
 	}
 	Err(message)
 }
 
+fn give_up(server: &mut server::Server, reason: String) {
+	server.stepping.stop();
+	let _ = auxtools::guard(|| server.give_up(reason));
+}
+
 #[shutdown]
 fn debugger_shutdown() {
 	WORLD_ENDS.fetch_add(1, Ordering::Relaxed);
+	SERVER_HELD.store(false, Ordering::Relaxed);
+	SERVER_LENT.store(std::ptr::null_mut(), Ordering::Relaxed);
+	GIVING_UP.lock().unwrap_or_else(PoisonError::into_inner).take();
 	unsafe {
 		DEBUG_SERVER.get_mut().take();
 	}
 }
 
-struct DebugServerInstructionHook<'a> {
-	debug_server: &'a mut UnsafeCell<Option<server::Server>>
-}
+struct DebugServerInstructionHook;
 
-impl InstructionHook for DebugServerInstructionHook<'static> {
+impl InstructionHook for DebugServerInstructionHook {
 	#[inline]
 	fn handle_instruction(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {
-		let Some(debug_server) = self.debug_server.get_mut() else {
+		if server_held() {
+			coverage::enter(ctx);
+			overhear(ctx);
+			return;
+		}
+		let Some(debug_server) = (unsafe { (*DEBUG_SERVER.get()).as_mut() }) else {
 			return;
 		};
 		coverage::enter(ctx);
@@ -147,7 +211,7 @@ impl InstructionHook for DebugServerInstructionHook<'static> {
 fn attend(debug_server: &mut server::Server, ctx: *mut raw_types::procs::ExecutionContext) {
 	auxtools::instruction_hook::hear_all();
 	let attended = guard_server(debug_server, |debug_server| {
-		profiler::enter(ctx, debug_server.is_in_eval());
+		profiler::enter(ctx, false);
 		debug_server.handle_instruction(ctx);
 	});
 	if attended.is_err() && lost() && unsafe { (*INSTRUCTION_HOOKS.get()).len() } == 1 {
@@ -155,16 +219,20 @@ fn attend(debug_server: &mut server::Server, ctx: *mut raw_types::procs::Executi
 	}
 }
 
+#[inline(never)]
+fn overhear(ctx: *mut raw_types::procs::ExecutionContext) {
+	auxtools::instruction_hook::hear_all();
+	let _ = guard(|| {
+		profiler::enter(ctx, true);
+		instruction_hooking::runs_while_held(ctx);
+	});
+}
+
 fn install_server(server: server::Server) {
-	let debug_server_instruction_hook;
 	unsafe {
 		*DEBUG_SERVER.get() = Some(server);
 		auxtools::instruction_hook::hear_all();
-		debug_server_instruction_hook = DebugServerInstructionHook {
-			debug_server: &mut *std::ptr::addr_of_mut!(DEBUG_SERVER)
-		};
-
-		INSTRUCTION_HOOKS.get_mut().push(Box::new(debug_server_instruction_hook));
+		INSTRUCTION_HOOKS.get_mut().push(Box::new(DebugServerInstructionHook));
 	}
 }
 

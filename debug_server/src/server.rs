@@ -4,7 +4,7 @@ use std::{
 	collections::{BTreeMap, HashMap, VecDeque},
 	io::Write,
 	sync::{
-		atomic::{AtomicU64, Ordering},
+		atomic::{AtomicPtr, AtomicU64, Ordering},
 		mpsc, Arc, Mutex
 	},
 	thread,
@@ -82,18 +82,6 @@ impl Server {
 
 	pub fn refuse(reason: String) {
 		Sessions::refuse(reason);
-	}
-
-	pub const fn is_in_eval(&self) -> bool {
-		self.eval.in_eval
-	}
-
-	pub const fn eval_runs(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {
-		self.eval.eval_runs(ctx);
-	}
-
-	pub fn set_eval_error(&mut self, message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
-		self.eval.set_eval_error(message, ctx);
 	}
 
 	pub fn spawn_runtime(&mut self, message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
@@ -310,7 +298,6 @@ impl Server {
 
 	pub fn recover_from_panic(&mut self) {
 		eprintln!("Debug server panicked, disconnecting all clients");
-		self.eval.in_eval = false;
 		self.waiting_to_start = false;
 		self.pause.state = None;
 		self.pause.paused = None;

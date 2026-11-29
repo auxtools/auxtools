@@ -13,13 +13,23 @@ pub(super) struct EvalCodeKey {
 }
 
 pub(crate) struct Evaluation {
-	pub(super) in_eval: bool,
-	pub(super) eval_error: Option<String>,
-	pub(super) eval_callee_errors: Vec<String>,
-	pub(super) eval_callee_more: usize,
-	pub(super) eval_ran: *mut raw_types::procs::ExecutionContext,
 	pub(super) eval_code: HashMap<EvalCodeKey, Result<(Vec<u32>, Vec<String>, Vec<String>), CodeError>>
 }
+
+#[derive(Default)]
+struct EvalErrors {
+	error: Option<String>,
+	callee_errors: Vec<String>,
+	callee_more: usize
+}
+
+static EVAL_RAN: AtomicPtr<raw_types::procs::ExecutionContext> = AtomicPtr::new(std::ptr::null_mut());
+
+static EVAL_ERRORS: Mutex<EvalErrors> = Mutex::new(EvalErrors {
+	error: None,
+	callee_errors: Vec::new(),
+	callee_more: 0
+});
 
 #[derive(Clone)]
 pub(super) struct CodeError {
@@ -108,28 +118,45 @@ pub(super) struct EvalNotes {
 
 impl Evaluation {
 	pub(super) fn new() -> Self {
-		Self {
-			in_eval: false,
-			eval_error: None,
-			eval_callee_errors: vec![],
-			eval_callee_more: 0,
-			eval_ran: std::ptr::null_mut(),
-			eval_code: HashMap::new()
+		Self { eval_code: HashMap::new() }
+	}
+
+	pub(crate) fn runs(ctx: *mut raw_types::procs::ExecutionContext) {
+		EVAL_RAN.store(ctx, Ordering::Relaxed);
+	}
+
+	pub(super) fn ran() -> *mut raw_types::procs::ExecutionContext {
+		EVAL_RAN.load(Ordering::Relaxed)
+	}
+
+	fn errors() -> std::sync::MutexGuard<'static, EvalErrors> {
+		EVAL_ERRORS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+	}
+
+	pub(super) fn begin() {
+		Self::runs(std::ptr::null_mut());
+		*Self::errors() = EvalErrors::default();
+	}
+
+	pub(super) fn forget_error() {
+		Self::errors().error = None;
+	}
+
+	pub(super) fn take_error() -> Option<String> {
+		Self::errors().error.take()
+	}
+
+	pub(crate) fn runtime(message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
+		let in_callee = Self::called_by_expression(ctx);
+		if in_callee && Self::errors().callee_errors.len() >= MAX_CALLEE_ERRORS {
+			Self::errors().callee_more += 1;
+			return;
 		}
-	}
-
-	pub(super) const fn eval_runs(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {
-		self.eval_ran = ctx;
-	}
-
-	pub(super) fn set_eval_error(&mut self, message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
-		if !Self::called_by_expression(ctx) {
-			self.eval_error = Some(Self::error_with_stack(message, ctx));
-		} else if self.eval_callee_errors.len() < MAX_CALLEE_ERRORS {
-			let error = Self::error_with_stack(message, ctx);
-			self.eval_callee_errors.push(error);
-		} else {
-			self.eval_callee_more += 1;
+		let error = Self::error_with_stack(message, ctx);
+		let mut errors = Self::errors();
+		match in_callee {
+			true => errors.callee_errors.push(error),
+			false => errors.error = Some(error)
 		}
 	}
 
@@ -181,11 +208,12 @@ impl Evaluation {
 		place
 	}
 
-	pub(super) fn callee_notes(&mut self) -> EvalNotes {
+	pub(super) fn callee_notes() -> EvalNotes {
+		let mut errors = Self::errors();
 		EvalNotes {
 			warnings: vec![],
-			callee_errors: std::mem::take(&mut self.eval_callee_errors),
-			callee_more: std::mem::take(&mut self.eval_callee_more)
+			callee_errors: std::mem::take(&mut errors.callee_errors),
+			callee_more: std::mem::take(&mut errors.callee_more)
 		}
 	}
 
@@ -393,12 +421,8 @@ impl Server {
 	}
 
 	pub(super) fn eval_expr_plain(&mut self, request: EvalRequest) -> EvalOutcome {
-		self.eval.in_eval = true;
 		auxtools::instruction_hook::hear_all();
-		self.eval.eval_error = None;
-		self.eval.eval_callee_errors.clear();
-		self.eval.eval_callee_more = 0;
-		self.eval.eval_ran = std::ptr::null_mut();
+		Evaluation::begin();
 		let mut outcome = EvalOutcome {
 			value: Ok(Value::NULL),
 			still_running: false,
@@ -409,14 +433,13 @@ impl Server {
 		let result = self.compile_and_run_expr(request, &mut outcome);
 		self.refresh_watches();
 
-		self.eval.in_eval = false;
 		let EvalNotes {
 			callee_errors, callee_more, ..
-		} = self.eval.callee_notes();
+		} = Evaluation::callee_notes();
 		outcome.notes.callee_errors = callee_errors;
 		outcome.notes.callee_more = callee_more;
 
-		outcome.value = match self.eval.eval_error.take() {
+		outcome.value = match Evaluation::take_error() {
 			Some(error) => {
 				outcome.unknown = None;
 				Err(format!("runtime error: {}", error))
@@ -564,7 +587,7 @@ impl Server {
 		proc.set_bytecode(assembly)?;
 
 		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
-		let result = Evaluation::call_with_locals(&proc, &locals, &arg_values)?;
+		let result = self.lend(|| Evaluation::call_with_locals(&proc, &locals, &arg_values))?;
 		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) != ends {
 			std::mem::forget(result);
 			std::mem::forget(args);
@@ -618,7 +641,7 @@ impl Server {
 					}
 
 					Ok(list.get(1).unwrap())
-				} else if !self.eval.eval_ran.is_null() && background_known() && unsafe { *(*self.eval.eval_ran).background() } != 0 {
+				} else if !Evaluation::ran().is_null() && background_known() && unsafe { *(*Evaluation::ran()).background() } != 0 {
 					outcome.still_running = true;
 					Err(
 						"evaluation aborted: BYOND moved the code to the background, so its result is unavailable (`world.loop_checks` triggers \
@@ -736,12 +759,13 @@ impl Server {
 	}
 
 	pub(super) fn evaluating<T>(&mut self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-		self.eval.in_eval = true;
 		auxtools::instruction_hook::hear_all();
-		self.eval.eval_error = None;
-		let result = work();
-		self.eval.in_eval = false;
-		result
+		Evaluation::forget_error();
+		work()
+	}
+
+	fn lend<R>(&mut self, work: impl FnOnce() -> R) -> R {
+		crate::lend(self, work)
 	}
 }
 
