@@ -372,6 +372,32 @@ pub fn statics(built: Built) {
 		"places still holding an object during each `Del()` call"
 	);
 	println!("ok: `del` clears a `::` static and a field through it before `Del()` runs");
+
+	assert_eq!(eval(&mut client, "st_safe()"), "0");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_safe()\n\treturn 0",
+		&[
+			"/proc/st_safe()",
+			"var/datum/st_safe/a = new",
+			"var/datum/st_safe/none",
+			"a.st_safe_next = new",
+			"a::st_safe_static = new /datum/st_safe",
+			"a?.st_safe_next::st_safe_static.st_safe_x = 1",
+			"a?.st_safe_next::st_safe_static.st_safe_x++",
+			"a?.st_safe_next::st_safe_static.st_safe_x += 3",
+			"none?.st_safe_next::st_safe_static.st_safe_x = 10",
+			"return a::st_safe_static.st_safe_x"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_safe()"),
+		"5",
+		"field value after `=`, `++`, and `+=` through `?.` and a skipped `null` write"
+	);
+	println!("ok: safe-chain writes through `?.` update a `::` static's field");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {

@@ -410,6 +410,40 @@ pub(super) fn emit_after<'a>(
     Ok(kind)
 }
 
+pub(super) fn last_scoped_static_after<'a>(
+    compiler: &Compiler<'a>,
+    start: (Option<dreammaker::objtree::TypeRef<'a>>, After),
+    follows: &[Follow],
+) -> Option<(usize, Variable, Option<dreammaker::objtree::TypeRef<'a>>)> {
+    let (at, decl) = super::procs::last_scoped_static_after(compiler, start, follows)?;
+    let Follow::StaticField(name) = &follows[at] else {
+        unreachable!()
+    };
+    let var = Variable::Global(GlobalVar::named(
+        name.as_str().as_bytes(),
+        Some(StaticScope::of_type(&decl.ty().get().path)),
+    ));
+    Some((
+        at,
+        var,
+        super::procs::declared_type(compiler, &decl.get().var_type),
+    ))
+}
+
+pub(super) fn emit_from_cache<'a>(
+    compiler: &mut Compiler<'a>,
+    mut follows: Vec<Follow>,
+    ty: Option<dreammaker::objtree::TypeRef<'a>>,
+    after: After,
+) -> Result<EvalKind, CompileError> {
+    let Some((at, var, ty)) = last_scoped_static_after(compiler, (ty, after), &follows) else {
+        return emit_after(compiler, follows, EvalKind::Var(Variable::Cache), ty, after);
+    };
+    follows.drain(..=at);
+    let kind = scoped_static_receiver(compiler, EvalKind::Var(var), &follows)?;
+    emit_after(compiler, follows, kind, ty, After::Typed)
+}
+
 pub(super) fn holds_scoped_static(
     compiler: &Compiler,
     place: &dreammaker::ast::Expression,
@@ -658,21 +692,11 @@ fn emit_safe_inner<'a>(
     let mut field_buffer: Vec<Field> = vec![];
     let mut ty = ty;
     let mut after = after;
-    if let Some((at, decl)) =
-        super::procs::last_scoped_static_after(compiler, (ty, after), &follows)
-    {
-        let Follow::StaticField(name) = &follows[at] else {
-            unreachable!()
-        };
-        let scope = decl.ty().get().path.clone();
-        kind = EvalKind::Var(Variable::Global(GlobalVar::named(
-            name.as_str().as_bytes(),
-            Some(StaticScope::of_type(&scope)),
-        )));
-        ty = super::procs::declared_type(compiler, &decl.get().var_type);
+    if let Some((at, var, static_ty)) = last_scoped_static_after(compiler, (ty, after), &follows) {
+        ty = static_ty;
         after = After::Typed;
         follows.drain(..=at);
-        kind = scoped_static_receiver(compiler, kind, &follows)?;
+        kind = scoped_static_receiver(compiler, EvalKind::Var(var), &follows)?;
     }
     let mut it = follows.into_iter();
     while let Some(f) = it.next() {

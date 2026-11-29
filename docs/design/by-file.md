@@ -867,7 +867,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/follow.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): the method call arms of the chain
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_safe_inner`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_safe_inner`, `emit_from_cache`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `Field` arm of the chain, `rewrites_scoped_static`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `Global` arm
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the method call arms of the chain
@@ -894,7 +894,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, and the `ForList` arm
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): the `untyped` field of the safe write segments
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`

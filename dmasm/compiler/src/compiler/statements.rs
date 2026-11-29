@@ -1582,7 +1582,9 @@ pub(super) fn safe_chain(follow: &[Follow]) -> Option<SafeChain> {
                 segments.last_mut()?.push(f.clone())
             }
             Follow::Index(L::Normal, e) if last => index = Some((**e).clone()),
-            Follow::Index(L::Normal, _) => segments.last_mut()?.push(f.clone()),
+            Follow::Index(L::Normal, _) | Follow::StaticField(_) => {
+                segments.last_mut()?.push(f.clone())
+            }
             Follow::Index(L::Safe, e) if last => {
                 segments.push(vec![]);
                 index = Some((**e).clone())
@@ -1645,7 +1647,11 @@ impl SafeChain {
             (Some(_), SafeWrite::Logical { .. }) => true,
             (None, SafeWrite::Assign) => self.index.is_some(),
             (None, _) => {
-                self.index.is_some() || matches!(self.last.last(), Some(Follow::Field(..)))
+                self.index.is_some()
+                    || matches!(
+                        self.last.last(),
+                        Some(Follow::Field(..) | Follow::StaticField(_))
+                    )
             }
         }
     }
@@ -1703,6 +1709,11 @@ fn chain_type<'a>(
             Follow::Call(access, name, _) => {
                 super::procs::call_result(compiler, ty, *access, name.as_str())
             }
+            Follow::StaticField(name) => (
+                super::procs::scope_var(compiler, ty, name.as_str())
+                    .and_then(|d| super::procs::declared_type(compiler, &d.get().var_type)),
+                After::Typed,
+            ),
             _ => (None, After::Typed),
         };
     }
@@ -1801,13 +1812,7 @@ pub(super) fn emit_safe_chain_write<'a>(
         }
         let (ty, after) = segment_types.next().expect("a segment's type");
         let start = compiler.nodes.len();
-        let kind = super::follow::emit_after(
-            compiler,
-            segment,
-            EvalKind::Var(Variable::Cache),
-            ty,
-            after,
-        )?;
+        let kind = super::follow::emit_from_cache(compiler, segment, ty, after)?;
         compiler.emit_move_to_stack(kind)?;
         if let Some(call) = call_after_cache_use(compiler, start) {
             restore_receiver(compiler, call);
@@ -1818,21 +1823,34 @@ pub(super) fn emit_safe_chain_write<'a>(
         emit_value(compiler, value)?;
     }
     if fields.is_none() {
-        let (computed, fields) = computed;
+        let (mut computed, fields) = computed;
         let value_used_cache = compiler.nodes[value_start..]
             .iter()
             .any(|n| matches!(n, Node::Instruction(i, _) if super::procs::touches_cache(i)));
-        let copies = match &write {
+        let stores = match &write {
             SafeWrite::Assign => true,
-            SafeWrite::Change(write) => {
-                matches!(write(Variable::Cache)[..], [Instruction::SetVarExpr(_)])
-            }
+            SafeWrite::Change(write) => matches!(
+                write(Variable::Cache)[..],
+                [Instruction::SetVar(_) | Instruction::SetVarExpr(_)]
+            ),
             SafeWrite::Logical { .. } => false,
         };
-        if value_form && copies {
+        let static_target = fields.is_empty()
+            && chain.index.is_none()
+            && matches!(computed.last(), Some(Follow::StaticField(_)));
+        if value_form && stores {
             compiler.emit_ins(Instruction::PushTop);
         }
-        if value_used_cache {
+        let mut var = None;
+        if static_target {
+            var = Some(static_var.clone().ok_or(CompileError::ExpectedLValue)?);
+            computed.pop();
+        }
+        let skips_computed = static_target && stores;
+        let reads_cache = !skips_computed
+            && super::follow::last_scoped_static_after(compiler, computed_type, &computed)
+                .is_none();
+        if value_used_cache && reads_cache {
             compiler.warn_bug(
                 Id::ByondSafeChainReceiver,
                 SAFE_RECEIVER_BUG,
@@ -1841,19 +1859,18 @@ pub(super) fn emit_safe_chain_write<'a>(
             compiler.emit_ins(Instruction::PopCache);
             compiler.emit_ins(Instruction::PushCache);
         }
-        let start = compiler.nodes.len();
-        let kind = super::follow::emit_after(
-            compiler,
-            computed,
-            EvalKind::Var(Variable::Cache),
-            computed_type.0,
-            computed_type.1,
-        )?;
-        compiler.emit_move_to_stack(kind)?;
-        if let Some(call) = call_after_cache_use(compiler, start) {
-            restore_receiver(compiler, call);
+        if !skips_computed {
+            let start = compiler.nodes.len();
+            let (ty, after) = computed_type;
+            let kind = super::follow::emit_from_cache(compiler, computed, ty, after)?;
+            compiler.emit_move_to_stack(kind)?;
+            if let Some(call) = call_after_cache_use(compiler, start) {
+                restore_receiver(compiler, call);
+            }
+            if static_target {
+                compiler.emit_ins(Instruction::SetVar(Variable::Cache));
+            }
         }
-        let mut var = None;
         if !fields.is_empty() {
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
             var = Some(last_var);
@@ -2120,6 +2137,12 @@ pub(super) fn static_member(
             Follow::Call(access, name, _) => {
                 (ty, after) = super::procs::call_result(compiler, ty, *access, name.as_str());
                 decl = None;
+            }
+            Follow::StaticField(name) => {
+                let found = super::procs::scope_var(compiler, ty, name.as_str())?;
+                ty = super::procs::declared_type(compiler, &found.get().var_type);
+                decl = Some((name, found));
+                after = super::procs::After::Typed;
             }
             _ => return None,
         }

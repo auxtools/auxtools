@@ -4397,3 +4397,33 @@ fn deleting_a_scoped_static_or_a_chain_through_one_clears_it_first() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
+    let types = "/datum/t\n\tvar/static/n\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n";
+    for (body, want) in [
+        (
+            "\ta?.o::s.x = 1\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;GetVar global(\"s\");SetVar cache;SetVar cache[\"x\"];PopCache;LAB_0001:;End",
+        ),
+        (
+            "\ta?.o::s.x++\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;GetVar global(\"s\");SetVar cache;Inc cache[\"x\"];PopCache;LAB_0001:;End",
+        ),
+        (
+            "\ta?.o::s.x += 1\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;GetVar global(\"s\");SetVar cache;AugAdd cache[\"x\"];PopCache;LAB_0001:;End",
+        ),
+        (
+            "\ta?.o::n = 1\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;SetVar global(\"n\");PopCache;LAB_0001:;End",
+        ),
+        (
+            "\ta?.o::n++\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;GetVar cache[\"o\"];SetVar cache;Inc global(\"n\");PopCache;LAB_0001:;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}

@@ -1,4 +1,13 @@
-// Guards: in-place updates and `=` on `::` statics, and `del` of `::` statics and chains through them
+// Guards: in-place updates and `=` on `::` statics, `del` of `::` statics and chains through them, and writes through `?.` chains with a `::` static
+// Known -516.1672: /proc/s10  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
+// Known -516.1672: /proc/s14  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
+// Known -516.1672: /proc/s28  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
+// Known -516.1672: /proc/s32  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
+// Known -516.1672: /proc/s44  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
+// Known -516.1672: /proc/s45  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
+// Known: /proc/s47  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
+// Known: /proc/s48  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
+// Known: /proc/s49  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
 /datum/w
 	var/static/n = 0
 	var/static/list/sl
@@ -8,6 +17,9 @@
 	var/datum/w/d
 	var/datum/w/v
 	var/x = 0
+	var/list/l
+/datum/w/proc/g() as /datum/w
+	return src
 /obj/q
 	var/static/m = 0
 /proc/mk() as /datum/w
@@ -117,3 +129,103 @@
 	del a::c
 /proc/d16(datum/w/a)
 	del a.o::c
+/proc/s01(datum/w/a)
+	a?.o::s.x = 1
+/proc/s02(datum/w/a)
+	a?.o::s.x++
+/proc/s03(datum/w/a)
+	a?.o::s.x += 1
+/proc/s04(datum/w/a)
+	a?.o::n = 1
+/proc/s05(datum/w/a)
+	a?.o::n++
+/proc/s06(datum/w/a)
+	a?.o::n += 1
+/proc/s07(datum/w/a)
+	a?.o::s.d.x = 1
+/proc/s08(datum/w/a)
+	a?.o::s.l[1] = 1
+/proc/s09(datum/w/a)
+	a?.o::s?.x = 1
+/proc/s10(datum/w/a)
+	a?.o::s.x ||= 1
+/proc/s11(datum/w/a)
+	a?.o::sl[1] = 1
+/proc/s12(datum/w/a)
+	a?.o::sl[1] += 1
+/proc/s13(datum/w/a)
+	return a?.o::s.x++
+/proc/s14(datum/w/a)
+	a?.o::n ||= 1
+/proc/s15(datum/w/a)
+	return a?.o::n--
+/proc/s16(datum/w/a)
+	return (a?.o::n = 1)
+/proc/s17(datum/w/a)
+	return (a?.o::n += 1)
+/proc/s18(datum/w/a)
+	return (a?.o::s.x = 1)
+/proc/s19(datum/w/a)
+	a?.o::v.x = 1
+/proc/s20(datum/w/a)
+	a?.o::s::n++
+/proc/s21(datum/w/a)
+	a?.o::s::n = 1
+/proc/s22(datum/w/a)
+	a?.g()::n++
+/proc/s23(datum/w/a)
+	a?.o?.o::s.x = 1
+/proc/s24(datum/w/a)
+	a?.o::s?.d.x = 1
+/proc/s25(datum/w/a)
+	a?.o:o::s.x = 1
+/proc/s26(datum/w/a)
+	a?.o::s.n = 1
+/proc/s27(datum/w/a)
+	a?.o.g()::s.x++
+/proc/s28(datum/w/a)
+	return (a?.o::s.x &&= 1)
+/proc/s29(datum/w/a)
+	a::sl?[1] = 1
+/proc/s30(datum/w/a)
+	a::sl?[1]++
+/proc/s31(datum/w/a)
+	a::sl?[1] += 1
+/proc/s32(datum/w/a)
+	a::sl?[1] ||= 2
+/proc/s33(datum/w/a)
+	return (a::sl?[1] = 2)
+/proc/s34(datum/w/a)
+	a.o::sl?[1] = 1
+/proc/s35(datum/w/a)
+	a::s::sl?[1] = 1
+/proc/s36()
+	/datum/w::sl?[1] = 1
+/proc/s37()
+	mk()::sl?[1] = 1
+/proc/s38(datum/w/a)
+	a?.o::sl?[1] = 1
+/proc/s39(datum/w/a)
+	a?.o::sl?[1]++
+/proc/s40(datum/w/a, datum/w/b)
+	a?.o::s.x = b.x
+/proc/s41(datum/w/a, datum/w/b)
+	a?.o::n = b.x
+/proc/s42(datum/w/a, datum/w/b)
+	a?.o::s.x += b.x
+/proc/s43(datum/w/a, datum/w/b)
+	a?.o::sl[b.x] = b.x
+/proc/s44(datum/w/a)
+	a?.o::s.x ||= f()
+/proc/s45(datum/w/a)
+	a?.o::n ||= f()
+/proc/s46(datum/w/a, datum/w/b)
+	return (a?.o::s.x = b.g())
+/proc/s47(datum/w/a, datum/w/b)
+	a?.o::n += b.x
+/proc/s48(datum/w/a, datum/w/b)
+	a?.g()::n -= b.x
+/proc/s49(datum/w/a, datum/w/b)
+	return (a?.o::n += b.x)
+/proc/s50(datum/w/a, datum/w/b)
+	a?.o::s::n += b.x
