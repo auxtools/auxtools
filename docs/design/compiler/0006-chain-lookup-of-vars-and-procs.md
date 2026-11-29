@@ -44,7 +44,16 @@ follow it. Because a new type or variable declaration elsewhere in the codebase 
 untyped access resolves to, hot reload must recompile procs whose untyped names may now find a
 different declaration.
 
+`VisitingOrder::new` computes this visiting order once for each object tree, and `ProcSource` passes
+it to the compiler alongside the tree. Hot reload keeps the order beside the tree in its snapshot,
+while debugger expressions use an order built together with the compiler's tree of built-ins.
+Because nothing caches the order by the tree's address, a new tree never gets an older tree's order.
+Name lookup does not touch thread-local storage either, avoiding thread-local access on BYOND's main
+thread, where debugger expressions are compiled.
+
 ## Applies to
 
 - `dmasm/compiler/src/compiler/procs.rs`: `After`, `field_var`, `call_result`, `start_type`,
-  `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`
+  `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`,
+  `VisitingOrder`
+- `dmasm/reload/src/reload.rs`: `Snapshot::from_tree`

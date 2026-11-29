@@ -9,6 +9,7 @@ use crate::{Instruction, Node};
 
 pub struct ProcSource<'a> {
     pub tree: &'a ObjectTree,
+    pub order: &'a VisitingOrder,
     pub ty: TypeRef<'a>,
     pub name: &'a str,
     pub value: &'a ProcValue,
@@ -52,6 +53,7 @@ const STATIC_LOCAL: u32 = 1 << 31;
 #[allow(dead_code)]
 pub(super) struct ProcCtx<'a> {
     pub tree: &'a ObjectTree,
+    pub order: &'a VisitingOrder,
     pub ty: TypeRef<'a>,
     pub next_lines: &'a [(dreammaker::Location, u32)],
     pub next_line: Option<u32>,
@@ -235,6 +237,7 @@ pub fn proc_path(ty: TypeRef, name: &str, first: bool) -> String {
 pub(super) fn proc_ctx<'a>(source: &ProcSource<'a>, param_types: Vec<String>) -> ProcCtx<'a> {
     ProcCtx {
         tree: source.tree,
+        order: source.order,
         ty: source.ty,
         next_lines: &source.value.next_lines,
         next_line: None,
@@ -504,9 +507,8 @@ pub(super) fn colon_var<'a>(
     if let Some(decl) = ty.and_then(|t| member_var(t, name)) {
         return Some(decl);
     }
-    let tree = compiler.proc.tree;
-    ty.and_then(|t| last_declaring(tree, Some(t), Declared::Var, name))
-        .or_else(|| last_declaring(tree, None, Declared::Var, name))
+    ty.and_then(|t| last_declaring(compiler, Some(t), Declared::Var, name))
+        .or_else(|| last_declaring(compiler, None, Declared::Var, name))
         .and_then(|t| member_var(t, name))
 }
 
@@ -531,10 +533,9 @@ pub(super) fn colon_proc_type<'a>(
     ty: Option<TypeRef<'a>>,
     name: &str,
 ) -> Option<TypeRef<'a>> {
-    let tree = compiler.proc.tree;
     match ty.filter(|t| t.get().path != "/list") {
         Some(t) if t.get_proc(name).is_some_and(|p| !p.ty().is_root()) => Some(t),
-        below => last_declaring(tree, below, Declared::Proc, name),
+        below => last_declaring(compiler, below, Declared::Proc, name),
     }
 }
 
@@ -545,7 +546,7 @@ enum Declared {
 }
 
 fn last_declaring<'a>(
-    tree: &'a ObjectTree,
+    compiler: &Compiler<'a>,
     below: Option<TypeRef<'a>>,
     kind: Declared,
     name: &str,
@@ -554,25 +555,23 @@ fn last_declaring<'a>(
         Declared::Var => ty.vars.get(name).is_some_and(|v| v.declaration.is_some()),
         Declared::Proc => ty.procs.get(name).is_some_and(|p| p.declaration.is_some()),
     };
-    let path = with_visiting_order(tree, |order| {
-        let found = match (below, kind) {
-            (None, Declared::Var) => order.last_var.get(name).copied(),
-            (None, Declared::Proc) => order.last_proc.get(name).copied(),
-            (Some(t), _) => {
-                let (start, end) = order.span[t.index().index()];
-                order.types[start + 1..end]
-                    .iter()
-                    .rev()
-                    .copied()
-                    .find(|&i| declares(&tree[i]))
-            }
-        };
-        found.map(|i| tree[i].path.clone())
-    })?;
-    tree.find(&path)
+    let (tree, order) = (compiler.proc.tree, compiler.proc.order);
+    let found = match (below, kind) {
+        (None, Declared::Var) => order.last_var.get(name).copied(),
+        (None, Declared::Proc) => order.last_proc.get(name).copied(),
+        (Some(t), _) => {
+            let (start, end) = order.span[t.index().index()];
+            order.types[start + 1..end]
+                .iter()
+                .rev()
+                .copied()
+                .find(|&i| declares(&tree[i]))
+        }
+    }?;
+    tree.find(&tree[found].path)
 }
 
-struct VisitingOrder {
+pub struct VisitingOrder {
     types: Vec<TypeIndex>,
     span: Vec<(usize, usize)>,
     last_var: HashMap<String, TypeIndex>,
@@ -580,7 +579,7 @@ struct VisitingOrder {
 }
 
 impl VisitingOrder {
-    fn new(tree: &ObjectTree) -> VisitingOrder {
+    pub fn new(tree: &ObjectTree) -> VisitingOrder {
         fn visit(ty: TypeRef, order: &mut VisitingOrder) {
             let start = order.types.len();
             order.types.push(ty.index());
@@ -612,34 +611,6 @@ impl VisitingOrder {
         }
         order
     }
-}
-
-static TREES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-pub fn new_tree() {
-    TREES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-}
-
-fn with_visiting_order<R>(tree: &ObjectTree, f: impl FnOnce(&VisitingOrder) -> R) -> R {
-    type Kept = Vec<((usize, usize), std::rc::Rc<VisitingOrder>)>;
-    thread_local! {
-        static KEPT: std::cell::RefCell<Kept> = const { std::cell::RefCell::new(Vec::new()) };
-    }
-    let key = (
-        tree as *const ObjectTree as usize,
-        TREES.load(std::sync::atomic::Ordering::Relaxed),
-    );
-    let order = KEPT.with(|kept| {
-        let mut kept = kept.borrow_mut();
-        let order = match kept.iter().position(|(k, _)| *k == key) {
-            Some(at) => kept.remove(at).1,
-            None => std::rc::Rc::new(VisitingOrder::new(tree)),
-        };
-        kept.insert(0, (key, order.clone()));
-        kept.truncate(2);
-        order
-    });
-    f(&order)
 }
 
 pub(super) fn list_elem_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {

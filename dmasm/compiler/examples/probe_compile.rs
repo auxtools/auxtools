@@ -34,6 +34,7 @@ fn main() {
         .replace('\\', "/");
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name: &a[3],
         value,

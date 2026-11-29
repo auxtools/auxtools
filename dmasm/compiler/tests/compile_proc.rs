@@ -27,6 +27,7 @@ fn compile_on(code: &str, ty: &str, name: &str, byond: dmasm_compiler::ByondVers
         .expect("proc value");
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name,
         value,
@@ -146,6 +147,7 @@ fn a_safe_chain_finds_a_var_after_an_index_as_untyped_colon_finds_it() {
             .unwrap();
         let source = ProcSource {
             tree: &tree,
+            order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
             ty: tree.root(),
             name: "f",
             value,
@@ -227,6 +229,7 @@ fn a_var_after_a_call_is_found_by_the_procs_return_type() {
             .unwrap();
         let source = ProcSource {
             tree: &tree,
+            order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
             ty: tree.root(),
             name: "f",
             value,
@@ -273,6 +276,7 @@ fn global_scopes_in(src: &str, ty: &str) -> Vec<String> {
     let value = ty.get().procs.get("f").unwrap().value.last().unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name: "f",
         value,
@@ -778,6 +782,7 @@ fn an_implicit_value_for_a_destination_without_a_type_is_refused() {
     let item = tree.find("/datum/item").unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: item,
         name: "g",
         value: &tree.root().get().procs["g"].value[0],
@@ -1032,6 +1037,7 @@ fn a_var_after_an_index_is_found_as_untyped_colon_finds_it() {
             .unwrap();
         let source = ProcSource {
             tree: &tree,
+            order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
             ty: tree.root(),
             name: "f",
             value,
@@ -1249,6 +1255,7 @@ fn same_named_static_locals_in_one_proc_are_different_globals() {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -1373,6 +1380,7 @@ fn compile_error(code: &str) -> String {
     let value = &tree.root().get().procs["g"].value[0];
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "g",
         value,
@@ -2931,6 +2939,7 @@ fn compile_with_lines_of(src: &str, ty: &str, name: &str) -> Vec<String> {
     let value = ty.get().procs.get(name).unwrap().value.last().unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name,
         value,
@@ -3088,6 +3097,7 @@ fn a_folded_default_from_another_file_still_names_the_file_again() {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -3145,6 +3155,7 @@ fn records_with_default_from_other_file(expr: &str) -> Vec<String> {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -3293,6 +3304,7 @@ fn compiled_of(
     let value = ty.get().procs.get(name).unwrap().value.last().unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name,
         value,
@@ -3539,6 +3551,7 @@ fn warnings_for(code: &str, byond: dmasm_compiler::ByondVersion) -> Vec<String> 
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -4190,7 +4203,6 @@ fn a_comparison_leaves_its_result_in_the_test_flag() {
             "GetVar arg(1);GetVar arg(0);IsIn Value;GetFlag;SetVar cache;GetVar global(\"s\");Ret;End",
         ),
     ] {
-        dmasm_compiler::compiler::new_tree();
         let code = compile(&format!("/proc/f(a, b)\n{body}"), "", "f");
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
