@@ -10,6 +10,7 @@ const { UnsavedFiles } = require("./unsaved");
 const buildFlags = require("./buildflags");
 const langclient = require("./langclient");
 const { confined } = require("./report");
+const { logFailure } = require("./requests");
 
 const DEBUG_TYPE = "auxtools";
 
@@ -249,7 +250,7 @@ async function debugInDreamDaemon() {
 	await vscode.debug.startDebugging(vscode.workspace.getWorkspaceFolder(dmb), launchConfiguration(dmb.fsPath));
 }
 
-async function followBuildFlags(context) {
+async function followBuildFlags(context, log) {
 	const flags = await buildFlags.api(vscode);
 	if (!flags) {
 		return;
@@ -265,18 +266,21 @@ async function followBuildFlags(context) {
 		flags.onDidChangeFlags(() => {
 			for (const session of sessions) {
 				if (flags.buildsWithFlags(session.configuration.preLaunchTask)) {
-					session.customRequest("auxtoolsBuildFlags", { flags: flags.current() }).then(undefined, () => {});
+					session
+						.customRequest("auxtoolsBuildFlags", { flags: flags.current() })
+						.then(undefined, logFailure(log, sessions, session, `Could not send build flags to "${session.name}"`));
 				}
 			}
 		})
 	);
 }
 
-function trackUnsavedFiles(context) {
+function trackUnsavedFiles(context, log) {
 	const unsaved = new UnsavedFiles();
 	const sessions = new Set();
 	const tell = (session, message) => {
-		session.customRequest("auxtoolsUnsaved", message).then(undefined, () => {});
+		const failed = `Could not notify "${session.name}" that ${message.path} is ${message.unsaved ? "unsaved" : "saved"}`;
+		session.customRequest("auxtoolsUnsaved", message).then(undefined, logFailure(log, sessions, session, failed));
 	};
 	const update = (document) => {
 		const message = unsaved.changed(document);
@@ -667,8 +671,11 @@ function activate(context) {
 	const provider = new ConfigurationProvider(context);
 	const status = new ReloadStatus(context);
 	const profiles = new Profiles(context);
-	trackUnsavedFiles(context);
-	followBuildFlags(context);
+	const output = vscode.window.createOutputChannel("auxtools", { log: true });
+	context.subscriptions.push(output);
+	const log = (line) => output.error(line);
+	trackUnsavedFiles(context, log);
+	followBuildFlags(context, log);
 	exposeLauncher(context);
 	context.subscriptions.push(
 		vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, new AdapterFactory(context)),

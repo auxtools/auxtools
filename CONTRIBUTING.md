@@ -157,6 +157,7 @@ node editors/vscode/unsaved.test.js
 node editors/vscode/buildflags.test.js
 node editors/vscode/report.test.js
 node editors/vscode/messages.test.js
+node editors/vscode/requests.test.js
 
 python3 editors/vscode/package.py --out /tmp/auxtools.vsix
 python3 -m zipfile -e /tmp/auxtools.vsix /tmp/vsix
