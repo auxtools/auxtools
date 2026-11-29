@@ -4249,3 +4249,53 @@ fn vars_named_alone_in_a_global_proc_reads_the_global_vars_list() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn a_write_to_a_const_global_is_refused() {
+    let globals =
+        "var/const/GC = 1\nvar/gv = 1\n/datum/t\n\tvar/const/c = 2\n\tvar/const/list/cl\n";
+    for body in [
+        "\tglobal.vars = list()\n",
+        "\tglobal.vars += 1\n",
+        "\tglobal.vars++\n",
+        "\treturn &global.vars\n",
+        "\treturn *global.vars\n",
+        "\tvars = list()\n",
+        "\treturn *vars\n",
+        "\tGC = 2\n",
+        "\tglobal.GC ||= 2\n",
+        "\tfor (GC in list(1))\n",
+        "\treturn &GC\n",
+        "\treturn *GC\n",
+        "\t*GC = 2\n",
+        "\ta::c = 3\n",
+        "\tvar/const/L = 1\n\tL = 2\n",
+        "\tvar/const/L = 1\n\treturn &L\n",
+        "\tvar/const/L = 1\n\treturn *L\n",
+        "\tvar/static/const/SL = 1\n\tSL = 2\n",
+    ] {
+        let code = format!("{globals}/proc/g(datum/t/a)\n{body}");
+        let line = 7 + body.lines().count() - 1;
+        assert_eq!(
+            compile_error(&code),
+            format!("line {line}: expected an assignable expression"),
+            "{body}"
+        );
+    }
+    for (body, want) in [
+        ("\tglobal.vars[\"gv\"] = 2\n", "ListSet"),
+        ("\tglobal.gv = 2\n", "SetVar global(\"gv\")"),
+        ("\ta::cl[1] = 2\n", "GetVar global(\"cl\")"),
+        (
+            "\tif (gv)\n\t\tvar/const/L = 1\n\t\treturn L\n\telse\n\t\tvar/static/L = 2\n\t\tL = 3\n",
+            "SetVar global(\"L\")",
+        ),
+        (
+            "\tif (gv)\n\t\tvar/static/L = 2\n\t\tL = 3\n\telse\n\t\tvar/const/L = 1\n\t\treturn L\n",
+            "SetVar global(\"L\")",
+        ),
+    ] {
+        let code = compile(&format!("{globals}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert!(code.contains(want), "{}: {}", body, code);
+    }
+}

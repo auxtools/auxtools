@@ -1,7 +1,7 @@
 use dreammaker::ast::{Expression, Follow, Term, UnaryOp};
 
 use crate::{
-    compiler::{is_writable, CompileError, Compiler, EvalKind},
+    compiler::{is_variable, CompileError, Compiler, EvalKind},
     operands::Variable,
     Instruction,
 };
@@ -49,9 +49,9 @@ fn emit_single(
                     Variable::CacheKey
                 }
 
-                EvalKind::Var(var) if is_writable(&var) => var,
+                EvalKind::Var(var) if compiler.is_writable(&var) => var,
 
-                EvalKind::Var(var) if op == UnaryOp::Dereference => {
+                EvalKind::Var(var) if op == UnaryOp::Dereference && !is_variable(&var) => {
                     compiler.emit_ins(Instruction::GetVar(var));
                     compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
                     Variable::CacheKey

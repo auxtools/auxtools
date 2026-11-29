@@ -44,7 +44,7 @@ pub fn text_bytes(raw: &str) -> Option<Vec<u8>> {
 
 use chain_builder::{ChainBuilder, Field};
 
-fn is_writable(var: &Variable) -> bool {
+fn is_variable(var: &Variable) -> bool {
     matches!(
         var,
         Variable::Usr
@@ -1110,6 +1110,11 @@ impl<'a> Compiler<'a> {
         }
 
         Ok(EvalKind::Stack)
+    }
+
+    fn is_writable(&self, var: &Variable) -> bool {
+        is_variable(var)
+            && !matches!(var, Variable::Global(global) if procs::is_const_global(self, global))
     }
 
     fn emit_move_to_stack_or_flag(&mut self, kind: EvalKind) -> Result<EvalKind, CompileError> {

@@ -613,6 +613,26 @@ impl VisitingOrder {
     }
 }
 
+pub(super) fn is_const_global(compiler: &Compiler, global: &GlobalVar) -> bool {
+    let Ok(name) = std::str::from_utf8(&global.name.0) else {
+        return false;
+    };
+    let declared_const = |ty: Option<TypeRef>| {
+        ty.and_then(|t| t.get_var_declaration(name))
+            .is_some_and(|d| d.var_type.flags.is_const())
+    };
+    match &global.scope {
+        Some(StaticScope::Global) => declared_const(Some(compiler.proc.tree.root())),
+        Some(StaticScope::Type(path)) => declared_const(compiler.proc.tree.find(path)),
+        Some(scope @ StaticScope::Proc { .. }) => compiler
+            .proc
+            .statics
+            .iter()
+            .any(|s| s.constant && s.name == name && s.scope == *scope),
+        None => false,
+    }
+}
+
 pub(super) fn list_elem_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
     let rest = path.strip_prefix("/list/")?;
     compiler.proc.tree.find(&format!("/{rest}"))

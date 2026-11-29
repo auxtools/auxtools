@@ -56,6 +56,23 @@ with side effects) and produce different bytecode.
   no foldable value. Rather than folding it to `null`, dmasm matches DreamMaker and reads the
   global slot directly (`GetVar global("vars")`).
 
+## Writing a const
+
+DreamMaker refuses assignments (including `+=`, `||=`, and the like), `++` or `--`, use as a `for`
+loop variable, `&`, and `*` on a const variable with the error "cannot change constant value". The
+built-in `global.vars` (including `vars` named alone in a global proc, which reads
+`GetVar global("vars")`) is declared const and is refused the same way. Indexing `global.vars`
+(`global.vars["gv"] = 2`) and indexing a const list (`a::cl[1] = 2`) remain allowed.
+
+dmasm refuses the same operations on a global slot whose declaration is const: a user-defined const
+(global, or declared on a type and stored in a global slot), a local const, a `var/static/const`
+local, and the built-in `global.vars` (including `vars` alone in a global proc). It reports the
+expression with the compile error "expected an assignable expression". The check matches the exact
+slot by name and its number in the proc, so a static local and a const local with the same name in
+sibling blocks of one proc still compile. Built-in consts of an object (such as `src.vars`,
+`src.type`, and `world.vars`) are fields rather than global slots and are not checked by dmasm,
+though DreamMaker refuses writes to them.
+
 ## Hot reload tracking
 
 `chain_targets_in_proc` reports, for each field, index, and call at the start of a chain, what the
@@ -67,10 +84,10 @@ chains now read a different global or call a different proc and therefore need r
 ## Applies to
 
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
-  `unfold_unsupported_proc_references`
+  `unfold_unsupported_proc_references`, `is_const_global`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
-  `chain_targets_in_proc`
+  `chain_targets_in_proc`, `Compiler::is_writable`
 - `dmasm/reload/src/reload.rs`: caller of `chain_targets_in_proc`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`
 - `dmasm/compiler/src/compiler/statements.rs`: the `var` statement
