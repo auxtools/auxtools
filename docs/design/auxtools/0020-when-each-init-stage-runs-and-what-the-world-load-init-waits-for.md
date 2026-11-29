@@ -15,8 +15,9 @@ with a partial shutdown.
   `InitVarRecorder` values while holding live pointers into the type table. Because deferred
   initialization could reallocate the type table under those pointers, `on_proc_call` skips calls
   whose `src` is an `InitVarRecorder`. The next call still comes before global init and `world/New`.
-  After `init_on_next_world_load` with an added proc, deferred initialization also waits until that
-  proc's entry is gone or has changed so it does not run in the world that is still ending.
+  After `shut_down_until_next_world_load` with an added proc, deferred initialization also waits
+  until that proc's entry is gone or has changed so it does not run in the world that is still
+  ending.
 - **Finality of failed initialization.** A failed `auxtools_init` is final for the process: it
   clears hooks and the proc lookup, stores its `FAILED (...)` text in `INIT_FAILURE`, and every
   later `auxtools_init` returns that text without retrying because a retry would build on whatever
@@ -31,7 +32,7 @@ with a partial shutdown.
 ## Applies to
 
 - `auxtools/src/symbols.rs`: `resolve_partial`
-- `auxtools/src/lib.rs`: `init_with`, `init_on_world_load`, `init_on_next_world_load`,
+- `auxtools/src/lib.rs`: `init_with`, `init_on_world_load`, `shut_down_until_next_world_load`,
   `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`,
   `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
 - `tests/auxtest_host/auxtest_host.dm`: `do_tests`, `auxtest_failed_init`

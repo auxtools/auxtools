@@ -53,7 +53,7 @@ pub(super) fn parent_of(type_id: u32) -> Result<u32, String> {
 
 fn string_id(text: &str, names: &mut Vec<StringRef>) -> Result<u32, String> {
 	let name = StringRef::new(text).map_err(|_| format!("could not create string {}", text))?;
-	let id = name.get_id().0;
+	let id = name.id().0;
 	names.push(name);
 	Ok(id)
 }
@@ -380,7 +380,7 @@ fn inherit_builtins(b: &InheritedBuiltins) -> Result<Option<String>, String> {
 }
 
 fn bounds_block(block: &mut [u32; 5], values: &[u32], own: &HashSet<u32>) -> Option<String> {
-	let id = |name: &str| StringRef::new(name).ok().map(|name| name.get_id().0);
+	let id = |name: &str| StringRef::new(name).ok().map(|name| name.id().0);
 	let bounds = id("bounds");
 	let steps = ["step_x", "step_y", "step_size"].map(id);
 	let bound = ["bound_x", "bound_y", "bound_width", "bound_height"].map(id);

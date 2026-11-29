@@ -12,7 +12,9 @@ fn proc_of(at: *mut raw_types::procs::ExecutionContext) -> raw_types::procs::Pro
 }
 
 fn spawn_number(spawned: *mut raw_types::procs::ExecutionContext) -> Option<u64> {
-	let number = unsafe { Value::from_raw(*(**(*spawned).proc_instance()).args()) }.as_string().ok()?;
+	let number = unsafe { Value::from_raw_borrowed(*(**(*spawned).proc_instance()).args()) }
+		.as_string()
+		.ok()?;
 	number.parse().ok()
 }
 

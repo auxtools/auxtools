@@ -106,7 +106,7 @@ impl Watches {
 			proc: frame.proc.id(),
 			slot
 		};
-		Ok((place, unsafe { Value::from_raw(now) }))
+		Ok((place, unsafe { Value::from_raw_borrowed(now) }))
 	}
 }
 
@@ -166,7 +166,7 @@ impl Server {
 		let mut changes = vec![];
 		for (index, now) in changed {
 			let watch = &mut self.watches.watched[index];
-			let now = unsafe { Value::from_raw(now) };
+			let now = unsafe { Value::from_raw_borrowed(now) };
 			let before = std::mem::replace(&mut watch.last, now.clone());
 			changes.push((watch.id, before, now));
 		}
@@ -258,7 +258,7 @@ impl Server {
 					.and_then(|(_, ctx)| unsafe { read_slot(*ctx, *slot) })
 			};
 			if let Some(now) = now {
-				watch.last = unsafe { Value::from_raw(now) };
+				watch.last = unsafe { Value::from_raw_borrowed(now) };
 			}
 		}
 	}
@@ -341,7 +341,7 @@ impl Server {
 			state.invalidate_stacks();
 		}
 		let pointer = pointer?;
-		let names_something = pointer.raw().tag == ValueTag::Pointer && pointer.to_string().is_ok_and(|text| !text.is_empty());
+		let names_something = pointer.raw().tag == ValueTag::Pointer && pointer.format().is_ok_and(|text| !text.is_empty());
 		if !names_something || auxtools::pointer::read_raw(&pointer).is_none() {
 			return Err(
 				"expression does not refer to a persistent target for a data breakpoint. Select an object variable, a list entry, or a global"

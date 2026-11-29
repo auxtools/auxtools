@@ -22,8 +22,8 @@ static HELD_BY_INSTALLED: Mutex<BTreeMap<u32, Vec<u32>>> = Mutex::new(BTreeMap::
 
 impl CodeStrings {
 	pub fn intern(&mut self, string: &[u8]) -> Option<u32> {
-		let string = StringRef::from_raw(string).ok()?;
-		let id = string.get_id().0;
+		let string = StringRef::from_bytes(string).ok()?;
+		let id = string.id().0;
 		self.held.entry(id).or_insert(string);
 		Some(id)
 	}
@@ -112,7 +112,7 @@ pub fn assemble(nodes: &[dmasm::Node]) -> Result<Assembled, dmasm::assembler::As
 }
 
 pub fn variable_name_index(name: &[u8]) -> Option<u32> {
-	let id = StringRef::from_raw(name).ok()?.get_id();
+	let id = StringRef::from_bytes(name).ok()?.id();
 	unsafe {
 		let names = *raw_types::funcs::VARIABLE_NAME_ENTRIES;
 		(0..*raw_types::funcs::VARIABLE_NAME_COUNT).find(|&i| *names.add(i as usize) == id)

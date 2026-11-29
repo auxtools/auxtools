@@ -47,7 +47,7 @@ fn test_hooks() {
 
 	unsafe {
 		let mut entry: *mut strings::StringEntry = std::ptr::null_mut();
-		assert_eq!(funcs::get_string_table_entry(&mut entry, held.get_id()), 1);
+		assert_eq!(funcs::get_string_table_entry(&mut entry, held.id()), 1);
 
 		let before = (*entry).ref_count;
 		Proc::find("/proc/auxtest_new_discard").unwrap().call(&[])?;
@@ -86,7 +86,7 @@ fn test_hooks() {
 
 	unsafe {
 		let mut entry: *mut strings::StringEntry = std::ptr::null_mut();
-		assert_eq!(funcs::get_string_table_entry(&mut entry, held.get_id()), 1);
+		assert_eq!(funcs::get_string_table_entry(&mut entry, held.id()), 1);
 		let before = (*entry).ref_count;
 		if datum.call("hooked\0method", &[&Value::from(&held)]).is_ok() {
 			return Err(runtime!("test_hooks: a call to a proc name with a NUL succeeded"));

@@ -44,7 +44,7 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Va
 		Term::Float(number) => Value::from(*number),
 		Term::String(text) => {
 			let bytes = dmasm::compiler::text_bytes(text).ok_or_else(|| format!("invalid string literal: {}", text))?;
-			Value::from_string_raw(&bytes).map_err(runtime)?
+			Value::from_string_bytes(&bytes).map_err(runtime)?
 		}
 		Term::Prefab(prefab) if prefab.vars.is_empty() && prefab.path.iter().all(|(op, _)| *op == PathOp::Slash) => {
 			let path = prefab.path.to_string();

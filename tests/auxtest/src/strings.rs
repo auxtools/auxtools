@@ -81,7 +81,7 @@ fn test_strings() {
 			));
 		}
 
-		let escaped = Value::from_string_raw(b"\xc3\xbf\x41")?;
+		let escaped = Value::from_string_bytes(b"\xc3\xbf\x41")?;
 		let lengths = Proc::find("/proc/text_lengths").unwrap().call(&[&escaped])?.as_list()?;
 		let second = lengths.get(3.0).and_then(|v| v.as_number())?;
 		if second != 65.0 {

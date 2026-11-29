@@ -99,7 +99,7 @@ fn start_of(bytecode: usize, proc: &Proc) -> (Option<String>, Option<u32>) {
 				[line_op, line, ..] if *line_op == dbg_line => Some(*line),
 				_ => None
 			};
-			(Some(String::from_utf8_lossy(name.data()).into_owned()), line)
+			(Some(String::from_utf8_lossy(name.as_bytes()).into_owned()), line)
 		}
 		_ => (None, None)
 	}

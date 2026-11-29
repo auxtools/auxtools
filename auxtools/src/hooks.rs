@@ -262,9 +262,9 @@ pub fn clear_hooks() {
 ///
 /// Panics if called off BYOND's thread or before this library's first
 /// initialization.
-pub fn hook<S: Into<String>>(name: S, hook: ProcHook) -> Result<(), HookFailure> {
+pub fn hook<S: Into<String>>(path: S, hook: ProcHook) -> Result<(), HookFailure> {
 	byond_thread::assert_on_it("hooks::hook");
-	match super::proc::get_proc(name) {
+	match super::proc::get_proc(path) {
 		Some(p) => hook_by_id(p.id(), hook, p.path().to_owned()),
 		None => Err(HookFailure::ProcNotFound)
 	}
@@ -285,9 +285,9 @@ impl Proc {
 	///
 	/// Panics if called off BYOND's thread or before this library's first
 	/// initialization.
-	pub fn hook(&self, func: ProcHook) -> Result<(), HookFailure> {
+	pub fn hook(&self, hook: ProcHook) -> Result<(), HookFailure> {
 		byond_thread::assert_on_it("Proc::hook");
-		hook_by_id(self.id(), func, self.path().to_owned())
+		hook_by_id(self.id(), hook, self.path().to_owned())
 	}
 
 	/// Returns `true` if this library currently has a hook installed on this
@@ -311,12 +311,12 @@ extern "C" fn on_runtime(error: *const c_char) {
 	let str = crate::string::text_of(unsafe { CStr::from_ptr(error) }.to_bytes());
 
 	for func in inventory::iter::<RuntimeErrorHook> {
-		let _ = crate::guard(|| func.0(&str));
+		let _ = crate::catch_panic(|| func.0(&str));
 	}
 }
 
 fn call_hook(hook: ProcHook, src: &Value, usr: &Value, args: Vec<Value>) -> DMResult {
-	crate::guard(|| hook(src, usr, args)).unwrap_or_else(|panic| Err(crate::runtime!("panicked: {}", crate::panic_message(&*panic))))
+	crate::catch_panic(|| hook(src, usr, args)).unwrap_or_else(|panic| Err(crate::runtime!("panicked: {}", crate::panic_message(&*panic))))
 }
 
 fn hook_failed(proc_id: raw_types::procs::ProcId, error: &crate::Runtime) {
@@ -354,11 +354,11 @@ pub(crate) unsafe fn proc_starting(ctx: *mut raw_types::procs::ExecutionContext)
 	let Some(hook) = PROC_HOOKS.0.borrow().get(&proc_id).map(|(hook, _)| *hook) else {
 		return;
 	};
-	let src = Value::from_raw((*instance).src);
-	let usr = Value::from_raw((*instance).usr);
+	let src = Value::from_raw_borrowed((*instance).src);
+	let usr = Value::from_raw_borrowed((*instance).usr);
 	let args = std::slice::from_raw_parts((*instance).args(), (*instance).args_count() as usize)
 		.iter()
-		.map(|v| Value::from_raw(*v))
+		.map(|v| Value::from_raw_borrowed(*v))
 		.collect();
 	let result = match call_hook(hook, &src, &usr, args) {
 		Ok(r) => {
@@ -397,8 +397,8 @@ extern "C" fn call_proc_by_id_hook(
 
 	let (src, usr, args) = unsafe {
 		(
-			Value::from_raw(src_raw),
-			Value::from_raw(usr_raw),
+			Value::from_raw_borrowed(src_raw),
+			Value::from_raw_borrowed(usr_raw),
 			std::slice::from_raw_parts(args_ptr, num_args)
 				.iter()
 				.map(|v| Value::from_raw_owned(*v))

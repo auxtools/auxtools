@@ -79,7 +79,7 @@ impl Recording {
 			let known = self.files.entry(file.0).or_insert_with(|| {
 				let name = unsafe { StringRef::from_id(file) };
 				Box::new(File {
-					name: String::from_utf8_lossy(name.data()).into_owned(),
+					name: String::from_utf8_lossy(name.as_bytes()).into_owned(),
 					hits: vec![]
 				})
 			});

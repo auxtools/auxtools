@@ -224,7 +224,7 @@ impl Evaluation {
 			Some(proc) => unnamed::proc_name(proc),
 			None => "(unknown proc)".to_owned()
 		};
-		let line = unsafe { (*ctx).filename().valid().then(|| *(*ctx).line()) };
+		let line = unsafe { (*ctx).filename().is_valid().then(|| *(*ctx).line()) };
 		match (proc.as_ref().and_then(code_index::file_of), line) {
 			(Some(file), Some(line)) => place += &format!("  {}:{}", file, line),
 			(None, Some(line)) => place += &format!("  line {}", line),

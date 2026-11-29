@@ -39,9 +39,9 @@ impl StringRef {
 		})
 	}
 
-	pub fn from_raw(data: &[u8]) -> DMResult<Self> {
+	pub fn from_bytes(data: &[u8]) -> DMResult<Self> {
 		Ok(StringRef {
-			value: Value::from_string_raw(data)?
+			value: Value::from_string_bytes(data)?
 		})
 	}
 
@@ -61,7 +61,7 @@ impl StringRef {
 	/// live entry in BYOND's string table.
 	pub unsafe fn from_id(id: raw_types::strings::StringId) -> Self {
 		StringRef {
-			value: Value::from_raw(raw_types::values::Value {
+			value: Value::from_raw_borrowed(raw_types::values::Value {
 				tag: raw_types::values::ValueTag::String,
 				data: raw_types::values::ValueData { string: id }
 			})
@@ -80,18 +80,18 @@ impl StringRef {
 		let string_id = *(*raw_types::funcs::VARIABLE_NAME_ENTRIES).add(id.0 as usize);
 
 		StringRef {
-			value: Value::from_raw(raw_types::values::Value {
+			value: Value::from_raw_borrowed(raw_types::values::Value {
 				tag: raw_types::values::ValueTag::String,
 				data: raw_types::values::ValueData { string: string_id }
 			})
 		}
 	}
 
-	pub const fn get_id(&self) -> raw_types::strings::StringId {
+	pub const fn id(&self) -> raw_types::strings::StringId {
 		unsafe { self.value.raw.data.string }
 	}
 
-	pub fn data(&self) -> &[u8] {
+	pub fn as_bytes(&self) -> &[u8] {
 		unsafe {
 			let id = self.value.raw.data.string;
 			let mut entry: *mut raw_types::strings::StringEntry = std::ptr::null_mut();
@@ -117,7 +117,7 @@ impl fmt::Debug for StringRef {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
 		let mut format = vec![];
 
-		let mut iter = self.data().iter();
+		let mut iter = self.as_bytes().iter();
 
 		while let Some(&byte) = iter.next() {
 			if byte == 0xFF {

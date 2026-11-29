@@ -913,7 +913,8 @@ pub fn set_global_words(var_id: u32, tag: u8, data: u32) -> Result<(), String> {
 /// Returns the raw value stored in the global variable slot for `var_id`
 /// without taking a BYOND reference.
 ///
-/// Pass the result to `Value::from_raw` to obtain a reference-counted `Value`.
+/// Pass the result to `Value::from_raw_borrowed` to obtain a reference-counted
+/// `Value`.
 ///
 /// # Errors
 ///

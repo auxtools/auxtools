@@ -160,7 +160,7 @@ impl Value {
 				return Err(runtime!("could not read {}.{}", &self, varname));
 			}
 
-			Ok(Self::from_raw(val))
+			Ok(Self::from_raw_borrowed(val))
 		}
 	}
 
@@ -176,7 +176,7 @@ impl Value {
 
 	pub fn get<S: Into<string::StringRef>>(&self, name: S) -> DMResult {
 		let name = name.into();
-		self.get_by_id(name.get_id())
+		self.get_by_id(name.id())
 	}
 
 	pub fn get_number<S: Into<string::StringRef>>(&self, name: S) -> DMResult<f32> {
@@ -195,7 +195,7 @@ impl Value {
 	pub fn set<S: Into<string::StringRef>, V: Into<Value>>(&self, name: S, value: V) -> DMResult<()> {
 		let value = value.into();
 
-		self.set_by_id(name.into().get_id(), value.raw)?;
+		self.set_by_id(name.into().id(), value.raw)?;
 		Ok(())
 	}
 
@@ -217,26 +217,26 @@ impl Value {
 		list::List::from_value(self)
 	}
 
-	/// Synchronously calls the proc `procname` on this value on BYOND's thread,
-	/// with `null` for `usr`.
+	/// Synchronously calls the proc `proc_name` on this value on BYOND's
+	/// thread, with `null` for `usr`.
 	///
-	/// Underscores in `procname` are replaced with spaces before BYOND looks up
-	/// the proc. Takes a temporary reference to each argument so the caller's
-	/// `Value`s stay valid, and returns a `Value` owning the reference returned
-	/// by BYOND.
+	/// Underscores in `proc_name` are replaced with spaces before BYOND looks
+	/// up the proc. Takes a temporary reference to each argument so the
+	/// caller's `Value`s stay valid, and returns a `Value` owning the reference
+	/// returned by BYOND.
 	///
 	/// # Errors
 	///
-	/// Returns an error if `procname` contains a NUL byte or if BYOND fails to
+	/// Returns an error if `proc_name` contains a NUL byte or if BYOND fails to
 	/// invoke the proc (for example, an unknown proc name or a `null`
 	/// receiver).
-	pub fn call<S: AsRef<str>>(&self, procname: S, args: &[&Value]) -> DMResult {
+	pub fn call<S: AsRef<str>>(&self, proc_name: S, args: &[&Value]) -> DMResult {
 		let mut ret = raw_types::values::Value {
 			tag: raw_types::values::ValueTag::Null,
 			data: raw_types::values::ValueData { id: 0 }
 		};
 
-		let name_ref = string::StringRef::new(&procname.as_ref().replace("_", " "))?;
+		let name_ref = string::StringRef::new(&proc_name.as_ref().replace("_", " "))?;
 		let mut raw_args: Vec<_> = args.iter().map(|e| e.raw).collect();
 
 		unsafe {
@@ -248,7 +248,7 @@ impl Value {
 				&mut ret,
 				Value::NULL.raw,
 				2,
-				name_ref.get_id(),
+				name_ref.id(),
 				self.raw,
 				raw_args.as_mut_ptr(),
 				raw_args.len(),
@@ -289,7 +289,7 @@ impl Value {
 	/// strings as quoted Rust-escaped literals, and all other values using
 	/// BYOND's text conversion. Use `as_string` for an unquoted string value,
 	/// or `to_dmstring` to get the result as a `StringRef`.
-	pub fn to_string(&self) -> DMResult<String> {
+	pub fn format(&self) -> DMResult<String> {
 		match self.raw.tag {
 			raw_types::values::ValueTag::Null | raw_types::values::ValueTag::Number | raw_types::values::ValueTag::String => {
 				return Ok(format!("{}", self.raw))
@@ -308,14 +308,14 @@ impl Value {
 		}
 	}
 
-	pub fn get_type(&self) -> Result<String, runtime::Runtime> {
-		self.get(crate::byond_string!("type"))?.to_string()
+	pub fn type_path(&self) -> Result<String, runtime::Runtime> {
+		self.get(crate::byond_string!("type"))?.format()
 	}
 
-	pub fn is_exact_type<S: AsRef<str>>(&self, typepath: S) -> bool {
-		match self.get_type() {
+	pub fn is_exact_type<S: AsRef<str>>(&self, type_path: S) -> bool {
+		match self.type_path() {
 			Err(_) => false,
-			Ok(my_type) => my_type == typepath.as_ref()
+			Ok(my_type) => my_type == type_path.as_ref()
 		}
 	}
 
@@ -332,8 +332,8 @@ impl Value {
 		}
 	}
 
-	pub fn from_string<S: AsRef<str>>(data: S) -> DMResult {
-		let string = CString::new(data.as_ref()).map_err(|_| runtime!("cannot create string containing a NUL byte"))?;
+	pub fn from_string<S: AsRef<str>>(string: S) -> DMResult {
+		let string = CString::new(string.as_ref()).map_err(|_| runtime!("cannot create string containing a NUL byte"))?;
 
 		unsafe {
 			let mut id = raw_types::strings::StringId(0);
@@ -346,7 +346,7 @@ impl Value {
 		}
 	}
 
-	pub fn from_string_raw(data: &[u8]) -> DMResult {
+	pub fn from_string_bytes(data: &[u8]) -> DMResult {
 		let string = CString::new(data).map_err(|_| runtime!("cannot create string containing a NUL byte"))?;
 
 		unsafe {
@@ -368,10 +368,10 @@ impl Value {
 	///
 	/// # Safety
 	///
-	/// Must be called on BYOND's thread, and `v` must identify a value that
+	/// Must be called on BYOND's thread, and `raw` must identify a value that
 	/// currently exists in BYOND.
-	pub unsafe fn from_raw(v: raw_types::values::Value) -> Self {
-		Value::new(v.tag, v.data)
+	pub unsafe fn from_raw_borrowed(raw: raw_types::values::Value) -> Self {
+		Value::new(raw.tag, raw.data)
 	}
 
 	/// Wraps a raw BYOND value in a `Value` by taking ownership of the caller's
@@ -382,12 +382,12 @@ impl Value {
 	///
 	/// # Safety
 	///
-	/// The caller must own one BYOND reference to `v` to transfer (for example,
-	/// a return value from a BYOND call). Calling this on a borrowed raw value
-	/// releases a reference still relied on elsewhere.
-	pub const unsafe fn from_raw_owned(v: raw_types::values::Value) -> Value {
+	/// The caller must own one BYOND reference to `raw` to transfer (for
+	/// example, a return value from a BYOND call). Calling this on a borrowed
+	/// raw value releases a reference still relied on elsewhere.
+	pub const unsafe fn from_raw_owned(raw: raw_types::values::Value) -> Value {
 		Value {
-			raw: v,
+			raw,
 			phantom: PhantomData {}
 		}
 	}
@@ -399,7 +399,7 @@ impl Value {
 
 impl Clone for Value {
 	fn clone(&self) -> Value {
-		unsafe { Value::from_raw(self.raw) }
+		unsafe { Value::from_raw_borrowed(self.raw) }
 	}
 }
 

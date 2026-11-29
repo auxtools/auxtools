@@ -5,7 +5,7 @@ use std::os::raw::c_char;
 pub struct StringId(pub u32);
 
 impl StringId {
-	pub const fn valid(&self) -> bool {
+	pub const fn is_valid(&self) -> bool {
 		self.0 != 0xFFFF
 	}
 }

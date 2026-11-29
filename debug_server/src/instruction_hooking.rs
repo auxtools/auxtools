@@ -397,20 +397,20 @@ unsafe fn thrown(ctx: *mut raw_types::procs::ExecutionContext) -> String {
 	if size == 0 {
 		return "unnamed exception".to_owned();
 	}
-	let value = unsafe { Value::from_raw(*(*(*ctx).stack()).add(size - 1)) };
+	let value = unsafe { Value::from_raw_borrowed(*(*(*ctx).stack()).add(size - 1)) };
 	if let Ok(name) = value.get(byond_string!("name")) {
 		if let Ok(text) = name.as_string() {
 			return text;
 		}
 		if name != Value::NULL {
-			if let Ok(text) = name.to_string() {
+			if let Ok(text) = name.format() {
 				return text;
 			}
 		}
 	}
 	match value.as_string() {
 		Ok(text) => text,
-		Err(_) => value.to_string().unwrap_or_else(|_| "unnamed exception".to_owned())
+		Err(_) => value.format().unwrap_or_else(|_| "unnamed exception".to_owned())
 	}
 }
 

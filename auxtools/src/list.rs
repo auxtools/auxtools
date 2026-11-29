@@ -17,12 +17,12 @@ pub struct List {
 }
 
 impl List {
-	pub fn from_value(val: &Value) -> DMResult<Self> {
-		if !Self::is_list(val) {
+	pub fn from_value(value: &Value) -> DMResult<Self> {
+		if !Self::is_list(value) {
 			return Err(runtime!("cannot create List from a non-list value"));
 		}
 
-		Ok(Self { value: val.clone() })
+		Ok(Self { value: value.clone() })
 	}
 
 	pub fn new() -> Self {
@@ -34,7 +34,7 @@ impl List {
 	/// # Panics
 	///
 	/// Panics if BYOND fails to allocate the list.
-	pub fn with_size(len: u32) -> Self {
+	pub fn with_len(len: u32) -> Self {
 		let mut id: raw_types::lists::ListId = raw_types::lists::ListId(0);
 		unsafe {
 			assert_eq!(raw_types::funcs::create_list(&mut id, len), 1);
@@ -146,7 +146,7 @@ impl List {
 			}
 			let entry = pending.pop().unwrap();
 			unsafe {
-				pairs.push((Value::from_raw((*entry).key), Value::from_raw((*entry).value)));
+				pairs.push((Value::from_raw_borrowed((*entry).key), Value::from_raw_borrowed((*entry).value)));
 				node = (*entry).right;
 			}
 		}
@@ -197,6 +197,6 @@ impl From<&List> for Value {
 
 impl Default for List {
 	fn default() -> Self {
-		Self::with_size(0)
+		Self::with_len(0)
 	}
 }

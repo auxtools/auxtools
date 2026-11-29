@@ -93,7 +93,7 @@ pub(super) fn stringify(value: &Value) -> String {
 			Err(Runtime { message }) => format!("/list (could not read length: {:?})", message)
 		}
 	} else {
-		match value.to_string() {
+		match value.format() {
 			Ok(v) if v.is_empty() => match value.raw().tag {
 				ValueTag::World => "world".to_owned(),
 				ValueTag::Pointer => "pointer (target no longer exists)".to_owned(),
@@ -151,7 +151,7 @@ pub(super) fn kind(value: &Value) -> Option<String> {
 pub(super) fn literal(value: &Value) -> Option<String> {
 	use ValueTag as Tag;
 	match value.raw().tag {
-		Tag::String => text_literal(StringRef::from_value(value.clone())?.data()),
+		Tag::String => text_literal(StringRef::from_value(value.clone())?.as_bytes()),
 		Tag::Number | Tag::MobTypepath | Tag::ObjTypepath | Tag::TurfTypepath | Tag::AreaTypepath | Tag::DatumTypepath => Some(stringify(value)),
 		_ => None
 	}

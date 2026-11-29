@@ -14,7 +14,7 @@ use winapi::{
 use auxtools_protocol::BreakpointReason;
 
 extern "system" fn exception_filter(info: *mut EXCEPTION_POINTERS) -> LONG {
-	let _ = auxtools::guard(|| unsafe { report(info) });
+	let _ = auxtools::catch_panic(|| unsafe { report(info) });
 	crate::on_server(|dbg| {
 		let ctx = unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT };
 

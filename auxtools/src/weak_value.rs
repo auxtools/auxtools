@@ -41,7 +41,7 @@ fn parse_id(text: &[u8]) -> Option<Id> {
 
 fn id_of(val: &Value) -> Option<Id> {
 	let text = StringRef::from_value(val.get(byond_string!("__auxtools_weakref_id")).ok()?)?;
-	parse_id(text.data())
+	parse_id(text.as_bytes())
 }
 
 /// A non-owning weak reference to a DM datum.
@@ -77,7 +77,7 @@ impl WeakValue {
 	/// `__auxtools_weakref_id` variable. Use `upgrade_or_null` to receive
 	/// `Value::NULL` instead of `None`.
 	pub fn upgrade(&self) -> Option<Value> {
-		let real_val = unsafe { Value::from_raw(self.inner) };
+		let real_val = unsafe { Value::from_raw_borrowed(self.inner) };
 
 		if id_of(&real_val) != Some(self.id) {
 			return None;
@@ -104,7 +104,7 @@ impl Value {
 	///
 	/// Returns an error if this value does not have an `__auxtools_weakref_id`
 	/// variable.
-	pub fn as_weak(&self) -> DMResult<WeakValue> {
+	pub fn downgrade(&self) -> DMResult<WeakValue> {
 		WeakValue::new(self)
 	}
 }

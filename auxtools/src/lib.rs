@@ -131,7 +131,7 @@ const fn pin_dll() -> Result<(), ()> {
 /// Returns `Ok` with the return value of `work`, or `Err` with the panic
 /// payload if `work` unwinds. A panic that unwinds across an `extern "C"`
 /// boundary into BYOND aborts the world process.
-pub fn guard<R>(work: impl FnOnce() -> R) -> Result<R, Box<dyn Any + Send>> {
+pub fn catch_panic<R>(work: impl FnOnce() -> R) -> Result<R, Box<dyn Any + Send>> {
 	std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
 }
 
@@ -163,7 +163,7 @@ fn try_init() -> Result<(), String> {
 }
 
 fn try_init_with(prepare: Option<fn() -> Result<(), String>>) -> Result<(), String> {
-	guard(|| init_with(prepare)).unwrap_or_else(|panic| Err(format!("panicked: {}", panic_message(&*panic))))
+	catch_panic(|| init_with(prepare)).unwrap_or_else(|panic| Err(format!("panicked: {}", panic_message(&*panic))))
 }
 
 fn init_with(prepare: Option<fn() -> Result<(), String>>) -> Result<(), String> {
@@ -285,16 +285,16 @@ pub fn init_on_world_load(on_load: &'static WorldLoad) -> Result<(), String> {
 /// call to run [`WorldLoad`] initialization again. Has no effect unless the
 /// library is fully initialized through [`init_on_world_load`].
 ///
-/// When `added` is `None`, re-initialization triggers on the very next proc
-/// call, which may still belong to the ending world. When `added` is `Some`,
-/// pass a proc that was added after the world loaded so initialization waits
-/// until that proc's entry is absent or changed at its ID in BYOND's proc
-/// table.
-pub fn init_on_next_world_load(added: Option<&Proc>) {
+/// When `sentinel_proc` is `None`, re-initialization triggers on the very next
+/// proc call, which may still belong to the ending world. When `sentinel_proc`
+/// is `Some`, pass a proc that was added after the world loaded so
+/// initialization waits until that proc's entry is absent or changed at its ID
+/// in BYOND's proc table.
+pub fn shut_down_until_next_world_load(sentinel_proc: Option<&Proc>) {
 	if WORLD_LOAD.get().is_none() || get_init_level() != InitLevel::None {
 		return;
 	}
-	*ENDING_WORLD.lock().unwrap() = added.and_then(|proc| Some((proc.id(), runtime_tables::proc_entry(proc.id())?)));
+	*ENDING_WORLD.lock().unwrap() = sentinel_proc.and_then(|proc| Some((proc.id(), runtime_tables::proc_entry(proc.id())?)));
 	shutdown_partial();
 	WORLD_LOAD_PENDING.store(true, Ordering::Relaxed);
 }
@@ -381,7 +381,7 @@ pub(crate) fn on_proc_call(proc: raw_types::procs::ProcId, src: raw_types::value
 	PROC_CALLS.store(PROC_CALLS.load(Ordering::Relaxed).wrapping_add(1), Ordering::Relaxed);
 	if PROC_CALL_WORK_PENDING.load(Ordering::Relaxed) {
 		let work = std::mem::take(&mut *PROC_CALL_WORK.lock().unwrap());
-		let waiting: Vec<_> = work.into_iter().filter(|&work| !guard(work).unwrap_or(true)).collect();
+		let waiting: Vec<_> = work.into_iter().filter(|&work| !catch_panic(work).unwrap_or(true)).collect();
 		let mut queue = PROC_CALL_WORK.lock().unwrap();
 		queue.extend(waiting);
 		PROC_CALL_WORK_PENDING.store(!queue.is_empty(), Ordering::Relaxed);
@@ -411,13 +411,13 @@ pub(crate) fn on_proc_call(proc: raw_types::procs::ProcId, src: raw_types::value
 	match try_init_with(Some(on_load.prepare)) {
 		Ok(()) => {
 			*STARTING.lock().unwrap() = Some(proc);
-			let _ = guard(on_load.ready);
+			let _ = catch_panic(on_load.ready);
 			*STARTING.lock().unwrap() = None;
 		}
 		Err(e) => {
 			hooks::clear_hooks();
 			proc::clear_procs();
-			let _ = guard(|| (on_load.failed)(&e));
+			let _ = catch_panic(|| (on_load.failed)(&e));
 		}
 	}
 	START_RUNS_NEW.swap(u32::MAX, Ordering::Relaxed) == proc.0

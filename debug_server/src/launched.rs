@@ -314,7 +314,7 @@ fn world_del(_: &Value, _: &Value, args: Vec<Value>) -> auxtools::DMResult {
 	if REBOOTING.swap(false, Ordering::Relaxed) {
 		crate::on_server(Server::world_may_end);
 		let ours = Proc::find_override("/world/Del", Proc::APART);
-		auxtools::init_on_next_world_load(ours.as_ref());
+		auxtools::shut_down_until_next_world_load(ours.as_ref());
 	} else if !failed {
 		crate::on_server(Server::world_shutting_down);
 		auxtools::shut_down_with_world();

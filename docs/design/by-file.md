@@ -340,7 +340,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `init_on_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `shut_down_until_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
 
 ### `auxtools/src/list.rs`
 
@@ -406,7 +406,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/value.rs`
 
-- [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Value::call`, `Value::from_raw`, `Value::from_raw_owned`
+- [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Value::call`, `Value::from_raw_borrowed`, `Value::from_raw_owned`
 - [Passing proc type `2` when calling DM procs from Rust](auxtools/0007-rust-calls-to-dm-procs-pass-proc-type-2.md): `Value::call`
 
 ### `auxtools/src/weak_value.rs`

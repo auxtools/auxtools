@@ -135,7 +135,7 @@ impl Proc {
 		}
 
 		let file_id = raw_types::strings::StringId(bytecode[0x01]);
-		if !file_id.valid() {
+		if !file_id.is_valid() {
 			return None;
 		}
 

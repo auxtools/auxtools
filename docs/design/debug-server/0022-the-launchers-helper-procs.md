@@ -22,8 +22,8 @@ example, its own override did not call `..()`). The helper `/world/Reboot` there
 reboot before `..()`, and if `..()` returns or throws it reports a decline and rethrows any error.
 
 On a reboot, the helper `/world/Del` arms initialization for the next world, after which a proc
-call in the ending world could be taken for the next world's first call. `init_on_next_world_load`
-guards against this only when it finds the helper `/world/Del` override (see
+call in the ending world could be taken for the next world's first call.
+`shut_down_until_next_world_load` guards against this only when it finds the helper `/world/Del` override (see
 [two-stage initialization](../auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md)),
 so the helper passes its own set-apart override.
 

@@ -410,7 +410,7 @@ pub fn start_file(bytecode: &[u32]) -> Option<String> {
 	match bytecode {
 		[op, id, ..] if *op == dmasm::Opcode::DbgFile.word() => {
 			let name = unsafe { StringRef::from_id(raw_types::strings::StringId(*id)) };
-			Some(String::from_utf8_lossy(name.data()).into_owned())
+			Some(String::from_utf8_lossy(name.as_bytes()).into_owned())
 		}
 		_ => None
 	}

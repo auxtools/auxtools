@@ -2,7 +2,7 @@ use auxtools::*;
 
 #[hook("/proc/auxtest_weak_values")]
 fn test_weak_values(someval: Value) {
-	let weak = someval.as_weak()?;
+	let weak = someval.downgrade()?;
 
 	if weak.upgrade().is_none() {
 		return Err(runtime!("test_weak_values: Failed to upgrade weak reference to existing value"));

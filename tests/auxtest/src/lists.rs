@@ -32,7 +32,7 @@ fn test_lists() {
 		return Err(runtime!("test_lists: list_a[2] != 103"));
 	}
 
-	let list_b = List::with_size(6);
+	let list_b = List::with_len(6);
 
 	if list_b.len() != 6 {
 		return Err(runtime!("test_lists: list_b's len != 6"));

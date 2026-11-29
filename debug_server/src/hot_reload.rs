@@ -110,7 +110,7 @@ impl StagedInstances {
 		let path = new_string(&format!("{}/proc/(map_init)", path))?;
 		let empty = empty_table()?;
 		let entry = NewEntry {
-			path: path.get_id().0,
+			path: path.id().0,
 			basename: NONE,
 			bytecode: runtime_tables::intern_misc(init)?,
 			locals: empty,
@@ -1177,7 +1177,7 @@ impl SettingWord {
 		let made = new_string(text)?;
 		Ok(Self {
 			word,
-			value: made.get_id().0,
+			value: made.id().0,
 			made: Some(made)
 		})
 	}
@@ -1426,7 +1426,7 @@ fn params_table(
 	let current_words = runtime_tables::misc_words(current).unwrap_or_default();
 	let name_of = |words: &[u32]| {
 		unsafe { StringRef::from_variable_id(raw_types::strings::VariableId(words[2])) }
-			.data()
+			.as_bytes()
 			.to_vec()
 	};
 	let current_in_list = |name: &str| -> Option<u32> {
@@ -1476,7 +1476,7 @@ fn world_lacks(var: &RemovedVar) -> bool {
 	let Ok(name) = StringRef::new(&var.var) else {
 		return false;
 	};
-	let name = name.get_id().0;
+	let name = name.id().0;
 	let mut type_vars = TypeVars::default();
 	match type_vars.declared(type_id).cloned() {
 		Ok(declared) => !declared.chunks(2).any(|pair| type_vars.name_of(pair[0]) == name),
@@ -1485,7 +1485,7 @@ fn world_lacks(var: &RemovedVar) -> bool {
 }
 
 fn find_type(path: &str) -> Result<u32, String> {
-	let id = StringRef::new(path).map_err(|_| format!("could not create string {}", path))?.get_id().0;
+	let id = StringRef::new(path).map_err(|_| format!("could not create string {}", path))?.id().0;
 	(0..runtime_tables::type_count()?)
 		.find(|&t| runtime_tables::type_field(t, type_fields::PATH) == Ok(id))
 		.ok_or_else(|| format!("type {} not found in the running world", path))
@@ -1544,7 +1544,7 @@ fn prepare_init_proc(
 	let bytecode = assemble(&shown, code, current.as_ref(), pending, world_globals, added)?;
 	let path = new_string(&format!("{}/proc/(init)", init.type_path)).map_err(fail)?;
 	let entry = NewEntry {
-		path: path.get_id().0,
+		path: path.id().0,
 		basename: NONE,
 		bytecode: runtime_tables::intern_misc(&bytecode).map_err(fail)?,
 		locals: new_locals(&code.locals).map_err(fail)?,
@@ -1669,8 +1669,8 @@ fn prepare_new_proc(
 			.unwrap()
 	};
 	let mut entry = NewEntry {
-		path: path.get_id().0,
-		basename: basename.get_id().0,
+		path: path.id().0,
+		basename: basename.id().0,
 		bytecode: runtime_tables::intern_misc(&bytecode).map_err(fail)?,
 		locals: new_locals(&new.code.locals).map_err(fail)?,
 		parameters
@@ -1768,7 +1768,7 @@ fn prepare_new_proc(
 				let renamed = new_string(&format!("{}/{}", &path[..at], &path[at + "/proc/".len()..])).map_err(fail)?;
 				match staged.entries.get_mut(&proc) {
 					Some(e) => {
-						e.0[ProcEntryWords::PATH] = renamed.get_id().0;
+						e.0[ProcEntryWords::PATH] = renamed.id().0;
 						staged.strings.push(renamed);
 					}
 					None => paths.push((proc, renamed))
@@ -2049,7 +2049,7 @@ static TABLE_STRINGS: Mutex<BTreeMap<(u32, u32), u32>> = Mutex::new(BTreeMap::ne
 fn hold_table_strings(tables: &[(u32, Vec<u32>)], made: &[StringRef]) {
 	let string = raw_types::values::ValueTag::String.0 as u32;
 	let mut held = TABLE_STRINGS.lock().unwrap();
-	let known: HashSet<u32> = held.values().copied().chain(made.iter().map(|text| text.get_id().0)).collect();
+	let known: HashSet<u32> = held.values().copied().chain(made.iter().map(|text| text.id().0)).collect();
 	let mut released = vec![];
 	for (type_id, table) in tables {
 		let now: BTreeMap<u32, u32> = (table.as_chunks::<4>().0.iter())
@@ -2152,7 +2152,7 @@ fn type_string(type_id: u32, place: TextPlace) -> Result<TypeString, String> {
 fn set_type_string(type_id: u32, place: TextPlace, string: TypeString) -> Result<(), String> {
 	let id = match &string {
 		TypeString::Built(id) => *id,
-		TypeString::Made(text) => text.get_id().0
+		TypeString::Made(text) => text.id().0
 	};
 	match place {
 		TextPlace::Field(offset) => runtime_tables::set_type_field(type_id, offset, id)?,
@@ -2291,7 +2291,7 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				_ => None
 			};
 			let (tag, data) = match &text {
-				Some(text) => (0x06, text.get_id().0),
+				Some(text) => (0x06, text.id().0),
 				None => const_value(value, &Pending::default())?
 			};
 			let words = if tag == 0x2A {
@@ -2323,7 +2323,7 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 				set_type_field(type_id, offset, (word & !mask) | bits)?;
 			}
 			BuiltinWrite::Listed(name, value, text) => {
-				let name_id = name.get_id().0;
+				let name_id = name.id().0;
 				let list = runtime_tables::misc_words(type_field(type_id, type_fields::BUILTIN_VALUES)?).unwrap_or_default();
 				let mut words = vec![];
 				let mut at = 0;
@@ -2338,7 +2338,7 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 				words.push(name_id);
 				words.extend_from_slice(&value);
 				set_type_field(type_id, type_fields::BUILTIN_VALUES, runtime_tables::intern_misc(&words)?)?;
-				let text_id = text.as_ref().map(|text| text.get_id().0);
+				let text_id = text.as_ref().map(|text| text.id().0);
 				std::mem::forget(name);
 				std::mem::forget(text);
 				hold_listed(type_id, name_id, Some(text_id));
@@ -2380,7 +2380,7 @@ fn owned_value(value: &ConstValue, pending: &Pending) -> Result<((u32, u32), Opt
 	match value {
 		ConstValue::String(text) => {
 			let text = new_string(text)?;
-			Ok(((raw_types::values::ValueTag::String.0 as u32, text.get_id().0), Some(text)))
+			Ok(((raw_types::values::ValueTag::String.0 as u32, text.id().0), Some(text)))
 		}
 		value => Ok((const_value(value, pending)?, None))
 	}
@@ -2400,7 +2400,7 @@ pub fn string_references(text: &str) -> Result<u32, String> {
 	let string = StringRef::new(text).map_err(|e| e.message)?;
 	let mut entry = std::ptr::null_mut();
 	unsafe {
-		if raw_types::funcs::get_string_table_entry(&mut entry, string.get_id()) != 1 || entry.is_null() {
+		if raw_types::funcs::get_string_table_entry(&mut entry, string.id()) != 1 || entry.is_null() {
 			return Err(format!("no string table entry for {}", text));
 		}
 		Ok((*entry).ref_count - 1)
@@ -2448,7 +2448,9 @@ pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 	let words = runtime_tables::misc_words(entry.0[ProcEntryWords::PARAMETERS]).ok_or_else(|| format!("{} has no parameters", path))?;
 	let in_list = words
 		.chunks(4)
-		.find(|words| words.len() == 4 && unsafe { StringRef::from_variable_id(raw_types::strings::VariableId(words[2])) }.data() == param.as_bytes())
+		.find(|words| {
+			words.len() == 4 && unsafe { StringRef::from_variable_id(raw_types::strings::VariableId(words[2])) }.as_bytes() == param.as_bytes()
+		})
 		.map(|words| words[1])
 		.ok_or_else(|| format!("{} has no parameter {}", path, param))?;
 	if in_list & 0xFF != ChoiceSource::List.word() {
@@ -2495,7 +2497,7 @@ fn new_string(text: &str) -> Result<StringRef, String> {
 
 fn leaked_string(text: &str) -> Result<u32, String> {
 	let string = new_string(text)?;
-	let id = string.get_id().0;
+	let id = string.id().0;
 	std::mem::forget(string);
 	Ok(id)
 }
@@ -2513,7 +2515,7 @@ fn prepare_new_var(
 		let type_id = find_type(&new.type_path).map_err(fail)?;
 		let name = new_string(&new.var).map_err(fail)?;
 		let declared = type_vars.declared(type_id).map_err(fail)?.clone();
-		if let Some(pair) = declared.chunks(2).find(|pair| type_vars.name_of(pair[0]) == name.get_id().0) {
+		if let Some(pair) = declared.chunks(2).find(|pair| type_vars.name_of(pair[0]) == name.id().0) {
 			if pair[1] != new.flags {
 				return Err(fail(
 					"the running world already declares this variable with different static, const, or tmp modifiers. Rebuild to change them"
@@ -2536,7 +2538,7 @@ fn prepare_new_var(
 	let id = added.next_id();
 	let (value, text) = owned_value(&new.value, pending).map_err(fail)?;
 	let name_ref = new_string(&new.var).map_err(fail)?;
-	let name = name_ref.get_id().0;
+	let name = name_ref.id().0;
 	type_vars.new_names.insert(id, name);
 	if let Some(init) = &new.init {
 		added
@@ -2671,7 +2673,7 @@ fn prepare_redeclared(
 
 	let type_id = find_type(&var.type_path).map_err(fail)?;
 	let name_string = new_string(&var.var).map_err(fail)?;
-	let name = name_string.get_id().0;
+	let name = name_string.id().0;
 	let declared = type_vars.declared(type_id).map_err(fail)?.clone();
 	let id = declared
 		.chunks(2)
@@ -2723,7 +2725,7 @@ fn prepare_var_default(
 	let value = match &default.value {
 		ConstValue::String(text) => {
 			let string = StringRef::new(text).map_err(|_| fail(format!("could not create string {}", text)))?;
-			let id = string.get_id().0;
+			let id = string.id().0;
 			strings.push(string);
 			(raw_types::values::ValueTag::String.0 as u32, id)
 		}
@@ -2731,7 +2733,7 @@ fn prepare_var_default(
 	};
 	let key = StringRef::new(&default.var)
 		.map_err(|_| fail("could not create name string".to_owned()))?
-		.get_id()
+		.id()
 		.0;
 
 	for path in &default.types {
@@ -2840,8 +2842,8 @@ pub fn append(mut prepared: Prepared) -> Result<Appended, Vec<String>> {
 
 fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, String> {
 	for new in &prepared.new_vars {
-		let id = runtime_tables::add_variable(new.name.get_id().0, new.value.0 as u8, new.value.1)
-			.map_err(|e| format!("could not add variable: {}", e))?;
+		let id =
+			runtime_tables::add_variable(new.name.id().0, new.value.0 as u8, new.value.1).map_err(|e| format!("could not add variable: {}", e))?;
 		std::mem::forget(new.name.clone());
 		std::mem::forget(new.text.clone());
 		added.vars += 1;
@@ -2855,7 +2857,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 			.map_err(|e| format!("could not add proc: {}", e))?;
 		reference_empty_tables(&new.entry);
 		let mut held = PROC_STRINGS.lock().unwrap();
-		held.insert((id.0, ProcEntryWords::PATH), new.path.get_id().0);
+		held.insert((id.0, ProcEntryWords::PATH), new.path.id().0);
 		for setting in new.settings.iter().filter(|setting| setting.made.is_some()) {
 			held.insert((id.0, setting.word), setting.value);
 		}
@@ -2988,7 +2990,7 @@ pub fn apply<K: Claimant, T>(
 			for (proc, path) in &on_type.paths {
 				set_setting(*proc, SettingWord {
 					word: ProcEntryWords::PATH,
-					value: path.get_id().0,
+					value: path.id().0,
 					made: Some(path.clone())
 				});
 			}
@@ -3422,7 +3424,9 @@ fn adapt_debug_info(nodes: &[Node], original: &[u32]) -> Vec<Node> {
 		return nodes.iter().filter(|node| !is_debug_info(node)).cloned().collect();
 	}
 
-	let old_name = unsafe { StringRef::from_id(raw_types::strings::StringId(original[1])) }.data().to_vec();
+	let old_name = unsafe { StringRef::from_id(raw_types::strings::StringId(original[1])) }
+		.as_bytes()
+		.to_vec();
 	let mut suffix = b"/".to_vec();
 	suffix.extend_from_slice(&old_name);
 
@@ -3839,10 +3843,10 @@ fn describe_assemble_error(e: &dmasm::assembler::AssembleError) -> String {
 }
 
 fn variable_ids(name: &[u8]) -> Vec<u32> {
-	let Ok(string) = StringRef::from_raw(name) else {
+	let Ok(string) = StringRef::from_bytes(name) else {
 		return vec![];
 	};
-	let id = string.get_id();
+	let id = string.id();
 
 	unsafe {
 		let entries = *raw_types::funcs::VARIABLE_NAME_ENTRIES;
@@ -4326,7 +4330,7 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 
 fn declared_global(path: &str, name: &str) -> Option<u32> {
 	let type_id = find_type(path).ok()?;
-	let name = StringRef::new(name).ok()?.get_id().0;
+	let name = StringRef::new(name).ok()?.id().0;
 	let declared = runtime_tables::misc_words(runtime_tables::type_field(type_id, type_fields::DECLARED_VARS).ok()?)?;
 	let found: Vec<u32> = declared
 		.chunks(2)
