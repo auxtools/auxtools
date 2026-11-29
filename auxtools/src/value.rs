@@ -125,26 +125,21 @@ impl Value {
 	///
 	/// # Errors
 	///
-	/// Returns an error if any coordinate is outside the current map bounds. In
-	/// release builds, passing `0` wraps around and returns this out-of-bounds
-	/// error.
-	///
-	/// # Panics
-	///
-	/// In debug builds, passing `0` for any coordinate panics due to unsigned
-	/// underflow.
+	/// Returns an error if any coordinate is outside the current map bounds,
+	/// including `0`.
 	pub fn turf(x: u32, y: u32, z: u32) -> DMResult {
 		let world = Self::WORLD;
 		let max_x = world.get_number(crate::byond_string!("maxx"))? as u32;
 		let max_y = world.get_number(crate::byond_string!("maxy"))? as u32;
 		let max_z = world.get_number(crate::byond_string!("maxz"))? as u32;
-		let x = x - 1;
-		let y = y - 1;
-		let z = z - 1;
-		if (0..max_x).contains(&x) && (0..max_y).contains(&y) && (0..max_z).contains(&z) {
-			Ok(unsafe { Value::turf_by_id_unchecked(x + y * max_x + z * max_x * max_y) })
+		let out_of_range = || runtime!("turf coordinates ({}, {}, {}) are out of range", x, y, z);
+		let (Some(x0), Some(y0), Some(z0)) = (x.checked_sub(1), y.checked_sub(1), z.checked_sub(1)) else {
+			return Err(out_of_range());
+		};
+		if x0 < max_x && y0 < max_y && z0 < max_z {
+			Ok(unsafe { Value::turf_by_id_unchecked(x0 + y0 * max_x + z0 * max_x * max_y) })
 		} else {
-			Err(runtime!("turf coordinates ({}, {}, {}) are out of range", x + 1, y + 1, z + 1))
+			Err(out_of_range())
 		}
 	}
 
