@@ -283,3 +283,17 @@ var/st_tally_calls = 0
 
 /proc/st_tally()
 	return 0
+
+var/st_doomed_seen = ""
+
+/datum/st_doomed
+	var/static/datum/st_doomed/st_doomed_static
+	var/datum/st_doomed/st_doomed_inner
+
+/datum/st_doomed/Del()
+	var/datum/st_doomed/held = /datum/st_doomed::st_doomed_static
+	st_doomed_seen += held ? (held.st_doomed_inner ? "both " : "static ") : "none "
+	..()
+
+/proc/st_doomed()
+	return 0

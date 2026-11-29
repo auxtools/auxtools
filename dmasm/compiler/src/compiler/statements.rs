@@ -1491,6 +1491,7 @@ fn is_deletable_place(expr: &Expression) -> bool {
     let Expression::Base { term, follow } = expr else {
         return false;
     };
+    let last = follow.len().saturating_sub(1);
     match follow.last().map(|f| &f.elem) {
         None => match &term.elem {
             Term::Ident(name) => name.as_str() != "world",
@@ -1502,10 +1503,11 @@ fn is_deletable_place(expr: &Expression) -> bool {
             name,
         )) => {
             !matches!(name.as_str(), "type" | "parent_type")
-                && follow[..follow.len() - 1]
+                && follow[..last]
                     .iter()
-                    .all(|f| matches!(f.elem, Follow::Field(..)))
+                    .all(|f| matches!(f.elem, Follow::Field(..) | Follow::StaticField(_)))
         }
+        Some(Follow::StaticField(_)) => true,
         Some(Follow::Index(dreammaker::ast::ListAccessKind::Normal, _)) => true,
         _ => false,
     }

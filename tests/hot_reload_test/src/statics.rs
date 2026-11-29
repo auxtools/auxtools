@@ -350,6 +350,28 @@ pub fn statics(built: Built) {
 		"call count for the proc before `::` and updated static value"
 	);
 	println!("ok: `++` and `+=` on a `::` static evaluate the proc call before `::`");
+
+	assert_eq!(eval(&mut client, "st_doomed()"), "0");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_doomed()\n\treturn 0",
+		&[
+			"/proc/st_doomed()",
+			"/datum/st_doomed::st_doomed_static = new /datum/st_doomed",
+			"/datum/st_doomed::st_doomed_static.st_doomed_inner = new /datum/st_doomed",
+			"del /datum/st_doomed::st_doomed_static.st_doomed_inner",
+			"del /datum/st_doomed::st_doomed_static",
+			"return st_doomed_seen"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_doomed()"),
+		"\"static none \"",
+		"places still holding an object during each `Del()` call"
+	);
+	println!("ok: `del` clears a `::` static and a field through it before `Del()` runs");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {

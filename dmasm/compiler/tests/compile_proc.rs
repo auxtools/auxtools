@@ -4379,3 +4379,21 @@ fn changing_a_scoped_static_in_place_first_evaluates_the_expression_before_it() 
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn deleting_a_scoped_static_or_a_chain_through_one_clears_it_first() {
+    let types = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/d\n";
+    for (body, want) in [
+        (
+            "\tdel a::s\n",
+            "GetVar global(\"s\");PushVal null;SetVar global(\"s\");Del;End",
+        ),
+        (
+            "\tdel a::s.d\n",
+            "GetVar global(\"s\");SetVar cache;GetVar cache[\"d\"];PushVal null;GetVar global(\"s\");SetVar cache;SetVar cache[\"d\"];Del;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}

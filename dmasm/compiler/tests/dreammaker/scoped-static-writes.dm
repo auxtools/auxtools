@@ -1,9 +1,12 @@
-// Guards: in-place updates and `=` on `::` statics (evaluating or skipping the expression before `::`)
+// Guards: in-place updates and `=` on `::` statics, and `del` of `::` statics and chains through them
 /datum/w
 	var/static/n = 0
 	var/static/list/sl
 	var/static/datum/w/s
+	var/const/c = 3
 	var/datum/w/o
+	var/datum/w/d
+	var/datum/w/v
 	var/x = 0
 /obj/q
 	var/static/m = 0
@@ -82,3 +85,35 @@
 	return (a::n ||= b.x)
 /proc/w34(datum/w/a)
 	a::n &&= a.o.x
+/proc/d01(datum/w/a)
+	del a::s
+/proc/d02(datum/w/a)
+	del a::s.d
+/proc/d03()
+	del mk()::s
+/proc/d04()
+	del mk()::s.d
+/proc/d05()
+	del /datum/w::s
+/proc/d06(datum/w/a)
+	del a.o::s
+/proc/d07(datum/w/a)
+	del a::s.d.o
+/proc/d08(datum/w/a)
+	del a::s::s
+/proc/d09(datum/w/a)
+	del a::sl[1]
+/proc/d10(datum/w/a)
+	del (a::s)
+/proc/d11(datum/w/a)
+	del a::s:d
+/proc/d12(datum/w/a)
+	del a::v.d
+/proc/d13(datum/w/a)
+	del a::s.type
+/datum/w/proc/d14()
+	del src::s
+/proc/d15(datum/w/a)
+	del a::c
+/proc/d16(datum/w/a)
+	del a.o::c
