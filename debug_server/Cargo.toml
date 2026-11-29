@@ -19,7 +19,7 @@ auxtools-dm = { path = "../auxtools-dm" }
 instruction_hooking = { path = "../instruction_hooking" }
 dmasm = { workspace = true }
 dreammaker = { workspace = true }
-interprocess = "=2.4.7"
+interprocess = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 region = "3"

@@ -22,7 +22,7 @@ clap = { version = "4", default-features = false, features = ["std", "help", "us
 dmasm = { workspace = true }
 dreammaker = { workspace = true }
 dap-types = { workspace = true }
-interprocess = "=2.4.7"
+interprocess = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
