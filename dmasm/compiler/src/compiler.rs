@@ -1333,13 +1333,10 @@ impl<'a> Compiler<'a> {
                         )));
                         let ty = procs::declared_type(self, &decl.get().var_type);
                         self.global_field = true;
+                        let rest = unspanned_follows[at + 1..].to_vec();
+                        let kind = follow::scoped_static_receiver(self, kind, &rest)?;
                         self.value_discarded = value_discarded;
-                        return follow::emit_typed(
-                            self,
-                            unspanned_follows[at + 1..].to_vec(),
-                            kind,
-                            ty,
-                        );
+                        return follow::emit_typed(self, rest, kind, ty);
                     }
                 }
                 let mut type_term = &term.elem;

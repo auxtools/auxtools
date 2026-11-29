@@ -180,3 +180,32 @@ var/datum/st_cast_source = new /datum/st_cast_other
 
 /proc/st_cast()
 	return 0
+
+/datum/st_receiver
+	var/number
+
+/datum/st_receiver/New(number)
+	src.number = number
+
+/datum/st_receiver/proc/get_number(x)
+	return number
+
+/datum/st_receivers
+	var/static/datum/st_receiver/st_receiver
+	var/datum/st_receivers/next
+
+/proc/st_swap_receiver()
+	var/datum/st_receivers/other = new
+	other.st_receiver = new /datum/st_receiver(2)
+	return 0
+
+/proc/st_receiver_number()
+	var/datum/st_receivers/receivers = new
+	receivers.st_receiver = new /datum/st_receiver(1)
+	return 0
+
+/proc/st_safe_receiver_number()
+	var/datum/st_receivers/receivers = new
+	receivers.next = new
+	receivers.st_receiver = new /datum/st_receiver(1)
+	return -1

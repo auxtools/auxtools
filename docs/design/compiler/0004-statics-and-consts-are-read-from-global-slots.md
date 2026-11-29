@@ -21,6 +21,16 @@ foldable.
   global directly without evaluating the object it was reached through.
 - In a chain, the last `::` before any safe access that reads a static or const variable is read
   alone, and DreamMaker omits the code before it.
+- When a field or a call follows that `::` static (as in `a::s.x`, `a::s.x = 1`, `a::s.g()`,
+  `/datum/t::s.g()`, or `src::s.g()`), or a `::` static reached after `?.` (as in `a?.o::s.x` or
+  `a?.o::s.g(x)`), DreamMaker reads the static's global onto the stack, stores it in the cache, and
+  continues the chain from the cache. For a read, this is `GetVar global("s")`, `SetVar cache`, and
+  `GetVar cache["x"]`. For a call, it also saves the cache around the arguments (`PushCache` before
+  them, `PopCache` after) and calls through the cache, so the call goes to the object the static
+  held before the arguments ran, even when an argument assigns a new object to the static. By
+  contrast, a static reached with `.` (`a.s.g()`) is read inside a single chained access when the
+  call instruction runs, after the arguments, so an argument that assigns the static changes which
+  object is called. dmasm matches DreamMaker for both.
 - Similarly, `/type::a::b` (where `b` is a static variable) reads `b`'s global slot alone without
   evaluating `/type::a`.
 - A static variable of `src`'s type named alone is reached through `src` when a field or call

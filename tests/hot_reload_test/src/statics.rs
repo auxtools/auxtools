@@ -214,6 +214,34 @@ pub fn statics(built: Built) {
 		);
 		println!("ok: a new global's and a new static's `astype()` cast to their declared type");
 	}
+
+	assert_eq!(eval(&mut client, "st_receiver_number()"), "0");
+	let changes = source.edit(
+		"statics.dm",
+		"(1)\n\treturn 0",
+		"(1)\n\treturn receivers::st_receiver.get_number(st_swap_receiver())"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_receiver_number()"),
+		"1",
+		"number of the object the static held before the argument replaced it"
+	);
+	println!("ok: call through `::` static reads receiver before arguments");
+
+	assert_eq!(eval(&mut client, "st_safe_receiver_number()"), "-1");
+	let changes = source.edit(
+		"statics.dm",
+		"(1)\n\treturn -1",
+		"(1)\n\treturn receivers?.next::st_receiver.get_number(st_swap_receiver())"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_safe_receiver_number()"),
+		"1",
+		"number of the object the static after `?.` held before the argument replaced it"
+	);
+	println!("ok: call through `::` static after `?.` reads receiver before arguments");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {

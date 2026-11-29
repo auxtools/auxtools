@@ -4195,3 +4195,31 @@ fn a_comparison_leaves_its_result_in_the_test_flag() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn a_scoped_static_followed_by_a_field_or_call_is_read_into_the_cache() {
+    let types =
+        "/datum/u\n\tvar/x\n/datum/u/proc/g(a)\n/datum/t\n\tvar/static/datum/u/s\n\tvar/datum/t/o\n";
+    for (body, want) in [
+        (
+            "\treturn a::s.x\n",
+            "GetVar global(\"s\");SetVar cache;GetVar cache[\"x\"];Ret;End",
+        ),
+        (
+            "\ta::s.x = 1\n",
+            "PushInt 1;GetVar global(\"s\");SetVar cache;SetVar cache[\"x\"];End",
+        ),
+        (
+            "\ta::s.g(a)\n",
+            "GetVar global(\"s\");SetVar cache;PushCache;GetVar arg(0);PopCache;Call dynamic_proc(\"g\") 1;Pop;End",
+        ),
+        ("\treturn a::s\n", "GetVar global(\"s\");Ret;End"),
+        (
+            "\treturn a?.o::s.g(a)\n",
+            "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;GetVar global(\"s\");SetVar cache;PushCache;GetVar arg(0);PopCache;Call dynamic_proc(\"g\") 1;PopCache;LAB_0001:;Ret;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
