@@ -4,10 +4,12 @@ use crate::{inventory, StringRef};
 
 /// Evaluates a string literal to a cached `&'static StringRef`.
 ///
-/// All `byond_string!` literals are interned on each library initialization and
-/// dropped at shutdown. Call only on BYOND's thread because the backing storage
-/// is unsynchronized. Do not keep the returned reference across a shutdown, or
-/// it will dangle.
+/// Accepts a string literal only. All `byond_string!` literals are interned on
+/// each library initialization and dropped at shutdown. A literal containing a
+/// NUL byte causes library initialization to fail.
+///
+/// Call only on BYOND's thread because the backing storage is unsynchronized.
+/// Do not keep the returned reference across a shutdown, or it will dangle.
 ///
 /// # Panics
 ///

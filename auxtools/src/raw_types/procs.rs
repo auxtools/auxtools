@@ -1,8 +1,18 @@
+//! Raw proc table identifier (`ProcId`) for DM procs.
+
 #![allow(clippy::missing_const_for_fn)]
 use auxtools_impl::versioned;
 
 use super::{misc, strings, values};
 
+/// An index identifying a proc in BYOND's proc table.
+///
+/// Each override of a proc has its own `ProcId`. [`crate::Proc`] exposes its ID
+/// through `Proc::id`, and [`crate::Proc::from_id`] converts a `ProcId` back
+/// into a `Proc`.
+///
+/// This type holds no BYOND resources and is valid only for the world that
+/// issued it.
 #[repr(C)]
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub struct ProcId(pub u32);

@@ -1,3 +1,13 @@
+//! Runtime installation and removal of DM proc hooks.
+//!
+//! Use [`hook`] to hook a proc by path and `clear_hooks` to remove all hooks
+//! installed by this library. To hook a specific definition by proc ID, use
+//! `Proc::hook`. Most libraries use the [`#[hook]`](macro@crate::hook)
+//! attribute macro instead, which installs its hook automatically at every
+//! initialization.
+//!
+//! `HookFailure` and `ProcHook` are also re-exported at the crate root.
+
 use std::{
 	cell::RefCell,
 	collections::HashMap,
@@ -63,11 +73,22 @@ thread_local!(static DETOURS: RefCell<Detours> = const { RefCell::new(Detours::n
 
 /// Reasons installing a proc hook can fail.
 ///
-/// Only `ProcNotFound` and `AlreadyHooked` are returned. `NotInitialized` and
-/// `UnknownFailure` are never produced. The `Debug` output formats each variant
-/// as a human-readable message used in initialization errors.
+/// Implements `Display` and `std::error::Error`. Both `Display` and `Debug`
+/// format each variant as a human-readable message (`"proc not found"` or
+/// `"proc is already hooked"`) used in initialization errors.
 pub enum HookFailure {
+	/// No proc exists at the given path.
+	///
+	/// Also returned by `hooks::hook` when the library is not initialized for
+	/// the current world, because the proc lookup table is empty after
+	/// shutdown. Formats as `proc not found` with `Debug`.
 	ProcNotFound,
+	/// This library already has a hook installed on that proc ID.
+	///
+	/// Applies to hooks installed via `hooks::hook`, `Proc::hook`, or
+	/// `#[hook("...")]`. Hooks installed by other auxtools libraries in the
+	/// same world are not detected. Formats as `proc is already hooked` with
+	/// `Debug`.
 	AlreadyHooked
 }
 
@@ -124,16 +145,20 @@ pub(crate) fn shutdown() {
 /// Function signature for a DM proc hook, receiving `src`, `usr`, and the call
 /// arguments.
 ///
-/// While a proc is hooked, every call invokes the hook on BYOND's thread in
-/// place of the proc's DM bytecode. Returning `Ok(value)` sets the proc's
-/// return value. Returning `Err` or panicking (caught and formatted as
-/// `panicked: MESSAGE`) returns `null` to DM and passes
-/// `MESSAGE HookPath: PATH` to `/proc/auxtools_stack_trace` if the world
-/// defines it, without raising a BYOND runtime error.
+/// Used with [`hooks::hook`](crate::hooks::hook) and [`Proc::hook`]. While a
+/// proc is hooked, every call invokes the hook on BYOND's thread in place of
+/// the proc's DM bytecode. `src` and `usr` may be `null`. Returning
+/// `Ok(value)` sets the proc's return value. Returning `Err` or panicking
+/// (caught and formatted as `panicked: MESSAGE`) returns `null` to DM without
+/// raising a BYOND runtime error. If the world defines
+/// `/proc/auxtools_stack_trace`, the hook passes `MESSAGE HookPath: PATH` to
+/// it, using the hooked proc's normalized path (`/proc/` and `/verb/`
+/// removed).
 ///
-/// `args` contains only the arguments passed by the caller (whereas the
-/// `#[hook]` attribute fills missing parameters with `null`). Invoking the
-/// hooked proc from inside its own hook re-enters the hook.
+/// Unlike the [`#[hook]`](macro@crate::hook) attribute, `args` holds the
+/// unpadded argument list provided by BYOND and is not padded with `null` to
+/// match the proc's parameter count. Invoking the hooked proc from inside its
+/// own hook re-enters the hook.
 pub type ProcHook = fn(&Value, &Value, Vec<Value>) -> DMResult;
 
 struct GameThreadOnly<T>(T);
@@ -234,11 +259,13 @@ fn hook_by_id(id: raw_types::procs::ProcId, hook: ProcHook, hook_path: String) -
 	}
 }
 
-/// Removes all proc hooks installed by this library.
+/// Removes all proc hooks installed by this library, including those
+/// registered with `#[hook("...")]`.
 ///
-/// Called automatically during shutdown and on a failed initialization. The
-/// hook table is unsynchronized, so this function may only be called on
-/// BYOND's thread.
+/// Called automatically during shutdown and on a failed initialization. Hooks
+/// registered with `#[hook("...")]` are installed again at the next
+/// initialization. The hook table is unsynchronized, so this function may
+/// only be called on BYOND's thread.
 ///
 /// # Panics
 ///
@@ -253,15 +280,22 @@ pub fn clear_hooks() {
 }
 
 /// Installs `hook` on the first definition (override ID 0) of the proc at
-/// `name`.
+/// `path`.
 ///
-/// Accepts proc paths in the same format as `Proc::find`. The hook remains
-/// active until shutdown removes it and must be re-installed for each new world
-/// (use `#[hook("/path")]` to install automatically on every initialization).
+/// Accepts proc paths in the same format as [`Proc::find`]. Only that single
+/// definition is hooked. Later overrides on the same type and overrides on
+/// subtypes are separate procs with their own IDs, so a call reaches this
+/// hook only when DM runs that definition (for example through `..()`). Use
+/// `Proc::overrides` or `Proc::find_override` with [`Proc::hook`] to hook
+/// other definitions.
+///
+/// The hook remains active until shutdown removes it and must be re-installed
+/// for each new world. Use [`#[hook]`](macro@crate::hook) with a path to
+/// install a hook automatically on every initialization.
 ///
 /// # Errors
 ///
-/// - `HookFailure::ProcNotFound` if no proc exists at `name`, or if called
+/// - `HookFailure::ProcNotFound` if no proc exists at `path`, or if called
 ///   after shutdown.
 /// - `HookFailure::AlreadyHooked` if this library already has a hook on that
 ///   proc.
@@ -279,10 +313,11 @@ pub fn hook<S: Into<String>>(path: S, hook: ProcHook) -> Result<(), HookFailure>
 }
 
 impl Proc {
-	/// Installs `func` on this specific proc definition (by proc ID), allowing
+	/// Installs `hook` on this specific proc definition (by proc ID), allowing
 	/// individual overrides to be hooked independently.
 	///
-	/// The hook remains active until shutdown removes it.
+	/// The hook remains active until shutdown removes it. Does not check that
+	/// this proc ID exists in the current world.
 	///
 	/// # Errors
 	///

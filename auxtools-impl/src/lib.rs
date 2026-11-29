@@ -1,3 +1,14 @@
+//! Procedural macros for [`auxtools`](https://docs.rs/auxtools).
+//!
+//! Provides the attribute macros (`hook`, `init`, `shutdown`, `full_shutdown`,
+//! and `runtime_handler`) and `pin_dll!`. Do not depend on this crate
+//! directly. Depend on `auxtools` instead, which re-exports and documents
+//! all of these macros.
+//!
+//! The generated expansions reference `auxtools::...` paths directly, so
+//! these macros work only in crates that depend on `auxtools` under that
+//! unrenamed crate name.
+
 mod versioned_struct;
 
 use proc_macro::TokenStream;
@@ -24,21 +35,6 @@ fn extract_args(a: &syn::FnArg) -> &syn::PatType {
 	}
 }
 
-/// Registers a `fn() -> Result<(), String>` callback to run on BYOND's thread
-/// during library initialization.
-///
-/// Requires either `#[init(full)]` or `#[init(partial)]` (any other argument is
-/// a compile error):
-///
-/// - `full` runs on the first initialization after the library loads and on the
-///   first initialization after `auxtools_full_shutdown`, once the proc table
-///   is ready and `#[hook("...")]` hooks are installed, before `partial`
-///   callbacks.
-/// - `partial` runs on every initialization, once per world.
-///
-/// Execution order among callbacks of the same kind is unspecified. Returning
-/// `Err` or panicking fails initialization and causes `auxtools_init` to return
-/// `FAILED (message)` to DM.
 #[proc_macro_attribute]
 pub fn init(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let init_type = syn::parse_macro_input!(attr as syn::Ident);
@@ -65,13 +61,6 @@ pub fn init(attr: TokenStream, item: TokenStream) -> TokenStream {
 	code.into()
 }
 
-/// Registers a `fn(&str)` callback to receive each BYOND runtime error message
-/// on BYOND's thread before BYOND handles it.
-///
-/// BYOND text macros are stripped from the message, and panics inside the
-/// callback are caught. Runtime errors caught internally by auxtools API calls
-/// (such as a failed `Value::get`) are not forwarded. Remains active from the
-/// first initialization until `auxtools_full_shutdown`.
 #[proc_macro_attribute]
 pub fn runtime_handler(_attr: TokenStream, item: TokenStream) -> TokenStream {
 	let func = syn::parse_macro_input!(item as syn::ItemFn);
@@ -91,13 +80,6 @@ pub fn runtime_handler(_attr: TokenStream, item: TokenStream) -> TokenStream {
 	code.into()
 }
 
-/// Registers a `fn()` callback to run on BYOND's thread on every world shutdown
-/// (`auxtools_shutdown`, `shut_down_with_world`, and
-/// `init_on_next_world_load`).
-///
-/// Runs while BYOND data and `byond_string!` strings are still valid, making it
-/// the place to drop any `Value`s kept by the library. Panics are caught and
-/// ignored.
 #[proc_macro_attribute]
 pub fn shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 	let func = syn::parse_macro_input!(item as syn::ItemFn);
@@ -117,12 +99,6 @@ pub fn shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 	code.into()
 }
 
-/// Registers a `fn()` callback to run during `auxtools_full_shutdown`, after
-/// world shutdown completes and detours are disabled.
-///
-/// Runs immediately before the library may be unloaded, making it the place to
-/// stop background threads spawned by the library. Panics are caught and
-/// ignored.
 #[proc_macro_attribute]
 pub fn full_shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 	let func = syn::parse_macro_input!(item as syn::ItemFn);
@@ -142,14 +118,6 @@ pub fn full_shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 	code.into()
 }
 
-/// Configures whether auxtools pins its DLL in memory on Windows.
-///
-/// Invoke at module scope with `true` (the default) or `false`. A pinned DLL
-/// stays loaded until the process exits, keeping the DLL file locked while
-/// DreamDaemon runs. When unpinned, `auxtools_full_shutdown` calls
-/// `FreeLibrary` to unload the DLL, so the library must stop all spawned
-/// threads before `auxtools_full_shutdown` returns to avoid crashing
-/// DreamDaemon. Has no effect on Linux.
 #[proc_macro]
 pub fn pin_dll(attr: TokenStream) -> TokenStream {
 	let flag = syn::parse_macro_input!(attr as syn::LitBool);
@@ -173,28 +141,6 @@ fn is_value(path: &syn::TypePath) -> bool {
 			.is_some_and(|last| last.ident == "Value" && last.arguments.is_none())
 }
 
-/// Defines a DM proc hook function.
-///
-/// When given a proc path, installs the hook on the first definition of that
-/// proc at every initialization (failing initialization if the proc does not
-/// exist). Without a path, defines a `ProcHook` function for manual
-/// installation with `Proc::hook` or `hooks::hook`.
-///
-/// Each parameter must be an identifier or `_` typed as `Value` or `&Value`,
-/// matching the proc's declaration order. Arguments omitted by the DM caller
-/// default to `null`. Omit the return type and return a `DMResult` from the
-/// body. `src` (`&Value`), `usr` (`&Value`), and `args` (`Vec<Value>`) are
-/// available in scope.
-///
-/// # Examples
-///
-/// ```ignore
-/// #[hook("/mob/proc/on_honked")]
-/// fn on_honked(honker: Value) {
-///     honker.call("laugh", &[])?;
-///     Ok(Value::NULL)
-/// }
-/// ```
 #[proc_macro_attribute]
 pub fn hook(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let input = syn::parse_macro_input!(item as syn::ItemFn);

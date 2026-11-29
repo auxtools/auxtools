@@ -2,36 +2,122 @@
 //! running BYOND world.
 //!
 //! Supports 32-bit x86 Linux and Windows on BYOND 515 (build 1637 and later)
-//! and BYOND 516 (build 1648 and later). Builds newer than 1689 are still
-//! attempted.
+//! and BYOND 516 (build 1648 and later). Other major versions are refused, and
+//! there is no upper build limit. Build 516.1689 is the newest build checked,
+//! and newer 516 builds are still attempted.
+//!
+//! # Setup
+//!
+//! Build your crate as a 32-bit `cdylib` (`crate-type = ["cdylib"]` under
+//! `[lib]`) targeting `i686-unknown-linux-gnu` or `i686-pc-windows-msvc`, and
+//! add `auxtools = "4"` under `[dependencies]`. The minimum supported Rust
+//! version is 1.88. Because the build compiles C++ and assembly through the
+//! `cc` crate, a C++ compiler for the 32-bit target is required.
+//!
+//! # Example
+//!
+//! ```no_run
+//! use auxtools::*;
+//!
+//! #[hook("/proc/add_one")]
+//! fn add_one(x: Value) {
+//! 	Ok(Value::from(x.as_number()? + 1.0))
+//! }
+//! ```
+//!
+//! On the DM side, call `auxtools_init` on world startup and
+//! `auxtools_shutdown` before reboot or shutdown:
+//!
+//! ```dm
+//! /proc/add_one(x)
+//! 	CRASH("mylib is not loaded")
+//!
+//! /proc/auxtools_stack_trace(msg)
+//! 	CRASH(msg)
+//!
+//! /proc/mylib()
+//! 	return world.system_type == MS_WINDOWS ? "mylib.dll" : "./libmylib.so"
+//!
+//! /world/New()
+//! 	var/result = call_ext(mylib(), "auxtools_init")()
+//! 	if(result != "SUCCESS")
+//! 		world.log << "mylib: [result]"
+//! 	. = ..()
+//!
+//! /world/Reboot()
+//! 	call_ext(mylib(), "auxtools_shutdown")()
+//! 	. = ..()
+//!
+//! /world/Del()
+//! 	call_ext(mylib(), "auxtools_shutdown")()
+//! 	. = ..()
+//! ```
+//!
+//! If a hook returns `Err` or panics, it returns `null` to DM and passes the
+//! message to `/proc/auxtools_stack_trace(msg)` when the world defines it.
+//! Without that proc, the error is silent.
 //!
 //! # Lifecycle
 //!
-//! The crate exports `auxtools_init`, `auxtools_shutdown`, and
-//! `auxtools_full_shutdown` for DM to invoke with `call_ext`. Each returns
-//! `SUCCESS` or `FAILED (reason)`. If `auxtools_init` fails, subsequent calls
-//! return the same failure without retrying. Libraries injected before a world
-//! loads use [`init_on_world_load`] instead.
+//! Linking `auxtools` automatically exports `auxtools_init`,
+//! `auxtools_shutdown`, and `auxtools_full_shutdown` for DM to call with
+//! `call_ext`. Proc hooks work only after `auxtools_init` succeeds.
+//! `auxtools_init` returns `SUCCESS` (including when already initialized) or
+//! `FAILED (reason)`. A failed `auxtools_init` is final for the process, and
+//! every subsequent call returns the same failure text without retrying.
+//!
+//! `auxtools_shutdown` ends the library's work with the current world, running
+//! [`#[shutdown]`](macro@shutdown) callbacks and removing hooks. Call it in
+//! `/world/Del` and before `/world/Reboot`, then call `auxtools_init` again in
+//! the next world's `/world/New`. `auxtools_full_shutdown` also runs
+//! [`#[full_shutdown]`](macro@full_shutdown) callbacks and is intended for
+//! when the library may be unloaded. Both shutdown functions return `SUCCESS`
+//! or `FAILED (already shut down)`.
+//!
+//! Libraries injected before a world loads use [`init_on_world_load`] instead.
 //!
 //! # Thread affinity and lifetimes
 //!
-//! Access BYOND data only on BYOND's thread while a world is live, between
-//! initialization and shutdown. [`Value`], [`Proc`], [`List`], and
-//! [`StringRef`] are neither `Send` nor `Sync`, but most functions do not check
-//! thread affinity or initialization state and will read null pointers before
-//! the first initialization.
+//! Access BYOND data only on BYOND's thread (the thread that calls
+//! `auxtools_init`) while a world is live, between initialization and
+//! shutdown. [`Value`], [`Proc`], [`List`], and [`StringRef`] are neither
+//! `Send` nor `Sync`. Most functions do not check thread affinity or
+//! initialization state: before the first initialization they call through
+//! null function pointers and crash the process, and off BYOND's thread they
+//! race BYOND. Only the hook functions (`hooks::hook`, `Proc::hook`,
+//! `Proc::is_hooked`, and `hooks::clear_hooks`) check and panic. To act from
+//! another thread, queue a function with [`at_proc_calls`], which runs it on
+//! BYOND's thread at the next proc call.
 //!
 //! A [`Value`] holds a BYOND reference until it is dropped and is not released
 //! automatically at shutdown. Do not keep a [`Value`] past the hook that
-//! created it or across shutdown. Store a [`WeakValue`] instead, which is
-//! `Copy`, `Send`, and `Sync`.
+//! created it or across shutdown, and drop any stored [`Value`]s in a
+//! [`#[shutdown]`](macro@shutdown) callback. Store a [`WeakValue`] instead,
+//! which is `Copy`, `Send`, and `Sync` (see [`WeakValue`] for its DM
+//! `var/__auxtools_weakref_id` requirement).
 //!
 //! # Panics
 //!
-//! Proc hooks, `byond_ffi_fn!` bodies, initialization and shutdown callbacks,
-//! runtime handlers, and [`at_proc_calls`] callbacks run inside [`guard`] so
-//! panics do not unwind into BYOND. The handler installed with
-//! `instruction_hook::set_handler` is not guarded.
+//! Proc hooks, [`byond_ffi_fn!`](byond_ffi_fn) bodies, [`#[init]`](macro@init),
+//! [`#[shutdown]`](macro@shutdown), [`#[full_shutdown]`](macro@full_shutdown),
+//! [`#[runtime_handler]`](macro@runtime_handler), [`at_proc_calls`] callbacks,
+//! and `WorldLoad` callbacks run inside [`catch_panic`] so unwinding panics do
+//! not cross into BYOND. [`catch_panic`] catches only unwinding panics, so a
+//! library built with `panic = "abort"` ends the world process on any panic.
+//!
+//! # Build speed
+//!
+//! At the first initialization (and again after `auxtools_full_shutdown`),
+//! auxtools finds BYOND's internal functions by scanning BYOND's code. The
+//! first `Proc::set_bytecode` call in each world scans for additional
+//! functions. In an unoptimized (`dev` profile) build of `auxtools`, this scan
+//! takes minutes instead of seconds. Because Cargo ignores a dependency's own
+//! profile settings, optimize `auxtools` in your crate's `Cargo.toml`:
+//!
+//! ```toml
+//! [profile.dev.package.auxtools]
+//! opt-level = 3
+//! ```
 
 #[doc(hidden)]
 pub mod appearance_tables;
@@ -74,7 +160,111 @@ use std::{
 	}
 };
 
-pub use auxtools_impl::{full_shutdown, hook, init, pin_dll, runtime_handler, shutdown};
+/// Registers a `fn()` callback to run during `auxtools_full_shutdown`, after
+/// world shutdown completes and detours are disabled.
+///
+/// Runs on BYOND's thread after `#[shutdown]` callbacks (when the library was
+/// still initialized) and immediately before the library may be unloaded,
+/// making it the place to stop background threads spawned by the library.
+/// Panics are caught and ignored.
+pub use auxtools_impl::full_shutdown;
+/// Defines a DM proc hook function.
+///
+/// When given a proc path, installs the hook on the first definition of that
+/// proc at every initialization. If the proc does not exist, initialization
+/// fails with `could not hook proc PATH: proc not found`. Only the first
+/// definition at that path is hooked. Overrides on the same type and on
+/// subtypes are separate procs with their own IDs (see `hooks::hook`).
+/// Without a path, defines a `ProcHook` function for manual installation with
+/// `Proc::hook` or `hooks::hook`.
+///
+/// Each parameter must be an identifier or `_` typed as `Value` or `&Value`,
+/// matching the proc's declaration order. Arguments omitted by the DM caller
+/// default to `null`. Omit the return type and return a `DMResult` from the
+/// body. `src` (`&Value`), `usr` (`&Value`), and `args` (`Vec<Value>`, padded
+/// with `null` to at least the parameter count) are available in scope.
+///
+/// The generated function is always private to its module regardless of the
+/// written visibility, and other attributes on the function are dropped.
+///
+/// # Examples
+///
+/// ```no_run
+/// # use auxtools::*;
+/// #[hook("/mob/proc/on_honked")]
+/// fn on_honked(honker: Value) {
+/// 	honker.call("laugh", &[])?;
+/// 	Ok(Value::NULL)
+/// }
+/// ```
+pub use auxtools_impl::hook;
+/// Registers a `fn() -> Result<(), String>` callback to run on BYOND's thread
+/// during library initialization.
+///
+/// Requires either `#[init(full)]` or `#[init(partial)]` (any other argument
+/// is a compile error):
+///
+/// - `full` runs on the first initialization after the library loads and on the
+///   first initialization after `auxtools_full_shutdown`, once the proc table
+///   is ready and `#[hook("...")]` hooks are installed, before `partial`
+///   callbacks.
+/// - `partial` runs on every initialization, once per world.
+///
+/// Execution order among callbacks of the same kind is unspecified. Returning
+/// `Err` or panicking (formatted as `panicked: MESSAGE`) fails initialization,
+/// causing `auxtools_init` to return `FAILED (message)` to DM. A failed
+/// `auxtools_init` is final for the process, and every later call returns the
+/// same `FAILED (...)` text without retrying. With `init_on_world_load`, both
+/// kinds run during deferred initialization and any failure is passed to
+/// `WorldLoad::failed` instead.
+///
+/// # Examples
+///
+/// ```no_run
+/// use auxtools::*;
+///
+/// #[init(partial)]
+/// fn on_world_start() -> Result<(), String> {
+/// 	Ok(())
+/// }
+///
+/// #[shutdown]
+/// fn on_world_end() {}
+///
+/// #[runtime_handler]
+/// fn on_runtime(message: &str) {
+/// 	eprintln!("{message}");
+/// }
+/// ```
+pub use auxtools_impl::init;
+/// Configures whether auxtools pins its DLL in memory on Windows.
+///
+/// Invoke once at module scope with a `bool` literal (`pin_dll!(true);`, the
+/// default, or `pin_dll!(false);`). The setting is read when the library first
+/// initializes. A pinned DLL stays loaded until the process exits, keeping
+/// the DLL file locked while DreamDaemon runs. When unpinned,
+/// `auxtools_full_shutdown` calls `FreeLibrary` to unload the DLL, so the
+/// library must stop all spawned threads before `auxtools_full_shutdown`
+/// returns to avoid crashing DreamDaemon. Has no effect on Linux.
+pub use auxtools_impl::pin_dll;
+/// Registers a `fn(&str)` callback to receive each BYOND runtime error message
+/// on BYOND's thread before BYOND handles it.
+///
+/// BYOND text macros are stripped from the message, and panics inside the
+/// callback are caught. Runtime errors caught internally by auxtools API calls
+/// (such as a failed `Value::get`) are not forwarded. Remains active from the
+/// first initialization (or from `init_on_world_load`) until
+/// `auxtools_full_shutdown`.
+pub use auxtools_impl::runtime_handler;
+/// Registers a `fn()` callback to run on BYOND's thread on every world
+/// shutdown (`auxtools_shutdown`, `auxtools_full_shutdown` while initialized
+/// for a world, `shut_down_with_world`, and
+/// `shut_down_until_next_world_load`).
+///
+/// Runs while BYOND data and `byond_string!` strings are still valid, making
+/// it the place to drop any `Value`s kept by the library. Panics are caught
+/// and ignored.
+pub use auxtools_impl::shutdown;
 #[doc(hidden)]
 pub use bytecode_manager::{bytecode_at, bytecode_changes, copy_code, own_code, remember_bytecode};
 #[doc(hidden)]
@@ -129,12 +319,32 @@ const fn pin_dll() -> Result<(), ()> {
 /// Runs `work` and catches any unwinding panic.
 ///
 /// Returns `Ok` with the return value of `work`, or `Err` with the panic
-/// payload if `work` unwinds. A panic that unwinds across an `extern "C"`
-/// boundary into BYOND aborts the world process.
+/// payload (inspectable with [`panic_message`]) if `work` unwinds. A panic
+/// that unwinds across an `extern "C"` boundary into BYOND aborts the world
+/// process. auxtools already runs hooks and registered callbacks inside
+/// `catch_panic`, so use this for a library's own `extern "C"` functions.
+///
+/// `work` does not require `UnwindSafe` (it is wrapped in
+/// `AssertUnwindSafe`), so the caller is responsible for any state left
+/// inconsistent by a panic. Only unwinding panics are caught, so a library
+/// built with `panic = "abort"` still aborts the process.
+///
+/// # Examples
+///
+/// ```no_run
+/// if let Err(payload) = auxtools::catch_panic(|| panic!("oops")) {
+/// 	eprintln!("{}", auxtools::panic_message(&*payload));
+/// }
+/// ```
 pub fn catch_panic<R>(work: impl FnOnce() -> R) -> Result<R, Box<dyn Any + Send>> {
 	std::panic::catch_unwind(std::panic::AssertUnwindSafe(work))
 }
 
+/// Extracts a human-readable message from a panic payload.
+///
+/// Pass `&*payload` from the `Err` returned by [`catch_panic`]. Returns the
+/// message text when the payload is a `&str` or `String` (as produced by
+/// `panic!`), or `"no message"` otherwise.
 pub fn panic_message(payload: &(dyn Any + Send)) -> String {
 	let message = payload.downcast_ref::<&str>().copied();
 	let message = message.or_else(|| payload.downcast_ref::<String>().map(String::as_str));
@@ -223,21 +433,33 @@ fn init_full() -> Result<(), String> {
 
 /// Lifecycle callbacks passed to [`init_on_world_load`].
 ///
-/// All three callbacks are function pointers invoked on BYOND's thread during
-/// the proc call that completes initialization, and they run again for each
-/// subsequent world armed with [`init_on_next_world_load`]:
+/// All three callbacks are plain function pointers (so a `WorldLoad` can live
+/// in a `static`). They are invoked on BYOND's thread during the proc call
+/// that completes initialization, and they run again for each subsequent
+/// world armed with [`shut_down_until_next_world_load`]:
 ///
 /// - `prepare` runs once the proc lookup table and `byond_string!` strings are
 ///   ready, before `#[hook("...")]` hooks are installed and before `#[init]`
 ///   functions run. Returning `Err` or panicking fails initialization.
-/// - `ready` runs after initialization succeeds. [`starting_call`] returns
-///   `Some` only while `ready` is executing. Panics are caught and ignored.
+/// - `ready` runs after initialization succeeds. Panics are caught and ignored.
 /// - `failed` receives the error message if initialization fails, after hooks
 ///   and the proc lookup table have been cleared. Panics are caught and
 ///   ignored.
 pub struct WorldLoad {
+	/// Callback invoked once the proc lookup table and `byond_string!` strings
+	/// are ready, before `#[hook("...")]` hooks are installed and `#[init]`
+	/// functions run.
+	///
+	/// Returning `Err` or panicking fails initialization.
 	pub prepare: fn() -> Result<(), String>,
+	/// Callback invoked after initialization succeeds.
+	///
+	/// Panics are caught and ignored.
 	pub ready: fn(),
+	/// Callback invoked with the error message when initialization fails.
+	///
+	/// Runs after hooks and the proc lookup table have been cleared. Panics are
+	/// caught and ignored.
 	pub failed: fn(&str)
 }
 
@@ -249,21 +471,23 @@ static ENDING_WORLD: Mutex<Option<(raw_types::procs::ProcId, runtime_tables::Pro
 /// Initializes the library before a world loads, for libraries injected into
 /// BYOND rather than initialized through `auxtools_init`.
 ///
-/// Reads the BYOND build, resolves BYOND's internal functions, and installs
-/// detours immediately on the calling thread. The remaining initialization
-/// completes on BYOND's thread at the first proc call, before global
-/// initialization (ignoring calls BYOND makes while loading the world). If the
-/// deferred phase fails, `WorldLoad::failed` is called and no further attempts
-/// are made.
+/// Reads the BYOND build, scans BYOND's code to resolve internal functions,
+/// and installs detours immediately on the calling thread. The scan is slow
+/// in an unoptimized build (see the crate root documentation). The remaining
+/// initialization completes on BYOND's thread at the first proc call, before
+/// global initialization (ignoring calls BYOND makes while loading the
+/// world). If the deferred phase fails, [`WorldLoad`]'s `failed` callback is
+/// invoked and no further attempts are made.
 ///
-/// Detour handles are stored in thread-local storage on the calling thread, so
-/// `auxtools_full_shutdown` will fail unless it runs on that same thread.
+/// Detour handles are stored in thread-local storage on the calling thread.
+/// If `auxtools_full_shutdown` later runs on another thread, it returns an
+/// empty string to DM and leaves auxtools detours installed.
 ///
 /// # Errors
 ///
 /// Returns an error if `init_on_world_load` has already been called (even if
-/// the first call failed), if the BYOND build is unsupported, or if a required
-/// BYOND function cannot be found.
+/// the first call failed), if the BYOND build is unsupported, if a required
+/// BYOND function cannot be found, or if pinning the DLL fails on Windows.
 pub fn init_on_world_load(on_load: &'static WorldLoad) -> Result<(), String> {
 	if WORLD_LOAD.set(on_load).is_err() {
 		return Err("already waiting for the world to load".to_owned());
@@ -276,20 +500,27 @@ pub fn init_on_world_load(on_load: &'static WorldLoad) -> Result<(), String> {
 	Ok(())
 }
 
-/// Shuts down the library for the current world and arms re-initialization for
-/// the next world load.
+/// Shuts down the library for the current world and arms re-initialization
+/// for the next world load.
 ///
-/// Intended for worlds that reboot in place. Runs the same shutdown sequence as
-/// `auxtools_shutdown` (`#[shutdown]` callbacks, hook removal, and clearing the
-/// proc lookup and [`at_proc_calls`] queue), then waits for a subsequent proc
-/// call to run [`WorldLoad`] initialization again. Has no effect unless the
-/// library is fully initialized through [`init_on_world_load`].
+/// Intended for worlds that reboot in place, and called on BYOND's thread
+/// (in practice from a hook such as `/world/Del`). Runs the same shutdown
+/// sequence as `auxtools_shutdown` (`#[shutdown]` callbacks, hook removal,
+/// and clearing the proc lookup and [`at_proc_calls`] queue), then waits for
+/// a subsequent proc call to run [`WorldLoad`] initialization again. Has no
+/// effect unless the library is fully initialized through
+/// [`init_on_world_load`].
 ///
-/// When `sentinel_proc` is `None`, re-initialization triggers on the very next
-/// proc call, which may still belong to the ending world. When `sentinel_proc`
-/// is `Some`, pass a proc that was added after the world loaded so
-/// initialization waits until that proc's entry is absent or changed at its ID
-/// in BYOND's proc table.
+/// When `sentinel_proc` is `None`, re-initialization triggers on the very
+/// next proc call, which may still belong to the ending world. When
+/// `sentinel_proc` is `Some`, pass a proc that was added after the world
+/// loaded so initialization waits until that proc's entry is absent or
+/// changed at its ID in BYOND's proc table.
+///
+/// # Panics
+///
+/// Panics partway through shutdown (in `hooks::clear_hooks`) if called off
+/// BYOND's thread.
 pub fn shut_down_until_next_world_load(sentinel_proc: Option<&Proc>) {
 	if WORLD_LOAD.get().is_none() || get_init_level() != InitLevel::None {
 		return;
@@ -302,11 +533,17 @@ pub fn shut_down_until_next_world_load(sentinel_proc: Option<&Proc>) {
 /// Shuts down the library when a world started via [`init_on_world_load`] is
 /// ending permanently.
 ///
-/// Runs the same shutdown sequence as `auxtools_shutdown` (`#[shutdown]`
-/// callbacks, hook removal, and clearing the proc lookup and [`at_proc_calls`]
-/// queue) without arming re-initialization. The library remains shut down
-/// unless DM explicitly calls `auxtools_init`. Has no effect unless the library
-/// is fully initialized through [`init_on_world_load`].
+/// Call on BYOND's thread. Runs the same shutdown sequence as
+/// `auxtools_shutdown` (`#[shutdown]` callbacks, hook removal, and clearing
+/// the proc lookup and [`at_proc_calls`] queue) without arming
+/// re-initialization. The library remains shut down unless DM explicitly
+/// calls `auxtools_init`. Has no effect unless the library is fully
+/// initialized through [`init_on_world_load`].
+///
+/// # Panics
+///
+/// Panics partway through shutdown (in `hooks::clear_hooks`) if called off
+/// BYOND's thread.
 pub fn shut_down_with_world() {
 	if WORLD_LOAD.get().is_none() || get_init_level() != InitLevel::None {
 		return;
@@ -333,12 +570,15 @@ pub(crate) static PROC_CALL_WORK_PENDING: AtomicBool = AtomicBool::new(false);
 /// Queues `work` to run on BYOND's thread before each proc call until it
 /// returns `true`.
 ///
-/// May be called from any thread. A panic inside `work` is caught and treated
-/// as returning `true`. Callbacks may invoke DM procs and enqueue additional
+/// May be called from any thread, making this the mechanism for background
+/// threads to run work on BYOND's thread. `work` is a plain function pointer
+/// rather than a closure. A panic inside `work` is caught and treated as
+/// returning `true`. Callbacks may invoke DM procs and enqueue additional
 /// callbacks.
 ///
-/// Every shutdown path clears the queue. Queued work can run before a pending
-/// world-load initialization completes.
+/// Work queued before the first initialization waits until auxtools detours
+/// are installed, and queued work can run before a pending world-load
+/// initialization completes. Every shutdown path clears the queue.
 pub fn at_proc_calls(work: fn() -> bool) {
 	PROC_CALL_WORK.lock().unwrap().push(work);
 	PROC_CALL_WORK_PENDING.store(true, Ordering::Relaxed);

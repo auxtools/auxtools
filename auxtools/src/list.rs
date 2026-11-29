@@ -4,19 +4,55 @@ use crate::*;
 
 /// A handle to a DM list, holding one BYOND reference.
 ///
-/// Not `Send`. `List::from_value` and `Value::as_list` accept any value that
+/// Neither `Send` nor `Sync`. A `List` follows the same lifetime rules as
+/// `Value` and must not be kept past the hook that created it or across
+/// shutdown. [`List::from_value`] and [`Value::as_list`] accept any value that
 /// BYOND's `islist()` accepts, including `/alist` on BYOND 516 and later, and
-/// return `Err` for everything else.
+/// return `Err` for everything else. Convert back with `Value::from(list)` or
+/// `Value::from(&list)`, or build a list from an iterator with
+/// `collect::<List>()`.
 ///
-/// `get` and `set` follow DM's `L[x]` indexing rules: numbers are 1-based
-/// positions and other values are associative keys, except in an `/alist` where
-/// numbers are keys as well. `get` and `set` return `Err` if BYOND raises a
-/// runtime error, while `append`, `remove`, `len`, and `is_list` panic instead.
+/// [`List::get`] and [`List::set`] follow DM's `L[x]` indexing rules: numbers
+/// are 1-based positions and other values are associative keys, except in an
+/// `/alist` where numbers are keys as well. [`List::get`] and [`List::set`]
+/// return `Err` if BYOND raises a runtime error, while [`List::new`],
+/// [`List::with_len`], `FromIterator::from_iter`, [`List::append`],
+/// [`List::remove`], [`List::len`], and [`List::is_list`] panic instead.
+///
+/// # Examples
+///
+/// ```no_run
+/// use auxtools::*;
+///
+/// #[hook("/proc/sum_list")]
+/// fn sum_list(values: Value) {
+/// 	let list = values.as_list()?;
+/// 	let mut total = 0.0;
+/// 	for i in 1..=list.len() {
+/// 		total += list.get(i)?.as_number()?;
+/// 	}
+/// 	list.append(total);
+/// 	Ok(Value::from(total))
+/// }
+/// ```
 pub struct List {
 	value: Value
 }
 
 impl List {
+	/// Creates a `List` handle for `value` if BYOND's `islist()` accepts it.
+	///
+	/// Takes a new BYOND reference so the returned `List` and `value` each hold
+	/// their own reference. Equivalent to `Value::as_list`.
+	///
+	/// # Errors
+	///
+	/// Returns an error (`cannot create List from a non-list value`) if BYOND's
+	/// `islist()` refuses `value`.
+	///
+	/// # Panics
+	///
+	/// Panics if querying BYOND with `List::is_list` fails.
 	pub fn from_value(value: &Value) -> DMResult<Self> {
 		if !Self::is_list(value) {
 			return Err(runtime!("cannot create List from a non-list value"));
@@ -25,6 +61,14 @@ impl List {
 		Ok(Self { value: value.clone() })
 	}
 
+	/// Creates a new, empty DM list holding one BYOND reference.
+	///
+	/// Equivalent to `List::default()`. Call on BYOND's thread while the
+	/// library is initialized.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND fails to create the list.
 	pub fn new() -> Self {
 		Self::default()
 	}
@@ -49,6 +93,17 @@ impl List {
 		}
 	}
 
+	/// Returns the value at `index` using DM's `L[index]` indexing rules.
+	///
+	/// Numbers are 1-based positions and other values are associative keys,
+	/// except in an `/alist` where numbers are keys as well. A missing key
+	/// returns `null`, as in DM. The returned `Value` holds its own BYOND
+	/// reference.
+	///
+	/// # Errors
+	///
+	/// Returns an error if BYOND raises a runtime error, such as an
+	/// out-of-range numeric position.
 	pub fn get<I: Into<Value>>(&self, index: I) -> runtime::DMResult {
 		let index = index.into();
 
@@ -66,6 +121,17 @@ impl List {
 		}
 	}
 
+	/// Sets the entry at `index` to `value` using DM's `L[index] = value`
+	/// indexing rules.
+	///
+	/// Numbers are 1-based positions and other values are associative keys,
+	/// except in an `/alist` where numbers are keys as well. Assigning to a new
+	/// key appends that key to the list, growing its length by one.
+	///
+	/// # Errors
+	///
+	/// Returns an error if BYOND raises a runtime error, such as an
+	/// out-of-range numeric position.
 	pub fn set<K: Into<Value>, V: Into<Value>>(&self, index: K, value: V) -> Result<(), runtime::Runtime> {
 		let index = index.into();
 		let value = value.into();
@@ -79,6 +145,11 @@ impl List {
 		}
 	}
 
+	/// Appends `value` to the end of the list.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND raises a runtime error.
 	pub fn append<V: Into<Value>>(&self, value: V) {
 		let value = value.into();
 
@@ -87,6 +158,13 @@ impl List {
 		}
 	}
 
+	/// Removes `value` from the list.
+	///
+	/// Does nothing if `value` is not present in the list.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND raises a runtime error.
 	pub fn remove<V: Into<Value>>(&self, value: V) {
 		let value = value.into();
 
@@ -95,6 +173,13 @@ impl List {
 		}
 	}
 
+	/// Returns the number of entries in the list, matching DM's `length()`.
+	///
+	/// Each associative entry counts as one element.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND raises an error.
 	pub fn len(&self) -> u32 {
 		let mut length: u32 = 0;
 		unsafe {
@@ -103,10 +188,19 @@ impl List {
 		length
 	}
 
+	/// Returns `true` if the list contains no entries.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND raises an error while querying the list length.
 	pub fn is_empty(&self) -> bool {
 		self.len() == 0
 	}
 
+	/// Returns `true` if this list is an `/alist`.
+	///
+	/// Only possible on BYOND 516 and later. Inspects the value's type tag
+	/// without calling into BYOND.
 	pub fn is_alist(&self) -> bool {
 		self.value.raw.tag == raw_types::values::ValueTag::Alist
 	}

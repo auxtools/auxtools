@@ -10,13 +10,16 @@ use fxhash::FxHashMap;
 
 use crate::*;
 
-/// A handle to a single DM proc definition, holding its BYOND proc ID (`id`)
-/// and normalized path (`path`, with `/proc/` and `/verb/` removed).
+/// A handle to a single DM proc definition.
 ///
-/// Proc IDs are valid only within the world they came from. Lookup tables are
-/// thread-local and cleared on shutdown, so a `Proc` kept across a reboot
-/// refers to whatever proc holds that ID in the new world. Both fields are
-/// public and unchecked.
+/// Obtain a `Proc` from [`Proc::find`], `Proc::find_override`,
+/// `Proc::overrides`, or [`Proc::from_id`], and read its BYOND proc ID and
+/// normalized path (with `/proc/` and `/verb/` removed) with `Proc::id` and
+/// `Proc::path`. Every constructor validates against BYOND's proc table, so a
+/// `Proc` names an existing proc when created. Proc IDs are valid only within
+/// the world they came from. Lookup tables are thread-local and cleared on
+/// shutdown, so a `Proc` kept across a reboot refers to whatever proc holds
+/// that ID in the new world.
 ///
 /// Neither `Send` nor `Sync`, because calling a proc from another thread would
 /// execute DM code concurrently with BYOND's tick.
@@ -24,6 +27,19 @@ use crate::*;
 /// ```compile_fail
 /// fn assert_send<T: Send>() {}
 /// assert_send::<auxtools::Proc>();
+/// ```
+///
+/// # Examples
+///
+/// ```no_run
+/// use auxtools::*;
+///
+/// #[hook("/proc/call_twice")]
+/// fn call_twice(x: Value) {
+/// 	let double = Proc::find("/proc/double").ok_or_else(|| runtime!("no /proc/double"))?;
+/// 	let once = double.call(&[&x])?;
+/// 	double.call(&[&once])
+/// }
 /// ```
 #[derive(Clone)]
 pub struct Proc {
@@ -46,14 +62,28 @@ impl Proc {
 	/// [`Proc::set_apart`].
 	pub const APART: u32 = u32::MAX;
 
+	/// Returns this proc's ID in BYOND's proc table.
+	///
+	/// Each override has its own ID. The returned ID is valid only within the
+	/// world it came from.
 	pub const fn id(&self) -> raw_types::procs::ProcId {
 		self.id
 	}
 
+	/// Returns this proc's normalized DM path.
+	///
+	/// The path has `/proc/` and `/verb/` segments removed, so `/mob/proc/foo`
+	/// becomes `/mob/foo` and `/proc/foo` becomes `/foo`.
 	pub fn path(&self) -> &str {
 		&self.path
 	}
 
+	/// Returns every definition of the proc at `path` in override ID order.
+	///
+	/// Accepts proc paths in the same format as `Proc::find`. Override ID `0`
+	/// comes first, following BYOND's proc table order. Returns an empty `Vec`
+	/// if no matching proc exists, or if called before initialization, after
+	/// shutdown, or off BYOND's thread.
 	pub fn overrides<S: Into<String>>(path: S) -> Vec<Self> {
 		let path = strip_path(path.into());
 		PROCS_BY_NAME.with(|h| h.borrow().get(&path).cloned().unwrap_or_default())
@@ -100,12 +130,24 @@ impl Proc {
 
 	/// Finds the definition of `path` with the given `override_id`.
 	///
-	/// Override ID `0` matches [`Proc::find`]. Passing [`Proc::APART`] returns
-	/// the proc most recently set apart for `path`.
+	/// Accepts proc paths in the same format as [`Proc::find`]. Override ID `0`
+	/// is the first definition at `path`, `1` is the next, and so on in BYOND's
+	/// proc table order. Returns `None` if no such definition exists, or if
+	/// called before initialization, after shutdown, or off BYOND's thread.
 	pub fn find_override<S: Into<String>>(path: S, override_id: u32) -> Option<Self> {
 		get_proc_override(path, override_id)
 	}
 
+	/// Returns the `Proc` for proc ID `id`, reading its path from BYOND's proc
+	/// table.
+	///
+	/// Bypasses the library's proc lookup table and returns `None` if `id` is
+	/// past the end of BYOND's proc table. Call on BYOND's thread while the
+	/// library is initialized.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND raises an error while reading the proc table.
 	pub fn from_id(id: raw_types::procs::ProcId) -> Option<Self> {
 		let proc_entry = entry_by_id(id);
 		if proc_entry.is_null() {
@@ -121,8 +163,9 @@ impl Proc {
 
 	/// Returns the source file named by this proc's first instruction, if any.
 	///
-	/// Returns `None` if the bytecode does not start with a file record (opcode
-	/// `0x84`) or if that record names no file.
+	/// The returned `StringRef` holds its own BYOND reference. Returns `None`
+	/// if the bytecode does not start with a file record or if that record
+	/// names no file.
 	///
 	/// # Safety
 	///
@@ -144,10 +187,10 @@ impl Proc {
 
 	/// Returns this proc's parameter names in declaration order.
 	///
-	/// Call on BYOND's thread for a proc ID valid in the current world. Each
-	/// returned `StringRef` holds a BYOND reference. Returns an empty `Vec` if
-	/// the proc has no parameter table (for example, a type's initializer
-	/// proc).
+	/// Must be called on BYOND's thread (not checked). Each returned
+	/// `StringRef` holds a BYOND reference. Returns an empty `Vec` if this
+	/// proc's ID has no entry in BYOND's proc table or if the proc has no
+	/// parameter table (for example, a type's initializer proc).
 	pub fn parameter_names(&self) -> Vec<StringRef> {
 		use raw_types::misc::AsMiscId;
 		let entry = self.entry();
@@ -164,6 +207,11 @@ impl Proc {
 		}
 	}
 
+	/// Returns the names of this proc's local variables in frame slot order.
+	///
+	/// Parameters are excluded, and each returned `StringRef` holds a BYOND
+	/// reference. Must be called on BYOND's thread (not checked). Returns an
+	/// empty `Vec` if this proc's ID has no entry in BYOND's proc table.
 	pub fn local_names(&self) -> Vec<StringRef> {
 		let entry = self.entry();
 		if entry.is_null() {
@@ -181,7 +229,11 @@ impl Proc {
 	/// unshared entry created by this library. Active frames continue running
 	/// the previous bytecode. The library keeps the replacement buffer alive
 	/// until shutdown, when unshared entries are restored to their original
-	/// bytecode. Call on BYOND's thread while the library is initialized.
+	/// bytecode.
+	///
+	/// The first call in each world scans BYOND's code for additional
+	/// functions, which is slow in an unoptimized build (see the crate root
+	/// documentation).
 	///
 	/// # Safety
 	///
@@ -203,8 +255,8 @@ impl Proc {
 	/// # Errors
 	///
 	/// Returns an error without modifying the proc if `bytecode` exceeds 65,535
-	/// words or if BYOND cannot allocate a new bytecode entry (including on
-	/// builds where `runtime_tables::available` fails).
+	/// words or if BYOND cannot allocate a new bytecode entry (including when
+	/// auxtools cannot find the BYOND functions it needs on this build).
 	///
 	/// # Panics
 	///
@@ -229,6 +281,11 @@ impl Proc {
 		}
 	}
 
+	/// Returns the number of local variables declared in this proc.
+	///
+	/// Parameters are excluded, matching the length of `Proc::local_names`.
+	/// Must be called on BYOND's thread (not checked). Returns `0` if this
+	/// proc's ID has no entry in BYOND's proc table.
 	pub fn locals_count(&self) -> usize {
 		let entry = self.entry();
 		if entry.is_null() {
@@ -254,12 +311,14 @@ impl Proc {
 
 	/// Returns this proc's current bytecode as a slice of at most 65,535 words.
 	///
+	/// Multiple procs may share the same underlying bytecode buffer.
+	///
 	/// # Safety
 	///
-	/// Requires the same invariants as [`Proc::bytecode_mut_ptr`]. In addition,
-	/// the returned slice's lifetime is not tied to the underlying buffer and
-	/// must not be held across [`Proc::set_bytecode`], DM execution, or
-	/// shutdown.
+	/// Must be called on BYOND's thread while the library is initialized, for a
+	/// proc ID valid in the current world. The returned slice's lifetime is not
+	/// tied to the underlying buffer, so it must not be held across
+	/// [`Proc::set_bytecode`], any DM execution, or shutdown.
 	pub unsafe fn bytecode(&self) -> &[u32] {
 		let (ptr, count) = self.bytecode_mut_ptr();
 		std::slice::from_raw_parts(ptr, count as usize)
@@ -274,8 +333,14 @@ impl Proc {
 	/// of the DM code.
 	///
 	/// Runtime errors inside the proc follow BYOND's normal error handling
-	/// while this method still returns `Ok`. Because this runs DM code,
-	/// pointers into BYOND tables (such as [`Proc::entry`]) are invalidated.
+	/// while this method still returns `Ok`. Because this runs DM code, any
+	/// slice obtained from `Proc::bytecode` before the call must not be used
+	/// afterward.
+	///
+	/// # Errors
+	///
+	/// Returns an error (`proc call failed`) only if the call into BYOND itself
+	/// fails.
 	pub fn call(&self, args: &[&Value]) -> runtime::DMResult {
 		let mut ret = raw_types::values::Value {
 			tag: raw_types::values::ValueTag::Null,
@@ -323,6 +388,11 @@ impl Proc {
 		PROCS_APART.with(|apart| apart.borrow_mut().insert(self.path.clone(), self.clone()));
 	}
 
+	/// Returns this definition's override ID among the definitions of its path.
+	///
+	/// Override ID `0` is the first definition (see `Proc::find_override`).
+	/// Returns `0` if the library has no record of this proc ID, including
+	/// before initialization, after shutdown, or off BYOND's thread.
 	pub fn override_id(&self) -> u32 {
 		PROC_OVERRIDE_IDS.with(|override_ids| match override_ids.borrow().get(&self.id) {
 			Some(id) => *id,

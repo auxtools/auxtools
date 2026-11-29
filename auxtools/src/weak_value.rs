@@ -47,12 +47,35 @@ fn id_of(val: &Value) -> Option<Id> {
 /// A non-owning weak reference to a DM datum.
 ///
 /// `Copy`, `Send`, and `Sync`, so it can be stored in statics or sent across
-/// threads without keeping the datum alive. Create one with `Value::as_weak`
-/// and call [`WeakValue::upgrade`] only on BYOND's thread.
+/// threads without keeping the datum alive. Create one with `Value::downgrade`
+/// and call [`WeakValue::upgrade`] only on BYOND's thread (this is not checked
+/// at runtime).
 ///
 /// Target datum types must declare `var/__auxtools_weakref_id` in DM so
-/// auxtools can tag instances with a unique text ID (reused across multiple
-/// auxtools libraries in the same world).
+/// auxtools can tag instances with a unique text ID, which is reused across
+/// multiple auxtools libraries in the same world.
+///
+/// # Examples
+///
+/// ```no_run
+/// use std::sync::Mutex;
+///
+/// use auxtools::*;
+///
+/// static WATCHED: Mutex<Option<WeakValue>> = Mutex::new(None);
+///
+/// #[hook("/datum/proc/watch")]
+/// fn watch() {
+/// 	*WATCHED.lock().unwrap() = Some(src.downgrade()?);
+/// 	Ok(Value::NULL)
+/// }
+///
+/// #[hook("/proc/watched")]
+/// fn watched() {
+/// 	let weak = *WATCHED.lock().unwrap();
+/// 	Ok(weak.map_or(Value::NULL, |w| w.upgrade_or_null()))
+/// }
+/// ```
 #[derive(Copy, Clone)]
 pub struct WeakValue {
 	inner: raw_types::values::Value,
@@ -72,10 +95,16 @@ impl WeakValue {
 
 	/// Attempts to upgrade this weak reference to an owning `Value`.
 	///
-	/// Call on BYOND's thread. Returns `None` if the datum was deleted (even if
-	/// another datum reused its slot) or if DM code changed its
-	/// `__auxtools_weakref_id` variable. Use `upgrade_or_null` to receive
-	/// `Value::NULL` instead of `None`.
+	/// Must be called on BYOND's thread. This is not checked at runtime, and
+	/// calling it from another thread is unsound.
+	///
+	/// Returns `None` if the datum was deleted (even if another datum reused
+	/// its slot) or if DM code changed its `__auxtools_weakref_id` variable.
+	/// Use `upgrade_or_null` to receive `Value::NULL` instead of `None`.
+	///
+	/// # Panics
+	///
+	/// Panics if called after shutdown.
 	pub fn upgrade(&self) -> Option<Value> {
 		let real_val = unsafe { Value::from_raw_borrowed(self.inner) };
 
@@ -86,6 +115,16 @@ impl WeakValue {
 		Some(real_val)
 	}
 
+	/// Upgrades this weak reference to an owning `Value`, returning
+	/// `Value::NULL` if the datum is no longer valid.
+	///
+	/// Behaves like [`WeakValue::upgrade`] with `Value::NULL` in place of
+	/// `None`. Must be called on BYOND's thread. This is not checked at
+	/// runtime, and calling it from another thread is unsound.
+	///
+	/// # Panics
+	///
+	/// Panics if called after shutdown.
 	pub fn upgrade_or_null(&self) -> Value {
 		match self.upgrade() {
 			Some(v) => v,
@@ -95,15 +134,22 @@ impl WeakValue {
 }
 
 impl Value {
-	/// Creates a `WeakValue` referencing this datum.
+	/// Creates a [`WeakValue`] referencing this datum.
 	///
-	/// Reads the datum's `__auxtools_weakref_id` variable and assigns a new ID
-	/// if it does not already hold one.
+	/// Must be called on BYOND's thread. Reads the datum's
+	/// `__auxtools_weakref_id` variable and reuses its value if it already
+	/// holds an ID in auxtools' format (from this or another auxtools library).
+	/// Otherwise, overwrites the variable with a newly generated ID.
 	///
 	/// # Errors
 	///
-	/// Returns an error if this value does not have an `__auxtools_weakref_id`
-	/// variable.
+	/// Returns an error if reading or writing `__auxtools_weakref_id` fails,
+	/// including when the datum does not declare that variable or when this
+	/// value is not a datum or atom (such as a number, string, or `null`).
+	///
+	/// # Panics
+	///
+	/// Panics if called before the first initialization or after shutdown.
 	pub fn downgrade(&self) -> DMResult<WeakValue> {
 		WeakValue::new(self)
 	}

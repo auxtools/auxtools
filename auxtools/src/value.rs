@@ -5,15 +5,38 @@ use std::{ffi::CString, fmt, marker::PhantomData};
 /// A reference-counted DM value.
 ///
 /// Holds one BYOND reference from creation until drop, and `Clone` acquires an
-/// additional reference. Neither `Send` nor `Sync`. Kept `Value`s are not
-/// released automatically at shutdown (and dropping one afterward still calls
-/// into BYOND), so do not store a `Value` past the hook that created it. Use
-/// `WeakValue` via `as_weak` for longer-lived references.
+/// additional reference. Neither `Send` nor `Sync`. Every drop calls into
+/// BYOND, including constants, so creating and dropping even `Value::NULL` off
+/// BYOND's thread or before the first initialization is unsound. Stored values
+/// are not released automatically at shutdown, and dropping one afterward
+/// still calls into BYOND, so do not store a `Value` past the hook that
+/// created it. Use `WeakValue` via `Value::downgrade` for longer-lived
+/// references.
 ///
 /// `PartialEq` and `Hash` compare raw tag and data bits (identity) rather than
-/// DM's `==`. Modifying the public `raw` field directly breaks reference
-/// counting. Methods taking a variable name (such as `get` and `set`) require a
-/// `StringRef` or `byond_string!`, not `&str`.
+/// DM's `==`. `Display` (including `to_string`) formats `null`, numbers, and
+/// strings readably, and formats all other values as numeric
+/// `Value(TAG, DATA)`. Use `Value::format` for BYOND's text conversion.
+///
+/// Methods taking a variable name (such as `get` and `set`) require a
+/// `StringRef`, `&StringRef`, or `byond_string!`, not `&str`. Use `Value::raw`
+/// to inspect the raw tag and data. `From` conversions are provided for `f32`,
+/// `i32`, `u32`, `bool`, `&Value`, `StringRef`, `&StringRef`, `List`, `&List`,
+/// and `&Vec<T>`.
+///
+/// # Examples
+///
+/// ```no_run
+/// use auxtools::*;
+///
+/// #[hook("/datum/counter/proc/bump")]
+/// fn bump(amount: Value) {
+/// 	let count = src.get_number(byond_string!("count"))? + amount.as_number()?;
+/// 	src.set(byond_string!("count"), count)?;
+/// 	src.call("on_bumped", &[&Value::from(count)])?;
+/// 	Ok(Value::from(count))
+/// }
+/// ```
 pub struct Value {
 	pub(crate) raw: raw_types::values::Value,
 	phantom: PhantomData<*mut ()>
@@ -47,8 +70,8 @@ impl Drop for Value {
 impl Value {
 	/// Handle to DM's `global` namespace (not the `global.vars` list).
 	///
-	/// Use `Value::GLOBAL.get(name)` and `Value::GLOBAL.set(name, value)` to
-	/// read and write global variables.
+	/// Use [`Value::get`] and [`Value::set`] on `Value::GLOBAL` to read and
+	/// write global variables.
 	pub const GLOBAL: Self = Self {
 		raw: raw_types::values::Value {
 			tag: raw_types::values::ValueTag::World,
@@ -56,6 +79,10 @@ impl Value {
 		},
 		phantom: PhantomData {}
 	};
+	/// DM's `null` value.
+	///
+	/// Constructing this constant does not call into BYOND, though dropping a
+	/// `Value` still does.
 	pub const NULL: Self = Self {
 		raw: raw_types::values::Value {
 			tag: raw_types::values::ValueTag::Null,
@@ -63,6 +90,10 @@ impl Value {
 		},
 		phantom: PhantomData {}
 	};
+	/// Handle to DM's `world` object.
+	///
+	/// Constructing this constant does not call into BYOND. Use [`Value::get`]
+	/// to read `world` variables.
 	pub const WORLD: Self = Self {
 		raw: raw_types::values::Value {
 			tag: raw_types::values::ValueTag::World,
@@ -76,7 +107,9 @@ impl Value {
 	///
 	/// # Safety
 	///
-	/// Must be called on BYOND's thread, and `(tag, data)` must identify a
+	/// Must be called on BYOND's thread after the library has been initialized
+	/// (before the first initialization, incrementing the reference count goes
+	/// through a null function pointer), and `(tag, data)` must identify a
 	/// value that currently exists in BYOND.
 	pub unsafe fn new(tag: raw_types::values::ValueTag, data: raw_types::values::ValueData) -> Value {
 		let raw = raw_types::values::Value { tag, data };
@@ -91,8 +124,10 @@ impl Value {
 	/// Creates a turf `Value` for `id` without bounds checking or incrementing
 	/// its reference count.
 	///
-	/// Use `turf_by_id` for a bounds-checked alternative. Dropping the returned
-	/// `Value` still releases a BYOND reference.
+	/// Does not call into BYOND when constructing the value, though dropping
+	/// the returned `Value` still releases a BYOND reference. Use
+	/// [`Value::turf_by_id`] or [`Value::turf`] for bounds-checked
+	/// alternatives.
 	///
 	/// # Safety
 	///
@@ -107,6 +142,23 @@ impl Value {
 		}
 	}
 
+	/// Returns the turf at 0-based map index `id`.
+	///
+	/// For 1-based DM coordinates `(x, y, z)`, the index is
+	/// `(x - 1) + (y - 1) * world.maxx + (z - 1) * world.maxx * world.maxy`.
+	/// Reads `world.maxx`, `world.maxy`, and `world.maxz` on each call and must
+	/// be called on BYOND's thread. See [`Value::turf`] to look up by
+	/// coordinates.
+	///
+	/// # Errors
+	///
+	/// Returns an error if `id` is greater than or equal to
+	/// `world.maxx * world.maxy * world.maxz`, or if reading the map dimensions
+	/// fails.
+	///
+	/// # Panics
+	///
+	/// Panics if called before the first initialization or after shutdown.
 	pub fn turf_by_id(id: u32) -> DMResult {
 		let world = Self::WORLD;
 		let max_x = world.get_number(crate::byond_string!("maxx"))? as u32;
@@ -121,12 +173,17 @@ impl Value {
 
 	/// Returns the turf at 1-based DM coordinates `(x, y, z)`.
 	///
-	/// Reads `world.maxx`, `world.maxy`, and `world.maxz` on each call.
+	/// Reads `world.maxx`, `world.maxy`, and `world.maxz` on each call and must
+	/// be called on BYOND's thread.
 	///
 	/// # Errors
 	///
-	/// Returns an error if any coordinate is outside the current map bounds,
-	/// including `0`.
+	/// Returns an error if any coordinate is outside `1..=max` for its axis
+	/// (including `0`).
+	///
+	/// # Panics
+	///
+	/// Panics if called before the first initialization or after shutdown.
 	pub fn turf(x: u32, y: u32, z: u32) -> DMResult {
 		let world = Self::WORLD;
 		let max_x = world.get_number(crate::byond_string!("maxx"))? as u32;
@@ -169,24 +226,78 @@ impl Value {
 		Ok(())
 	}
 
+	/// Reads the variable `name` of this value, returning a `Value` with a new
+	/// reference.
+	///
+	/// Must be called on BYOND's thread. `name` accepts a `StringRef`,
+	/// `&StringRef`, or `byond_string!(...)` (not `&str`). Works on
+	/// `Value::GLOBAL` for global variables and `Value::WORLD` for `world`
+	/// variables.
+	///
+	/// # Errors
+	///
+	/// Returns an error if BYOND raises a runtime error while reading the
+	/// variable (for example, reading a variable on `null`).
 	pub fn get<S: Into<string::StringRef>>(&self, name: S) -> DMResult {
 		let name = name.into();
 		self.get_by_id(name.id())
 	}
 
+	/// Reads the variable `name` of this value as a number.
+	///
+	/// Must be called on BYOND's thread. `name` accepts a `StringRef`,
+	/// `&StringRef`, or `byond_string!(...)` (not `&str`).
+	///
+	/// # Errors
+	///
+	/// Returns an error if reading the variable fails or if the variable does
+	/// not hold a number (no conversion is performed, so a numeric string is an
+	/// error).
 	pub fn get_number<S: Into<string::StringRef>>(&self, name: S) -> DMResult<f32> {
 		self.get(name)?.as_number()
 	}
 
+	/// Reads the variable `name` of this value as plain text.
+	///
+	/// Must be called on BYOND's thread. `name` accepts a `StringRef`,
+	/// `&StringRef`, or `byond_string!(...)` (not `&str`). BYOND text macros
+	/// are removed and non-UTF-8 bytes are replaced lossily.
+	///
+	/// # Errors
+	///
+	/// Returns an error if reading the variable fails or if the variable does
+	/// not hold a string (no conversion is performed).
 	pub fn get_string<S: Into<string::StringRef>>(&self, name: S) -> DMResult<String> {
 		self.get(name)?.as_string()
 	}
 
+	/// Reads the variable `name` of this value as a [`List`](crate::List).
+	///
+	/// Must be called on BYOND's thread. `name` accepts a `StringRef`,
+	/// `&StringRef`, or `byond_string!(...)` (not `&str`). The returned `List`
+	/// refers to the same DM list (not a copy) and holds its own reference. See
+	/// [`Value::as_list`].
+	///
+	/// # Errors
+	///
+	/// Returns an error if reading the variable fails or if the variable does
+	/// not hold a list.
 	pub fn get_list<S: Into<string::StringRef>>(&self, name: S) -> DMResult<list::List> {
 		let var = self.get(name)?;
 		var.as_list()
 	}
 
+	/// Writes `value` to the variable `name` of this value.
+	///
+	/// Must be called on BYOND's thread. `name` accepts a `StringRef`,
+	/// `&StringRef`, or `byond_string!(...)` (not `&str`), and `value` accepts
+	/// any type convertible with `Into<Value>`. Works on `Value::GLOBAL` and
+	/// `Value::WORLD`.
+	///
+	/// # Errors
+	///
+	/// Returns an error if BYOND raises a runtime error while writing the
+	/// variable (for example, writing a variable on `null`).
 	pub fn set<S: Into<string::StringRef>, V: Into<Value>>(&self, name: S, value: V) -> DMResult<()> {
 		let value = value.into();
 
@@ -194,6 +305,14 @@ impl Value {
 		Ok(())
 	}
 
+	/// Returns the number held by this value.
+	///
+	/// Does not call into BYOND.
+	///
+	/// # Errors
+	///
+	/// Returns an error if this value is not a number (no conversion is
+	/// performed from strings or other value kinds).
 	pub fn as_number(&self) -> DMResult<f32> {
 		match self.raw.tag {
 			raw_types::values::ValueTag::Number => unsafe { Ok(self.raw.data.number) },
@@ -201,6 +320,16 @@ impl Value {
 		}
 	}
 
+	/// Returns the plain text of a string value.
+	///
+	/// Reads BYOND's string table and must be called on BYOND's thread. BYOND
+	/// text macros are removed and non-UTF-8 bytes are replaced lossily. Use
+	/// [`Value::format`] to convert non-string values to text.
+	///
+	/// # Errors
+	///
+	/// Returns an error if this value is not a string (no conversion is
+	/// performed).
 	pub fn as_string(&self) -> DMResult<String> {
 		match self.raw.tag {
 			raw_types::values::ValueTag::String => unsafe { Ok(string::StringRef::from_id(self.raw.data.string).into()) },
@@ -208,22 +337,35 @@ impl Value {
 		}
 	}
 
+	/// Returns this value as a [`List`](crate::List).
+	///
+	/// Any value accepted by DM's `islist()` succeeds. The returned `List`
+	/// refers to the same DM list (not a copy) and holds its own reference.
+	///
+	/// # Errors
+	///
+	/// Returns an error if this value is not a list.
 	pub fn as_list(&self) -> DMResult<list::List> {
 		list::List::from_value(self)
 	}
 
-	/// Synchronously calls the proc `proc_name` on this value on BYOND's
-	/// thread, with `null` for `usr`.
+	/// Synchronously calls the proc `proc_name` on this value, with `null` for
+	/// `usr`.
 	///
-	/// Underscores in `proc_name` are replaced with spaces before BYOND looks
-	/// up the proc. Takes a temporary reference to each argument so the
-	/// caller's `Value`s stay valid, and returns a `Value` owning the reference
-	/// returned by BYOND.
+	/// Must be called on BYOND's thread (calls into BYOND directly without
+	/// checking the current thread). Underscores in `proc_name` are replaced
+	/// with spaces before BYOND looks up the proc. Takes a temporary reference
+	/// to each argument so the caller's values stay valid, and returns a
+	/// `Value` owning the reference returned by BYOND.
+	///
+	/// A DM runtime error inside the called proc does not return `Err`. BYOND
+	/// reports the runtime error as usual and this method returns whatever
+	/// value the proc returned.
 	///
 	/// # Errors
 	///
-	/// Returns an error if `proc_name` contains a NUL byte or if BYOND fails to
-	/// invoke the proc (for example, an unknown proc name or a `null`
+	/// Returns an error if `proc_name` contains a NUL byte or if BYOND refuses
+	/// to invoke the proc (for example, an unknown proc name or a `null`
 	/// receiver).
 	pub fn call<S: AsRef<str>>(&self, proc_name: S, args: &[&Value]) -> DMResult {
 		let mut ret = raw_types::values::Value {
@@ -258,6 +400,17 @@ impl Value {
 		Err(runtime!("proc call failed"))
 	}
 
+	/// Formats this value as a [`StringRef`](crate::StringRef), matching
+	/// [`Value::format`].
+	///
+	/// Formats `null` as `"null"`, numbers with Rust's default `f32`
+	/// formatting, strings as quoted Rust-escaped literals with text macros
+	/// removed (not the unquoted string itself), and all other values using
+	/// BYOND's text conversion. Must be called on BYOND's thread.
+	///
+	/// # Errors
+	///
+	/// Returns an error if BYOND's text conversion fails.
 	pub fn to_dmstring(&self) -> DMResult<string::StringRef> {
 		match self.raw.tag {
 			raw_types::values::ValueTag::Null | raw_types::values::ValueTag::Number | raw_types::values::ValueTag::String => {
@@ -277,13 +430,19 @@ impl Value {
 		}
 	}
 
-	/// Formats this value as a Rust `String` (inherent method shadowing
-	/// `Display::to_string`).
+	/// Formats this value as a Rust `String`, using BYOND's text conversion for
+	/// complex values.
 	///
-	/// Formats `null` as `"null"`, numbers with Rust's default formatting,
-	/// strings as quoted Rust-escaped literals, and all other values using
-	/// BYOND's text conversion. Use `as_string` for an unquoted string value,
-	/// or `to_dmstring` to get the result as a `StringRef`.
+	/// Formats `null` as `"null"`, numbers with Rust's default `f32`
+	/// formatting, strings as quoted Rust-escaped literals with BYOND text
+	/// macros removed, and all other values using BYOND's text conversion. Use
+	/// `as_string` for an unquoted string value, or `to_dmstring` to get the
+	/// result as a `StringRef`.
+	///
+	/// # Errors
+	///
+	/// Returns an error if BYOND's text conversion fails (possible only for
+	/// values other than `null`, numbers, and strings).
 	pub fn format(&self) -> DMResult<String> {
 		match self.raw.tag {
 			raw_types::values::ValueTag::Null | raw_types::values::ValueTag::Number | raw_types::values::ValueTag::String => {
@@ -303,10 +462,31 @@ impl Value {
 		}
 	}
 
+	/// Returns this value's DM type path as text (for example, `"/datum/foo"`).
+	///
+	/// Reads the value's `type` variable and must be called on BYOND's thread.
+	///
+	/// # Errors
+	///
+	/// Returns an error if the value has no `type` variable or if BYOND cannot
+	/// convert it to text.
+	///
+	/// # Panics
+	///
+	/// Panics if called before the first initialization or after shutdown.
 	pub fn type_path(&self) -> Result<String, runtime::Runtime> {
 		self.get(crate::byond_string!("type"))?.format()
 	}
 
+	/// Returns `true` if this value's DM type path equals `type_path` exactly.
+	///
+	/// Compares the result of `type_path` with plain string equality, so
+	/// subtypes do not match. Returns `false` if reading the type fails. Must
+	/// be called on BYOND's thread.
+	///
+	/// # Panics
+	///
+	/// Panics if called before the first initialization or after shutdown.
 	pub fn is_exact_type<S: AsRef<str>>(&self, type_path: S) -> bool {
 		match self.type_path() {
 			Err(_) => false,
@@ -317,7 +497,8 @@ impl Value {
 	/// Returns `false` for `null` and the number `0`, and `true` for all other
 	/// values.
 	///
-	/// Unlike DM's truthiness rules, an empty string returns `true`.
+	/// Does not call into BYOND. Unlike DM's truthiness rules, an empty string
+	/// returns `true`.
 	pub fn is_truthy(&self) -> bool {
 		match self.raw.tag {
 			raw_types::values::ValueTag::Null => false,
@@ -327,6 +508,20 @@ impl Value {
 		}
 	}
 
+	/// Creates a DM string `Value` from `string`, holding one reference.
+	///
+	/// Passes the UTF-8 bytes to BYOND unchanged without parsing text macros.
+	/// Must be called on BYOND's thread while the library is initialized
+	/// (calling before the first initialization dereferences a null function
+	/// pointer). See [`StringRef::new`](crate::StringRef::new).
+	///
+	/// # Errors
+	///
+	/// Returns an error if `string` contains a NUL byte.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND fails to intern the string.
 	pub fn from_string<S: AsRef<str>>(string: S) -> DMResult {
 		let string = CString::new(string.as_ref()).map_err(|_| runtime!("cannot create string containing a NUL byte"))?;
 
@@ -341,6 +536,21 @@ impl Value {
 		}
 	}
 
+	/// Creates a DM string `Value` from raw bytes, holding one reference.
+	///
+	/// Passes `data` to BYOND unchanged, so it does not need to be valid UTF-8
+	/// and may contain BYOND's `0xFF` text-macro sequences. Must be called on
+	/// BYOND's thread while the library is initialized (calling before the
+	/// first initialization dereferences a null function pointer). See
+	/// [`StringRef::from_bytes`](crate::StringRef::from_bytes).
+	///
+	/// # Errors
+	///
+	/// Returns an error if `data` contains a NUL byte.
+	///
+	/// # Panics
+	///
+	/// Panics if BYOND fails to intern the string.
 	pub fn from_string_bytes(data: &[u8]) -> DMResult {
 		let string = CString::new(data).map_err(|_| runtime!("cannot create string containing a NUL byte"))?;
 
@@ -363,7 +573,9 @@ impl Value {
 	///
 	/// # Safety
 	///
-	/// Must be called on BYOND's thread, and `raw` must identify a value that
+	/// Must be called on BYOND's thread after the library has been initialized
+	/// (before the first initialization, incrementing the reference count goes
+	/// through a null function pointer), and `raw` must identify a value that
 	/// currently exists in BYOND.
 	pub unsafe fn from_raw_borrowed(raw: raw_types::values::Value) -> Self {
 		Value::new(raw.tag, raw.data)
@@ -372,8 +584,8 @@ impl Value {
 	/// Wraps a raw BYOND value in a `Value` by taking ownership of the caller's
 	/// existing reference.
 	///
-	/// Does not increment BYOND's reference count, and dropping the returned
-	/// `Value` releases one reference.
+	/// Does not call into BYOND or increment the reference count. Dropping the
+	/// returned `Value` calls into BYOND and releases one reference.
 	///
 	/// # Safety
 	///
@@ -387,6 +599,12 @@ impl Value {
 		}
 	}
 
+	/// Returns a copy of this value's raw tag and data without changing its
+	/// reference count.
+	///
+	/// The returned `raw_types::values::Value` holds no BYOND reference and
+	/// stays valid only while this `Value` or another reference keeps the
+	/// object alive.
 	pub const fn raw(&self) -> raw_types::values::Value {
 		self.raw
 	}
