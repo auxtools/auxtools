@@ -183,6 +183,23 @@ impl Proc {
 	/// until shutdown, when unshared entries are restored to their original
 	/// bytecode. Call on BYOND's thread while the library is initialized.
 	///
+	/// # Safety
+	///
+	/// auxtools does not validate `bytecode`, so bytecode that is invalid for
+	/// the running BYOND build can crash or corrupt the world. The caller must
+	/// ensure:
+	///
+	/// - `bytecode` is valid DM bytecode for the running BYOND build (opcodes
+	///   and operand layouts differ between builds).
+	/// - Every jump lands on an instruction boundary inside `bytecode`.
+	/// - Every string, proc, type, and variable ID named in `bytecode` exists
+	///   in the running world.
+	/// - `bytecode` uses no more local-variable slots than the proc's locals
+	///   table declares (`Proc::locals_count`), because frames are sized from
+	///   that table and replacing the bytecode does not change it.
+	/// - This method is called on BYOND's thread while the library is
+	///   initialized.
+	///
 	/// # Errors
 	///
 	/// Returns an error without modifying the proc if `bytecode` exceeds 65,535
@@ -192,7 +209,7 @@ impl Proc {
 	/// # Panics
 	///
 	/// Panics if called before the library is initialized or after shutdown.
-	pub fn set_bytecode(&self, bytecode: Vec<u32>) -> Result<(), String> {
+	pub unsafe fn set_bytecode(&self, bytecode: Vec<u32>) -> Result<(), String> {
 		crate::bytecode_manager::set_bytecode(self, bytecode)
 	}
 

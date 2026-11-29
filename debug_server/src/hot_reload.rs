@@ -3077,7 +3077,7 @@ pub fn apply<K: Claimant, T>(
 	}
 	if let Some(bytecode) = prepared.global_init_now {
 		match Proc::find("/proc/auxtools_expr_stub") {
-			Some(stub) => match stub.set_bytecode(bytecode) {
+			Some(stub) => match unsafe { stub.set_bytecode(bytecode) } {
 				Ok(()) => {
 					if let Err(e) = stub.call(&[]) {
 						warnings.push(format!("(global init): {}", e.message));
@@ -3093,7 +3093,7 @@ pub fn apply<K: Claimant, T>(
 			failures.push(format!("{}: missing /proc/auxtools_expr_stub for initializer evaluation", name));
 			continue;
 		};
-		if let Err(e) = stub.set_bytecode(bytecode) {
+		if let Err(e) = unsafe { stub.set_bytecode(bytecode) } {
 			failures.push(format!("{}: {}", name, e));
 			continue;
 		}

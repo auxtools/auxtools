@@ -30,7 +30,7 @@ fn test_shared_code() {
 		return Err(runtime!("test_shared_code: /proc/auxtest_big_a and /proc/auxtest_big_b don't share code"));
 	}
 	let small_code = code_of(&find("/proc/auxtest_code_r")?);
-	if big_a.set_bytecode(small_code.clone()).is_ok() {
+	if unsafe { big_a.set_bytecode(small_code.clone()) }.is_ok() {
 		failures.push("replacing the code of a 65,535-word proc that shares it succeeded");
 	}
 	if code_of(&big_b) != big_code {
@@ -42,10 +42,10 @@ fn test_shared_code() {
 
 	let (p, q) = (find("/proc/auxtest_code_p")?, find("/proc/auxtest_code_q")?);
 	let q_code = code_of(&q);
-	p.set_bytecode(small_code.clone()).map_err(|e| runtime!("test_shared_code: {}", e))?;
+	unsafe { p.set_bytecode(small_code.clone()) }.map_err(|e| runtime!("test_shared_code: {}", e))?;
 	runtime_tables::set_proc_entry_word(p.id(), ProcEntryWords::BYTECODE, entry_of(&q));
 	let other_code = code_of(&find("/proc/auxtest_code_s")?);
-	p.set_bytecode(other_code.clone()).map_err(|e| runtime!("test_shared_code: {}", e))?;
+	unsafe { p.set_bytecode(other_code.clone()) }.map_err(|e| runtime!("test_shared_code: {}", e))?;
 	if code_of(&q) != q_code {
 		failures.push("replacing the code of a proc that shares its entry since an earlier replacement changed the other proc's code");
 	}
@@ -55,7 +55,7 @@ fn test_shared_code() {
 
 	for code in [small_code, other_code] {
 		let before = bytecode_changes();
-		p.set_bytecode(code).map_err(|e| runtime!("test_shared_code: {}", e))?;
+		unsafe { p.set_bytecode(code) }.map_err(|e| runtime!("test_shared_code: {}", e))?;
 		if bytecode_changes() == before {
 			failures.push("replacing the code of a proc that owns its entry didn't advance bytecode_changes");
 			break;
@@ -76,11 +76,11 @@ fn test_entry_users() {
 	let fail = |e: String| runtime!("test_entry_users: {}", e);
 
 	let (v, w) = (find("/proc/auxtest_code_v")?, find("/proc/auxtest_code_w")?);
-	v.set_bytecode(r_code.clone()).map_err(fail)?;
+	unsafe { v.set_bytecode(r_code.clone()) }.map_err(fail)?;
 	let entry = entry_of(&v);
 	raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(entry));
 	runtime_tables::set_proc_entry_word(w.id(), ProcEntryWords::BYTECODE, entry);
-	v.set_bytecode(s_code.clone()).map_err(fail)?;
+	unsafe { v.set_bytecode(s_code.clone()) }.map_err(fail)?;
 	if code_of(&w) != r_code {
 		failures.push(format!(
 			"replacing a proc's code again changed the code of a proc pointed at its entry: {:?}, not {:?}",
@@ -106,7 +106,7 @@ fn test_entry_users() {
 	}
 	let user_locals = runtime_tables::proc_entry(locals_user.id()).unwrap().0[ProcEntryWords::LOCALS];
 	runtime_tables::set_proc_entry_word(locals_user.id(), ProcEntryWords::LOCALS, locals);
-	let replaced = x.set_bytecode(r_code.clone());
+	let replaced = unsafe { x.set_bytecode(r_code.clone()) };
 	runtime_tables::set_proc_entry_word(locals_user.id(), ProcEntryWords::LOCALS, user_locals);
 	replaced.map_err(fail)?;
 	let words = runtime_tables::misc_words(entry);
@@ -180,7 +180,7 @@ fn code_before_shutdown() {
 		id: entry_of(&u),
 		words: code_of(&u)
 	};
-	t.set_bytecode(r_code.clone()).map_err(fail)?;
+	unsafe { t.set_bytecode(r_code.clone()) }.map_err(fail)?;
 	let replaced = Entry {
 		id: entry_of(&t),
 		words: t_code

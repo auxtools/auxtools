@@ -95,7 +95,7 @@ pub struct Assembled {
 
 impl Assembled {
 	pub fn install(self, proc: &Proc) -> Result<CodeStrings, String> {
-		proc.set_bytecode(self.bytecode)?;
+		unsafe { proc.set_bytecode(self.bytecode) }?;
 		self.strings.hold_while_installed(proc);
 		Ok(self.strings)
 	}
