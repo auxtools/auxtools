@@ -47,10 +47,9 @@ impl Server {
 	pub(super) fn handle_render(&mut self, frame_id: Option<u32>, expression: &str, depth: u32) {
 		let (rendered, notes) = match expression.strip_prefix('#') {
 			Some(command) => {
-				self.eval.eval_callee_errors.clear();
-				self.eval.eval_callee_more = 0;
+				Evaluation::begin();
 				let text = self.handle_command(frame_id, command);
-				(Ok(Rendered::Text(text)), self.eval.callee_notes())
+				(Ok(Rendered::Text(text)), Evaluation::callee_notes())
 			}
 			None => {
 				let outcome = self.eval_expr(EvalRequest::new(frame_id, expression));

@@ -120,7 +120,6 @@ impl Server {
 		let mut changed: Vec<(usize, RawValue)> = vec![];
 		let mut over: Vec<(u32, &'static str)> = vec![];
 
-		self.eval.in_eval = true;
 		auxtools::instruction_hook::hear_all();
 		for (index, watch) in self.watches.watched.iter().enumerate() {
 			match &watch.place {
@@ -158,8 +157,7 @@ impl Server {
 				}
 			}
 		}
-		self.eval.in_eval = false;
-		self.eval.eval_error = None;
+		Evaluation::forget_error();
 
 		if changed.is_empty() && over.is_empty() {
 			return None;
@@ -251,7 +249,6 @@ impl Server {
 			}
 			None => vec![]
 		};
-		let was_in_eval = std::mem::replace(&mut self.eval.in_eval, true);
 		auxtools::instruction_hook::hear_all();
 		for watch in &mut self.watches.watched {
 			let now = match &watch.place {
@@ -265,7 +262,6 @@ impl Server {
 				watch.last = unsafe { Value::from_raw(now) };
 			}
 		}
-		self.eval.in_eval = was_in_eval;
 	}
 
 	pub fn note_unwinding(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {

@@ -510,6 +510,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/crash_handler_windows.rs`
 
 - [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `exception_filter`, `report`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `exception_filter`
 
 ### `debug_server/src/guest_key.rs`
 
@@ -554,9 +555,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `runs_another_procs_code`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `BreakOnNext` arm of `Server::handle_instruction`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`
-- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `Server::handle_instruction`
+- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `Server::handle_instruction`, `runs_while_held`, `handle_runtime`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `rest`
-- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `Stepper`, `Stepper::stop`, `LAST_MARK`, `ORIGINAL_BYTECODE`, `unhook_all`, `passes`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `Stepper`, `Stepper::stop`, `LAST_MARK`, `ORIGINAL_BYTECODE`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`, `rearm_stepped_over_while_held`, `unhook_all`, `passes`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `handle_runtime`, `passes`, `Server::handle_instruction`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`, `rearm_stepped_over_while_held`, `unhook_all`
 - [Hidden `(init)` procs for non-constant variable initializers](tests/0037-byond-fact-var-initializers-run-in-an-init-proc.md): `is_generated_proc`
 
 ### `debug_server/src/journal.rs`
@@ -573,6 +575,7 @@ file after adding a note or changing an `## Applies to` list.
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `HELPER_PROCS`, `HELPER_OVERRIDES`, `helper_procs`, `add_helper_procs`, `start`, `world_del`, `world_reboot`, `world_reboot_declined`, `spawn_inbox`, `spawn_next`
 - [Holding closed socket handles in DreamDaemon on Windows](debug-server/0024-hold-closed-socket-handles-on-windows.md): `auxtools_debug_attach`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `start`, `world_new`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `start`, `world_new`, `world_del`, `world_reboot_declined`, `spawn_inbox`, `spawn_next`, `spawn_done`
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `auxtools_keepalive` in the launcher world code
 - [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `world_del`
 - [Hooking `auxtools_launched_world_del` in the debug library](tests/0048-the-debug-library-hooks-the-launchers-world-del-proc.md): `start`
@@ -580,9 +583,11 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/lib.rs`
 
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): panic limit in `settle`
-- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `settle`
+- [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `DebugServerInstructionHook::handle_instruction`, `overhear`
+- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `free_server`, `settle`, `give_up`, `GIVING_UP`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
-- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `settle`
+- [Storing stepper state on the debug server](debug-server/0051-the-stepper-state-belongs-to-the-debug-server.md): `settle`, `give_up`, `guard_server`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
 
 ### `debug_server/src/profiler.rs`
 
@@ -649,6 +654,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `compile_and_run_expr`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `Server::evaluating`, `Server::lend`
 
 ### `debug_server/src/server/journaling.rs`
 

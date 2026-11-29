@@ -3,7 +3,7 @@ use std::{
 	collections::HashMap,
 	sync::{
 		atomic::{AtomicU16, Ordering},
-		Mutex
+		Mutex, PoisonError
 	}
 };
 
@@ -13,7 +13,7 @@ use lazy_static::lazy_static;
 
 use auxtools_protocol::{BreakpointReason, ContinueKind};
 
-use crate::server::Server;
+use crate::server::{Evaluation, Server};
 
 const OPCODE_DBGFILE: u32 = 0x84;
 const OPCODE_DBGLINE: u32 = 0x85;
@@ -130,9 +130,7 @@ impl Stepper {
 	}
 
 	unsafe fn step_over_breakpoint(&mut self, opcode_ptr: *mut u32, original: &[u32]) {
-		unsafe {
-			std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len());
-		}
+		unsafe { unarm(opcode_ptr, original) };
 		self.stepped_over.push(opcode_ptr);
 	}
 
@@ -140,16 +138,24 @@ impl Stepper {
 		if self.stepped_over.is_empty() {
 			return;
 		}
-		let map = ORIGINAL_BYTECODE.lock().unwrap();
-		for opcode_ptr in self.stepped_over.drain(..) {
-			if let Some(original) = map.get(&PtrKey::new(opcode_ptr)) {
-				unsafe { arm(opcode_ptr, original.len()) };
-			}
+		rearm(self.stepped_over.drain(..));
+	}
+}
+
+fn rearm(stepped_over: impl Iterator<Item = *mut u32>) {
+	let map = ORIGINAL_BYTECODE.lock().unwrap();
+	for opcode_ptr in stepped_over {
+		if let Some(original) = map.get(&PtrKey::new(opcode_ptr)) {
+			unsafe { arm(opcode_ptr, original.len()) };
 		}
 	}
 }
 
 const PAUSE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
+
+const unsafe fn unarm(opcode_ptr: *mut u32, original: &[u32]) {
+	unsafe { std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len()) };
+}
 
 unsafe fn arm(opcode_ptr: *mut u32, length: usize) {
 	let words = unsafe { std::slice::from_raw_parts_mut(opcode_ptr, length) };
@@ -168,6 +174,37 @@ impl PtrKey {
 
 lazy_static! {
 	static ref ORIGINAL_BYTECODE: Mutex<HashMap<PtrKey, Vec<u32>>> = Mutex::new(HashMap::new());
+}
+
+static STEPPED_OVER_WHILE_HELD: Mutex<Vec<PtrKey>> = Mutex::new(Vec::new());
+
+pub(crate) fn rearm_stepped_over_while_held() {
+	let mut stepped_over = STEPPED_OVER_WHILE_HELD.lock().unwrap_or_else(PoisonError::into_inner);
+	if !stepped_over.is_empty() {
+		rearm(stepped_over.drain(..).map(|key| key.0 as *mut u32));
+	}
+}
+
+pub(crate) fn runs_while_held(ctx: *mut raw_types::procs::ExecutionContext) {
+	rearm_stepped_over_while_held();
+	Evaluation::runs(ctx);
+	let opcode_ptr = unsafe { (*(*ctx).bytecode()).add(*(*ctx).bytecode_offset() as usize) };
+	if unsafe { *opcode_ptr } != OPCODE_DEBUG_BREAK {
+		return;
+	}
+	let unarmed = match ORIGINAL_BYTECODE.lock().unwrap().get(&PtrKey::new(opcode_ptr)) {
+		Some(original) => {
+			unsafe { unarm(opcode_ptr, original) };
+			true
+		}
+		None => false
+	};
+	if unarmed {
+		STEPPED_OVER_WHILE_HELD
+			.lock()
+			.unwrap_or_else(PoisonError::into_inner)
+			.push(PtrKey::new(opcode_ptr));
+	}
 }
 
 fn runs_another_procs_code(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
@@ -306,16 +343,14 @@ fn proc_instance_is_suspended(proc_ref: ProcInstanceRef) -> bool {
 
 #[runtime_handler]
 fn handle_runtime(error: &str) {
-	crate::on_server(|server| unsafe {
-		let ctx = *raw_types::funcs::CURRENT_EXECUTION_CONTEXT;
-
-		if server.is_in_eval() {
-			if !in_try_above_expression(ctx) {
-				server.set_eval_error(error, ctx);
-			}
-			return;
+	let ctx = unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT };
+	if crate::server_held() {
+		if !unsafe { in_try_above_expression(ctx) } {
+			let _ = crate::guard(|| Evaluation::runtime(error, ctx));
 		}
-
+		return;
+	}
+	crate::on_server(|server| unsafe {
 		server.spawn_runtime(error, ctx);
 		server.note_unwinding(ctx);
 
@@ -400,7 +435,6 @@ pub(crate) fn passes(server: &mut Server, ctx: *mut raw_types::procs::ExecutionC
 			|| opcode == OPCODE_THROW
 			|| !matches!(server.stepping.action, DebuggerAction::None)
 			|| !server.stepping.stepped_over.is_empty()
-			|| server.is_in_eval()
 			|| server.has_watches()
 			|| crate::profiler::running()
 			|| crate::waker::wants_world()
@@ -436,12 +470,7 @@ impl InstructionHook for Server {
 		let server = self;
 		server.stepping.rearm_stepped_over();
 
-		let in_eval = server.is_in_eval();
-		if in_eval {
-			server.eval_runs(ctx);
-		}
-
-		if !in_eval && server.process() {
+		if server.process() {
 			server.stepping.action = DebuggerAction::Pause;
 			server.stepping.pause_asked = Some(std::time::Instant::now());
 		}
@@ -452,7 +481,7 @@ impl InstructionHook for Server {
 
 		let mut did_breakpoint = false;
 
-		if !in_eval && server.has_watches() {
+		if server.has_watches() {
 			server.end_unwound_watches(ctx);
 			if let Some(changes) = server.watched_changes(ctx) {
 				if let Some(action) = handle_breakpoint(server, ctx, BreakpointReason::Data { changes }) {
@@ -463,11 +492,7 @@ impl InstructionHook for Server {
 		}
 
 		unsafe {
-			let action = if in_eval || did_breakpoint {
-				DebuggerAction::None
-			} else {
-				server.stepping.action
-			};
+			let action = if did_breakpoint { DebuggerAction::None } else { server.stepping.action };
 
 			match action {
 				DebuggerAction::StepOver { target: frame, .. }
@@ -482,10 +507,8 @@ impl InstructionHook for Server {
 				}
 				_ => {}
 			}
-			if !in_eval {
-				server.stepping.last_frame = ctx;
-				server.stepping.last_opcode = original_opcode(opcode_ptr);
-			}
+			server.stepping.last_frame = ctx;
+			server.stepping.last_opcode = original_opcode(opcode_ptr);
 
 			match action {
 				DebuggerAction::None => {}
@@ -580,7 +603,7 @@ impl InstructionHook for Server {
 			}
 		}
 
-		if original_opcode(opcode_ptr) == OPCODE_THROW && !in_eval {
+		if original_opcode(opcode_ptr) == OPCODE_THROW {
 			server.note_unwinding(ctx);
 			unsafe {
 				let (message, caught) = (thrown(ctx), in_try(ctx));
@@ -595,7 +618,7 @@ impl InstructionHook for Server {
 
 		let opcode = unsafe { *opcode_ptr };
 		if opcode == OPCODE_DEBUG_BREAK {
-			if !did_breakpoint && !in_eval && !runs_another_procs_code(ctx) {
+			if !did_breakpoint && !runs_another_procs_code(ctx) {
 				let stepping = server.stepping.action;
 				server.stepping.action = DebuggerAction::None;
 				server.stepping.action = handle_breakpoint(server, ctx, BreakpointReason::Breakpoint).unwrap_or(stepping);
@@ -604,7 +627,7 @@ impl InstructionHook for Server {
 			let map = ORIGINAL_BYTECODE.lock().unwrap();
 			if let Some(original) = map.get(&PtrKey::new(opcode_ptr)) {
 				unsafe {
-					if original.first() == Some(&OPCODE_DBGLINE) && !in_eval {
+					if original.first() == Some(&OPCODE_DBGLINE) {
 						match server.stepping.action {
 							DebuggerAction::StepOver { target: frame, .. } | DebuggerAction::StepInto { parent: frame, .. }
 								if frame.is_frame(ctx) =>
@@ -620,7 +643,7 @@ impl InstructionHook for Server {
 			}
 		}
 
-		if !in_eval && server.has_watches() {
+		if server.has_watches() {
 			server.end_returning_watches(ctx);
 		}
 	}
@@ -704,6 +727,7 @@ pub fn unhook_all() {
 			std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr.0 as *mut u32, original.len());
 		}
 	}
+	STEPPED_OVER_WHILE_HELD.lock().unwrap_or_else(PoisonError::into_inner).clear();
 }
 
 pub(crate) fn original_opcode(opcode_ptr: *mut u32) -> u32 {

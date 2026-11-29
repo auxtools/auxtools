@@ -20,6 +20,7 @@ return turns";
 
 const BREAKPOINT_TARGET: &str = "/breakpoint_target";
 const TICK_MARKER: &str = "/tick_marker";
+const RELEASED_BREAKPOINT: &str = "/released_breakpoint";
 
 fn host_file(name: &str) -> PathBuf {
 	let mut path = std::env::current_dir().unwrap();
@@ -1331,6 +1332,17 @@ fn paused_at(client: &mut Client) -> (String, u32) {
 fn waiting_world_ends() {
 	let world = World::start(&host_file("debug_test_host.dmb"), &[]);
 	let mut client = world.connect_silent();
+	let response = client.request(Request::Eval {
+		frame_id: None,
+		command: "list()[1]".to_owned(),
+		ending: false
+	});
+	assert!(
+		matches!(&response, Response::Eval(Err(why)) if why.message.starts_with("runtime error: ")),
+		"the evaluation got {:?}",
+		response
+	);
+	println!("ok: an evaluation in a world waiting for its debugger reports its runtime error");
 	client.send(Request::Eval {
 		frame_id: None,
 		command: "world.Del()".to_owned(),
@@ -1341,6 +1353,49 @@ fn waiting_world_ends() {
 	let output = world.output();
 	assert!(code.is_some() && !output.contains("panic"), "ended with {:?} after {}", code, output);
 	println!("ok: an evaluation ends a world that waits for its debugger");
+}
+
+fn released_while_paused() {
+	let world = World::start(&host_file("debug_test_host.dmb"), &[]);
+	let mut client = world.connect();
+	client.send(Request::CatchRuntimes {
+		uncaught: Some(RuntimeFilter::default()),
+		caught: Some(RuntimeFilter::default())
+	});
+	set_breakpoint(&mut client, RELEASED_BREAKPOINT, None);
+	pause(&mut client);
+	eval(&mut client, None, "new /datum/released");
+	client.resume();
+	assert_eq!(eval(&mut client, None, "released_dels"), "1");
+	assert_eq!(status(&mut client), None);
+	eval(&mut client, None, "spawn()\n\treleased_breakpoint()");
+	expect_breakpoint_in(&mut client, RELEASED_BREAKPOINT);
+	println!(
+		"ok: Del() triggered when a paused world releases a value does not pause on its breakpoint or runtime error, and the breakpoint remains \
+		 active"
+	);
+}
+
+fn released_after_a_panic() {
+	let world = World::start(&host_file("debug_test_host.dmb"), &[]);
+	let mut client = world.connect();
+	client.send(Request::CatchRuntimes {
+		uncaught: Some(RuntimeFilter::default()),
+		caught: Some(RuntimeFilter::default())
+	});
+	set_breakpoint(&mut client, RELEASED_BREAKPOINT, None);
+	pause(&mut client);
+	eval(&mut client, None, "new /datum/released");
+	client.send(Request::Eval {
+		frame_id: None,
+		command: "#panic".to_owned(),
+		ending: false
+	});
+	client.wait_closed();
+	let mut client = world.connect();
+	assert_eq!(status(&mut client), None);
+	assert_eq!(eval(&mut client, None, "released_dels"), "1");
+	println!("ok: Del() triggered when panic recovery drops a paused world's values does not pause the world");
 }
 
 fn panics() {
@@ -1487,6 +1542,8 @@ fn main() {
 	watches_at_the_end();
 	false_condition_on_a_caught_throw();
 	waiting_world_ends();
+	released_while_paused();
+	released_after_a_panic();
 	panics();
 
 	println!("Debug server tests succeeded");

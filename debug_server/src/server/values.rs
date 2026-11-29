@@ -436,14 +436,12 @@ impl Server {
 		self.pause.state.as_mut().unwrap().invalidate_stacks();
 		let value = outcome.value?;
 
-		self.eval.in_eval = true;
 		auxtools::instruction_hook::hear_all();
-		self.eval.eval_error = None;
+		Evaluation::forget_error();
 		let written = self.pause.write_variable(&container, name, &value);
-		self.eval.in_eval = false;
 		self.refresh_watches();
 		self.pause.state.as_mut().unwrap().invalidate_stacks();
-		if let Some(error) = self.eval.eval_error.take() {
+		if let Some(error) = Evaluation::take_error() {
 			return Err(format!("runtime error: {}", error));
 		}
 		written?;
