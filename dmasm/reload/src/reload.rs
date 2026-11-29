@@ -4242,6 +4242,38 @@ fn var_constant(var: &dreammaker::objtree::TypeVar) -> Option<ConstValue> {
     }
 }
 
+fn default_locations(value: &dreammaker::objtree::VarValue) -> Vec<dreammaker::Location> {
+    use dreammaker::ast::Expression;
+    let mut locations = vec![value.location];
+    if let Some(expression) = &value.expression {
+        syntax::walk_expression(expression, &mut |node| {
+            if let syntax::Node::Expression(Expression::Base { term, follow }) = node {
+                locations.push(term.location);
+                locations.extend(follow.iter().map(|f| f.location));
+            }
+        });
+    }
+    locations
+}
+
+fn same_default(
+    old: &Snapshot,
+    old_value: &dreammaker::objtree::VarValue,
+    new: &Snapshot,
+    new_value: &dreammaker::objtree::VarValue,
+) -> bool {
+    if old_value.constant != new_value.constant || old_value.expression != new_value.expression {
+        return false;
+    }
+    let (old_locations, new_locations) =
+        (default_locations(old_value), default_locations(new_value));
+    old_locations.len() == new_locations.len()
+        && old_locations
+            .iter()
+            .zip(&new_locations)
+            .all(|(o, n)| old.place(*o) == new.place(*n))
+}
+
 fn var_default(
     old: &Snapshot,
     new: &Snapshot,
@@ -5007,6 +5039,39 @@ mod tests {
         project.write("b.dm", &b.replace("return 2", "return 22"));
         let (own, full) = project.both(&mut old, &["a.dm", "b.dm"]);
         assert_eq!(own.unwrap(), full);
+    }
+
+    #[test]
+    fn a_reparented_types_defaults_compare_by_value_and_place() {
+        let types = "/datum/base\n\tvar/x = 5\n\tvar/y = 1\n\tvar/const/k = 2\n\
+                     /datum/base/a\n\ty = 1\n\
+                     /datum/base/b\n\ty = 1\n\
+                     /datum/c\n\tparent_type = /datum/base/a\n";
+        let project = Project::new("reparented-defaults", &[("types.dm", types)]);
+        let old = project.parse();
+        project.write("first.dm", "/datum/first\n");
+        project.write(
+            "world.dme",
+            "#include \"first.dm\"\n#include \"types.dm\"\n",
+        );
+        project.write(
+            "types.dm",
+            &types.replace("/datum/base/a\n", "/datum/base/b\n"),
+        );
+        let new = project.parse();
+        let paths = HashSet::from(["/datum/c"]);
+        let (declared, defaults) = reparent::inherited_changes(&old, &new, &paths);
+        assert_eq!(declared, HashSet::from(["parent_type".to_owned()]));
+        assert_eq!(defaults, HashSet::from(["y".to_owned()]));
+
+        let moved = types.replace("\tvar/x = 5\n", "\tvar/x =  5\n");
+        project.write(
+            "types.dm",
+            &moved.replace("/datum/base/a\n", "/datum/base/b\n"),
+        );
+        let new = project.parse();
+        let (_, defaults) = reparent::inherited_changes(&old, &new, &paths);
+        assert_eq!(defaults, HashSet::from(["x".to_owned(), "y".to_owned()]));
     }
 
     #[test]

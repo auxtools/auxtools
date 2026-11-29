@@ -227,7 +227,7 @@ pub(super) fn reparent(
     });
 }
 
-fn inherited_changes(
+pub(super) fn inherited_changes(
     old: &Snapshot,
     new: &Snapshot,
     types: &HashSet<&str>,
@@ -249,14 +249,14 @@ fn inherited_changes(
         for name in names {
             let before = o.get_var_declaration(name).map(|d| &d.get().var_type);
             let after = n.get_var_declaration(name).map(|d| &d.get().var_type);
-            let value = |t: TypeRef| {
-                t.get_value(name)
-                    .map(|v| format!("{:?}{:?}", v.constant, v.expression))
+            let same_value = match (o.get_value(name), n.get_value(name)) {
+                (Some(before), Some(after)) => same_default(old, before, new, after),
+                (before, after) => before.is_none() && after.is_none(),
             };
             let is_const = after.is_some_and(|var_type| var_type.flags.is_const());
             if before != after {
                 declared.insert(name.to_owned());
-            } else if value(o) != value(n) {
+            } else if !same_value {
                 if is_const {
                     declared.insert(name.to_owned());
                 } else {
