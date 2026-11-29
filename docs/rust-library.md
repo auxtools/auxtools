@@ -7,17 +7,22 @@ and strings, call DM procs, and subscribe to runtime errors. For supported BYOND
 
 ## Setup
 
-The `auxtools` crate is not published on crates.io, so depend on this repository by Git release tag.
-Build your crate as a 32-bit `cdylib` targeting `i686-unknown-linux-gnu` or `i686-pc-windows-msvc`
-(minimum supported Rust version: `1.88`):
+Add `auxtools` from crates.io and build your crate as a 32-bit `cdylib` targeting
+`i686-unknown-linux-gnu` or `i686-pc-windows-msvc` (minimum supported Rust version: `1.88`):
 
 ```toml
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-auxtools = { git = "https://github.com/auxtools/auxtools", tag = "v4.0.0" }
+auxtools = "4"
+
+[profile.dev.package.auxtools]
+opt-level = 3
 ```
+
+Without `[profile.dev.package.auxtools]`, dev builds compile `auxtools` unoptimized and the first
+`auxtools_init` call takes minutes instead of seconds, making the world appear to hang on startup.
 
 ## Writing a hook
 
