@@ -109,6 +109,12 @@ fn eval_failures(pid: &str, code: &Path) {
 		said
 	);
 	assert_eq!(run(pid, &["eval", "--spawn", "--wait", looped], 0).out, "2000000\n");
+	let said = fails(pid, &["eval", "spin()"]);
+	assert!(
+		said.starts_with("evaluation aborted") && said.contains("BYOND moved") && !said.contains("the code slept, so"),
+		"unexpected eval output for a loop in a called proc: {}",
+		said
+	);
 	println!("ok: background loop evaluation");
 
 	assert_eq!(run(pid, &["eval", "\"\\improper AI \\bold Chamber\""], 0).out, "\"AI Chamber\"\n");
@@ -716,6 +722,35 @@ fn spawned(pid: &str, code: &Path) {
 		printed
 	);
 	println!("ok: spawn ID and journal result");
+
+	let refs = |text: &str| run(pid, &["eval", &format!("#string-refs {}", text)], 0).out.trim().to_owned();
+	let held = "while (!spawn_release)\n\tsleep(1)\nreturn length(\"spawn_held_text\")";
+	let number = run(pid, &["eval", "--spawn", held], 0).out;
+	let number = number
+		.trim()
+		.strip_prefix("spawn ")
+		.unwrap_or_else(|| panic!("eval --spawn printed {}", number))
+		.to_owned();
+	let running: u32 = refs("spawn_held_text").parse().unwrap();
+	run(pid, &["eval", "spawn_release = TRUE"], 0);
+	let mut ended = false;
+	for _ in 0..100 {
+		let printed = run(pid, &["log", "--spawned", "--last", "1"], 0).out;
+		if printed.contains(&format!(" spawn {}: ", number)) {
+			ended = true;
+			break;
+		}
+		std::thread::sleep(std::time::Duration::from_millis(100));
+	}
+	assert!(ended, "spawn {} never ended", number);
+	assert_eq!(refs("spawn_held_text"), (running - 1).to_string(), "after the spawned evaluation ended");
+	for n in 0..260 {
+		run(pid, &["eval", &format!("{} + 0", n)], 0);
+	}
+	assert_eq!(refs("spawn_held_text"), "1", "once only the spawn stub's code names the string");
+	let listing = run(pid, &["disassemble", "/proc/auxtools_spawn_stub"], 0).out;
+	assert!(listing.contains("\"spawn_held_text\""), "disassemble said {}", listing);
+	println!("ok: a spawned evaluation holds its strings until it ends, and the spawn stub's code until it is replaced");
 
 	assert_eq!(run(pid, &["eval", "--spawn", "--wait", "slow_double(5)"], 0).out, "10\n");
 	let reference = run(pid, &["eval", "ref(held)"], 0).out.trim().trim_matches('"').to_owned();

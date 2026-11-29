@@ -13,7 +13,7 @@ pub(super) struct EvalCodeKey {
 }
 
 pub(crate) struct Evaluation {
-	pub(super) eval_code: HashMap<EvalCodeKey, Result<(Vec<u32>, Vec<String>, Vec<String>), CodeError>>
+	pub(super) eval_code: HashMap<EvalCodeKey, Result<(Assembled, Vec<String>, Vec<String>), CodeError>>
 }
 
 #[derive(Default)]
@@ -51,7 +51,7 @@ pub(crate) type StubCall = Result<Result<Value, Runtime>, String>;
 
 pub(crate) enum StubRun {
 	Returned(ExprReturn),
-	StillRunning,
+	StillRunning { background: Option<bool> },
 	Runtime(Runtime),
 	WorldEnded
 }
@@ -320,22 +320,53 @@ impl Evaluation {
 
 	pub(crate) fn run_stub(
 		proc: &Proc,
-		bytecode: Vec<u32>,
+		code: Assembled,
 		locals: &[String],
 		args: &[&Value],
 		through: impl FnOnce(&mut dyn FnMut() -> StubCall) -> StubCall
 	) -> Result<StubRun, String> {
-		proc.set_bytecode(bytecode)?;
+		let strings = code.install(proc)?;
+		let asleep = Self::asleep_in(proc);
 		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
 		let result = through(&mut || Self::call_with_locals(proc, locals, args))?;
 		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) != ends {
 			std::mem::forget(result);
+			strings.forget();
 			return Ok(StubRun::WorldEnded);
 		}
-		Ok(match result {
-			Ok(value) => ExprReturn::of(&value).map_or(StubRun::StillRunning, StubRun::Returned),
+		let runs_on: Vec<_> = Self::asleep_in(proc)
+			.into_iter()
+			.filter(|(frame, _)| !asleep.iter().any(|(before, _)| before == frame))
+			.collect();
+		let background = runs_on.first().map(|&(_, background)| background);
+		let run = match result {
+			Ok(value) => match ExprReturn::of(&value) {
+				Some(returned) if runs_on.is_empty() || strings.outlives_run() => StubRun::Returned(returned),
+				_ => StubRun::StillRunning { background }
+			},
 			Err(runtime) => StubRun::Runtime(runtime)
-		})
+		};
+		strings.after_run(runs_on.is_empty() && !matches!(run, StubRun::StillRunning { .. }));
+		Ok(run)
+	}
+
+	fn asleep_in(proc: &Proc) -> Vec<(*mut raw_types::procs::ExecutionContext, bool)> {
+		let stub_frame = |mut at: *mut raw_types::procs::ExecutionContext| {
+			while !at.is_null() && unsafe { (**(*at).proc_instance()).proc } != proc.id {
+				at = unsafe { *(*at).parent_context() };
+			}
+			let stub = (!at.is_null()).then_some(at)?;
+			let mut background = false;
+			while !at.is_null() {
+				background |= unsafe { *(*at).background() } != 0;
+				at = unsafe { *(*at).parent_context() };
+			}
+			Some((stub, background))
+		};
+		debug::CallStacks::suspended_instances()
+			.into_iter()
+			.filter_map(|instance| stub_frame(unsafe { (*instance).context }))
+			.collect()
 	}
 
 	pub(crate) fn hide_tries() -> Vec<(*mut raw_types::procs::ExecutionContext, u32)> {
@@ -598,7 +629,7 @@ impl Server {
 			Some(compiled) => compiled.clone(),
 			None => {
 				let compiled = Evaluation::compile_eval(command, &arg_names, &scope).and_then(|(code, locals, warnings)| {
-					let assembly = dmasm::assembler::assemble(&code, &mut crate::assemble_env::AssembleEnv).map_err(CodeError::assembled)?;
+					let assembly = crate::assemble_env::assemble(&code).map_err(CodeError::assembled)?;
 					Ok((assembly, locals, warnings))
 				});
 				if !compiled.as_ref().is_err_and(|error| error.assembly) {
@@ -618,7 +649,7 @@ impl Server {
 		if let EvalMode::Queue(number) = mode {
 			self.spawns.queued.push_back(Spawn {
 				number,
-				bytecode: assembly,
+				code: assembly,
 				locals,
 				args: arg_values.into_iter().cloned().collect()
 			});
@@ -677,9 +708,10 @@ impl Server {
 				Ok(returned.result())
 			}
 			StubRun::Runtime(Runtime { message }) => Err(format!("runtime error: {}", message)),
-			StubRun::StillRunning => {
+			StubRun::StillRunning { background } => {
 				outcome.still_running = true;
-				if !Evaluation::ran().is_null() && background_known() && unsafe { *(*Evaluation::ran()).background() } != 0 {
+				let background = background.unwrap_or_else(|| !Evaluation::ran().is_null() && unsafe { *(*Evaluation::ran()).background() } != 0);
+				if background_known() && background {
 					Err(
 						"evaluation aborted: BYOND moved the code to the background, so its result is unavailable (`world.loop_checks` triggers \
 						 this after about a million loop iterations, and `set background = 1` does too). The code is still running. Use `auxtools \

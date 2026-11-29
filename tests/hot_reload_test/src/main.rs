@@ -184,6 +184,17 @@ fn eval(client: &mut Client, command: &str) -> String {
 	}
 }
 
+fn eval_error(client: &mut Client, command: &str) -> String {
+	match client.request(Request::Eval {
+		frame_id: None,
+		command: command.to_owned(),
+		ending: false
+	}) {
+		Response::Eval(Err(why)) => why.message,
+		other => panic!("expected {:?} to fail, got {:?}", command, other)
+	}
+}
+
 fn sleeps(client: &mut Client, command: &str) -> bool {
 	match client.request(Request::Eval {
 		frame_id: None,
@@ -1037,6 +1048,88 @@ fn debugger(built: Built) {
 		"/datum/declared/never_built: not found in the running world, so there is nothing to remove"
 	]);
 	println!("ok: removals the world never had");
+
+	let refs = |client: &mut Client, texts: [&str; 2]| texts.map(|text| eval(client, &format!("#string-refs {}", text)));
+	for _ in 0..3 {
+		assert_eq!(
+			eval_error(
+				&mut client,
+				"var/text = \"failed_text\"\nvar/static/unlisted_static\nreturn text + unlisted_static"
+			),
+			"variable not found: unlisted_static"
+		);
+	}
+	assert_eq!(
+		refs(&mut client, ["failed_text", "unlisted_static"]),
+		["0", "0"],
+		"after three evaluations that failed to assemble"
+	);
+	println!("ok: an evaluation that fails to assemble releases its strings");
+
+	let same = |client: &mut Client| {
+		assert_eq!(eval(client, "length(\"same_text\")"), "9");
+		eval(client, "#string-refs same_text")
+	};
+	let first = same(&mut client);
+	same(&mut client);
+	assert_eq!(same(&mut client), first, "after evaluating the same text three times");
+	println!("ok: evaluating the same text again adds no reference");
+
+	assert_eq!(eval(&mut client, "length(\"finished_text\")"), "13");
+	let finished: u32 = eval(&mut client, "#string-refs finished_text").parse().unwrap();
+	let woke = ". = list(7)\nwhile (!eval_release)\n\tsleep(1)\neval_woke = length(\"woke_text\")\nreturn 5";
+	assert!(sleeps(&mut client, woke), "an evaluation that set . to a list and slept gave a result");
+	assert_eq!(
+		eval(&mut client, "#string-refs woke_text"),
+		(finished + 1).to_string(),
+		"a sleeping evaluation's string, against a finished one's"
+	);
+	assert_eq!(eval(&mut client, "spawn(1)\n\teval_spawned = length(\"spawned_text\")\nreturn 1"), "1");
+	assert_eq!(eval(&mut client, "#string-refs spawned_text"), (finished + 1).to_string());
+	wait_for(&mut client, "eval_spawned", "12");
+	for n in 0..260 {
+		assert_eq!(eval(&mut client, &format!("{} + 0", n)), n.to_string());
+	}
+	assert_eq!(
+		refs(&mut client, ["woke_text", "finished_text"]),
+		["1", "0"],
+		"after the cache of compiled evaluations was emptied"
+	);
+	assert_eq!(eval(&mut client, "#string-refs spawned_text"), "1");
+	assert_eq!(eval(&mut client, "eval_release = TRUE"), "1");
+	wait_for(&mut client, "eval_woke", "9");
+	println!("ok: an evaluation that sleeps or spawns holds its strings until the world ends");
+
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/labelled()\n\treturn 0",
+		"/proc/labelled()\n\treturn length(\"labelled_text\") + unlisted()\n\n/proc/unlisted()\n\treturn 1"
+	);
+	for _ in 0..3 {
+		let mut unassembled = reload_request(&changes);
+		if let Request::HotReload(reload) = &mut unassembled {
+			reload.plan.new_procs.clear();
+		}
+		let result = expect_reload_result(client.request(unassembled));
+		assert!(!result.applied, "a reload whose code calls a missing proc was applied: {:?}", result);
+		assert!(result.errors.iter().any(|e| e.contains("unlisted")), "{:?}", result.errors);
+	}
+	assert_eq!(
+		refs(&mut client, ["labelled_text", "unlisted"]),
+		["0", "0"],
+		"after three reloads that failed to assemble"
+	);
+	reload(&mut client, &changes);
+	assert_eq!(eval(&mut client, "labelled()"), "14");
+	let changes = source.edit("reload.dm", "+ unlisted()", "+ unlisted() + 1");
+	reload(&mut client, &changes);
+	assert_eq!(eval(&mut client, "labelled()"), "15");
+	assert_eq!(
+		eval(&mut client, "#string-refs labelled_text"),
+		"1",
+		"after two reloads of code that uses the string"
+	);
+	println!("ok: reloaded code holds one reference to each string it uses, and a reload that fails to assemble releases them");
 
 	assert_eq!(eval(&mut client, "#fail-reload append"), "the next reload fails at Append");
 	let changes = source.edit(

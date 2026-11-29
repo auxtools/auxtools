@@ -18,7 +18,7 @@ fn spawn_number(spawned: *mut raw_types::procs::ExecutionContext) -> Option<u64>
 
 pub(super) struct Spawn {
 	pub(super) number: u64,
-	pub(super) bytecode: Vec<u32>,
+	pub(super) code: Assembled,
 	pub(super) locals: Vec<String>,
 	pub(super) args: Vec<Value>
 }
@@ -27,7 +27,8 @@ pub(super) struct Spawns {
 	pub(super) queued: VecDeque<Spawn>,
 	pub(super) spawn_inbox: Option<Value>,
 	pub(super) spawn_stub_locals: Option<u32>,
-	pub(super) spawned: HashMap<u64, (String, Option<String>)>
+	pub(super) spawned: HashMap<u64, (String, Option<String>)>,
+	pub(super) running: HashMap<u64, CodeStrings>
 }
 
 impl Spawns {
@@ -36,7 +37,8 @@ impl Spawns {
 			queued: VecDeque::new(),
 			spawn_inbox: None,
 			spawn_stub_locals: None,
-			spawned: HashMap::new()
+			spawned: HashMap::new(),
+			running: HashMap::new()
 		}
 	}
 
@@ -143,10 +145,13 @@ impl Server {
 			self.spawn_failed(spawn.number, error);
 			return self.next_spawn();
 		}
-		if let Err(error) = stub.set_bytecode(spawn.bytecode) {
-			self.spawn_failed(spawn.number, error);
-			return self.next_spawn();
-		}
+		match spawn.code.install(&stub) {
+			Ok(strings) => self.spawns.running.insert(spawn.number, strings),
+			Err(error) => {
+				self.spawn_failed(spawn.number, error);
+				return self.next_spawn();
+			}
+		};
 		let args = List::new();
 		for arg in &spawn.args {
 			args.append(arg);
@@ -158,6 +163,9 @@ impl Server {
 	}
 
 	pub fn spawn_done(&mut self, number: u64, returned: &Value) {
+		if let Some(strings) = self.spawns.running.remove(&number) {
+			strings.after_run(true);
+		}
 		let Some((expression, error)) = self.spawns.spawned.remove(&number) else {
 			return;
 		};

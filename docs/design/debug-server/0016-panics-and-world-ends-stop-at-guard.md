@@ -24,10 +24,12 @@ boundary.
   `unhook_all` and stores the message in `GIVING_UP`, and the outermost `guard_server` takes it when
   its work ends and calls `give_up` on its server unless the world ended during that work. Any call
   that returns normally resets the panic count.
-- An evaluation compares the world-end counter (`WORLD_ENDS`) before and after calling DM. If the
-  counter changed, the evaluation does not restore `try` handlers or the stub's locals table because
-  those IDs and frames no longer belong to it. Instead, it leaks its result and arguments rather
-  than dropping them, and unwinds with the `WorldEnded` payload.
+- An evaluation tracks the world-end counter (`WORLD_ENDS`) across its DM call. If the counter
+  changed, `call_with_locals` skips restoring `try` handlers and the stub's locals table because
+  those IDs and frames belong to the ended world. When `Evaluation::run_stub` finds that
+  `WORLD_ENDS` changed across the call, it leaks the returned value, forgets the run's string
+  references (`CodeStrings::forget`), and returns `StubRun::WorldEnded`. `compile_and_run_expr`
+  then leaks its arguments and unwinds with the `WorldEnded` payload.
 - `guard` catches a `WorldEnded` unwind before it reaches code that would touch the destroyed
   server, reports "the world shut down", and does not count it as a panic.
 
@@ -36,4 +38,5 @@ boundary.
 - `debug_server/src/lib.rs`: `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`,
   `free_server`, `settle`, `give_up`, `GIVING_UP`
 - `debug_server/src/server.rs`: `Server::recover_from_panic`
-- `debug_server/src/server/eval.rs`: `call_with_locals`, `compile_and_run_expr`
+- `debug_server/src/server/eval.rs`: `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
+- `debug_server/src/assemble_env.rs`: `CodeStrings::forget`

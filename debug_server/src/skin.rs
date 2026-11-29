@@ -57,12 +57,12 @@ pub(crate) fn run(code: &str, params: &[(&str, &Value)]) -> Result<Value, String
 	let names: Vec<&str> = params.iter().map(|(name, _)| *name).collect();
 	let values: Vec<&Value> = params.iter().map(|(_, value)| *value).collect();
 	let body = dmasm::compiler::compile_body_in(code, &names, None, crate::world_byond()).map_err(|e| e.to_string())?;
-	let assembled = dmasm::assembler::assemble(&body.nodes, &mut crate::assemble_env::AssembleEnv).map_err(|e| format!("{:?}", e))?;
+	let assembled = crate::assemble_env::assemble(&body.nodes).map_err(|e| format!("{:?}", e))?;
 	let proc = Proc::find("/proc/auxtools_expr_stub").ok_or("this world has no evaluation stub (/proc/auxtools_expr_stub)")?;
 	match crate::server::Evaluation::run_stub(&proc, assembled, &body.locals, &values, |call| call())? {
 		StubRun::Returned(returned) => Ok(returned.result()),
 		StubRun::Runtime(runtime) => Err(runtime.message),
-		StubRun::StillRunning => Err("debug server code slept before returning a result".to_owned()),
+		StubRun::StillRunning { .. } => Err("debug server code slept before returning a result".to_owned()),
 		StubRun::WorldEnded => Err("the world shut down".to_owned())
 	}
 }
