@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 
 use dreammaker::ast::{
     Expression, Follow, PropertyAccessKind, Spanned, Statement, Term, VarStatement,
@@ -21,8 +21,6 @@ pub struct GlobalInit {
     #[cfg_attr(feature = "serde", serde(default))]
     pub table: usize,
     #[cfg_attr(feature = "serde", serde(default))]
-    pub proc_statics: BTreeMap<String, BTreeMap<String, usize>>,
-    #[cfg_attr(feature = "serde", serde(default))]
     pub owners: Vec<Option<StaticOwner>>,
 }
 
@@ -41,27 +39,6 @@ fn owners<'a>(
         Some(StaticOwner { proc })
     })
     .collect()
-}
-
-fn proc_statics<'a>(
-    set: impl Iterator<Item = &'a Initializer<'a>>,
-) -> BTreeMap<String, BTreeMap<String, usize>> {
-    let mut procs: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
-    for init in set {
-        let Some(path) = &init.proc_path else {
-            continue;
-        };
-        let count = init
-            .proc_static_names
-            .iter()
-            .filter(|s| **s == init.name)
-            .count();
-        procs
-            .entry(path.clone())
-            .or_default()
-            .insert(init.name.clone(), count);
-    }
-    procs
 }
 
 struct Initializer<'a> {
@@ -360,7 +337,6 @@ impl Snapshot {
                 warnings: vec![],
             },
             table: 0,
-            proc_statics: proc_statics(all.iter().filter(|i| i.constant.is_none())),
             owners: owners(all.iter().filter(|i| i.constant.is_none()), |key| {
                 Some(key.clone())
             }),
@@ -1861,12 +1837,6 @@ pub(super) fn compare(
         .about("(global init)")
     };
 
-    let proc_statics = proc_statics(
-        table
-            .iter()
-            .map(|(init, _)| *init)
-            .chain(after.iter().filter(|i| i.constant.is_none())),
-    );
     let owners = owners(
         table
             .iter()
@@ -1905,7 +1875,6 @@ pub(super) fn compare(
             warnings: vec![],
         },
         table: table_vars,
-        proc_statics,
         owners,
     });
 }

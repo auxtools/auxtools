@@ -132,6 +132,7 @@ impl Server {
 					if crate::world_resources::not_built(&alone).is_empty() {
 						let result = self.apply_hot_reload(&alone, from);
 						if result.applied {
+							crate::hot_reload::reload_applied_ahead_of_its_procs();
 							waiting.global_init = None;
 							waiting.plan.new_vars = others;
 						}
@@ -293,6 +294,7 @@ impl Server {
 				self.notify(format!("Hot reload: {}", warning));
 			}
 		}
+		crate::hot_reload::deferred_reloads_applied();
 		self.apply_pending_skin();
 	}
 

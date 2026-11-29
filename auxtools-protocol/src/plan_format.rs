@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-
 use dmasm::{
 	diagnostic::{Diagnostic, Id},
 	reload::{
@@ -11,7 +9,7 @@ use dmasm::{
 
 use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, PROTOCOL_VERSION};
 
-const RECORDED: (u32, u64) = (18, 0xE1FF_3542_EAFC_05B3);
+const RECORDED: (u32, u64) = (18, 0x449A_7091_496B_D437);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -214,7 +212,6 @@ fn sample() -> HotReloadRequest {
 		global_init: Some(GlobalInit {
 			code: code("(global init)"),
 			table: 1,
-			proc_statics: BTreeMap::from([("/datum/a/proc/f".to_owned(), BTreeMap::from([("seen".to_owned(), 2)]))]),
 			owners: vec![None, Some(StaticOwner { proc: key("/datum/a/f", 1) })]
 		}),
 		shadowing_procs: vec![ShadowingProc {

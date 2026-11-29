@@ -545,7 +545,7 @@ file after adding a note or changing an `## Applies to` list.
 - [The world's proc name map](debug-server/0039-the-worlds-proc-name-map.md): `Rename`, `renamed`, `rename_world_proc`, `edit_world_names`, `make_waiting_world_edits`, `PINNED_WORLD_PROCS`, and the `/world` branch of the new-proc step
 - [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): the relinking step of the new-proc code
 - [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `image_type`, `removed_path_type`, `removed_proc`
-- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `PROC_LOCALS`, `owned_slots`, `prepare_redeclared`, `ReloadEnv::get_global_index`
+- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `PROC_LOCALS`, `PLACES_AT_INIT`, `owned_slots`, `owned_slot`, `global_slots`, `prepare_redeclared`, `WorldGlobals::place_at_init`, `reload_applied_ahead_of_its_procs`, `deferred_reloads_applied`, `ReloadEnv::get_global_index`
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `prepare_global_init`, `global_init_proc`
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `new_locals`, `reference_empty_tables`, `StagedInstances::find_or_add`, `in_list_proc`, `prepare_init_proc`, `prepare_new_proc`
 - [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `adapt_debug_info`
@@ -690,6 +690,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `apply_hot_reload`
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare_hot_reload`
+- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `hot_reload`, `world_data_loaded`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `waiting_reloads`, `world_data_loaded`
 - [Reloading a resource file](debug-server/0047-reloading-a-resource-file.md): `record_named_files`, `record_resource_ids`, `apply_hot_reload`
 
@@ -991,7 +992,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/reload/src/reload/global_init.rs`
 
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `changed`, `global_init_proc`
-- [Rebuilding the global init proc for reboots after a hot reload](reload/0004-a-reboot-after-a-reload-runs-dmasms-global-init-proc.md): `GlobalInit`, `StaticOwner`, `owners`, `proc_statics`, `renumber_old_statics`, `global_init_proc`
+- [Rebuilding the global init proc for reboots after a hot reload](reload/0004-a-reboot-after-a-reload-runs-dmasms-global-init-proc.md): `GlobalInit`, `StaticOwner`, `owners`, `renumber_old_statics`, `global_init_proc`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `Walk`, `Walk::finish`, `Walk::absolute`, `Walk::absolute_order`, `include_chains`, `var_blocks`, `LATE_TYPES`, `visited_late`
 
 ### `dmasm/reload/src/reload/locals.rs`

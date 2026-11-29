@@ -260,6 +260,19 @@ pub fn statics(built: Built) {
 	assert_eq!(eval(&mut client, "st_spread()"), "4", "the static's count");
 	println!("ok: a static read in a call on a later line of its statement keeps its value when its proc's old code doesn't compile");
 
+	let late = "\"[st_late_value()] [st_late_runs] [st_late_global()]\"";
+	assert_eq!(eval(&mut client, late), "\"0 1 50\"");
+	let changes = source.edit("statics.dm", "\n/proc/st_late_value()\n", "\n\n/proc/st_late_value()\n");
+	reload(&mut watcher, &changes);
+	let changes = source.edit("statics.dm", "= st_late_seed()\n\treturn 0", "= st_late_seed()\n\treturn st_late");
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, late),
+		"\"7 1 50\"",
+		"the static's value, the runs of its initializer and the global of its name"
+	);
+	println!("ok: a static that only its initializer set keeps its value after an edit moved its proc's lines");
+
 	if source.options.byond.is_some_and(|(version, _)| version >= 516) {
 		let changes = source.edit(
 			"statics.dm",

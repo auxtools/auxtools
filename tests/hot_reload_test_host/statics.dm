@@ -257,3 +257,17 @@ var/st_early = 100
 		max(st_spread, 0)) + 1
 	if (/datum/st_twice::f())
 		return st_spread
+
+var/st_late = 50
+var/st_late_runs = 0
+
+/proc/st_late_seed()
+	st_late_runs++
+	return 7
+
+/proc/st_late_value()
+	var/static/st_late = st_late_seed()
+	return 0
+
+/proc/st_late_global()
+	return st_late

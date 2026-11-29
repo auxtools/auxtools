@@ -19,14 +19,15 @@ captures both the initialization bytecode and the slot metadata the running worl
   `null`), and then runs the computed initializers in
   [dmasm's initializer order](0005-dmasm-orders-global-initializers-its-own-way.md).
 - Each assignment is a `SetVar global(name)` paired with its declaring scope (`StaticScope`).
-- `proc_statics` counts, for each proc path, the statics of each name. `const` locals are counted
-  along with them, matching proc-scope numbering so the counts align with the world's slots.
 - `owners` has one entry per `SetVar` in the code, in order. Each entry names the proc whose static
-  that `SetVar` writes (by the proc's key in the running world), or is `None` for a global or a
-  type's static. Because overrides share their statics' scope, the proc identifies whose slots the
-  initializer sets and reads.
+  that `SetVar` writes (by the proc's key in the running world), or is `None` for a global, a
+  type's static, or a static belonging to a proc the running world does not yet have. Because
+  overrides share their statics' scope, naming the proc identifies whose slots the initializer sets
+  and reads.
 
-The running world relies on `proc_statics` and `owners` to find the slots each assignment writes.
+The running world relies on `owners` to find the slots each assignment writes. A proc static whose
+owner is `None` has no slot in the running world other than one added by the same reload, so the
+world never looks for its slot by name.
 
 ## Matching old and new proc statics
 
@@ -41,5 +42,5 @@ rather than whichever static previously held its number.
 
 ## Applies to
 
-- `dmasm/reload/src/reload/global_init.rs`: `GlobalInit`, `StaticOwner`, `owners`, `proc_statics`,
+- `dmasm/reload/src/reload/global_init.rs`: `GlobalInit`, `StaticOwner`, `owners`,
   `renumber_old_statics`, `global_init_proc`
