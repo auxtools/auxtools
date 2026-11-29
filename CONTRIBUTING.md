@@ -119,10 +119,19 @@ CI checks formatting with a pinned nightly rustfmt toolchain:
 cargo +nightly-2026-10-24 fmt --all
 ```
 
-Run Clippy across the workspace with the CI script:
+CI runs Clippy on both Linux and Windows (including tests, examples, and all features) and fails on
+any warning. Lint the Linux target directly:
 
 ```sh
-ci/clippy.sh --locked --target i686-unknown-linux-gnu --workspace
+cargo clippy --locked --target i686-unknown-linux-gnu --workspace --all-targets --all-features -- -D warnings
+```
+
+To lint the Windows target on Linux, load the cross-compilation environment first (see
+[Windows (cross-compiling on Linux)](#windows-cross-compiling-on-linux)):
+
+```sh
+. ci/msvc/env.sh
+cargo clippy --locked --target i686-pc-windows-msvc --workspace --all-targets --all-features -- -D warnings
 ```
 
 ## Testing
@@ -148,6 +157,7 @@ node editors/vscode/unsaved.test.js
 node editors/vscode/buildflags.test.js
 node editors/vscode/report.test.js
 node editors/vscode/messages.test.js
+node editors/vscode/requests.test.js
 
 python3 editors/vscode/package.py --out /tmp/auxtools.vsix
 python3 -m zipfile -e /tmp/auxtools.vsix /tmp/vsix

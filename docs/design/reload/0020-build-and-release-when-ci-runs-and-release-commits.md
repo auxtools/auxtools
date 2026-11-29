@@ -33,9 +33,10 @@ commits as the `release.bundle` artifact:
 
 ## Cache ownership
 
-Only `build-linux` and `build-windows` save the downloaded-crates cache using `actions/cache`. The
-`clippy` and `minimum-rust` jobs only restore it with `actions/cache/restore`, ensuring each cache
-key has a single writer. `build-windows` also owns the Windows SDK cache.
+Only `build-linux` and `build-windows` save the downloaded-crates cache with `actions/cache`, while
+`clippy` and `minimum-rust` only restore it with `actions/cache/restore` so each cache key has a
+single writer. For the same reason, `build-windows` is the only job that saves the Windows SDK
+cache, and `clippy` only restores it with `actions/cache/restore`.
 
 ## Applies to
 

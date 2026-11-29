@@ -2211,8 +2211,7 @@ fn a_logical_assignment_through_a_safe_chain_writes_its_last_var_after_a_branchi
         );
         let last = code
             .lines()
-            .filter(|l| l.starts_with("SetVar") || l.starts_with("SetVarExpr"))
-            .last();
+            .rfind(|l| l.starts_with("SetVar") || l.starts_with("SetVarExpr"));
         assert_eq!(last, Some(write), "{}\n{}", body, code);
     }
 }

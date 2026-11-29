@@ -17,7 +17,7 @@ use std::{
 
 use serde_json::json;
 use test_support::{
-	cli::{auxtools, launcher_command, listed_world, listed_worlds, ran, Background, Cli},
+	cli::{auxtools, launcher_command, listed_world, listed_worlds, Background, Cli},
 	dap::{self, test_args, Launcher},
 	paths::{self, library_path, ByondCommand},
 	process,
@@ -2106,7 +2106,7 @@ fn detached(server: &str) {
 			std::thread::spawn({
 				let args: Vec<String> = args.iter().map(|arg| (*arg).to_owned()).collect();
 				move || {
-					let ran = ran(auxtools(&args).env("AUXTOOLS_TEST_PATIENCE", "1000"), None);
+					let ran = test_support::cli::ran(auxtools(&args).env("AUXTOOLS_TEST_PATIENCE", "1000"), None);
 					(ran.code, ran.printed())
 				}
 			})

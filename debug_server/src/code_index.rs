@@ -1048,8 +1048,10 @@ mod tests {
 
 	#[test]
 	fn a_proc_read_again_unasked_has_its_files_read_again() {
-		let mut index = Index::default();
-		index.files = Some(Files::default());
+		let mut index = Index {
+			files: Some(Files::default()),
+			..Index::default()
+		};
 		index.keep(7, 0x1000, 12, Arc::new(two_lines()));
 		index.keep(7, 0x1000, 12, Arc::new(two_lines()));
 		assert!(index.files.as_ref().unwrap().changed.is_empty());

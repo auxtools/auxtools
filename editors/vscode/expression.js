@@ -59,6 +59,56 @@ function brackets(line) {
 	return opens;
 }
 
+function separates(line, colon, ternaryOpen) {
+	const before = line[colon - 1];
+	if (before === undefined || /\s/.test(before)) {
+		return true;
+	}
+	if (before === ":") {
+		return false;
+	}
+	const word = /(::)?([A-Za-z0-9_]+)$/.exec(line.slice(0, colon));
+	if (word && !word[1] && !/^[0-9]/.test(word[2])) {
+		return false;
+	}
+	return ternaryOpen();
+}
+
+function ternaryOpenAt(line, colon) {
+	const unclosed = [0];
+	const open = () => unclosed[unclosed.length - 1] > 0;
+	let quoted = false;
+	for (let i = 0; i < colon; i++) {
+		const c = line[i];
+		if (quoted) {
+			if (c === "\\") {
+				i++;
+			} else if (c === '"') {
+				quoted = false;
+			}
+		} else if (c === '"') {
+			quoted = true;
+		} else if (c === "[" || c === "(") {
+			unclosed.push(0);
+		} else if ((c === "]" || c === ")") && unclosed.length > 1) {
+			unclosed.pop();
+		} else if (c === "?") {
+			if (line[i + 1] === "." || line[i + 1] === ":") {
+				i++;
+			} else if (line[i + 1] !== "[") {
+				unclosed[unclosed.length - 1]++;
+			}
+		} else if (c === ":") {
+			if (line[i + 1] === ":") {
+				i++;
+			} else if (separates(line, i, open) && open()) {
+				unclosed[unclosed.length - 1]--;
+			}
+		}
+	}
+	return open();
+}
+
 function operandStart(line, end, opens) {
 	let at = end;
 	while (line[at - 1] === "]" && opens.has(at - 1)) {
@@ -101,13 +151,14 @@ function expressionAt(line, column) {
 		}
 	}
 
+	const separatesAt = (colon) => separates(line, colon, () => ternaryOpenAt(line, colon));
 	for (;;) {
 		if (/(^|[^A-Za-z0-9_\])"])::$/.test(line.slice(0, start))) {
 			start -= 2;
 			break;
 		}
 		const joined = /\s*(\?\.|\?:|\.|:)\s*$/.exec(line.slice(0, start));
-		if (!joined || (/:$/.test(joined[1]) && /\s:\s*$/.test(line.slice(0, start)))) {
+		if (!joined || (joined[1] === ":" && separatesAt(joined.index + joined[0].indexOf(":")))) {
 			break;
 		}
 		const before = operandStart(line, joined.index, opens);

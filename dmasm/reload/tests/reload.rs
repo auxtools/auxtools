@@ -3486,11 +3486,8 @@ fn a_parent_change_comes_with_its_subtree() {
         .replace("parent_type = /obj/a", "parent_type = /obj/b");
     let changes = changes("reparent", before, &after);
     assert!(changes.refused.is_empty(), "{:?}", changes.refused);
-    let shown: Vec<(
-        String,
-        String,
-        Vec<(String, Vec<String>, Vec<String>, Vec<String>, ConstValue)>,
-    )> = changes
+    type Moved = (String, Vec<String>, Vec<String>, Vec<String>, ConstValue);
+    let shown: Vec<(String, String, Vec<Moved>)> = changes
         .plan
         .reparented
         .iter()

@@ -24,6 +24,18 @@ option after `unstable_features = true` is unstable). Locally, format with `carg
 dmasm used as a separate repository. It overrides the workspace `.rustfmt.toml` for files under
 `dmasm/`.
 
+## Linting
+
+The `clippy` job runs Clippy for both `i686-unknown-linux-gnu` and `i686-pc-windows-msvc`, because
+code under `cfg(unix)` or `cfg(windows)` is checked only when compiling for that target. It passes
+`--all-targets` and `--all-features` to cover tests, examples, and `debug_server`'s `test-commands`
+feature, and `-D warnings` so any warning fails the job. The Windows step runs even when the Linux
+step fails (provided fetching the SDK succeeds), so a single run reports warnings from both targets.
+
+`[workspace.lints.clippy]` in `Cargo.toml` sets the lint levels for crates that opt in with
+`[lints] workspace = true`. The dmasm crates (`dmasm`, `dmasm-bytecode`, `dmasm-compiler`, and
+`dmasm-reload`), `auxtest`, and `test_runner` do not opt in and use Clippy's default lint levels.
+
 ## Minimum Rust versions
 
 External projects depend on `auxtools`, `auxtools-impl`, and `dmasm-bytecode` and should not be
@@ -39,8 +51,8 @@ the `1.88` build.
 - `rust-toolchain.toml`
 - `.rustfmt.toml`
 - `dmasm/.rustfmt.toml`
-- `.github/workflows/ci.yml`: `env` block, `format` job, and `minimum-rust` job
-- `Cargo.toml`: `rust-version` field
+- `.github/workflows/ci.yml`: `env` block, `format` job, `clippy` job, and `minimum-rust` job
+- `Cargo.toml`: `rust-version` field and `[workspace.lints.clippy]`
 - `auxtools/Cargo.toml`: `rust-version` field
 - `auxtools-impl/Cargo.toml`: `rust-version` field
 - `dmasm/bytecode/Cargo.toml`: `rust-version` field

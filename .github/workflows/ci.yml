@@ -59,21 +59,21 @@ jobs:
   clippy:
     name: Lint with Clippy
     if: (github.event_name == 'workflow_dispatch' || github.repository_owner == 'willox' || github.repository_owner == 'auxtools') && !inputs.version
-    runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
     env:
-      TARGET: i686-unknown-linux-gnu
+      MSVC_SDK: ${{ github.workspace }}/.msvc-sdk
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Install 32-bit compilers
+      - name: Install 32-bit compilers and LLVM tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-multilib g++-multilib
+          sudo apt-get install -y --no-install-recommends gcc-multilib g++-multilib clang lld llvm
 
       - name: Install Rust
         run: |
-          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --target "$TARGET" --no-self-update
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy --target i686-unknown-linux-gnu --target i686-pc-windows-msvc --no-self-update
           rustup default "$RUST_VERSION"
 
       - name: Restore Cargo crate cache
@@ -86,8 +86,27 @@ jobs:
           key: crates-linux-${{ hashFiles('Cargo.lock') }}
           restore-keys: crates-linux-
 
-      - name: Run Clippy
-        run: ci/clippy.sh --locked --target "$TARGET" --workspace
+      - name: Run Clippy for Linux
+        id: linux
+        run: cargo clippy --locked --target i686-unknown-linux-gnu --workspace --all-targets --all-features -- -D warnings
+
+      - name: Restore Windows SDK
+        if: ${{ !cancelled() && steps.linux.outcome != 'skipped' }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .msvc-sdk
+          key: msvc-sdk-${{ hashFiles('ci/msvc/fetch-sdk.sh') }}
+
+      - name: Fetch Windows SDK
+        id: sdk
+        if: ${{ !cancelled() && steps.linux.outcome != 'skipped' }}
+        run: ci/msvc/fetch-sdk.sh "$MSVC_SDK"
+
+      - name: Run Clippy for Windows
+        if: ${{ !cancelled() && steps.sdk.outcome == 'success' }}
+        run: |
+          . ci/msvc/env.sh
+          cargo clippy --locked --target i686-pc-windows-msvc --workspace --all-targets --all-features -- -D warnings
 
   minimum-rust:
     name: Build with Rust ${{ matrix.rust }}
@@ -230,6 +249,7 @@ jobs:
           node editors/vscode/buildflags.test.js
           node editors/vscode/report.test.js
           node editors/vscode/messages.test.js
+          node editors/vscode/requests.test.js
           python3 editors/vscode/package.py --out "$RUNNER_TEMP/auxtools.vsix"
           python3 -m zipfile -e "$RUNNER_TEMP/auxtools.vsix" "$RUNNER_TEMP/vsix"
           node editors/vscode/package.test.js "$RUNNER_TEMP/vsix"

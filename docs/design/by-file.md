@@ -23,9 +23,9 @@ file after adding a note or changing an `## Applies to` list.
 ### `.github/workflows/ci.yml`
 
 - [When CI runs and how it handles releases](reload/0020-build-and-release-when-ci-runs-and-release-commits.md): `on:` triggers and job `if` conditions
-- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `env` block, `format` job, and `minimum-rust` job
+- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `env` block, `format` job, `clippy` job, and `minimum-rust` job
 - [Binary compatibility with Ubuntu 22.04 and Windows 10](reload/0023-build-and-release-oldest-supported-linux-and-windows.md): `build-linux` and `test-windows` jobs
-- [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md): `build-windows` job
+- [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md): `build-windows` job and `clippy` job
 - [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md): build jobs, `test-linux-wine`, and `test-windows`
 - [Keeping test console commands out of released debug libraries](reload/0027-build-and-release-released-debug-libraries-lack-test-commands.md): `build-linux`, `build-windows`, and `package` jobs
 
@@ -40,7 +40,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `Cargo.toml`
 
-- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
+- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field and `[workspace.lints.clippy]`
 - [Dependency pins and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.byond-scan]`
 
 ## `auxtools-cli/`
@@ -434,10 +434,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `ci/check-windows.sh`
 
 - [Binary compatibility with Ubuntu 22.04 and Windows 10](reload/0023-build-and-release-oldest-supported-linux-and-windows.md)
-
-### `ci/clippy.sh`
-
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/cloud.sh`
 
@@ -997,7 +993,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `editors/vscode/expression.js`
 
-- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): hover expression search
+- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): hover expression search, `separates`, `ternaryOpenAt`
 
 ### `editors/vscode/extension.js`
 

@@ -84,11 +84,8 @@ fn an_expression_ends_where_it_ends() {
         "'file.dmi'",
         "1e3",
     ] {
-        match compile_expr(code, &["x"]) {
-            Err(CompileError::ExpectedEnd) => {
-                panic!("{} was taken to have something after it", code)
-            }
-            _ => {}
+        if let Err(CompileError::ExpectedEnd) = compile_expr(code, &["x"]) {
+            panic!("{} was taken to have something after it", code)
         }
     }
 }
@@ -581,7 +578,7 @@ fn a_unary_operator_applies_to_a_safe_chain_that_stops() {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("{}: no null check in {:?}", code, nodes));
-        let at = |want: &dyn Fn(&Node) -> bool| nodes.iter().position(|node| want(node)).unwrap();
+        let at = |want: &dyn Fn(&Node) -> bool| nodes.iter().position(want).unwrap();
         let landing = at(&|node| matches!(node, Node::Label(label) if *label == target));
         let applied = at(&|node| matches!(node, Node::Instruction(ins, _) if *ins == op));
         assert!(landing < applied, "{}: {:?}", code, nodes);

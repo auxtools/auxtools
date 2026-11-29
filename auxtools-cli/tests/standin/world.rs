@@ -69,7 +69,7 @@ pub fn answers(dme: &Path) -> Answers {
 	})
 }
 
-pub fn applied() -> Response {
+pub const fn applied() -> Response {
 	Response::HotReload(HotReloadResult {
 		applied: true,
 		errors: vec![],
