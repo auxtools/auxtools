@@ -26,8 +26,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `env` block, `format` job, `clippy` job, and `minimum-rust` job
 - [Binary compatibility with Ubuntu 22.04 and Windows 10](reload/0023-build-and-release-oldest-supported-linux-and-windows.md): `build-linux` and `test-windows` jobs
 - [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md): `build-windows` job and `clippy` job
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md): build jobs, `test-linux-wine`, and `test-windows`
-- [Keeping test console commands out of released debug libraries](reload/0027-build-and-release-released-debug-libraries-lack-test-commands.md): `build-linux`, `build-windows`, and `package` jobs
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): build jobs, `test-linux-wine`, `test-windows`, and `package`
 
 ### `.github/workflows/release.yml`
 
@@ -40,7 +39,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `Cargo.toml`
 
-- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field and `[workspace.lints.clippy]`
+- [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
 - [Dependency pins and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.byond-scan]`
 
 ## `auxtools-cli/`
@@ -52,7 +51,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
 - [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`
-- [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): `Adapter::reload`
 - [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
 - [DAP and VS Code display rules for frames, variables, and disassembly](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
@@ -60,6 +58,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `source_named`, `apply_breakpoints`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `LaunchArguments`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Adapter::reload`
 - [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `hover_refuses`
 - [Deferring breakpoints sent on save until hot reload](tests/0051-breakpoints-sent-on-save-wait-for-the-reload.md): `sourceModified` handling
 
@@ -138,9 +137,9 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/code.rs`
 
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `catch_up`, `restore_resources`, `reload_resources`, and the wait for `Command::Reloaded` in `reload`
-- [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): removed-variable filter in the reload path
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Code::run`, `MOST_ALONE`, `give_back_memory`, `Code::changed_macros`, `Code::give_macros`
 - [Detecting changed source files by modification time](cli/0030-detecting-changed-files.md): `STAMP_LAG`, `Watched`, `unless_saved_since`, `listed_times`, `listed`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Code::reload`
 
 ### `auxtools-cli/src/coverage.rs`
 
@@ -181,13 +180,12 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/profile.rs`
 
-- [Profiler instruction timing and HTML report escaping](cli/0017-profiler-timing-and-report.md): `html` (fills `profile.html`)
-- [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): report writer
+- [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): `html`
 
 ### `auxtools-cli/src/reload.rs`
 
-- [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): `refuse_hidden`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `unmatched_locals`, `shadowing_procs`, `without_existing_statics`, `removed_locals`, `owners_locals`
+- [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `refuse_hidden`
 
 ### `auxtools-cli/src/reload/reads.rs`
 
@@ -252,12 +250,11 @@ file after adding a note or changing an `## Applies to` list.
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Request::Journal`, `Request::JournalAdd`, `Request::Spawn`, `Response::Spawned`, `JournalEntry`, `JournalEvent`, `JournalKind`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `EvalError`
 - [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `address`, `from_address`, `CodeRef`
-- [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): `Request::HotReload`, `HotReloadResult`, `PlacedBreakpoint::unlinked`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ReadOf`, `ShadowingProc`, `HotReloadRequest`
-- [Profiler instruction timing and HTML report escaping](cli/0017-profiler-timing-and-report.md): `ProfiledInstruction`, `ProfiledTotal`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Request::Coverage`, `Response::CoverageEnded`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `PlacedBreakpoint::unlinked`
 
 ### `auxtools-protocol/src/plan_format.rs`
 
@@ -325,7 +322,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/instruction_hook`
 
 - [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): platform assembly entry files
-- [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md): instruction hook sources
 
 ### `auxtools/src/instruction_hook.rs`
 
@@ -334,6 +330,14 @@ file after adding a note or changing an `## Applies to` list.
 - [Synchronizing rewrites to the opcode jump table](auxtools/0009-the-opcode-jump-table-is-rewritten-only-under-one-lock.md): `Table`, `LISTENING`, `ALL`, `hear_all`, `hear_only`, `ORIGINAL_TABLE`, `DISPATCH_START`, `UNKNOWN_ORIGINAL`, `UNKNOWN_NEXT`, `PASS`, `PASS_UNKNOWN`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `hears_all`, `hear_only`, `hear_all`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `hear_all`
+
+### `auxtools/src/instruction_hook/execute_instruction_hook.windows.S`
+
+- [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md)
+
+### `auxtools/src/instruction_hook/execute_instruction_hook.windows.asm`
+
+- [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md)
 
 ### `auxtools/src/lib.rs`
 
@@ -426,11 +430,11 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `ci/cloud.sh`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/known-broken-builds.txt`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/msvc/bin/ml.exe`
 
@@ -446,9 +450,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `ci/run-tests.sh`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 - [Running Windows tests under Wine](reload/0026-build-and-release-running-the-windows-tests-under-wine.md)
-- [Keeping test console commands out of released debug libraries](reload/0027-build-and-release-released-debug-libraries-lack-test-commands.md): expects the debug library built with test commands
 
 ### `ci/set-version.py`
 
@@ -456,15 +459,15 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `ci/source-times.sh`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/supported-builds.txt`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `ci/unit-tests.sh`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ## `debug_server/`
 
@@ -519,14 +522,11 @@ file after adding a note or changing an `## Applies to` list.
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `pin_world_proc`
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `add_types`, `add_type_again`, `append`, `apply`, `UNSETTLED_TYPES`, `mob_writes_fit`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): ID reservation in `prepare`, `AddedVars`, `append`, `append_entries`
-- [The order of a reload's apply step](debug-server/0027-the-order-of-the-apply-step.md): `apply`
-- [Removed definitions stay in the world](debug-server/0028-removed-definitions-stay-in-the-world.md): `prepare_removal`, `prepare_new_var`
 - [Matching lines and moving breakpoints across a reload](debug-server/0030-matching-lines-between-old-and-new-code.md): `line_code`, `kept_lines`, `unique_lines`, `named_words`, `same_place`, `jump_target`, `Claimant`, `restore_breakpoints`, `keep_claims`
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `locals_table`, `empty_table`, `prepared_code`, `AddedVars::param_name`
 - [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `TypeVars::intern`, `LocalsTable`, `apply_code`, the proc list update in `apply`, `reference_empty_tables`, `append_entries`, and `misc_references`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `PROC_STRINGS`, `hold_setting`, `TYPE_STRINGS`, `TABLE_STRINGS`, `hold_table_strings`, `LISTED_STRINGS`, `hold_listed`, `inherit_listed`, `append_entries`, `append`, `assemble_with`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `builtin_writes`, `write_builtins`, `add_type`
-- [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): the variable-default step handling `builtin_in_table`
 - [Ordering new verbs and procs in a type's lists](debug-server/0038-verb-and-proc-lists.md): `add_to_list`, `new_verb_on_type`
 - [The world's proc name map](debug-server/0039-the-worlds-proc-name-map.md): `Rename`, `renamed`, `rename_world_proc`, `edit_world_names`, `make_waiting_world_edits`, `PINNED_WORLD_PROCS`, and the `/world` branch of the new-proc step
 - [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): the relinking step of the new-proc code
@@ -534,7 +534,9 @@ file after adding a note or changing an `## Applies to` list.
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `PROC_LOCALS`, `PLACES_AT_INIT`, `owned_slots`, `owned_slot`, `global_slots`, `prepare_redeclared`, `WorldGlobals::place_at_init`, `reload_applied_ahead_of_its_procs`, `deferred_reloads_applied`, `ReloadEnv::get_global_index`
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `prepare_global_init`, `global_init_proc`
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `prepare_init_proc`
-- [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `adapt_debug_info`
+- [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `apply`, `prepare`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `prepare_removal`, `prepare_new_var`, `renumber`, `world_lacks`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `prepare_var_default`
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `declared_global`, `prepare_new_var`, `prepare_redeclared`, `in_list_proc`
 
 ### `debug_server/src/instruction_hooking.rs`
@@ -579,7 +581,6 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/profiler.rs`
 
-- [Profiler instruction timing and HTML report escaping](cli/0017-profiler-timing-and-report.md)
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `Frame`, `can_jump`, the `followed` test
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `Profiler::codes`
 - [The profiler does not count engine work between instructions](debug-server/0009-the-profiler-does-not-count-engine-work.md): `Profiler::enter`, the `followed` test, `MOST_CALLS`
@@ -590,14 +591,14 @@ file after adding a note or changing an `## Applies to` list.
 - [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `set_listed`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `copy_table_entry`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `bounds_place`, `listed_entries`, `copy_builtin`
-- [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `copy_builtin`, `copy_table_entry`, `builtin_in_table`, `prepare`, `apply`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `copy_builtin`, `copy_table_entry`, `builtin_in_table`, `prepare`, `apply`
 
 ### `debug_server/src/reload_reparent.rs`
 
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `inherit_all_builtins`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `RECORD_BUILTINS`, `inherit_builtins`, `inherit_all_builtins`, `bounds_block`
-- [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `prepare_one`
 - [Changing a type's parent](debug-server/0037-changing-a-types-parent.md): `prepare`, `prepare_one`, `StagedParents`, `parent_of`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `prepare_one`
 
 ### `debug_server/src/resource_reload.rs`
 
@@ -619,6 +620,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Claim`, `Claimant`, `handle_breakpoint_set`, `handle_breakpoint_trigger`, `handle_breakpoint_unset`, `breakpoint_offset`, `forget_client`, `condition_failed`, `Breakpoints::clear`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `expression_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `handle_breakpoints`
 
 ### `debug_server/src/server/code.rs`
 
@@ -642,6 +644,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Evaluation::run_stub`, `eval_code`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr_plain`, `Server::evaluating`, `Server::lend`
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): `handle_eval`
 
 ### `debug_server/src/server/journaling.rs`
 
@@ -698,7 +701,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `complete`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
 - [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader
-- [Removed definitions stay in the world](debug-server/0028-removed-definitions-stay-in-the-world.md): `each_proc`
+- [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `each_proc`
 - [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `MOST_COMPLETIONS`
 
 ### `debug_server/src/server/watches.rs`
@@ -778,7 +781,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/examples/compare_dreammaker`
 
-- [How CI runs the test suites](reload/0025-build-and-release-how-ci-runs-the-tests.md)
+- [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ### `dmasm/compiler/examples/compare_dreammaker/compare.rs`
 
@@ -816,6 +819,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, `ExprGlobal`, `emit_global_by_name`, exit rewriting in `compile_statements`, `safe_place` field
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `Compiler::emit_place`, `cached_values` field
 - [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `EvalKind::ListRef` and the parenthesis case in `Compiler::emit_expr`
+- [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `chain_targets_in_proc`
 
 ### `dmasm/compiler/src/compiler/args.rs`
 
@@ -939,6 +943,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
 - [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`
+- [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`
 
@@ -955,11 +960,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `Snapshot::from_tree`
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `ProcReload`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `new_type`
-- [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `VAR_TABLE_BUILTINS`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `Plan`, `Changes`, `Changes::deferred`, `Changes::settings_as_built`, `diff`, setting check (`in_world_record`) in `var_default`
-- [Apply order and contents of a reload plan](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `Plan`, `Plan::len`, `ProcReload`
-- [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `Snapshot::parse` (the `PRELUDE` file), `Snapshot::reload_files`, `Snapshot::keep`, `Snapshot::clear_patches`, `Snapshot::place`, default comparison in `compare_types`, `default_locations`, `same_default`, `reader_change`, `const_users`
-- [Initializing new variables and updating global `const` values](reload/0006-how-new-vars-and-changed-consts-get-their-values.md): `NewVar`, `Redeclared`, `new_var`, `var_default`, `var_constant`, `dm_refused_const`, `refused_const_warning`
+- [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `Plan`, `Plan::len`, `ProcReload`
+- [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `Snapshot::parse` (the `PRELUDE` file), `Snapshot::reload_files`, `Snapshot::keep`, `Snapshot::clear_patches`, `Snapshot::place`, default comparison in `compare_types`, `default_locations`, `same_default`, `Snapshot::default_readers`, `reader_change`
+- [Initializing new variables and updating global `const` values](reload/0006-how-new-vars-and-changed-consts-get-their-values.md): `NewVar`, `Redeclared`, `new_var`, `var_default`, `var_constant`, `redeclare`, `static_initial`, `dm_refused_const`, `refused_const_warning`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `read_alone`, `folds_changed`, `chain_rebinds`, `local_const_users`, `StaticVar::constant`
 - [Recompiling only `type::var` readers when a default changes](reload/0008-a-changed-default-recompiles-only-type-var-readers.md): `const_users`, `compare_types`, `var_default`
 - [Re-checking type-dependent lookups when declarations change](reload/0009-lookups-that-depend-on-declarations-are-checked-again.md): `Changes::colon_names`, `colon_fields`, `colon_calls`, `colon_names_of`, `implicit_type_changes` (`destination_casts`), return type check in `compare_types`
@@ -973,7 +977,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `changed`, `global_init_proc`
 - [Rebuilding the global init proc for reboots after a hot reload](reload/0004-a-reboot-after-a-reload-runs-dmasms-global-init-proc.md): `GlobalInit`, `StaticOwner`, `owners`, `renumber_old_statics`, `global_init_proc`
-- [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `Walk`, `Walk::finish`, `Walk::absolute`, `Walk::absolute_order`, `include_chains`, `var_blocks`, `LATE_TYPES`, `visited_late`
+- [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `Walk`, `Walk::finish`, `Walk::absolute`, `Walk::absolute_order`, `include_chains`, `var_blocks`, `LATE_TYPES`, `visited_late`, `LIST_PROCS`
 
 ### `dmasm/reload/src/reload/locals.rs`
 
@@ -991,7 +995,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `record_name`
 - [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `inherited_changes`
-- [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `builtin_base`, reparenting checks
+- [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `builtin_base`, `reparent`
 
 ### `dmasm/reload/src/reload_retargeted.rs`
 
@@ -999,9 +1003,13 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `editors/`
 
+### `editors/vscode/buildflags.js`
+
+- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `defines`
+
 ### `editors/vscode/expression.js`
 
-- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): hover expression search, `separates`, `ternaryOpenAt`
+- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `expressionAt`, `separates`, `ternaryOpenAt`
 
 ### `editors/vscode/extension.js`
 

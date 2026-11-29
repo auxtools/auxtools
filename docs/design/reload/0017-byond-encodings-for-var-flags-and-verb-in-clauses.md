@@ -1,51 +1,29 @@
 # BYOND encodings for variable flags and verb `in` clauses
 
-Because the world applies a reload plan using BYOND's own values, the plan stores variable
-declaration flags and built-in verb `in` clauses in BYOND's encodings.
+Because the world applies a reload plan using BYOND's own values, the plan stores variable flags,
+built-in verb `in` clauses, and `set src` in BYOND's encodings. `var_flags`, `ChoiceSource`, and
+`InClause` in `dmasm/bytecode/src/encodings.rs` hold BYOND's binary values, not auxtools' own.
 
-## Variable flags
+In variable flags, a `const` always sets the `static` bit as well, and a global always sets the
+`static` bit.
 
-BYOND encodes a declared variable's kind as flag bits: `1` for `static` or `global`, `2` for
-`const`, and `4` for `tmp`.
+A built-in verb `in` clause is one word with the kind in the low byte and the range in the byte
+above: `NO_RANGE` when none is given, and `NOT_RANGED` for kinds that take no range. An argument
+with no `in` clause encodes as `View` with `NO_RANGE`, not as `None`, and both `usr` and
+`usr.contents` encode as `Usr`. The `view`, `oview`, `range`, and `orange` clauses take an optional
+integer range below `NO_RANGE` and may also name `usr`. Any clause that is not built in is kept from
+the running world (`InList::Kept`) or compiled (`InList::New`), and an `in` list compiled into a
+proc encodes as kind `List` with the proc's index in BYOND's `in` list table in the bits above it
+(`(index << 8) | 0x40`) instead of a range.
 
-`NewVar::flags` and `Redeclared::flags` carry these bits directly. A `const` always receives bit `1`
-as well, producing `3`, and a global variable always receives bit `1`.
+`input()` takes kind and range as separate operands of `Input` and `InputColor`: kind `List` for a
+list on the stack, `0` for no list, and range `0`, except that DreamMaker emits `NO_RANGE` with
+`List` when the list is a one-argument `view`, `oview`, `range`, or `orange` call that is not a
+built-in source and is evaluated onto the stack.
 
-## Verb `in` clauses
-
-BYOND encodes a verb argument's built-in `in` clause as a single word. The low byte identifies the
-kind:
-
-| Kind      | Value |
-|-----------|-------|
-| `view`    | 1     |
-| `oview`   | 2     |
-| `usr.loc` | 3     |
-| `range`   | 5     |
-| `orange`  | 6     |
-| `usr`     | 8     |
-| `world`   | 0x10  |
-
-The byte above holds the range: `0x7D` when no range is specified, and `0x7F` for kinds that take no
-range. An argument with no `in` clause is encoded as `0x7D01`. When an argument's `in` list is
-compiled into a proc, the kind byte is `0x40` and the bits above it hold the proc's index in BYOND's
-`in` list table (`(index << 8) | 0x40`) instead of a range.
-
-`input()` uses the same kind and range values as separate operands of the `Input` and `InputColor`
-instructions rather than packing them into one word, using kind `0x40` (`64`) for a list on the
-stack and `0` when no list is given. Its `range` operand is `0` with source `0` or `0x40`, except
-that the compiler emits `0x7D` (`125`) with source `0x40` when the list is a one-argument `view`,
-`oview`, `range`, or `orange` call that is not a built-in source and is evaluated onto the stack.
-
-`InList::Builtin` carries this encoded word. Both `usr` and `usr.contents` encode as kind `8`. The
-`view`, `oview`, `range`, and `orange` clauses take an optional integer range below `0x7D` and may
-also name `usr`. Any other clause is not built in and is represented either as `InList::Kept`
-(retaining the running world's list) or as `InList::New` with compiled code when the list changed.
-
-`set src` uses the same word. `set src = usr` encodes as kind `0x20` (`ChoiceSource::UsrSelf`) and
-`set src = usr.loc` as kind `0x03`, both with range byte `0xFF` (`InClause::SETTING_UNRANGED`). A
-proc with no `set src` holds range byte `0xFF` with kind `0` in those two bytes of its settings
-word. `verb_src` and `ProcSettings::packed` encode these using `ChoiceSource` and `InClause`.
+`set src = usr` encodes as kind `UsrSelf` and `set src = usr.loc` as `UsrLoc`, both with range
+`SETTING_UNRANGED`. A proc with no `set src` holds `SETTING_UNRANGED` with kind `0`. In a proc's
+settings word, the range byte comes before the kind byte.
 
 ## Applies to
 

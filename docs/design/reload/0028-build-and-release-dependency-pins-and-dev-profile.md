@@ -1,18 +1,13 @@
 # Dependency pins and the dev build profile
 
-The workspace `Cargo.toml` configures three external dependencies directly in the manifest and
-overrides the optimization level of `byond-scan` for dev builds:
+`dreammaker` and `dap-types` come from auxtools' fork of SpacemanDMM, because dmasm's proc compiler
+relies on parser fixes that are in the fork and not upstream. `byond-scan` is pinned to a tested Git
+revision directly in `Cargo.toml`, because projects depending on auxtools do not use its
+`Cargo.lock` and receive only pins declared in the manifest.
 
-- **`dreammaker` and `dap-types`:** Sourced from `https://github.com/auxtools/SpacemanDMM` (branch
-  `master`), because dmasm's proc compiler relies on parser fixes that live in auxtools' fork of
-  SpacemanDMM rather than upstream.
-- **`byond-scan` pin:** Pinned to a tested Git revision directly in `Cargo.toml`, because external
-  projects that depend on auxtools do not use auxtools' `Cargo.lock` and receive only pins declared
-  in the manifest.
-- **`byond-scan` dev optimization:** `[profile.dev.package.byond-scan]` compiles `byond-scan` with
-  `opt-level = 3` in dev builds. auxtools locates BYOND's functions by scanning BYOND's code once
-  for each pattern with `byond-scan`, which takes tens of seconds at the start of every debugged
-  world when unoptimized.
+`[profile.dev.package.byond-scan]` builds `byond-scan` optimized in dev builds, because auxtools
+finds BYOND's functions by scanning BYOND's code once per pattern, which takes tens of seconds at
+the start of every debugged world when unoptimized.
 
 ## Applies to
 
