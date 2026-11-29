@@ -130,7 +130,6 @@ pub fn full_shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 
 	let inventory_define = quote! {
 		auxtools::inventory::submit!(
-			#![crate = auxtools]
 			auxtools::FullShutdownFunc(#func_name)
 		);
 	};
