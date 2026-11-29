@@ -7,31 +7,11 @@ use crate::byond_scan::{
 	module::Module
 };
 
-/// what to do with a mask match to get an address out of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignatureTreatment {
-	/// the match is the address.
 	NoOffset,
-	/// read the 32-bit value sitting `n` bytes into the match.
 	OffsetByInt(isize),
-	/// the match starts with a `call`. you get the function it calls.
 	OffsetByCall,
-	/// start at an earlier landmark instead of at the match itself.
-	///
-	/// for a function whose only distinctive bytes are near its end. the main
-	/// mask pins down the function, then this walks back to a landmark
-	/// (normally the first instructions of the function), so the result still
-	/// means "the start of the function". everything that counts
-	/// instructions from there assumes that.
-	///
-	/// why a second mask and not a fixed distance: the gap moves. one real
-	/// BYOND function grew an extra check between builds, which pushed its
-	/// distinctive bytes from 6 bytes past the start to 9. searching for the
-	/// landmark soaks that up.
-	///
-	/// the landmark has to match exactly once in the `window` bytes before
-	/// the main match. so walking back into the function next door is a loud
-	/// error, not a quiet wrong answer.
 	RewindTo { mask: &'static str, window: usize }
 }
 
@@ -41,7 +21,6 @@ pub struct Signature {
 }
 
 impl Signature {
-	/// takes a mask of hex bytes separated by spaces, like `"A1 ?? ?? ?? ??"`.
 	#[must_use]
 	pub fn new(treatment: SignatureTreatment, mask: &str) -> Self {
 		Self {
@@ -50,8 +29,6 @@ impl Signature {
 		}
 	}
 
-	/// finds the one match and applies the treatment. zero matches or more
-	/// than one is an error.
 	pub fn find(&self, module: &Module, name: &'static str) -> Result<usize> {
 		let hit = unique_match(module.range(), &self.bytes, name)?;
 		let addr = module.range_start() + hit;
@@ -78,12 +55,6 @@ impl Signature {
 	}
 }
 
-/// reads 4 bytes out of the module's byte slice. it never dereferences
-/// `address` itself.
-///
-/// a module built from a file doesn't really live at the addresses it
-/// claims, so `address` points at nothing. going through the slice also
-/// means a read near the end can't run off it.
 fn read_dword(module: &Module, address: usize, name: &'static str) -> Result<u32> {
 	let range = module.range();
 	let offset = address.checked_sub(module.range_start()).ok_or(Error::NotFound(name))?;
@@ -95,8 +66,6 @@ fn read_dword(module: &Module, address: usize, name: &'static str) -> Result<u32
 	Ok(u32::from_le_bytes(bytes))
 }
 
-/// turns a mask string into bytes, with `None` for each `??`. heads up: a
-/// token that isn't valid hex also becomes a wildcard, not an error.
 #[must_use]
 pub fn parse_mask(mask: &str) -> Vec<Option<u8>> {
 	mask.split_whitespace()
@@ -107,8 +76,6 @@ pub fn parse_mask(mask: &str) -> Vec<Option<u8>> {
 		.collect()
 }
 
-/// finds the one place the mask matches. no match and two matches are both
-/// errors.
 fn unique_match(haystack: &[u8], sig: &[Option<u8>], name: &'static str) -> Result<usize> {
 	if sig.is_empty() || haystack.len() < sig.len() {
 		return Err(Error::NotFound(name));

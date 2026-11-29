@@ -218,7 +218,7 @@ fn is_generated_proc(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	unsafe {
 		let instance = *(*ctx).proc_instance();
 		if let Some(proc) = Proc::from_id((*instance).proc) {
-			return proc.path.ends_with("(init)");
+			return proc.path().ends_with("(init)");
 		}
 	}
 

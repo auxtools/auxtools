@@ -35,26 +35,34 @@
 
 #[doc(hidden)]
 pub mod appearance_tables;
+#[doc(hidden)]
 pub mod byond_ffi;
+#[doc(hidden)]
 pub mod byond_scan;
 mod byond_thread;
 mod bytecode_manager;
+#[doc(hidden)]
 pub mod debug;
 pub mod hooks;
 mod init;
+#[doc(hidden)]
 pub mod instruction_hook;
 mod list;
+#[doc(hidden)]
 pub mod pointer;
 mod proc;
 pub mod raw_types;
+#[doc(hidden)]
 pub mod registry;
 mod runtime;
+#[doc(hidden)]
 pub mod runtime_tables;
 mod string;
 mod string_intern;
 mod symbols;
 mod value;
 mod value_from;
+#[doc(hidden)]
 pub mod version;
 mod weak_value;
 
@@ -67,18 +75,23 @@ use std::{
 };
 
 pub use auxtools_impl::{full_shutdown, hook, init, pin_dll, runtime_handler, shutdown};
+#[doc(hidden)]
 pub use bytecode_manager::{bytecode_at, bytecode_changes, copy_code, own_code, remember_bytecode};
+#[doc(hidden)]
 pub use ctor;
-pub use hooks::{CompileTimeHook, HookFailure, ProcHook, RuntimeErrorHook};
+#[doc(hidden)]
+pub use hooks::{CompileTimeHook, RuntimeErrorHook};
+pub use hooks::{HookFailure, ProcHook};
 use init::{get_init_level, set_init_level, InitLevel};
+#[doc(hidden)]
 pub use init::{FullInitFunc, FullShutdownFunc, PartialInitFunc, PartialShutdownFunc};
+#[doc(hidden)]
 pub use inventory;
 pub use list::List;
 pub use proc::Proc;
-pub use raw_types::variables::VariableNameIdTable;
-pub use registry::{byond_build, find_recipe};
 pub use runtime::{DMResult, Runtime};
-pub use string::{text_of, StringRef};
+pub use string::StringRef;
+#[doc(hidden)]
 pub use string_intern::InternedString;
 pub use value::Value;
 pub use weak_value::WeakValue;
@@ -86,17 +99,8 @@ pub use weak_value::WeakValue;
 #[cfg(windows)]
 extern crate winapi;
 
-/// Controls whether the library pins itself in memory on Windows.
-///
-/// Defaults to `true` unless `pin_dll!(false)` clears it at library load time.
-/// The value is read during the first initialization, when pinning takes
-/// permanent effect, and again during `auxtools_full_shutdown`, which calls
-/// `FreeLibrary` when this flag is `false`. Has no effect on Linux.
-///
-/// Configure this flag with `pin_dll!` rather than storing to it directly.
+#[doc(hidden)]
 pub static PIN_DLL: AtomicBool = AtomicBool::new(true);
-
-pub const BYONDCORE: &str = byond_scan::MODULE_NAME;
 
 #[cfg(windows)]
 fn pin_dll() -> Result<(), ()> {
@@ -290,7 +294,7 @@ pub fn init_on_next_world_load(added: Option<&Proc>) {
 	if WORLD_LOAD.get().is_none() || get_init_level() != InitLevel::None {
 		return;
 	}
-	*ENDING_WORLD.lock().unwrap() = added.and_then(|proc| Some((proc.id, runtime_tables::proc_entry(proc.id)?)));
+	*ENDING_WORLD.lock().unwrap() = added.and_then(|proc| Some((proc.id(), runtime_tables::proc_entry(proc.id())?)));
 	shutdown_partial();
 	WORLD_LOAD_PENDING.store(true, Ordering::Relaxed);
 }
@@ -312,6 +316,7 @@ pub fn shut_down_with_world() {
 
 pub(crate) static PROC_CALLS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
+#[doc(hidden)]
 /// Returns a wrapping counter of proc calls, readable from any thread.
 ///
 /// The counter is never reset, including across shutdowns, and serves as a
@@ -341,6 +346,7 @@ pub fn at_proc_calls(work: fn() -> bool) {
 
 static STARTING: Mutex<Option<raw_types::procs::ProcId>> = Mutex::new(None);
 
+#[doc(hidden)]
 /// Returns the ID of the proc whose call completed world-load initialization.
 ///
 /// Returns `Some` only while `WorldLoad::ready` is executing, and `None` at all
@@ -352,6 +358,7 @@ pub fn starting_call() -> Option<raw_types::procs::ProcId> {
 
 static START_RUNS_NEW: AtomicU32 = AtomicU32::new(u32::MAX);
 
+#[doc(hidden)]
 /// Directs the call that triggered world-load initialization to run `proc`'s
 /// current bytecode instead of the bytecode it started with.
 ///

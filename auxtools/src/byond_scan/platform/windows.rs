@@ -25,9 +25,6 @@ unsafe extern "system" {
 	fn GetProcAddress(module: usize, name: *const c_char) -> *const c_void;
 }
 
-/// finds the loaded `byondcore.dll`. the whole image gets scanned, not just
-/// the code, so a mask has to be unique across all of it. the PE headers
-/// and the writable sections are in there as zeros.
 pub fn locate() -> Option<LocatedModule> {
 	let base = unsafe { GetModuleHandleA(MODULE_NAME.as_ptr()) };
 	if base == 0 {
@@ -44,8 +41,6 @@ pub fn find_export(sym: &CStr) -> *const c_void {
 	unsafe { GetProcAddress(base, sym.as_ptr()) }
 }
 
-/// reads the PE headers by hand to learn which sections are executable and
-/// which are writable. the `validation` checks need that.
 fn scan_ranges(base: usize) -> Option<LocatedModule> {
 	unsafe {
 		let e_lfanew = ((base + DOS_E_LFANEW) as *const i32).read_unaligned();

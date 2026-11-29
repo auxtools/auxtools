@@ -1,12 +1,7 @@
 use crate::*;
 use std::{ffi::CStr, fmt};
 
-/// Converts raw BYOND string bytes to a `String`, stripping text macros and
-/// replacing invalid UTF-8 with `U+FFFD`.
-///
-/// BYOND encodes text macros such as `\improper` as `0xFF` followed by a type
-/// byte. This is a pure function and may be called from any thread.
-pub fn text_of(bytes: &[u8]) -> String {
+pub(crate) fn text_of(bytes: &[u8]) -> String {
 	if !bytes.contains(&0xFF) {
 		return String::from_utf8_lossy(bytes).into_owned();
 	}
@@ -34,7 +29,7 @@ pub fn text_of(bytes: &[u8]) -> String {
 /// no `From<&str>` implementation, so APIs accepting `Into<StringRef>` require
 /// a `StringRef`, `&StringRef`, or `byond_string!`.
 pub struct StringRef {
-	pub value: Value
+	pub(crate) value: Value
 }
 
 impl StringRef {

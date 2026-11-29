@@ -1,13 +1,12 @@
 use super::values;
 
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct ListId(pub u32);
+pub use super::values::ListId;
 
 /// A 32-byte red-black tree node in a DM list's associative map or `/alist`.
 ///
 /// BYOND reads the key at offset `+0` and the child pointers at `+16` and
 /// `+20`.
+#[doc(hidden)]
 #[repr(C)]
 pub struct AssociativeListEntry {
 	/// Entry key, holding no BYOND reference (the same value is also stored in
@@ -27,6 +26,7 @@ pub struct AssociativeListEntry {
 ///
 /// Indexed by an `/alist` value's ID. A null `root` indicates an empty
 /// `/alist`.
+#[doc(hidden)]
 #[repr(C)]
 pub struct Alist {
 	pub root: *mut AssociativeListEntry,
@@ -34,6 +34,7 @@ pub struct Alist {
 	pub refcount: u32
 }
 
+#[doc(hidden)]
 #[repr(C)]
 pub struct List {
 	pub vector_part: *mut values::Value,

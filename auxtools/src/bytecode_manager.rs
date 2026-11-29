@@ -178,14 +178,14 @@ pub fn bytecode_at(ptr: *const u32) -> Option<Vec<u32>> {
 }
 
 fn code_entry(proc: &Proc) -> Result<u32, String> {
-	runtime_tables::proc_entry(proc.id)
+	runtime_tables::proc_entry(proc.id())
 		.map(|entry| entry.0[ProcEntryWords::BYTECODE])
-		.ok_or_else(|| format!("{} has no proc entry", proc.path))
+		.ok_or_else(|| format!("{} has no proc entry", proc.path()))
 }
 
 unsafe fn owned_entry(state: &State, proc: &Proc) -> Option<u32> {
 	let entry = code_entry(proc).ok()?;
-	(state.made.get(&entry) == Some(&proc.id) && references(entry) == Ok(1)).then_some(entry)
+	(state.made.get(&entry) == Some(&proc.id()) && references(entry) == Ok(1)).then_some(entry)
 }
 
 unsafe fn new_entry(code: &[u32]) -> Result<u32, String> {
@@ -205,7 +205,7 @@ fn keep_frame_names(code: *mut u32, proc: ProcId) {
 	let stacks = debug::CallStacks::new();
 	for frame in stacks.active.iter().chain(stacks.suspended.iter().flatten()) {
 		let running = unsafe { *(*frame.context).bytecode() };
-		if frame.proc.id != proc && running == code && !debug::has_local_names(&frame.proc, code) {
+		if frame.proc.id() != proc && running == code && !debug::has_local_names(&frame.proc, code) {
 			let names = debug::local_names_for(&frame.proc, code);
 			debug::set_local_names(&frame.proc, code, names);
 		}
@@ -220,21 +220,21 @@ unsafe fn give_own_entry(state: &mut State, proc: &Proc, keep_address: bool) -> 
 	let (copy, _) = code_at(new)?;
 
 	if keep_address {
-		keep_frame_names(code, proc.id);
+		keep_frame_names(code, proc.id());
 		point_at(new, (code, len))?;
 		point_at(old, (copy, len))?;
 		if let Some(original) = state.original.remove(&old) {
 			state.original.insert(new, original);
 		}
-		debug::copy_local_names(code, copy, |id| id != proc.id);
+		debug::copy_local_names(code, copy, |id| id != proc.id());
 		state.retired_by_address.entry(code as usize).or_insert(words);
 	} else {
 		point_at(new, (copy, len))?;
-		debug::copy_local_names(code, copy, |id| id == proc.id);
+		debug::copy_local_names(code, copy, |id| id == proc.id());
 		state.retired_by_address.entry(code as usize).or_insert(words);
 	}
-	runtime_tables::set_proc_entry_word(proc.id, ProcEntryWords::BYTECODE, new);
-	state.made.insert(new, proc.id);
+	runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::BYTECODE, new);
+	state.made.insert(new, proc.id());
 	changed();
 	Ok(new)
 }
@@ -265,7 +265,7 @@ unsafe fn give_own_entry(state: &mut State, proc: &Proc, keep_address: bool) -> 
 pub unsafe fn own_code(proc: &Proc) -> Result<(), String> {
 	let state = state();
 	if owned_entry(state, proc).is_none() {
-		give_own_entry(state, proc, true).map_err(|e| format!("could not allocate dedicated bytecode for {}: {}", proc.path, e))?;
+		give_own_entry(state, proc, true).map_err(|e| format!("could not allocate dedicated bytecode for {}: {}", proc.path(), e))?;
 	}
 	Ok(())
 }
@@ -289,7 +289,7 @@ pub unsafe fn own_code(proc: &Proc) -> Result<(), String> {
 pub fn copy_code(proc: &Proc) -> Result<(), String> {
 	unsafe { give_own_entry(state(), proc, false) }
 		.map(|_| ())
-		.map_err(|e| format!("could not copy bytecode for {}: {}", proc.path, e))
+		.map_err(|e| format!("could not copy bytecode for {}: {}", proc.path(), e))
 }
 
 pub fn set_bytecode(proc: &Proc, bytecode: Vec<u32>) -> Result<(), String> {
@@ -297,21 +297,21 @@ pub fn set_bytecode(proc: &Proc, bytecode: Vec<u32>) -> Result<(), String> {
 		format!(
 			"bytecode length of {} words exceeds the 65535-word limit for {}",
 			bytecode.len(),
-			proc.path
+			proc.path()
 		)
 	})?;
 	unsafe {
 		let state = state();
 		let entry = match owned_entry(state, proc) {
 			Some(entry) => entry,
-			None => give_own_entry(state, proc, false).map_err(|e| format!("could not allocate dedicated bytecode for {}: {}", proc.path, e))?
+			None => give_own_entry(state, proc, false).map_err(|e| format!("could not allocate dedicated bytecode for {}: {}", proc.path(), e))?
 		};
 		let current = code_at(entry)?;
 		state.original.entry(entry).or_insert(current);
 
 		let ptr = state
 			.allocations
-			.entry((proc.id, bytecode))
+			.entry((proc.id(), bytecode))
 			.or_insert_with_key(|(_, bytecode)| bytecode.clone().into_boxed_slice())
 			.as_mut_ptr();
 		point_at(entry, (ptr, len))?;

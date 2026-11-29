@@ -7,6 +7,7 @@ use super::{misc, strings, values};
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
 pub struct ProcId(pub u32);
 
+#[doc(hidden)]
 #[repr(C)]
 pub struct ProcEntry {
 	pub path: strings::StringId,
@@ -18,6 +19,7 @@ pub struct ProcEntry {
 	pub metadata: ProcMetadata
 }
 
+#[doc(hidden)]
 #[repr(C)]
 pub struct ProcMetadata {
 	byte_24: i8,
@@ -29,6 +31,7 @@ pub struct ProcMetadata {
 	next_override: ProcId
 }
 
+#[doc(hidden)]
 #[repr(C)]
 pub struct ProcInstance {
 	pub proc: ProcId,
@@ -96,6 +99,7 @@ struct ProcInstanceInner {
 	Pre1668 if cfg!(unix) || crate::version::BYOND_VERSION_MAJOR <= 515 || (crate::version::BYOND_VERSION_MAJOR == 516 && crate::version::BYOND_VERSION_MINOR <= 1667),
 	Post1668,
 )]
+#[doc(hidden)]
 #[repr(C)]
 pub struct ExecutionContext {
 	pub proc_instance: *mut ProcInstance,
@@ -138,12 +142,14 @@ pub struct ExecutionContext {
 	loop_timeout: [u32; 2]
 }
 
+#[doc(hidden)]
 #[repr(C)]
 pub struct SuspendedProcsBuffer {
 	pub buffer: *mut *mut ProcInstance
 }
 
 #[cfg(windows)]
+#[doc(hidden)]
 #[repr(C)]
 pub struct SuspendedProcs {
 	pub front: usize,
@@ -152,6 +158,7 @@ pub struct SuspendedProcs {
 }
 
 #[cfg(unix)]
+#[doc(hidden)]
 #[repr(C)]
 pub struct SuspendedProcs {
 	pub back: usize,

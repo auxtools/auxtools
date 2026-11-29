@@ -106,11 +106,11 @@ pub fn can_spawn() -> Result<(), String> {
 }
 
 pub fn runs_spawns(proc: &Proc) -> bool {
-	KEEPALIVE_OURS.load(Ordering::Relaxed) && matches!(proc.path.as_str(), "/auxtools_keepalive" | "/auxtools_spawned")
+	KEEPALIVE_OURS.load(Ordering::Relaxed) && matches!(proc.path(), "/auxtools_keepalive" | "/auxtools_spawned")
 }
 
 pub fn is_helper(proc: &Proc) -> bool {
-	proc.path.trim_start_matches("/proc").starts_with("/auxtools_")
+	proc.path().trim_start_matches("/proc").starts_with("/auxtools_")
 }
 
 static WORLD_LOAD: WorldLoad = WorldLoad { prepare, ready, failed };
@@ -274,7 +274,7 @@ fn start() {
 	for path in HELPER_OVERRIDES {
 		if let Some(proc) = definition_count(path).checked_sub(1).and_then(|last| Proc::find_override(path, last)) {
 			proc.set_apart();
-			hot_reload::pin_world_proc(proc.id.0);
+			hot_reload::pin_world_proc(proc.id().0);
 		}
 	}
 

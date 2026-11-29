@@ -299,11 +299,11 @@ impl Evaluation {
 		let none = match locals.is_empty() {
 			true => None,
 			false => {
-				let none = runtime_tables::proc_entry(proc.id)
+				let none = runtime_tables::proc_entry(proc.id())
 					.ok_or("could not read proc entry for /proc/auxtools_expr_stub")?
 					.0[ProcEntryWords::LOCALS];
 				let table = hot_reload::locals_table(locals, none)?;
-				runtime_tables::set_proc_entry_word(proc.id, ProcEntryWords::LOCALS, table);
+				runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::LOCALS, table);
 				Some(none)
 			}
 		};
@@ -312,7 +312,7 @@ impl Evaluation {
 		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) == ends {
 			Self::show_tries(tries);
 			if let Some(none) = none {
-				runtime_tables::set_proc_entry_word(proc.id, ProcEntryWords::LOCALS, none);
+				runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::LOCALS, none);
 			}
 		}
 		Ok(result)
@@ -352,7 +352,7 @@ impl Evaluation {
 
 	fn asleep_in(proc: &Proc) -> Vec<(*mut raw_types::procs::ExecutionContext, bool)> {
 		let stub_frame = |mut at: *mut raw_types::procs::ExecutionContext| {
-			while !at.is_null() && unsafe { (**(*at).proc_instance()).proc } != proc.id {
+			while !at.is_null() && unsafe { (**(*at).proc_instance()).proc } != proc.id() {
 				at = unsafe { *(*at).parent_context() };
 			}
 			let stub = (!at.is_null()).then_some(at)?;
@@ -673,27 +673,27 @@ impl Server {
 							ArgType::Dot => {
 								let dot = (*ctx).dot_mut();
 								let _ = Value::from_raw_owned(*dot);
-								*dot = value.raw;
+								*dot = value.raw();
 							}
 							ArgType::Usr => {
 								let _ = Value::from_raw_owned((*instance).usr);
-								(*instance).usr = value.raw;
+								(*instance).usr = value.raw();
 							}
 							ArgType::Src => {
 								let _ = Value::from_raw_owned((*instance).src);
-								(*instance).src = value.raw;
+								(*instance).src = value.raw();
 							}
 							ArgType::Arg(idx) => {
 								let args = (*instance).args();
 								let arg = args.add(*idx as usize);
 								let _ = Value::from_raw_owned(*arg);
-								(*arg) = value.raw;
+								(*arg) = value.raw();
 							}
 							ArgType::Local(idx) => {
 								let locals = *(*ctx).locals();
 								let local = locals.add(*idx as usize);
 								let _ = Value::from_raw_owned(*local);
-								(*local) = value.raw;
+								(*local) = value.raw();
 							}
 							ArgType::Given => continue
 						}
@@ -838,7 +838,7 @@ pub(crate) fn is_expression_frame(ctx: *mut raw_types::procs::ExecutionContext) 
 	let id = unsafe { (**(*ctx).proc_instance()).proc };
 	["/proc/auxtools_expr_stub", "/proc/auxtools_spawn_stub"]
 		.into_iter()
-		.any(|path| Proc::find(path).is_some_and(|stub| stub.id == id))
+		.any(|path| Proc::find(path).is_some_and(|stub| stub.id() == id))
 }
 
 fn texts(diagnostics: &[dmasm::diagnostic::Diagnostic]) -> Vec<String> {

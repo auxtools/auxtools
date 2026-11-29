@@ -11,6 +11,7 @@ use syn::{spanned::Spanned, Lit};
 /// methods that dispatch to the running build's layout. Intended solely for
 /// internal use within the `auxtools` crate, because its expansion refers to
 /// `crate::init` and `crate::inventory`.
+#[doc(hidden)]
 #[proc_macro_attribute]
 pub fn versioned(attr: TokenStream, item: TokenStream) -> TokenStream {
 	versioned_struct::versioned(attr.into(), item.into()).into()

@@ -12,7 +12,6 @@ pub enum Error {
 	ExportNotFound(&'static str),
 	#[error("no match for: {0}")]
 	NotFound(&'static str),
-	/// more than one match, and we don't guess which one you meant.
 	#[error("multiple matches for: {0}")]
 	Ambiguous(&'static str),
 	#[error("extraction ran out of instructions for: {0}")]

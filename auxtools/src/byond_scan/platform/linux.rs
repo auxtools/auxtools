@@ -8,8 +8,6 @@ use std::ffi::{c_void, CStr};
 
 const MODULE_NAME: &[u8] = b"libbyond.so";
 
-/// finds the loaded `libbyond.so`: its executable segment and where it got
-/// loaded.
 pub fn locate() -> Option<LocatedModule> {
 	let seg = find_segment()?;
 	let live = unsafe { std::slice::from_raw_parts(seg.exec_range.start as *const u8, seg.exec_range.len()) };

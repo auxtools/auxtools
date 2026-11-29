@@ -25,7 +25,7 @@ impl Codes {
 
 	pub(super) fn code_of(&self, frame: &debug::StackFrame, old: bool) -> CodeRef {
 		let mut code = CodeRef {
-			proc: frame.proc.id.0,
+			proc: frame.proc.id().0,
 			old: 0
 		};
 		if old {
@@ -59,10 +59,10 @@ impl Codes {
 		let bytecode = if code.old == 0 {
 			original_code(&proc)
 		} else {
-			let running = self.old_code(&proc.path, code.old)?;
+			let running = self.old_code(proc.path(), code.old)?;
 			match auxtools::bytecode_at(running as *const u32) {
 				Some(old) => Cow::Owned(crate::instruction_hooking::unpatched(running as *const u32, old)),
-				None => return Err(format!("{} has no old code version {}", proc.path, code.old))
+				None => return Err(format!("{} has no old code version {}", proc.path(), code.old))
 			}
 		};
 
@@ -149,11 +149,11 @@ impl Codes {
 		};
 		Ok(ProcInfo {
 			proc: unnamed::proc_ref(&proc),
-			code: CodeRef { proc: proc.id.0, old: 0 },
+			code: CodeRef { proc: proc.id().0, old: 0 },
 			file: code_index::file_of(&proc),
 			line: code_index::of(&proc).lines().next(),
 			definitions,
-			reloaded: hot_reload::reloaded(proc.id.0)
+			reloaded: hot_reload::reloaded(proc.id().0)
 		})
 	}
 

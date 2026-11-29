@@ -67,33 +67,20 @@ thread_local!(static DETOURS: RefCell<Detours> = const { RefCell::new(Detours::n
 /// `UnknownFailure` are never produced. The `Debug` output formats each variant
 /// as a human-readable message used in initialization errors.
 pub enum HookFailure {
-	NotInitialized,
 	ProcNotFound,
-	AlreadyHooked,
-	UnknownFailure
+	AlreadyHooked
 }
 
 impl std::fmt::Debug for HookFailure {
 	fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
 		match self {
-			Self::NotInitialized => write!(f, "library not initialized"),
 			Self::ProcNotFound => write!(f, "proc not found"),
-			Self::AlreadyHooked => write!(f, "proc is already hooked"),
-			Self::UnknownFailure => write!(f, "unknown failure")
+			Self::AlreadyHooked => write!(f, "proc is already hooked")
 		}
 	}
 }
 
-/// Installs the library's detours on BYOND's runtime-error and proc-call
-/// functions.
-///
-/// Called internally during the library's first initialization. Library authors
-/// should not call this directly.
-///
-/// # Panics
-///
-/// Panics if either detour cannot be created or enabled.
-pub fn init() -> Result<(), String> {
+pub(crate) fn init() -> Result<(), String> {
 	unsafe {
 		let runtime_hook = RawDetour::new(raw_types::funcs::runtime_byond as *const (), runtime_hook as *const ()).unwrap();
 
@@ -114,15 +101,7 @@ pub fn init() -> Result<(), String> {
 	Ok(())
 }
 
-/// Disables the detours installed by [`init`].
-///
-/// Called internally by `auxtools_full_shutdown`. Library authors should not
-/// call this directly.
-///
-/// # Panics
-///
-/// Panics if called on a thread other than the one that ran [`init`].
-pub fn shutdown() {
+pub(crate) fn shutdown() {
 	unsafe {
 		DETOURS.with(|detours_cell| {
 			let detours = detours_cell.borrow();
@@ -286,7 +265,7 @@ pub fn clear_hooks() {
 pub fn hook<S: Into<String>>(name: S, hook: ProcHook) -> Result<(), HookFailure> {
 	byond_thread::assert_on_it("hooks::hook");
 	match super::proc::get_proc(name) {
-		Some(p) => hook_by_id(p.id, hook, p.path.to_owned()),
+		Some(p) => hook_by_id(p.id(), hook, p.path().to_owned()),
 		None => Err(HookFailure::ProcNotFound)
 	}
 }
@@ -308,7 +287,7 @@ impl Proc {
 	/// initialization.
 	pub fn hook(&self, func: ProcHook) -> Result<(), HookFailure> {
 		byond_thread::assert_on_it("Proc::hook");
-		hook_by_id(self.id, func, self.path.to_owned())
+		hook_by_id(self.id(), func, self.path().to_owned())
 	}
 
 	/// Returns `true` if this library currently has a hook installed on this
@@ -323,13 +302,13 @@ impl Proc {
 	/// initialization.
 	pub fn is_hooked(&self) -> bool {
 		byond_thread::assert_on_it("Proc::is_hooked");
-		PROC_HOOKS.0.borrow().contains_key(&self.id)
+		PROC_HOOKS.0.borrow().contains_key(&self.id())
 	}
 }
 
 #[no_mangle]
 extern "C" fn on_runtime(error: *const c_char) {
-	let str = crate::text_of(unsafe { CStr::from_ptr(error) }.to_bytes());
+	let str = crate::string::text_of(unsafe { CStr::from_ptr(error) }.to_bytes());
 
 	for func in inventory::iter::<RuntimeErrorHook> {
 		let _ = crate::guard(|| func.0(&str));
@@ -350,36 +329,13 @@ fn hook_failed(proc_id: raw_types::procs::ProcId, error: &crate::Runtime) {
 	}
 }
 
-/// Returns `true` on builds where BYOND's interpreter bypasses the proc-call
-/// detour.
-///
-/// This occurs on Linux before build 1664 (both BYOND 515 and 516), where GCC
-/// inlined the interpreter's proc calls. Always returns `false` on Windows. On
-/// affected builds, auxtools installs its instruction hook at initialization
-/// and dispatches proc hooks when each frame begins.
-///
-/// Reads the BYOND build recorded during the first initialization, so before
-/// initialization it returns `true` on Linux.
-pub fn calls_bypass_detour() -> bool {
+pub(crate) fn calls_bypass_detour() -> bool {
 	cfg!(unix) && crate::version::get().1 < 1664
 }
 
 static RETURN_DOT: [u32; 1] = [0x00];
 
-/// Runs per-call housekeeping and proc hook dispatch for a frame about to
-/// execute its first instruction.
-///
-/// Completes any pending world-load initialization, drains `at_proc_calls`
-/// work, increments the proc call counter, and invokes any installed hook on
-/// the frame's proc (returning the hook's result without executing the proc's
-/// bytecode). Called internally by the instruction hook on builds where
-/// [`calls_bypass_detour`] returns `true`. Library authors should not call this
-/// directly.
-///
-/// # Safety
-///
-/// `ctx` must point to the currently executing frame on BYOND's thread.
-pub unsafe fn proc_starting(ctx: *mut raw_types::procs::ExecutionContext) {
+pub(crate) unsafe fn proc_starting(ctx: *mut raw_types::procs::ExecutionContext) {
 	if std::ptr::eq(*(*ctx).bytecode() as *const u32, RETURN_DOT.as_ptr()) {
 		return;
 	}

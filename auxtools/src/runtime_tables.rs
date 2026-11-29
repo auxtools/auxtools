@@ -329,7 +329,7 @@ unsafe fn misc_intern(build: u32) -> Result<MiscIntern, String> {
 }
 
 fn resolve() -> Result<Functions, String> {
-	let build = crate::byond_build()?;
+	let build = crate::registry::byond_build()?;
 	let type_count = find!("obj_type_count")?;
 	#[cfg(windows)]
 	let type_table = type_count - 4;

@@ -39,17 +39,6 @@ impl AddressRange {
 	}
 }
 
-#[cfg(target_os = "windows")]
-pub const MODULE_NAME: &str = "byondcore.dll";
-#[cfg(not(target_os = "windows"))]
-pub const MODULE_NAME: &str = "libbyond.so";
-
-/// a BYOND module and the bytes to scan in it.
-///
-/// `range_start` is kept apart from where the slice really sits in memory.
-/// that's what lets a module built from a file pretend its bytes live at the
-/// addresses the file says they should. a live module works the same way:
-/// its slice is a copy, and `range_start` is where BYOND really has them.
 #[derive(Clone, Copy)]
 pub struct Module {
 	base: usize,
@@ -62,19 +51,11 @@ pub struct Module {
 
 #[derive(Clone, Copy)]
 enum Exports {
-	/// a live module asks the OS.
 	Loader,
-	/// a module built from a file only knows the table it was handed. asking
-	/// the OS would answer for whatever BYOND happens to be loaded instead.
 	Table(&'static [(&'static CStr, usize)])
 }
 
 impl Module {
-	/// finds BYOND's module in the current process.
-	///
-	/// the bytes it scans are a copy, taken on the first call that finds
-	/// BYOND. later calls hand back that same module, so the copy is only
-	/// ever made once.
 	pub fn current() -> Result<Self> {
 		static CURRENT: OnceLock<Module> = OnceLock::new();
 		if let Some(module) = CURRENT.get() {
@@ -91,13 +72,6 @@ impl Module {
 		}))
 	}
 
-	/// builds a module out of bytes you hand it, no BYOND needed.
-	///
-	/// `range_start` is the address that `range[0]` stands for. pass a `base`
-	/// of 0 if you want results left as the addresses in the file.
-	///
-	/// this leaks a small allocation per call. fine for a module that lives
-	/// as long as the process, which is every real use.
 	#[must_use]
 	pub fn from_parts(base: usize, range_start: usize, range: &'static [u8]) -> Self {
 		let executable_ranges = Box::leak(vec![AddressRange::new(range_start, range.len())].into_boxed_slice());
@@ -111,8 +85,6 @@ impl Module {
 		}
 	}
 
-	/// like [`Module::from_parts`], but you also say which address ranges
-	/// are executable and which are writable.
 	#[must_use]
 	pub const fn from_parts_with_ranges(
 		base: usize,
@@ -131,10 +103,6 @@ impl Module {
 		}
 	}
 
-	/// attaches an export table you parsed out of a file yourself.
-	///
-	/// the parsing is left to you on purpose, so a PE/ELF parser never ends
-	/// up linked into a plugin that only scans a live process.
 	#[must_use]
 	pub const fn with_exports(mut self, exports: &'static [(&'static CStr, usize)]) -> Self {
 		self.exports = Exports::Table(exports);
@@ -152,8 +120,6 @@ impl Module {
 		}
 	}
 
-	/// where the module is loaded. only needed to turn an offset you pinned
-	/// by hand into an address.
 	#[must_use]
 	pub const fn base(&self) -> usize {
 		self.base
@@ -164,7 +130,6 @@ impl Module {
 		self.range
 	}
 
-	/// the address that `range()[0]` stands for.
 	#[must_use]
 	pub const fn range_start(&self) -> usize {
 		self.range_start

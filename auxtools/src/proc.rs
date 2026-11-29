@@ -27,8 +27,8 @@ use crate::*;
 /// ```
 #[derive(Clone)]
 pub struct Proc {
-	pub id: raw_types::procs::ProcId,
-	pub path: String,
+	id: raw_types::procs::ProcId,
+	path: String,
 	not_send: PhantomData<*mut ()>
 }
 
@@ -41,15 +41,25 @@ fn entry_by_id(id: raw_types::procs::ProcId) -> *mut raw_types::procs::ProcEntry
 }
 
 impl Proc {
+	#[doc(hidden)]
 	/// Override ID (`u32::MAX`) assigned to a proc set apart with
 	/// [`Proc::set_apart`].
 	pub const APART: u32 = u32::MAX;
+
+	pub const fn id(&self) -> raw_types::procs::ProcId {
+		self.id
+	}
+
+	pub fn path(&self) -> &str {
+		&self.path
+	}
 
 	pub fn overrides<S: Into<String>>(path: S) -> Vec<Self> {
 		let path = strip_path(path.into());
 		PROCS_BY_NAME.with(|h| h.borrow().get(&path).cloned().unwrap_or_default())
 	}
 
+	#[doc(hidden)]
 	/// Replaces the library's list of proc definitions for `path`, assigning
 	/// each entry an override ID equal to its position in `procs`.
 	///
@@ -68,6 +78,7 @@ impl Proc {
 		PROCS_BY_NAME.with(|h| h.borrow_mut().insert(path, procs));
 	}
 
+	#[doc(hidden)]
 	/// Returns a pointer to this proc's entry in BYOND's proc table, or null if
 	/// the ID does not exist.
 	///
@@ -139,8 +150,12 @@ impl Proc {
 	/// proc).
 	pub fn parameter_names(&self) -> Vec<StringRef> {
 		use raw_types::misc::AsMiscId;
+		let entry = self.entry();
+		if entry.is_null() {
+			return vec![];
+		}
 		unsafe {
-			let parameters = (*self.entry()).metadata.parameters;
+			let parameters = (*entry).metadata.parameters;
 			if parameters.as_misc_id().raw() == runtime_tables::NONE {
 				return vec![];
 			}
@@ -150,8 +165,12 @@ impl Proc {
 	}
 
 	pub fn local_names(&self) -> Vec<StringRef> {
+		let entry = self.entry();
+		if entry.is_null() {
+			return vec![];
+		}
 		unsafe {
-			let (names, count) = raw_types::misc::get_locals((*self.entry()).metadata.locals);
+			let (names, count) = raw_types::misc::get_locals((*entry).metadata.locals);
 			(0..count).map(|i| StringRef::from_variable_id(*names.add(i))).collect()
 		}
 	}
@@ -177,6 +196,7 @@ impl Proc {
 		crate::bytecode_manager::set_bytecode(self, bytecode)
 	}
 
+	#[doc(hidden)]
 	/// Registers all procs from ID `first` to the end of BYOND's proc table in
 	/// the library's lookup table (`find`, `overrides`).
 	///
@@ -193,9 +213,14 @@ impl Proc {
 	}
 
 	pub fn locals_count(&self) -> usize {
-		unsafe { raw_types::misc::get_locals((*self.entry()).metadata.locals).1 }
+		let entry = self.entry();
+		if entry.is_null() {
+			return 0;
+		}
+		unsafe { raw_types::misc::get_locals((*entry).metadata.locals).1 }
 	}
 
+	#[doc(hidden)]
 	/// Returns a mutable pointer to this proc's current bytecode buffer and its
 	/// length in 32-bit words.
 	///
@@ -255,6 +280,7 @@ impl Proc {
 		Err(runtime!("proc call failed"))
 	}
 
+	#[doc(hidden)]
 	/// Moves this proc out of its path's override list and assigns it the
 	/// override ID [`Proc::APART`].
 	///
@@ -290,7 +316,11 @@ impl Proc {
 
 impl fmt::Debug for Proc {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		let path = unsafe { (*self.entry()).path };
+		let entry = self.entry();
+		if entry.is_null() {
+			return write!(f, "Proc(no entry for ID {})", self.id.0);
+		}
+		let path = unsafe { (*entry).path };
 		write!(f, "Proc({:?})", unsafe { StringRef::from_id(path) })
 	}
 }

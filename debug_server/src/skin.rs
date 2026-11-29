@@ -77,11 +77,11 @@ pub fn set(request: &SkinRequest) -> Result<SkinReloaded, String> {
 		return Err(format!("{}: file not found", request.path));
 	}
 	let resource = run("fcopy_rsc(file)", &[("file", &text(&request.path)?)])?;
-	if resource.raw.tag != ValueTag::Resource {
+	if resource.raw().tag != ValueTag::Resource {
 		return Err(format!("{}: could not cache the skin resource", request.path));
 	}
 	let clients = clients()?;
-	unsafe { *field = resource.raw.data.id };
+	unsafe { *field = resource.raw().data.id };
 	Ok(SkinReloaded { clients, hosted: hosted() })
 }
 

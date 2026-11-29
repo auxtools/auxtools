@@ -136,23 +136,7 @@ macro_rules! __registry_find {
 #[doc(inline)]
 pub use __registry_find as find;
 
-/// Resolves a caller-supplied `byond_scan::Recipe` in the running BYOND
-/// process.
-///
-/// Refuses unsupported builds (per [`accepts`]) and builds older than the
-/// recipe's start without scanning, while still attempting builds newer than
-/// the recipe's end.
-///
-/// # Errors
-///
-/// Returns an error if BYOND's core library or version cannot be read, if the
-/// build is rejected, or if the recipe fails to match.
-pub fn find_recipe(recipe: &Recipe) -> Result<usize, String> {
-	let (module, build) = module_and_build()?;
-	resolve_checked(&module, build, recipe)
-}
-
-pub fn byond_build() -> Result<u32, String> {
+pub(crate) fn byond_build() -> Result<u32, String> {
 	Ok(module_and_build()?.1 .1)
 }
 

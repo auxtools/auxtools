@@ -56,7 +56,7 @@ struct Tables {
 static TABLES: OnceLock<Result<Tables, String>> = OnceLock::new();
 
 fn find() -> Result<Tables, String> {
-	let build = crate::byond_build()?;
+	let build = crate::registry::byond_build()?;
 	if build > builds::NEWEST_CHECKED {
 		return Err(format!(
 			"build {build} is newer than the latest build validated for resource reload ({})",

@@ -17,7 +17,6 @@ static CACHED: AtomicU64 = AtomicU64::new(0);
 
 type GetVersionFn = unsafe extern "C" fn(*mut u32, *mut u32);
 
-/// the running BYOND's `(version, build)`. cached after the first call.
 pub fn version() -> Result<(u32, u32)> {
 	let cached = CACHED.load(Ordering::Relaxed);
 	if cached != 0 {

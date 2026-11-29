@@ -60,7 +60,7 @@ unsafe fn report(info: *mut EXCEPTION_POINTERS) {
 	if let Some(ctx) = ctx.as_ref() {
 		let instance = *ctx.proc_instance();
 		if let Some(proc) = instance.as_ref().and_then(|instance| Proc::from_id(instance.proc)) {
-			eprintln!("auxtools: running {} at line {}", proc.path, ctx.line());
+			eprintln!("auxtools: running {} at line {}", proc.path(), ctx.line());
 		}
 	}
 }

@@ -1,4 +1,4 @@
-use super::{funcs, lists, strings};
+use super::{funcs, strings};
 use std::{ffi::CStr, fmt};
 
 macro_rules! value_tags {
@@ -135,7 +135,7 @@ impl fmt::Display for Value {
 					let id = self.data.string;
 					let mut entry: *mut strings::StringEntry = std::ptr::null_mut();
 					assert_eq!(funcs::get_string_table_entry(&mut entry, id), 1);
-					write!(f, "{:?}", crate::text_of(CStr::from_ptr((*entry).data).to_bytes()))
+					write!(f, "{:?}", crate::string::text_of(CStr::from_ptr((*entry).data).to_bytes()))
 				}
 				_ => write!(f, "Value({}, {})", self.tag.0, self.data.id)
 			}
@@ -153,7 +153,7 @@ impl fmt::Debug for Value {
 					let id = self.data.string;
 					let mut entry: *mut strings::StringEntry = std::ptr::null_mut();
 					assert_eq!(funcs::get_string_table_entry(&mut entry, id), 1);
-					write!(f, "{:?}", crate::text_of(CStr::from_ptr((*entry).data).to_bytes()))
+					write!(f, "{:?}", crate::string::text_of(CStr::from_ptr((*entry).data).to_bytes()))
 				}
 				_ => write!(f, "Value({}, {})", self.tag.0, self.data.id)
 			}
@@ -177,12 +177,16 @@ impl fmt::Display for ValueTag {
 }
 
 #[repr(C)]
+#[derive(Copy, Clone, Debug)]
+pub struct ListId(pub u32);
+
+#[repr(C)]
 #[derive(Copy, Clone)]
 pub union ValueData {
 	pub string: strings::StringId,
 	pub number: f32,
 	pub id: u32,
-	pub list: lists::ListId
+	pub list: ListId
 }
 
 /// BYOND's uncounted 8-byte raw value representation (tag and 4-byte data).

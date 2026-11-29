@@ -31,22 +31,22 @@ pub fn set_local_names(proc: &Proc, bytecode: *const u32, names: Vec<String>) {
 		locals: names,
 		parameters: proc.parameter_names().into_iter().map(String::from).collect()
 	};
-	LOCAL_NAMES.with(|map| map.borrow_mut().insert((proc.id, bytecode as usize), names));
+	LOCAL_NAMES.with(|map| map.borrow_mut().insert((proc.id(), bytecode as usize), names));
 }
 
 pub fn has_local_names(proc: &Proc, bytecode: *const u32) -> bool {
-	LOCAL_NAMES.with(|map| map.borrow().contains_key(&(proc.id, bytecode as usize)))
+	LOCAL_NAMES.with(|map| map.borrow().contains_key(&(proc.id(), bytecode as usize)))
 }
 
 pub fn local_names_for(proc: &Proc, bytecode: *const u32) -> Vec<String> {
 	LOCAL_NAMES
-		.with(|map| map.borrow().get(&(proc.id, bytecode as usize)).map(|names| names.locals.clone()))
+		.with(|map| map.borrow().get(&(proc.id(), bytecode as usize)).map(|names| names.locals.clone()))
 		.unwrap_or_else(|| proc.local_names().into_iter().map(String::from).collect())
 }
 
 pub fn parameter_names_for(proc: &Proc, bytecode: *const u32) -> Vec<String> {
 	LOCAL_NAMES
-		.with(|map| map.borrow().get(&(proc.id, bytecode as usize)).map(|names| names.parameters.clone()))
+		.with(|map| map.borrow().get(&(proc.id(), bytecode as usize)).map(|names| names.parameters.clone()))
 		.unwrap_or_else(|| proc.parameter_names().into_iter().map(String::from).collect())
 }
 
@@ -117,7 +117,7 @@ impl StackFrame {
 		let bytecode = *(*context).bytecode();
 		let interned = |names: &[String]| names.iter().map(|name| StringRef::new(name).ok()).collect::<Vec<_>>();
 		let names = LOCAL_NAMES
-			.with(|map| (map.borrow().get(&(proc.id, bytecode as usize))).map(|names| (interned(&names.parameters), interned(&names.locals))));
+			.with(|map| (map.borrow().get(&(proc.id(), bytecode as usize))).map(|names| (interned(&names.parameters), interned(&names.locals))));
 		let (param_names, local_names) = names.unwrap_or_else(|| {
 			(
 				proc.parameter_names().into_iter().map(Some).collect(),

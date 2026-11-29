@@ -15,7 +15,7 @@ use std::{ffi::CString, fmt, marker::PhantomData};
 /// counting. Methods taking a variable name (such as `get` and `set`) require a
 /// `StringRef` or `byond_string!`, not `&str`.
 pub struct Value {
-	pub raw: raw_types::values::Value,
+	pub(crate) raw: raw_types::values::Value,
 	phantom: PhantomData<*mut ()>
 }
 
@@ -86,21 +86,6 @@ impl Value {
 			raw,
 			phantom: PhantomData {}
 		}
-	}
-
-	#[deprecated(note = "use `Value::GLOBAL` instead")]
-	pub const fn globals() -> Value {
-		Self::GLOBAL
-	}
-
-	#[deprecated(note = "use `Value::WORLD` instead")]
-	pub const fn world() -> Value {
-		Self::WORLD
-	}
-
-	#[deprecated(note = "use `Value::NULL` instead")]
-	pub const fn null() -> Value {
-		Self::NULL
 	}
 
 	/// Creates a turf `Value` for `id` without bounds checking or incrementing
@@ -405,6 +390,10 @@ impl Value {
 			raw: v,
 			phantom: PhantomData {}
 		}
+	}
+
+	pub const fn raw(&self) -> raw_types::values::Value {
+		self.raw
 	}
 }
 

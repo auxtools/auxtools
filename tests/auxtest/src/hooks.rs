@@ -104,7 +104,7 @@ fn test_hooks() {
 	if !hooked.is_hooked() {
 		return Err(runtime!("test_hooks: a hooked proc did not report its hook"));
 	}
-	let id = hooked.id;
+	let id = hooked.id();
 	type CallWithId = fn(raw_types::procs::ProcId);
 	let off_thread: [(&str, CallWithId); 4] = [
 		("Proc::hook", |id| {

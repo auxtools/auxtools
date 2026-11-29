@@ -12,7 +12,7 @@ impl dmasm_bytecode::disassembler::DisassembleEnv for DisassembleEnv {
 	}
 
 	fn get_proc_name(&mut self, index: u32) -> Option<String> {
-		Proc::from_id(raw_types::procs::ProcId(index)).map(|x| x.path)
+		Proc::from_id(raw_types::procs::ProcId(index)).map(|x| x.path().to_owned())
 	}
 
 	fn value_to_string_data(&mut self, tag: u32, data: u32) -> Option<Vec<u8>> {

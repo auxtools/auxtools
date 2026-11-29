@@ -10,10 +10,12 @@
 //! `procs::ExecutionContext` varies in layout across BYOND builds and must be
 //! read through its accessor methods rather than direct field access.
 
+#[doc(hidden)]
 pub mod funcs;
+#[doc(hidden)]
 pub mod lists;
+#[doc(hidden)]
 pub mod misc;
 pub mod procs;
 pub mod strings;
 pub mod values;
-pub mod variables;

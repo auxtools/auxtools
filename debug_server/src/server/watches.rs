@@ -103,7 +103,7 @@ impl Watches {
 		let now = unsafe { read_slot(frame.context, slot) }.ok_or("frame has no such variable")?;
 		let place = Place::Slot {
 			instance: unsafe { instance_id(frame.instance) },
-			proc: frame.proc.id,
+			proc: frame.proc.id(),
 			slot
 		};
 		Ok((place, unsafe { Value::from_raw(now) }))
@@ -125,7 +125,7 @@ impl Server {
 			match &watch.place {
 				Place::Pointer(pointer) => match auxtools::pointer::read_raw(pointer) {
 					Some(now) => {
-						if !same(now, watch.last.raw) {
+						if !same(now, watch.last.raw()) {
 							changed.push((index, now));
 						}
 					}
@@ -147,7 +147,7 @@ impl Server {
 						}
 						match read_slot(ctx, *slot) {
 							Some(now) => {
-								if !same(now, watch.last.raw) {
+								if !same(now, watch.last.raw()) {
 									changed.push((index, now));
 								}
 							}
@@ -341,7 +341,7 @@ impl Server {
 			state.invalidate_stacks();
 		}
 		let pointer = pointer?;
-		let names_something = pointer.raw.tag == ValueTag::Pointer && pointer.to_string().is_ok_and(|text| !text.is_empty());
+		let names_something = pointer.raw().tag == ValueTag::Pointer && pointer.to_string().is_ok_and(|text| !text.is_empty());
 		if !names_something || auxtools::pointer::read_raw(&pointer).is_none() {
 			return Err(
 				"expression does not refer to a persistent target for a data breakpoint. Select an object variable, a list entry, or a global"
@@ -422,7 +422,8 @@ impl Server {
 							Some(key)
 						} else {
 							let key = entries.get(number).map_err(runtime)?;
-							let has_value = key.raw.tag != ValueTag::Number && entries.get(&key).is_ok_and(|of_key| of_key.raw.tag != ValueTag::Null);
+							let has_value =
+								key.raw().tag != ValueTag::Number && entries.get(&key).is_ok_and(|of_key| of_key.raw().tag != ValueTag::Null);
 							has_value.then_some(key)
 						};
 						let pointer = match key {

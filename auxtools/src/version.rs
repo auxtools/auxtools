@@ -14,8 +14,7 @@ pub fn init() -> Result<(), String> {
 
 /// Returns the running BYOND `(version, build)` pair, such as `(516, 1689)`.
 ///
-/// Returns `(0, 0)` until the library's first initialization has read them. Use
-/// `registry::byond_build` to query the build before initialization.
+/// Returns `(0, 0)` until the library's first initialization has read them.
 pub fn get() -> (u32, u32) {
 	unsafe { (BYOND_VERSION_MAJOR, BYOND_VERSION_MINOR) }
 }

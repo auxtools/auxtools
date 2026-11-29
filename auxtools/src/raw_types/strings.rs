@@ -14,6 +14,7 @@ impl StringId {
 #[derive(Copy, Clone, Debug)]
 pub struct VariableId(pub u32);
 
+#[doc(hidden)]
 #[repr(C)]
 #[derive(Debug)]
 pub struct StringEntry {

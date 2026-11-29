@@ -2,9 +2,6 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at https://mozilla.org/MPL/2.0/.
 
-//! pulling an address or an offset out of an instruction, and following
-//! calls. iced-x86 does the actual instruction reading.
-
 use crate::byond_scan::{
 	decode::{absolute_displacement, function_instructions, register_displacement},
 	error::{Error, Result},
@@ -13,33 +10,19 @@ use crate::byond_scan::{
 pub use iced_x86::Register;
 use iced_x86::{Instruction, Mnemonic, OpKind};
 
-/// which instruction to read a fixed memory address (like `[0x42B2EC]`) from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperandSelect {
-	/// the first one.
 	FirstAbsMem,
-	/// the nth one, counting from 0.
 	NthAbsMem(usize),
-	/// the first one after a `cmp` against this constant.
 	AfterTagCompare(u32)
 }
 
-/// which instruction to read a field offset (the `0x0C` in `[ecx+0x0C]`)
-/// from. `base` is the register it has to go through, `ecx` in that example.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegMemDispSelect {
-	First {
-		base: Register
-	},
-	/// the nth one that goes through `base`, counting from 0.
-	Nth {
-		base: Register,
-		index: usize
-	}
+	First { base: Register },
+	Nth { base: Register, index: usize }
 }
 
-/// reads instructions starting at `fn_ptr` and returns the fixed memory
-/// address that `select` picks.
 pub fn abs_mem_operand(module: &Module, fn_ptr: usize, select: OperandSelect, name: &'static str) -> Result<usize> {
 	let instructions = function_instructions(module, fn_ptr).ok_or(Error::NotFound(name))?;
 	let mut armed = !matches!(select, OperandSelect::AfterTagCompare(_));
@@ -71,14 +54,10 @@ pub fn abs_mem_operand(module: &Module, fn_ptr: usize, select: OperandSelect, na
 	Err(Error::DecodeExhausted(name))
 }
 
-/// reads instructions starting at `fn_ptr` and returns the field offset
-/// that `select` picks.
 pub fn reg_mem_disp_operand(module: &Module, fn_ptr: usize, select: RegMemDispSelect, name: &'static str) -> Result<usize> {
 	reg_mem_disp_operand_inner(module, fn_ptr, select, name, None)
 }
 
-/// same as [`reg_mem_disp_operand`], but only starts counting after an
-/// instruction that touches the fixed address `after_abs_mem`.
 pub fn reg_mem_disp_after_abs_mem(
 	module: &Module,
 	fn_ptr: usize,
@@ -89,7 +68,6 @@ pub fn reg_mem_disp_after_abs_mem(
 	reg_mem_disp_operand_inner(module, fn_ptr, select, name, Some(after_abs_mem))
 }
 
-/// returns where the nth direct `call` goes, counting from 0.
 pub fn follow_call(module: &Module, fn_ptr: usize, nth: usize, name: &'static str) -> Result<usize> {
 	let instructions = function_instructions(module, fn_ptr).ok_or(Error::NotFound(name))?;
 	let mut seen = 0usize;
