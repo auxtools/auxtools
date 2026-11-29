@@ -335,7 +335,9 @@ fn emit_value_assignment(
                     (Variable::CacheIndex, true)
                 }
                 EvalKind::Field(builder, field) => (builder.get_field(field), true),
-                EvalKind::Var(var) if compiler.is_writable(&var) => (var, false),
+                EvalKind::Var(var) if compiler.is_writable(&var) => {
+                    (var, super::follow::holds_scoped_static(compiler, lhs))
+                }
                 _ => return Err(CompileError::ExpectedLValue),
             };
             compiler.emit_ins(Instruction::GetVar(var.clone()));

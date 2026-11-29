@@ -410,6 +410,27 @@ pub(super) fn emit_after<'a>(
     Ok(kind)
 }
 
+pub(super) fn holds_scoped_static(
+    compiler: &Compiler,
+    place: &dreammaker::ast::Expression,
+) -> bool {
+    let dreammaker::ast::Expression::Base { follow, .. } = place else {
+        return false;
+    };
+    super::procs::last_scoped_static(compiler, place).is_some_and(|(at, _)| at + 1 == follow.len())
+}
+
+pub(super) fn rewrites_scoped_static(place: bool, rest: &[Follow]) -> bool {
+    use UnaryOp::{PostDecr, PostIncr, PreDecr, PreIncr, Reference};
+    match rest.first() {
+        None => place,
+        Some(Follow::Unary(op)) => {
+            matches!(op, PreIncr | PostIncr | PreDecr | PostDecr | Reference)
+        }
+        Some(_) => false,
+    }
+}
+
 pub(super) fn scoped_static_receiver(
     compiler: &mut Compiler,
     kind: EvalKind,

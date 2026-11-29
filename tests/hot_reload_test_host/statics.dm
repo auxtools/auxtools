@@ -271,3 +271,15 @@ var/st_late_runs = 0
 
 /proc/st_late_global()
 	return st_late
+
+/datum/st_tally
+	var/static/st_tally_value = 0
+
+var/st_tally_calls = 0
+
+/proc/st_tallier() as /datum/st_tally
+	st_tally_calls++
+	return new /datum/st_tally
+
+/proc/st_tally()
+	return 0

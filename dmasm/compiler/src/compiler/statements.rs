@@ -2310,6 +2310,7 @@ fn emit_expr_statement_inner(
             if emit_safe_write(compiler, &inner, None, SafeWrite::Change(&step), false)? {
                 return Ok(());
             }
+            compiler.place = true;
             let kind = compiler.emit_inner_expr(inner)?;
             let var = lvalue_var(compiler, kind)?;
             match op {
@@ -2332,6 +2333,7 @@ fn emit_expr_statement_inner(
                     Instruction::Jz(Label::Named(end.to_owned()))
                 }
             };
+            compiler.place = true;
             let kind = compiler.emit_inner_expr((**lhs).clone())?;
             if matches!(kind, EvalKind::ListRef | EvalKind::Field(..)) {
                 let field = matches!(kind, EvalKind::Field(..));
@@ -2361,7 +2363,15 @@ fn emit_expr_statement_inner(
             compiler.emit_ins(Instruction::Test);
             compiler.emit_ins(jump(&end));
             compiler.end_assignment_statement();
+            let held = super::follow::holds_scoped_static(compiler, lhs);
+            if held {
+                compiler.global_field = false;
+            }
+            let start = compiler.nodes.len();
             emit_value(compiler, rhs)?;
+            if held {
+                keep_cache_across_value(compiler, start, rhs, false);
+            }
             compiler.emit_ins(Instruction::SetVar(var));
             compiler.emit_label(end);
             Ok(())

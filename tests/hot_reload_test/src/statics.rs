@@ -330,6 +330,26 @@ pub fn statics(built: Built) {
 		"global variable reads through bare `vars` and `global.vars` in a reloaded global proc"
 	);
 	println!("ok: bare `vars` and `global.vars` in a reloaded global proc read the global `vars` list");
+
+	assert_eq!(eval(&mut client, "st_tally()"), "0");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_tally()\n\treturn 0",
+		&[
+			"/proc/st_tally()",
+			"st_tallier()::st_tally_value++",
+			"st_tallier()::st_tally_value += 2",
+			"return \"[st_tally_calls] [/datum/st_tally::st_tally_value]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_tally()"),
+		"\"2 3\"",
+		"call count for the proc before `::` and updated static value"
+	);
+	println!("ok: `++` and `+=` on a `::` static evaluate the proc call before `::`");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {

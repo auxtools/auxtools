@@ -4351,3 +4351,31 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
         "line 2: duplicate definition of `e`"
     );
 }
+
+#[test]
+fn changing_a_scoped_static_in_place_first_evaluates_the_expression_before_it() {
+    let types = "/datum/t\n\tvar/static/n\n/proc/mk() as /datum/t\n";
+    for (body, want) in [
+        (
+            "\tmk()::n++\n",
+            "CallGlob 0 /proc/mk;SetVar cache;Inc global(\"n\");End",
+        ),
+        (
+            "\tmk()::n += 2\n",
+            "PushInt 2;CallGlob 0 /proc/mk;SetVar cache;AugAdd global(\"n\");End",
+        ),
+        (
+            "\treturn mk()::n--\n",
+            "CallGlob 0 /proc/mk;SetVar cache;PostDec global(\"n\");Ret;End",
+        ),
+        (
+            "\tmk()::n ||= 2\n",
+            "CallGlob 0 /proc/mk;SetVar cache;GetVar global(\"n\");Test;Jnz LAB_0000;PushInt 2;SetVar global(\"n\");LAB_0000:;End",
+        ),
+        ("\tmk()::n = 2\n", "PushInt 2;SetVar global(\"n\");End"),
+        ("\treturn mk()::n\n", "GetVar global(\"n\");Ret;End"),
+    ] {
+        let code = compile(&format!("{types}/proc/f()\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
