@@ -993,7 +993,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `editors/vscode/expression.js`
 
-- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): hover expression search
+- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): hover expression search, `separates`, `ternaryOpenAt`
 
 ### `editors/vscode/extension.js`
 
