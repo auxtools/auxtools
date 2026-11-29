@@ -12,7 +12,6 @@ use auxtools::{
 };
 use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedReads, Reloaded, ShadowingProc};
 use dmasm::{
-	assembler::AssembleEnv as _,
 	encodings::{var_flags, ChoiceSource},
 	reload::{
 		BuiltinInherited, ConstValue, InList, InitProc, NewProc, NewType, NewVar, Plan, ProcKey, ProcReload, ProcSettings, Redeclared, RemovedProc,
@@ -22,7 +21,7 @@ use dmasm::{
 };
 
 use crate::{
-	assemble_env::AssembleEnv,
+	assemble_env::{variable_name_index, AssembleEnv, CodeStrings},
 	instruction_hooking::{hook_instruction, hooked_offsets, original_code, unhook_instruction}
 };
 
@@ -54,7 +53,8 @@ pub struct Prepared {
 	reparent: reparent::PreparedReparents,
 	new_types: Vec<String>,
 	table_strings: Vec<StringRef>,
-	proc_locals: Vec<u32>
+	proc_locals: Vec<u32>,
+	code_strings: CodeStrings
 }
 
 struct PreparedNewVar {
@@ -75,7 +75,8 @@ struct AddedVars {
 	statics: HashMap<(StaticScope, Vec<u8>), u32>,
 	owned_statics: NewStatics,
 	const_values: Vec<(u32, (u32, u32), Option<StringRef>)>,
-	proc_locals: Vec<u32>
+	proc_locals: Vec<u32>,
+	code_strings: CodeStrings
 }
 
 #[derive(Default)]
@@ -522,7 +523,8 @@ pub fn prepare(
 		statics: HashMap::new(),
 		owned_statics: HashMap::new(),
 		const_values: vec![],
-		proc_locals: vec![]
+		proc_locals: vec![],
+		code_strings: CodeStrings::default()
 	};
 	for new in new_vars {
 		if let Err(e) = prepare_new_var(new, &mut added, &mut type_vars, &mut pending, warnings) {
@@ -713,6 +715,7 @@ pub fn prepare(
 
 	prepared.global_values.append(&mut added.const_values);
 	prepared.proc_locals = std::mem::take(&mut added.proc_locals);
+	prepared.code_strings = std::mem::take(&mut added.code_strings);
 	prepared.new_vars = added.vars;
 	prepared.new_globals = pending
 		.globals
@@ -802,12 +805,14 @@ fn assemble_with(
 		proc_locals: &added.proc_locals,
 		instances: &mut added.instances,
 		place: uses.place(),
+		strings: CodeStrings::default(),
 		error: None
 	};
 	let bytecode = match dmasm::assembler::assemble(&nodes, &mut env) {
 		Ok(bytecode) => bytecode,
 		Err(e) => return Err(format!("{}: {}", name, env.error.take().unwrap_or_else(|| describe_assemble_error(&e))))
 	};
+	added.code_strings.extend(std::mem::take(&mut env.strings));
 	for (.., init, owner_slots) in &mut added.run_once[first_run_once..] {
 		*owner_slots = env.proc_statics_read(&init.nodes);
 	}
@@ -994,7 +999,8 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 		statics: HashMap::new(),
 		owned_statics: HashMap::new(),
 		const_values: vec![],
-		proc_locals: vec![]
+		proc_locals: vec![],
+		code_strings: CodeStrings::default()
 	};
 	let mut world_globals = WorldGlobals::default();
 	for reads in &rest.local_reads {
@@ -2246,9 +2252,7 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 		"maptext" => vec![Text(TextPlace::Field(type_fields::MAPTEXT), string()?)],
 		"icon" => vec![Word(type_fields::ICON, match value {
 			ConstValue::Null => NONE,
-			ConstValue::Resource(file) => AssembleEnv
-				.get_resource_index(file)
-				.ok_or_else(|| format!("could not find file {}", file))?,
+			ConstValue::Resource(file) => AssembleEnv::resource_index(file).ok_or_else(|| format!("could not find file {}", file))?,
 			_ => return Err("expected a resource file".to_owned())
 		})],
 		"layer" => vec![Word(type_fields::LAYER, number()?.to_bits())],
@@ -2403,9 +2407,7 @@ fn const_value(value: &ConstValue, pending: &Pending) -> Result<(u32, u32), Stri
 		ConstValue::Path(path) => match pending.proc_named(path) {
 			Named::Proc(id) => (raw_types::values::ValueTag::ProcRef.0 as u32, id),
 			Named::Unchanged => {
-				let (tag, data) = AssembleEnv
-					.get_type(path)
-					.ok_or_else(|| format!("type {} not found in the running world", path))?;
+				let (tag, data) = AssembleEnv::type_of(path).ok_or_else(|| format!("type {} not found in the running world", path))?;
 				(tag as u32, data)
 			}
 			Named::Removed => {
@@ -2415,9 +2417,7 @@ fn const_value(value: &ConstValue, pending: &Pending) -> Result<(u32, u32), Stri
 		},
 		ConstValue::Resource(file) => (
 			0x0C,
-			AssembleEnv
-				.get_resource_index(file)
-				.ok_or_else(|| format!("could not find file {}", file))?
+			AssembleEnv::resource_index(file).ok_or_else(|| format!("could not find file {}", file))?
 		)
 	})
 }
@@ -2865,11 +2865,14 @@ fn failing(at: FailAt) -> Result<(), String> {
 	Ok(())
 }
 
-pub fn append(prepared: Prepared) -> Result<Appended, Vec<String>> {
+pub fn append(mut prepared: Prepared) -> Result<Appended, Vec<String>> {
 	let mut added = Added::default();
 	let procs_before = runtime_tables::proc_count();
 	let appended = append_entries(&prepared, &mut added);
 	added.procs = (runtime_tables::proc_count() - procs_before) as usize;
+	if appended.is_ok() || added.procs > 0 {
+		std::mem::take(&mut prepared.code_strings).keep_for_world();
+	}
 	match appended {
 		Ok(init_procs) => Ok(Appended {
 			prepared,
@@ -4066,6 +4069,7 @@ struct ReloadEnv<'a> {
 	proc_locals: &'a [u32],
 	instances: &'a mut StagedInstances,
 	place: Option<(Vec<u8>, u32, u32)>,
+	strings: CodeStrings,
 	error: Option<String>
 }
 
@@ -4095,17 +4099,17 @@ impl ReloadEnv<'_> {
 
 impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 	fn get_string_index(&mut self, string: &[u8]) -> Option<u32> {
-		AssembleEnv.get_string_index(string)
+		self.strings.intern(string)
 	}
 
 	fn get_variable_name_index(&mut self, name: &[u8]) -> Option<u32> {
-		AssembleEnv.get_variable_name_index(name)
+		variable_name_index(name)
 	}
 
 	fn get_proc_index(&mut self, path: &str) -> Option<u32> {
 		match self.pending.proc_named(path) {
 			Named::Proc(id) => Some(id),
-			Named::Unchanged => AssembleEnv.get_proc_index(path),
+			Named::Unchanged => AssembleEnv::proc_index(path),
 			Named::Removed => {
 				self.error = Some(removed_proc(path));
 				None
@@ -4116,7 +4120,7 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 	fn get_type(&mut self, path: &str) -> Option<(u8, u32)> {
 		match self.pending.proc_named(path) {
 			Named::Proc(id) => Some((raw_types::values::ValueTag::ProcRef.0, id)),
-			Named::Unchanged => AssembleEnv.get_type(path),
+			Named::Unchanged => AssembleEnv::type_of(path),
 			Named::Removed => {
 				let found = removed_path_type(path);
 				if found.is_none() {
@@ -4128,11 +4132,11 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 	}
 
 	fn get_resource_index(&mut self, path: &str) -> Option<u32> {
-		AssembleEnv.get_resource_index(path)
+		AssembleEnv::resource_index(path)
 	}
 
 	fn get_instance(&mut self, path: &str, init: &[u32]) -> Option<u32> {
-		let Some(value) = AssembleEnv.get_type(path) else {
+		let Some(value) = AssembleEnv::type_of(path) else {
 			self.error = Some(format!("type {} not found in the running world", path));
 			return None;
 		};

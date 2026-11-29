@@ -177,6 +177,7 @@ pub fn run() {
 	ok("multiple sleeping threads");
 
 	world.eval_global("many = 150");
+	world.eval_global("auxtools_keepalive()");
 	world.break_on(&["leaf_1"]);
 	world.run("many");
 	world.stop_on("breakpoint", "/leaf", "leaf_1");

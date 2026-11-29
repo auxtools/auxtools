@@ -45,6 +45,19 @@ empty the list first and call a proc, starting with `/proc/auxtools_spawn_next`.
 therefore makes no proc call while the world reboots and cannot trigger the debugger's
 initialization in the ending world.
 
+## Helper stacks in the stack list
+
+When the launcher owns `/proc/auxtools_keepalive`, the debug server hides sleeping stacks whose
+frames all run `/proc/auxtools_keepalive` or `/proc/auxtools_spawned`. Those helper stacks are
+omitted from both the returned stack list and the reported count of sleeping procs. Sleeping spawned
+evaluations are not helper stacks because their stacks include `/proc/auxtools_spawn_stub`.
+
+The launcher's keepalive loop produces one helper stack, and additional helper stacks occur if
+another keepalive loop is started (for example by evaluating `auxtools_keepalive()`). To return the
+requested number of non-helper stacks without reading extra stacks, `Server::handle_stacks` scans
+every sleeping proc once with `stacks_to_read` to find how many BYOND sleeping stacks to read, reads
+that many, and omits the helper stacks from the result.
+
 ## Applies to
 
 - `debug_server/src/launched.rs`: `HELPER_PROCS`, `HELPER_OVERRIDES`, `helper_procs`,
@@ -53,3 +66,4 @@ initialization in the ending world.
 - `debug_server/src/server/spawn.rs`: `spawn_inbox`
 - `debug_server/src/server/eval.rs`: queueing of a spawn
 - `debug_server/src/hot_reload.rs`: `pin_world_proc`
+- `debug_server/src/server/pause.rs`: `handle_stacks`, `stacks_to_read`, `Pausing::only_runs_spawns`

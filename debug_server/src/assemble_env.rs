@@ -1,6 +1,123 @@
+use std::{
+	collections::{BTreeMap, BTreeSet},
+	sync::Mutex
+};
+
 use auxtools::*;
 
-pub struct AssembleEnv;
+#[derive(Default)]
+pub struct AssembleEnv {
+	strings: CodeStrings
+}
+
+#[derive(Default, Clone)]
+pub struct CodeStrings {
+	held: BTreeMap<u32, StringRef>,
+	outlives_run: bool
+}
+
+static KEPT_FOR_WORLD: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+
+static HELD_BY_INSTALLED: Mutex<BTreeMap<u32, Vec<u32>>> = Mutex::new(BTreeMap::new());
+
+impl CodeStrings {
+	pub fn intern(&mut self, string: &[u8]) -> Option<u32> {
+		let string = StringRef::from_raw(string).ok()?;
+		let id = string.get_id().0;
+		self.held.entry(id).or_insert(string);
+		Some(id)
+	}
+
+	pub fn extend(&mut self, other: CodeStrings) {
+		self.held.extend(other.held);
+		self.outlives_run |= other.outlives_run;
+	}
+
+	pub fn keep_for_world(self) {
+		let mut kept = KEPT_FOR_WORLD.lock().unwrap();
+		for (id, string) in self.held {
+			if kept.insert(id) {
+				std::mem::forget(string);
+			}
+		}
+	}
+
+	pub const fn outlives_run(&self) -> bool {
+		self.outlives_run
+	}
+
+	fn hold_while_installed(&self, proc: &Proc) {
+		let held = self
+			.held
+			.iter()
+			.map(|(&id, string)| {
+				std::mem::forget(string.clone());
+				id
+			})
+			.collect();
+		let replaced = HELD_BY_INSTALLED.lock().unwrap().insert(proc.id.0, held);
+		for id in replaced.into_iter().flatten() {
+			release_string(id);
+		}
+	}
+
+	pub fn after_run(self, finished: bool) {
+		if !finished || self.outlives_run {
+			self.keep_for_world();
+		}
+	}
+
+	pub const fn forget(self) {
+		std::mem::forget(self);
+	}
+}
+
+fn release_string(id: u32) {
+	unsafe {
+		raw_types::funcs::dec_ref_count(raw_types::values::Value {
+			tag: raw_types::values::ValueTag::String,
+			data: raw_types::values::ValueData { id }
+		});
+	}
+}
+
+#[shutdown]
+fn forget_kept_strings() {
+	KEPT_FOR_WORLD.lock().unwrap().clear();
+	HELD_BY_INSTALLED.lock().unwrap().clear();
+}
+
+#[derive(Clone)]
+pub struct Assembled {
+	pub bytecode: Vec<u32>,
+	pub strings: CodeStrings
+}
+
+impl Assembled {
+	pub fn install(self, proc: &Proc) -> Result<CodeStrings, String> {
+		proc.set_bytecode(self.bytecode)?;
+		self.strings.hold_while_installed(proc);
+		Ok(self.strings)
+	}
+}
+
+pub fn assemble(nodes: &[dmasm::Node]) -> Result<Assembled, dmasm::assembler::AssembleError> {
+	let mut env = AssembleEnv::default();
+	let bytecode = dmasm::assembler::assemble(nodes, &mut env)?;
+	let mut strings = env.strings;
+	strings.outlives_run = nodes
+		.iter()
+		.any(|node| matches!(node, dmasm::Node::Instruction(dmasm::Instruction::Spawn(_), _)));
+	Ok(Assembled { bytecode, strings })
+}
+
+pub fn variable_name_index(name: &[u8]) -> Option<u32> {
+	let id = StringRef::from_raw(name).ok()?.get_id();
+	unsafe {
+		let names = *raw_types::funcs::VARIABLE_NAME_ENTRIES;
+		(0..*raw_types::funcs::VARIABLE_NAME_COUNT).find(|&i| *names.add(i as usize) == id)
+	}
+}
 
 impl AssembleEnv {
 	pub fn type_value(path: &str) -> Option<(u8, u32)> {
@@ -29,12 +146,14 @@ impl AssembleEnv {
 		let names: Vec<&str> = params.iter().map(|(name, _)| *name).collect();
 		let values: Vec<&Value> = params.iter().map(|(_, value)| *value).collect();
 		let expr = dmasm::compiler::compile_expr_for(code, &names, crate::world_byond()).unwrap();
-		let assembly = dmasm::assembler::assemble(&expr, &mut Self).unwrap();
+		let assembled = assemble(&expr).unwrap();
 
 		let proc = Proc::find("/proc/auxtools_expr_stub")?;
-		proc.set_bytecode(assembly).ok()?;
-
-		let res = proc.call(&values).ok()?.as_list().ok()?.get(1).ok()?;
+		let crate::server::StubRun::Returned(returned) = crate::server::Evaluation::run_stub(&proc, assembled, &[], &values, |call| call()).ok()?
+		else {
+			return None;
+		};
+		let res = returned.result();
 
 		if res == Value::NULL {
 			return None;
@@ -114,7 +233,7 @@ fn found(proc: Proc, warning: Option<String>) -> dmasm::compiler::FoundProc {
 }
 
 pub fn type_proc(ty: &str, name: &str) -> Result<dmasm::compiler::FoundProc, String> {
-	if dmasm::assembler::AssembleEnv::get_type(&mut AssembleEnv, ty).is_none() {
+	if AssembleEnv::type_of(ty).is_none() {
 		return Err(format!("type {} not found in the running world", ty));
 	}
 	ancestry(ty)
@@ -145,35 +264,8 @@ pub fn proc_path(path: &str) -> Option<dmasm::compiler::FoundProc> {
 	Some(found(proc, warning))
 }
 
-impl dmasm::assembler::AssembleEnv for AssembleEnv {
-	fn get_string_index(&mut self, string: &[u8]) -> Option<u32> {
-		let string = StringRef::from_raw(string).ok()?;
-		let id = string.get_id();
-
-		std::mem::forget(string);
-
-		Some(id.0)
-	}
-
-	fn get_variable_name_index(&mut self, name: &[u8]) -> Option<u32> {
-		let id = self.get_string_index(name)?;
-
-		unsafe {
-			let mut names = *raw_types::funcs::VARIABLE_NAME_ENTRIES;
-
-			for i in 0..*raw_types::funcs::VARIABLE_NAME_COUNT {
-				if (*names).0 == id {
-					return Some(i);
-				}
-
-				names = names.add(1);
-			}
-
-			None
-		}
-	}
-
-	fn get_proc_index(&mut self, path: &str) -> Option<u32> {
+impl AssembleEnv {
+	pub fn proc_index(path: &str) -> Option<u32> {
 		let proc = if path.contains("/proc/") || path.contains("/verb/") {
 			declaration(path)
 		} else {
@@ -182,11 +274,11 @@ impl dmasm::assembler::AssembleEnv for AssembleEnv {
 		proc.map(|p| p.id.0)
 	}
 
-	fn get_type(&mut self, path: &str) -> Option<(u8, u32)> {
+	pub fn type_of(path: &str) -> Option<(u8, u32)> {
 		Self::type_value(path).or_else(|| first_override(path).map(|proc| (raw_types::values::ValueTag::ProcRef.0, proc.id.0)))
 	}
 
-	fn get_resource_index(&mut self, path: &str) -> Option<u32> {
+	pub fn resource_index(path: &str) -> Option<u32> {
 		if !crate::world_resources::is_loaded() {
 			return crate::world_resources::built_id(&resource_file(path)?);
 		}
@@ -199,6 +291,28 @@ impl dmasm::assembler::AssembleEnv for AssembleEnv {
 		}
 
 		Some(unsafe { res.raw.data.id })
+	}
+}
+
+impl dmasm::assembler::AssembleEnv for AssembleEnv {
+	fn get_string_index(&mut self, string: &[u8]) -> Option<u32> {
+		self.strings.intern(string)
+	}
+
+	fn get_variable_name_index(&mut self, name: &[u8]) -> Option<u32> {
+		variable_name_index(name)
+	}
+
+	fn get_proc_index(&mut self, path: &str) -> Option<u32> {
+		Self::proc_index(path)
+	}
+
+	fn get_type(&mut self, path: &str) -> Option<(u8, u32)> {
+		Self::type_of(path)
+	}
+
+	fn get_resource_index(&mut self, path: &str) -> Option<u32> {
+		Self::resource_index(path)
 	}
 }
 

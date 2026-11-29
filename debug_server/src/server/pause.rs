@@ -169,14 +169,17 @@ impl Pausing {
 impl Server {
 	pub(super) fn handle_stacks(&mut self, sleeping: Option<u32>) {
 		let sleeping = sleeping.unwrap_or(DEFAULT_SLEEPING_STACKS) as usize;
-		if let Some(state) = &mut self.pause.state {
-			state.read_sleeping(sleeping.saturating_add(1));
-		}
 		let mut asleep = 0;
+		if let Some(state) = &mut self.pause.state {
+			let helpers: Vec<bool> = debug::CallStacks::suspended_instances()
+				.into_iter()
+				.map(Pausing::only_runs_spawns)
+				.collect();
+			asleep = helpers.iter().filter(|&&helper| !helper).count();
+			state.read_sleeping(stacks_to_read(&helpers, sleeping));
+		}
 		let stacks = match &self.pause.state {
 			Some(state) => {
-				let instances = debug::CallStacks::suspended_instances();
-				asleep = instances.len() - instances.into_iter().filter(|&instance| Pausing::only_runs_spawns(instance)).count();
 				let suspended = state
 					.suspended()
 					.iter()
@@ -485,5 +488,34 @@ impl Server {
 
 	pub const fn world_carries_on(&mut self) {
 		self.pause.ending = None;
+	}
+}
+
+fn stacks_to_read(helpers: &[bool], wanted: usize) -> usize {
+	if wanted == 0 {
+		return 0;
+	}
+	let mut shown = 0;
+	helpers
+		.iter()
+		.position(|&helper| {
+			shown += usize::from(!helper);
+			shown == wanted
+		})
+		.map_or(helpers.len(), |last| last + 1)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::stacks_to_read;
+
+	#[test]
+	fn reads_past_helper_stacks_to_the_stacks_wanted() {
+		assert_eq!(stacks_to_read(&[], 3), 0);
+		assert_eq!(stacks_to_read(&[false, false, false, false], 2), 2);
+		assert_eq!(stacks_to_read(&[true, true, false, true, false, false], 2), 5);
+		assert_eq!(stacks_to_read(&[true, false, true, true], 5), 4);
+		assert_eq!(stacks_to_read(&[true, false], 0), 0);
+		assert_eq!(stacks_to_read(&[false, true], 0), 0);
 	}
 }

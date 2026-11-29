@@ -13,7 +13,7 @@ pub(super) struct EvalCodeKey {
 }
 
 pub(crate) struct Evaluation {
-	pub(super) eval_code: HashMap<EvalCodeKey, Result<(Vec<u32>, Vec<String>, Vec<String>), CodeError>>
+	pub(super) eval_code: HashMap<EvalCodeKey, Result<(Assembled, Vec<String>, Vec<String>), CodeError>>
 }
 
 #[derive(Default)]
@@ -30,6 +30,31 @@ static EVAL_ERRORS: Mutex<EvalErrors> = Mutex::new(EvalErrors {
 	callee_errors: Vec::new(),
 	callee_more: 0
 });
+
+pub(crate) struct ExprReturn(List);
+
+impl ExprReturn {
+	pub(crate) fn of(value: &Value) -> Option<Self> {
+		value.as_list().ok().map(Self)
+	}
+
+	pub(crate) fn result(&self) -> Value {
+		self.0.get(1).unwrap_or(Value::NULL)
+	}
+
+	pub(crate) fn params(&self) -> impl Iterator<Item = Value> + '_ {
+		(2..=self.0.len()).map(|i| self.0.get(i).unwrap_or(Value::NULL))
+	}
+}
+
+pub(crate) type StubCall = Result<Result<Value, Runtime>, String>;
+
+pub(crate) enum StubRun {
+	Returned(ExprReturn),
+	StillRunning { background: Option<bool> },
+	Runtime(Runtime),
+	WorldEnded
+}
 
 #[derive(Clone)]
 pub(super) struct CodeError {
@@ -293,6 +318,57 @@ impl Evaluation {
 		Ok(result)
 	}
 
+	pub(crate) fn run_stub(
+		proc: &Proc,
+		code: Assembled,
+		locals: &[String],
+		args: &[&Value],
+		through: impl FnOnce(&mut dyn FnMut() -> StubCall) -> StubCall
+	) -> Result<StubRun, String> {
+		let strings = code.install(proc)?;
+		let asleep = Self::asleep_in(proc);
+		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
+		let result = through(&mut || Self::call_with_locals(proc, locals, args))?;
+		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) != ends {
+			std::mem::forget(result);
+			strings.forget();
+			return Ok(StubRun::WorldEnded);
+		}
+		let runs_on: Vec<_> = Self::asleep_in(proc)
+			.into_iter()
+			.filter(|(frame, _)| !asleep.iter().any(|(before, _)| before == frame))
+			.collect();
+		let background = runs_on.first().map(|&(_, background)| background);
+		let run = match result {
+			Ok(value) => match ExprReturn::of(&value) {
+				Some(returned) if runs_on.is_empty() || strings.outlives_run() => StubRun::Returned(returned),
+				_ => StubRun::StillRunning { background }
+			},
+			Err(runtime) => StubRun::Runtime(runtime)
+		};
+		strings.after_run(runs_on.is_empty() && !matches!(run, StubRun::StillRunning { .. }));
+		Ok(run)
+	}
+
+	fn asleep_in(proc: &Proc) -> Vec<(*mut raw_types::procs::ExecutionContext, bool)> {
+		let stub_frame = |mut at: *mut raw_types::procs::ExecutionContext| {
+			while !at.is_null() && unsafe { (**(*at).proc_instance()).proc } != proc.id {
+				at = unsafe { *(*at).parent_context() };
+			}
+			let stub = (!at.is_null()).then_some(at)?;
+			let mut background = false;
+			while !at.is_null() {
+				background |= unsafe { *(*at).background() } != 0;
+				at = unsafe { *(*at).parent_context() };
+			}
+			Some((stub, background))
+		};
+		debug::CallStacks::suspended_instances()
+			.into_iter()
+			.filter_map(|instance| stub_frame(unsafe { (*instance).context }))
+			.collect()
+	}
+
 	pub(crate) fn hide_tries() -> Vec<(*mut raw_types::procs::ExecutionContext, u32)> {
 		let mut hidden = vec![];
 		let mut at = unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT };
@@ -553,7 +629,7 @@ impl Server {
 			Some(compiled) => compiled.clone(),
 			None => {
 				let compiled = Evaluation::compile_eval(command, &arg_names, &scope).and_then(|(code, locals, warnings)| {
-					let assembly = dmasm::assembler::assemble(&code, &mut crate::assemble_env::AssembleEnv).map_err(CodeError::assembled)?;
+					let assembly = crate::assemble_env::assemble(&code).map_err(CodeError::assembled)?;
 					Ok((assembly, locals, warnings))
 				});
 				if !compiled.as_ref().is_err_and(|error| error.assembly) {
@@ -573,7 +649,7 @@ impl Server {
 		if let EvalMode::Queue(number) = mode {
 			self.spawns.queued.push_back(Spawn {
 				number,
-				bytecode: assembly,
+				code: assembly,
 				locals,
 				args: arg_values.into_iter().cloned().collect()
 			});
@@ -584,65 +660,58 @@ impl Server {
 		}
 		let proc = Proc::find("/proc/auxtools_expr_stub").ok_or("this world has no /proc/auxtools_expr_stub for evaluating expressions")?;
 
-		proc.set_bytecode(assembly)?;
+		match Evaluation::run_stub(&proc, assembly, &locals, &arg_values, |call| self.lend(call))? {
+			StubRun::WorldEnded => {
+				std::mem::forget(args);
+				std::panic::resume_unwind(Box::new(crate::WorldEnded));
+			}
+			StubRun::Returned(returned) => {
+				if frame_id.is_some() && !Evaluation::frame_is_live(ctx) {
+					return Err("evaluation ended the selected frame".to_owned());
+				}
 
-		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
-		let result = self.lend(|| Evaluation::call_with_locals(&proc, &locals, &arg_values))?;
-		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) != ends {
-			std::mem::forget(result);
-			std::mem::forget(args);
-			std::panic::resume_unwind(Box::new(crate::WorldEnded));
-		}
-
-		match result {
-			Ok(res) => {
-				if let Ok(list) = res.as_list() {
-					if frame_id.is_some() && !Evaluation::frame_is_live(ctx) {
-						return Err("evaluation ended the selected frame".to_owned());
-					}
-
-					let len = list.len();
-					for i in 2..=len {
-						let value = list.get(i).unwrap();
-						let slot = &args[i as usize - 2].2;
-
-						unsafe {
-							match slot {
-								ArgType::Dot => {
-									let dot = (*ctx).dot_mut();
-									let _ = Value::from_raw_owned(*dot);
-									*dot = value.raw;
-								}
-								ArgType::Usr => {
-									let _ = Value::from_raw_owned((*instance).usr);
-									(*instance).usr = value.raw;
-								}
-								ArgType::Src => {
-									let _ = Value::from_raw_owned((*instance).src);
-									(*instance).src = value.raw;
-								}
-								ArgType::Arg(idx) => {
-									let args = (*instance).args();
-									let arg = args.add(*idx as usize);
-									let _ = Value::from_raw_owned(*arg);
-									(*arg) = value.raw;
-								}
-								ArgType::Local(idx) => {
-									let locals = *(*ctx).locals();
-									let local = locals.add(*idx as usize);
-									let _ = Value::from_raw_owned(*local);
-									(*local) = value.raw;
-								}
-								ArgType::Given => continue
+				for (value, (.., slot)) in returned.params().zip(&args) {
+					unsafe {
+						match slot {
+							ArgType::Dot => {
+								let dot = (*ctx).dot_mut();
+								let _ = Value::from_raw_owned(*dot);
+								*dot = value.raw;
 							}
+							ArgType::Usr => {
+								let _ = Value::from_raw_owned((*instance).usr);
+								(*instance).usr = value.raw;
+							}
+							ArgType::Src => {
+								let _ = Value::from_raw_owned((*instance).src);
+								(*instance).src = value.raw;
+							}
+							ArgType::Arg(idx) => {
+								let args = (*instance).args();
+								let arg = args.add(*idx as usize);
+								let _ = Value::from_raw_owned(*arg);
+								(*arg) = value.raw;
+							}
+							ArgType::Local(idx) => {
+								let locals = *(*ctx).locals();
+								let local = locals.add(*idx as usize);
+								let _ = Value::from_raw_owned(*local);
+								(*local) = value.raw;
+							}
+							ArgType::Given => continue
 						}
-
-						std::mem::forget(value);
 					}
 
-					Ok(list.get(1).unwrap())
-				} else if !Evaluation::ran().is_null() && background_known() && unsafe { *(*Evaluation::ran()).background() } != 0 {
-					outcome.still_running = true;
+					std::mem::forget(value);
+				}
+
+				Ok(returned.result())
+			}
+			StubRun::Runtime(Runtime { message }) => Err(format!("runtime error: {}", message)),
+			StubRun::StillRunning { background } => {
+				outcome.still_running = true;
+				let background = background.unwrap_or_else(|| !Evaluation::ran().is_null() && unsafe { *(*Evaluation::ran()).background() } != 0);
+				if background_known() && background {
 					Err(
 						"evaluation aborted: BYOND moved the code to the background, so its result is unavailable (`world.loop_checks` triggers \
 						 this after about a million loop iterations, and `set background = 1` does too). The code is still running. Use `auxtools \
@@ -650,7 +719,6 @@ impl Server {
 							.to_owned()
 					)
 				} else if !background_known() {
-					outcome.still_running = true;
 					Err(
 						"evaluation aborted: the code slept or BYOND moved it to the background, so its result is unavailable (`world.loop_checks` \
 						 triggers this after about a million loop iterations, and `set background = 1` does too). The code is still running. Use \
@@ -658,7 +726,6 @@ impl Server {
 							.to_owned()
 					)
 				} else {
-					outcome.still_running = true;
 					Err(
 						"evaluation aborted: the code slept, so its result is unavailable. The code is still running. Use `auxtools eval --spawn \
 						 --wait` to wait for a result"
@@ -666,8 +733,6 @@ impl Server {
 					)
 				}
 			}
-
-			Err(Runtime { message }) => Err(format!("runtime error: {}", message))
 		}
 	}
 

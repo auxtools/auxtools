@@ -20,6 +20,7 @@ use instruction_hooking::disassemble_env;
 
 use super::instruction_hooking::{hook_instruction, original_code, unhook_all, unhook_instruction, Stepper};
 use crate::{
+	assemble_env::{Assembled, CodeStrings},
 	code_index::{self, Code},
 	connection::{self, Connection},
 	console, hot_reload, journal, resource_reload, unnamed, waker
@@ -42,7 +43,7 @@ mod watches;
 
 use breakpoints::Breakpoints;
 use code::Codes;
-pub(crate) use eval::{is_expression_frame, Evaluation};
+pub(crate) use eval::{is_expression_frame, Evaluation, ExprReturn, StubRun};
 use eval::{EvalMode, EvalNotes, EvalRequest};
 use pause::{Pausing, State};
 use reload::Reloads;

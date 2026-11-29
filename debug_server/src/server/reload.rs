@@ -20,7 +20,6 @@ impl Reloads {
 	}
 
 	pub(super) fn record_named_files(&mut self, request: &HotReloadRequest) {
-		use dmasm::assembler::AssembleEnv as _;
 		for name in crate::world_resources::not_built(request) {
 			let Some(file) = crate::assemble_env::resource_file(&name) else {
 				continue;
@@ -29,7 +28,7 @@ impl Reloads {
 			if self.resource_ids.contains_key(&path) || crate::world_resources::built_file(&file) {
 				continue;
 			}
-			if let Some(id) = crate::assemble_env::AssembleEnv.get_resource_index(&name) {
+			if let Some(id) = crate::assemble_env::AssembleEnv::resource_index(&name) {
 				self.resource_ids.insert(path, vec![id]);
 			}
 		}

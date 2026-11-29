@@ -1,5 +1,6 @@
 var/rounds = 0
 var/list/woken = list()
+var/spawn_release = FALSE
 
 #define DOUBLE_IT(x) ((x) * 2)
 #define ANSWER 42
@@ -88,6 +89,12 @@ var/datum/held/held = new
 		sleep(1)
 	world.log << "attach test: done"
 	del(world)
+
+/proc/spin()
+	var/x = 0
+	for(var/i in 1 to 3000000)
+		x++
+	return x
 
 /proc/value()
 	return 1

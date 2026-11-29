@@ -485,7 +485,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/assemble_env.rs`
 
-- [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `get_string_index`, `get_variable_name_index`
+- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `CodeStrings::forget`
+- [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `CodeStrings`, `KEPT_FOR_WORLD`, `HELD_BY_INSTALLED`, `Assembled::install`, `assemble`, `variable_name_index`, `get_string_index`, `get_variable_name_index`
 - [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): `declaration`, `declares`, `own_path`, `first_override`, `get_proc_index`, `get_type`
 - [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `type_value`, `added_type`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `get_resource_index`
@@ -536,7 +537,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Local names are kept per code address](debug-server/0031-local-names-are-kept-per-code-address.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `locals_table`, `empty_table`, `prepared_code`, `AddedVars::param_name`
 - [Empty misc tables and locals-table references](debug-server/0033-empty-misc-tables-and-table-references.md): `TypeVars::intern`, `LocalsTable`, `apply_code`, the proc list update in `apply`, `reference_empty_tables`, `append_entries`, and `misc_references` (used by test commands)
-- [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `PROC_STRINGS`, `hold_setting`, `TYPE_STRINGS`, `TABLE_STRINGS`, `hold_table_strings`, `LISTED_STRINGS`, `hold_listed`, `inherit_listed`, `append_entries`
+- [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `PROC_STRINGS`, `hold_setting`, `TYPE_STRINGS`, `TABLE_STRINGS`, `hold_table_strings`, `LISTED_STRINGS`, `hold_listed`, `inherit_listed`, `append_entries`, `append`, `assemble_with`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `builtin_writes`, `write_builtins`, `inherited`, `add_type`
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): the variable-default step handling `builtin_in_table`
 - [Ordering new verbs and procs in a type's lists](debug-server/0038-verb-and-proc-lists.md): `add_to_list`, `new_verb_on_type`
@@ -651,13 +652,15 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/server/eval.rs`
 
 - [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): evaluation path
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `Evaluation::run_stub`
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `eval_expr_plain`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
-- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `background_known`, `handle_eval`
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`
 - [Reaching globals from evaluated expressions](debug-server/0014-how-evaluated-expressions-reach-globals.md): `GLOBALS`, `global` scope callback in `compile_and_run_expr`
-- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `compile_and_run_expr`
+- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
+- [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Evaluation::run_stub`, `eval_code`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `Server::evaluating`, `Server::lend`
 
 ### `debug_server/src/server/journaling.rs`
@@ -674,6 +677,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `SLEEPING_FRAMES`, `SleepingFrame`, `State::sleeping_frame_id`, `thread_of`, `shown`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `Server::handle_breakpoint`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
+- [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `handle_stacks`, `stacks_to_read`, `Pausing::only_runs_spawns`
 
 ### `debug_server/src/server/reading.rs`
 
@@ -707,6 +711,7 @@ file after adding a note or changing an `## Applies to` list.
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `spawn_inbox`
 - [One spawn stub runs every spawn](debug-server/0023-one-spawn-stub-for-every-spawn.md): `next_spawn`, `set_stub_locals`
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `set_stub_locals`
+- [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Spawn`, `Spawns::running`, `next_spawn`, `spawn_done`
 
 ### `debug_server/src/server/values.rs`
 

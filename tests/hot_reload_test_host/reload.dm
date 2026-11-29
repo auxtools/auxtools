@@ -310,3 +310,9 @@ var/mob/helper/small/old_helper = new
 
 /datum/config_limits
 	var/limit = 5
+
+/proc/labelled()
+	return 0
+var/eval_release = FALSE
+var/eval_woke = null
+var/eval_spawned = null

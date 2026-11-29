@@ -1,5 +1,4 @@
 use auxtools::appearance_tables;
-use dmasm::assembler::AssembleEnv as _;
 
 use auxtools_protocol::{HotReloadResource, ReloadedResource};
 
@@ -25,7 +24,7 @@ pub fn prepare(resources: &[HotReloadResource]) -> Result<Vec<Prepared>, Vec<Str
 	let mut prepared = vec![];
 	let mut errors = vec![];
 	for resource in resources {
-		match AssembleEnv.get_resource_index(&resource.path) {
+		match AssembleEnv::resource_index(&resource.path) {
 			Some(id) => prepared.push(Prepared {
 				path: resource.path.clone(),
 				id,
