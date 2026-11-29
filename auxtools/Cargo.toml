@@ -6,13 +6,21 @@ authors.workspace = true
 edition.workspace = true
 rust-version = "1.88"
 repository.workspace = true
+documentation = "https://docs.rs/auxtools"
+readme = "README.md"
 license = "MIT AND MPL-2.0"
+keywords = ["byond", "dm", "ss13", "hooking", "ffi"]
+categories = ["api-bindings", "development-tools::ffi", "game-development"]
+include = ["/build.rs", "/src", "/README.md", "/LICENSE"]
+
+[package.metadata.docs.rs]
+targets = ["i686-unknown-linux-gnu", "i686-pc-windows-msvc"]
 
 [build-dependencies]
 cc = "1.0"
 
 [dependencies]
-auxtools-impl = { path = "../auxtools-impl", version = "0.1.0", package = "auxtools-impl" }
+auxtools-impl = { path = "../auxtools-impl", version = "=4.0.1-dev" }
 inventory = "0.3"
 ahash = "0.8"
 fxhash = "0.2"

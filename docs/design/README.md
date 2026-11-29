@@ -178,6 +178,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Git dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md)
 - [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md)
 - [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md)
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md)
 
 ## Test suites and test worlds
 

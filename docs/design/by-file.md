@@ -211,6 +211,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-impl/Cargo.toml`
 
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `include`, `version`
 
 ### `auxtools-impl/src/lib.rs`
 
@@ -264,10 +265,12 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/Cargo.toml`
 
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `include`, `license`, `[package.metadata.docs.rs]`, `auxtools-impl` requirement
 
 ### `auxtools/build.rs`
 
 - [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): assembly compilation
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `DOCS_RS`
 
 ### `auxtools/examples/check_recipes.rs`
 
@@ -280,6 +283,10 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/byond_ffi.rs`
 
 - [Strings returned to DM are truncated at a NUL](auxtools/0022-strings-returned-to-dm-are-truncated-at-a-nul.md): `byond_return`
+
+### `auxtools/src/byond_scan`
+
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md)
 
 ### `auxtools/src/byond_thread.rs`
 
@@ -451,6 +458,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `ci/set-version.py`
 
 - [Release workflow setup, checks, and step order](reload/0021-build-and-release-the-release-workflow.md)
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `AUXTOOLS_TOML`
 
 ### `ci/source-times.sh`
 
