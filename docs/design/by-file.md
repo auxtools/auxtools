@@ -49,38 +49,38 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `code::Event::Reload` arm of `Adapter::code_event` (generation check)
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Adapter::pause`
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
-- [Instruction addresses, frame IDs, and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`
 - [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): `Adapter::reload`
-- [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
 - [DAP and VS Code display rules for frames, variables, and disassembly](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md): `UnsavedArguments`, `unsaved_changed`, `set_breakpoints`, `code_changed`, and the `code::Event::Reload` arm of `code_event`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `with_files`, `source_named`, `apply_breakpoints`, `SHARED_REMEDY`, `loaded_sources`, `breakpoint_locations`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `source_named`, `apply_breakpoints`
 - [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `hover_refuses`
 - [Deferring breakpoints sent on save until hot reload](tests/0051-breakpoints-sent-on-save-wait-for-the-reload.md): `sourceModified` handling
 
 ### `auxtools-cli/src/adapter/files.rs`
 
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `WorldFiles`, `WorldFiles::read`, `WorldFiles::path`, `WorldFiles::name`, `WorldFiles::forget`, `WorldFiles::unreported`, `Shared`, `relative_to`, `same_file`, `STALE`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `WorldFiles`, `WorldFiles::read`, `WorldFiles::path`, `WorldFiles::name`, `WorldFiles::forget`, `Shared`, `relative_to`, `same_file`, `STALE`
 
 ### `auxtools-cli/src/adapter/join.rs`
 
-- [DreamSeeker clients on process exit and hosted-world reconnects](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `Joined::world_ended`
+- [DreamSeeker clients cannot follow a new process](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `Joined::world_ended`
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `JoinArguments`, `Adapter::give_next_guest`, `Adapter::join`
 
 ### `auxtools-cli/src/adapter/lifecycle.rs`
 
-- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Watcher` request in the launch path
-- [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Lifecycle`, `terminate`, `terminate_overdue`, `world_shutting_down`, `exit_overdue`, `outliving_its_world`, `reboot`, `reboot_overdue`, `restart`, `relaunched`, `connection_closed`
-- [DreamSeeker clients on process exit and hosted-world reconnects](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `relaunched`, `ended` (callers of `Joined::world_ended`)
+- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Lifecycle`
+- [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Lifecycle`, `terminate`, `terminate_overdue`, `world_shutting_down`, `exit_overdue`, `outliving_its_world`, `reboot`, `reboot_overdue`, `restart`, `relaunched`, `connection_closed`, `TERMINATE_GRACE`, `rebooting`
+- [DreamSeeker clients cannot follow a new process](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `relaunched`, `ended` (callers of `Joined::world_ended`)
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `connect`, `connection_closed`
-- [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `disconnect`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `disconnect`
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Prepared::of`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `same_code` check in `start`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `connected`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `connected`
 - [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
 - [Reboots during execution and the shutdown notification](tests/0044-reboots-during-execution-and-the-shutdown-notification.md): `connection_closed`
 
@@ -94,7 +94,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `only_looks`, `watch_only`, runtime arm of the pause wait
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `spawn`
 - [Exiting quietly when an output pipe closes](cli/0027-closed-output-pipes-end-the-cli-quietly.md): `say!`, `say_part!`, `say`, `run`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `Place`, `World::name_in_world`, `nowhere`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `Place`, `World::name_in_world`, `nowhere`
 
 ### `auxtools-cli/src/cli/check.rs`
 
@@ -120,21 +120,19 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/cli/trace.rs`
 
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `trace`
-- [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `interruptible`
-- [Exiting quietly when an output pipe closes](cli/0027-closed-output-pipes-end-the-cli-quietly.md): `Out::line`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `trace`
 
 ### `auxtools-cli/src/client.rs`
 
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Client::tell`
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Client::leave`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Client::leave`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `when_listening`, `LISTEN_INTERVAL`, `Client::next`
 - [Joining threads and skipping the pipe linger thread under Wine](cli/0020-avoid-threads-ending-as-the-process-exits-under-wine.md): `Client::close`
 
 ### `auxtools-cli/src/client/ops.rs`
 
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Ending`, `Ending::request`
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `Operations`, `unplaced`, `Unplaced`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `Operations`, `unplaced`, `Unplaced`
 
 ### `auxtools-cli/src/code.rs`
 
@@ -155,8 +153,8 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Debuggee::end`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `RESPONSE_TIMEOUT`
-- [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`, `LEAVING_LOOK`
-- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
+- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`, `Debuggee::stopped_at`
 - [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `ToAdapter::input`
 
 ### `auxtools-cli/src/entry_stub.rs`
@@ -165,7 +163,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/game.rs`
 
-- [Adapter main-thread loop, prompt disconnects, and launched-world shutdown](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `pre_exec` in `Game::start`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `pre_exec` in `Game::start`
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `Game::start`
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Game::start`, `Game::kill`, `windows::Job`
 
@@ -176,7 +174,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/local.rs`
 
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `open`, `auxtools3_protocol`
-- [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `probed`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `connect_to`, `connect`, `open`, `read_hello`, `HELLO_PATIENCE`, `PROBE_PATIENCE`, `probe`, `alive`
 - [Reading and canceling Windows named pipe I/O](cli/0019-reading-named-pipes-on-windows.md): `read_hello`, `Shared`, `Connection`, `cancel_reads`
 - [Joining threads and skipping the pipe linger thread under Wine](cli/0020-avoid-threads-ending-as-the-process-exits-under-wine.md): `skip_linger`, `Shared::hang_up`, `Probe::finished_by`, and test helpers `threads_named` and `released`
@@ -198,8 +195,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/resources.rs`
 
-- [Reading `.dmb` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): resource watcher (caller)
-- [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `rsc_names`, `resolve`, `existing`
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `rsc_names`, `Resources::read`
+- [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `Resources::read`, `Resources::replaced`, `resolve`, `existing`
 
 ### `auxtools-cli/tests/standin.rs`
 
@@ -209,7 +206,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-dm/src/dmb_tables.rs`
 
-- [Reading `.dmb` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `resource_crcs`, `header`, `Reader`, `byond_crc`, `crc_byte`, `crc_table`
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `resource_crcs`, `header`, `Reader`, `byond_crc`, `crc_byte`, `crc_table`
 - [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `resource_crcs`
 
 ## `auxtools-impl/`
@@ -226,7 +223,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-protocol/src/file_names.rs`
 
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `matching`, `normalized`, `Ambiguous`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `matching`, `normalized`, `Ambiguous`
 
 ### `auxtools-protocol/src/framing.rs`
 
@@ -250,15 +247,13 @@ file after adding a note or changing an `## Applies to` list.
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `Request`
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Request::Defines`, `Request::JournalAdd`, `Request::CatchRuntimes`
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Request::HoldPause`, `Request::HoldMax`, `Request::Watcher`, `Stop::paused_by`
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Request::BreakpointSet`, `Request::BreakpointTrigger`, `Request::BreakpointUnset`
-- [Hit conditions and failing breakpoint conditions](cli/0009-hit-conditions-and-failing-conditions.md): `HitCondition::parse`, `HitCondition::takes`, `Response::ConditionFailed`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Request::BreakpointSet`, `Request::BreakpointTrigger`, `Request::BreakpointUnset`, `HitCondition::parse`, `HitCondition::takes`, `Response::ConditionFailed`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Request::Eval` (`ending` field), `Response::ShuttingDown`
-- [DreamSeeker clients on process exit and hosted-world reconnects](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `Request::Reconnect`, `Reconnected`
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Request::Journal`, `Request::JournalAdd`, `Request::Spawn`, `Response::Spawned`, `JournalEntry`, `JournalEvent`, `JournalKind`
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `Request::Render`, `Rendered`, `EvalError`
-- [Instruction addresses, frame IDs, and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `address`, `from_address`, `CodeRef`, `StackFrame::id`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `EvalError`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `address`, `from_address`, `CodeRef`
 - [Refused reloads, partial failures, and removed definitions](cli/0015-what-a-reload-refuses-and-leaves-behind.md): `Request::HotReload`, `HotReloadResult`, `PlacedBreakpoint::unlinked`
-- [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ShadowingProc`, `HotReloadRequest`
+- [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ReadOf`, `ShadowingProc`, `HotReloadRequest`
 - [Profiler instruction timing and HTML report escaping](cli/0017-profiler-timing-and-report.md): `ProfiledInstruction`, `ProfiledTotal`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`
@@ -477,12 +472,13 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/assemble_env.rs`
 
+- [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `resource_file`, `resource_paths`, `case_insensitive_path`, `RESOURCE_DIRS`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `type_value`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `CodeStrings::forget`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `CodeStrings`, `KEPT_FOR_WORLD`, `HELD_BY_INSTALLED`, `Assembled::install`, `assemble`, `variable_name_index`, `get_string_index`, `get_variable_name_index`
 - [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): `declaration`, `declares`, `own_path`, `first_override`, `get_proc_index`, `get_type`
 - [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `type_value`, `added_type`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `get_resource_index`
-- [Finding resource files as DreamMaker does on Linux](debug-server/0048-find-resource-files-as-dreammaker-does-on-linux.md): `resource_file`, `resource_paths`, `case_insensitive_path`
 
 ### `debug_server/src/client_script.rs`
 
@@ -546,6 +542,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/instruction_hooking.rs`
 
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `unhook_all`
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `get_proc_ctx`, `starts_call`, `Stepper::last_frame`
 - [Marking the stepped frame in its proc instance](debug-server/0002-mark-the-stepped-frame-in-the-proc-instance.md): `ProcInstanceRef::new`, `LAST_MARK`, `is`, `is_frame`, `is_copy`, `forget_copy`, step handling in `Server::handle_instruction`
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `OPCODE_DEBUG_BREAK`, `OPCODE_DEBUG_OPERAND`, `ORIGINAL_BYTECODE`, `arm`, `Stepper::stepped_over`, `Stepper::step_over_breakpoint`, `Stepper::rearm_stepped_over`, `hook_instruction`, `instruction_hooking_shutdown`, `passes`, `Server::handle_instruction`
@@ -562,7 +559,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/journal.rs`
 
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md)
-- [Only the world's thread reads `world.time`](debug-server/0018-only-the-world-thread-reads-world-time.md): `world_time`, `add`
 
 ### `debug_server/src/launched.rs`
 
@@ -612,7 +608,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/resource_reload.rs`
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `apply` (passes warnings on)
-- [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): world-side resource reload handling
 - [Reloading a resource file](debug-server/0047-reloading-a-resource-file.md): `prepare`, `apply`
 
 ### `debug_server/src/server.rs`
@@ -627,14 +622,14 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/breakpoints.rs`
 
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Claim`, `Claimant`, `handle_breakpoint_set`, `handle_breakpoint_trigger`, `handle_breakpoint_unset`, `breakpoint_offset`, `forget_client`
-- [Hit conditions and failing breakpoint conditions](cli/0009-hit-conditions-and-failing-conditions.md): `condition_failed`
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `expression_error`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Claim`, `Claimant`, `handle_breakpoint_set`, `handle_breakpoint_trigger`, `handle_breakpoint_unset`, `breakpoint_offset`, `forget_client`, `condition_failed`, `Breakpoints::clear`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `expression_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
 
 ### `debug_server/src/server/code.rs`
 
-- [Mapping DreamMaker debug file names to local paths](cli/0031-mapping-debug-file-names.md): `procs_in`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `UNNUMBERED`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `procs_in`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `Codes::place_running`, `place_of`, `frame_place`
 
 ### `debug_server/src/server/coverage.rs`
@@ -644,7 +639,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/eval.rs`
 
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): evaluation path
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): evaluation path
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `Evaluation::run_stub`
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `eval_expr_plain`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
@@ -674,12 +669,13 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/reading.rs`
 
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr`, `read`, `RUNS_CODE`
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `read_expr`
-- [Read-only evaluation for hover and completion](debug-server/0013-hover-and-completion-only-read.md): `read_expr`, `read`, `RUNS_CODE`
 - [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `RUNS_CODE`
 
 ### `debug_server/src/server/reload.rs`
 
+- [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `world_data_loaded`
 - [Blocking client requests while the debugger runs DM](debug-server/0010-no-requests-are-handled-while-the-debugger-runs-dm.md): `apply_hot_reload`
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare_hot_reload`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `hot_reload`, `world_data_loaded`
@@ -690,9 +686,9 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `ServerThread::run`
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `recv_request`, `remove_client`, `has_debuggers`
-- [Breakpoints as separate, client-owned instruction claims](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `remove_client`
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `remove_client`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `world_shutting_down`
-- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Acceptor`, `refuse_on`
+- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Acceptor`, `refuse_on`, `take_events`, `serve`
 - [Collecting and reporting line coverage](cli/0033-collecting-and-reporting-line-coverage.md): `world_shutting_down`, `wait_until_sent`, `hang_up`, `COVERAGE_PATIENCE`, `Client::queued`, `Client::written`, `Sessions::post`, `Sessions::writer`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
 - [Recording line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`
@@ -709,19 +705,20 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/values.rs`
 
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `complete`
 - [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader
 - [Removed definitions stay in the world](debug-server/0028-removed-definitions-stay-in-the-world.md): `each_proc`
 - [Evaluation limits for hover, completion, and watch expressions](tests/0034-what-hover-completion-and-watches-evaluate.md): `MOST_COMPLETIONS`
 
 ### `debug_server/src/server/watches.rs`
 
+- [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `watch_trigger`
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `Place::Slot`, `instance_id`, `watched_changes`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `watched_changes`, `note_unwinding`, `end_unwound_watches`, `end_returning_watches`, pointer check before `watched_place`
 
 ### `debug_server/src/skin.rs`
 
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `field`
-- [DreamSeeker clients on process exit and hosted-world reconnects](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `reconnect`
 - [Keeping a sleeping world awake with an idle TCP connection](debug-server/0020-the-idle-world-waker.md): `clients`, `reconnect`
 - [A skin reload reaches only later logins](debug-server/0045-skin-reload-reaches-only-later-logins.md): `set`, `clients`, `reconnect`, `hosted`
 - [The idle-world waker's client has no key and receives no `winset()` calls](tests/0050-the-idle-world-wakers-client-has-no-key.md): client counting and `winset` code
@@ -743,6 +740,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/world_resources.rs`
 
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `read_names`, `read_built`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `LOADED`, `loading`, `loaded`, `built_id`, `not_built`, `built_file`, `read_names`
 - [Restored code using built resource IDs after a reboot](tests/0046-restored-code-uses-the-builds-resource-ids.md)
 
@@ -797,6 +795,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/examples/compare_dreammaker/dmb.rs`
 
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `object`
 - [Reading `.dmb` and `.rsc` tables in the comparison tool](compiler/0030-dmb-and-rsc-layout.md): `Reader`, `Dmb::load`, `header_lines`, `read_type`, `read_strings`, `read_resources`, `Dmb::read_rsc`
 
 ### `dmasm/compiler/examples/compare_dreammaker/env.rs`
@@ -957,10 +956,11 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/debug_files.rs`
 
-- [Debug file names follow DreamMaker's include paths](reload/0018-debug-file-names-follow-dreammakers-include-paths.md): `names`, `normalize`
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `names`, `normalize`
 
 ### `dmasm/reload/src/reload.rs`
 
+- [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `Snapshot::debug_names`, `debug_file_name`
 - [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`, `Snapshot::known_bugs_describing`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): caller of `chain_targets_in_proc`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `Snapshot::from_tree`
@@ -979,7 +979,6 @@ file after adding a note or changing an `## Applies to` list.
 - [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`, `default_types`, `BUILTIN_DEFAULTS_CHECKED`, `builtin_defaults_checked`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `declared_elsewhere`
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `NewVar`, `Redeclared`, `byond_flags`, `InList`, `builtin_in_list`, `verb_src`, `ProcSettings::packed`
-- [Debug file names follow DreamMaker's include paths](reload/0018-debug-file-names-follow-dreammakers-include-paths.md): `Snapshot::debug_names`
 
 ### `dmasm/reload/src/reload/global_init.rs`
 
@@ -993,7 +992,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/reload/resources.rs`
 
-- [Resource names compare without case or slash direction](reload/0019-resource-names-compare-without-case-or-slash-direction.md): `normalized`, `Index`
+- [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `normalized`, `Index`
 
 ### `dmasm/reload/src/reload_moved.rs`
 
@@ -1281,4 +1280,4 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tools/debug_client/src/bin/dmasm_compile.rs`
 
-- [Read-only hovers, render depth, and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md)
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md)
