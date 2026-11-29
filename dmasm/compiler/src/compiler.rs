@@ -16,7 +16,7 @@ mod known_bugs;
 mod procs;
 mod statements;
 
-pub use procs::{call_name, compile_proc_as, labels_mut, new_tree, proc_path};
+pub use procs::{call_name, compile_proc_as, labels_mut, proc_path, VisitingOrder};
 pub use procs::{compile_proc, ByondBug, CompiledProc, ProcSource, StaticLocal};
 pub use procs::{
     definition_order, definition_order_at, type_proc_path, unfold_unsupported_proc_references,
@@ -44,7 +44,7 @@ pub fn text_bytes(raw: &str) -> Option<Vec<u8>> {
 
 use chain_builder::{ChainBuilder, Field};
 
-fn is_writable(var: &Variable) -> bool {
+fn is_variable(var: &Variable) -> bool {
     matches!(
         var,
         Variable::Usr
@@ -604,9 +604,10 @@ fn stub_source(
     value: &dreammaker::objtree::ProcValue,
     byond: ByondVersion,
 ) -> procs::ProcSource<'_> {
-    let tree = builtins_tree();
+    let (tree, order) = builtins_tree();
     procs::ProcSource {
         tree,
+        order,
         ty: tree.root(),
         name: BODY_PROC,
         value,
@@ -697,12 +698,15 @@ fn parse_body(
     Ok(tree)
 }
 
-fn builtins_tree() -> &'static dreammaker::objtree::ObjectTree {
-    static TREE: std::sync::OnceLock<dreammaker::objtree::ObjectTree> = std::sync::OnceLock::new();
+fn builtins_tree() -> &'static (dreammaker::objtree::ObjectTree, VisitingOrder) {
+    static TREE: std::sync::OnceLock<(dreammaker::objtree::ObjectTree, VisitingOrder)> =
+        std::sync::OnceLock::new();
     TREE.get_or_init(|| {
         let ctx = dreammaker::Context::default();
         let pp = dreammaker::Preprocessor::from_buffer(&ctx, BODY_FILE.into(), "");
-        dreammaker::Parser::new(&ctx, pp).parse_object_tree()
+        let tree = dreammaker::Parser::new(&ctx, pp).parse_object_tree();
+        let order = VisitingOrder::new(&tree);
+        (tree, order)
     })
 }
 
@@ -1108,6 +1112,11 @@ impl<'a> Compiler<'a> {
         Ok(EvalKind::Stack)
     }
 
+    fn is_writable(&self, var: &Variable) -> bool {
+        is_variable(var)
+            && !matches!(var, Variable::Global(global) if procs::is_const_global(self, global))
+    }
+
     fn emit_move_to_stack_or_flag(&mut self, kind: EvalKind) -> Result<EvalKind, CompileError> {
         match kind {
             EvalKind::Flag { .. } => Ok(kind),
@@ -1333,13 +1342,10 @@ impl<'a> Compiler<'a> {
                         )));
                         let ty = procs::declared_type(self, &decl.get().var_type);
                         self.global_field = true;
+                        let rest = unspanned_follows[at + 1..].to_vec();
+                        let kind = follow::scoped_static_receiver(self, kind, &rest)?;
                         self.value_discarded = value_discarded;
-                        return follow::emit_typed(
-                            self,
-                            unspanned_follows[at + 1..].to_vec(),
-                            kind,
-                            ty,
-                        );
+                        return follow::emit_typed(self, rest, kind, ty);
                     }
                 }
                 let mut type_term = &term.elem;
@@ -1761,6 +1767,7 @@ pub(super) fn first_line(expr: &Expression) -> u32 {
 
 pub fn fold_initializer(
     tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     ty: dreammaker::objtree::TypeRef,
     expr: &Expression,
     byond: ByondVersion,
@@ -1769,6 +1776,7 @@ pub fn fold_initializer(
     let value = proc_value(vec![]);
     let source = procs::ProcSource {
         tree,
+        order,
         ty,
         name: "(init)",
         value: &value,
@@ -1823,6 +1831,7 @@ pub fn fold_initializer(
 
 pub fn fold_in_proc(
     tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     ty: dreammaker::objtree::TypeRef,
     expr: &Expression,
     locals: &[(&str, &str)],
@@ -1832,7 +1841,7 @@ pub fn fold_in_proc(
         .iter()
         .map(|(name, path)| InScope::Local(name, path))
         .collect();
-    fold_in_scope(tree, ty, expr, &scope, byond)
+    fold_in_scope(tree, order, ty, expr, &scope, byond)
 }
 
 pub enum InScope<'a> {
@@ -1843,18 +1852,20 @@ pub enum InScope<'a> {
 
 pub fn fold_in_scope(
     tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     ty: dreammaker::objtree::TypeRef,
     expr: &Expression,
     scope: &[InScope],
     byond: ByondVersion,
 ) -> Option<Folded> {
-    in_scope(tree, ty, scope, byond, |compiler| {
+    in_scope(tree, order, ty, scope, byond, |compiler| {
         fold::value(compiler, expr).filter(|v| *v != Folded::New)
     })
 }
 
 pub fn chain_targets_in_proc(
     tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     ty: dreammaker::objtree::TypeRef,
     expr: &Expression,
     locals: &[(&str, &str)],
@@ -1864,13 +1875,14 @@ pub fn chain_targets_in_proc(
         .iter()
         .map(|(name, path)| InScope::Local(name, path))
         .collect();
-    in_scope(tree, ty, &scope, byond, |compiler| {
+    in_scope(tree, order, ty, &scope, byond, |compiler| {
         procs::chain_targets(compiler, expr)
     })
 }
 
 pub fn place_type_in_proc(
     tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     ty: dreammaker::objtree::TypeRef,
     place: &Expression,
     locals: &[(&str, &str)],
@@ -1880,13 +1892,14 @@ pub fn place_type_in_proc(
         .iter()
         .map(|(name, path)| InScope::Local(name, path))
         .collect();
-    in_scope(tree, ty, &scope, byond, |compiler| {
+    in_scope(tree, order, ty, &scope, byond, |compiler| {
         compiler.place_type_name(place)
     })
 }
 
 pub fn value_type_in_proc(
     tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     ty: dreammaker::objtree::TypeRef,
     expr: &Expression,
     locals: &[(&str, &str)],
@@ -1896,13 +1909,14 @@ pub fn value_type_in_proc(
         .iter()
         .map(|(name, path)| InScope::Local(name, path))
         .collect();
-    in_scope(tree, ty, &scope, byond, |compiler| {
+    in_scope(tree, order, ty, &scope, byond, |compiler| {
         compiler.static_type_name(expr)
     })
 }
 
 fn in_scope<R>(
     tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     ty: dreammaker::objtree::TypeRef,
     scope: &[InScope],
     byond: ByondVersion,
@@ -1911,6 +1925,7 @@ fn in_scope<R>(
     let value = proc_value(vec![]);
     let source = procs::ProcSource {
         tree,
+        order,
         ty,
         name: "(fold)",
         value: &value,

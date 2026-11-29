@@ -410,6 +410,20 @@ pub(super) fn emit_after<'a>(
     Ok(kind)
 }
 
+pub(super) fn scoped_static_receiver(
+    compiler: &mut Compiler,
+    kind: EvalKind,
+    rest: &[Follow],
+) -> Result<EvalKind, CompileError> {
+    use PropertyAccessKind::{Colon, Dot};
+    match rest.first() {
+        Some(Follow::Field(Dot | Colon, _) | Follow::Call(Dot | Colon, ..)) => {
+            compiler.emit_move_to_stack(kind)
+        }
+        _ => Ok(kind),
+    }
+}
+
 fn commit_field_buffer(
     compiler: &mut Compiler,
     kind: EvalKind,
@@ -637,6 +651,7 @@ fn emit_safe_inner<'a>(
         ty = super::procs::declared_type(compiler, &decl.get().var_type);
         after = After::Typed;
         follows.drain(..=at);
+        kind = scoped_static_receiver(compiler, kind, &follows)?;
     }
     let mut it = follows.into_iter();
     while let Some(f) = it.next() {

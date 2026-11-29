@@ -803,7 +803,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `Compiler::emit_ins`, `emit_label`, `emit_loop_label`, `end_assignment_statement`, and the folded-logic check in `Compiler::emit_expr`
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `global_field` flag on `Compiler`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `chain_targets_in_proc`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `chain_targets_in_proc`, `Compiler::is_writable`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `implicit_type` field, `assignment_destination`, `destination_type`, `place_type_name`, `implied_type`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): line handling at the start of `Compiler::emit_expr`
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `other_file` check in `Compiler::emit_expr`
@@ -872,9 +872,9 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/procs.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `track_cache`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `is_global_member`, `last_scoped_static`, `const_lookup`, `unfold_unsupported_proc_references`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `is_global_member`, `last_scoped_static`, `const_lookup`, `unfold_unsupported_proc_references`, `is_const_global`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `proc_path`, `compile_proc_as`
-- [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`
+- [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`, `VisitingOrder`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `expr_type`, `place_typed`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): `ProcSource::debug_info`
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `ProcSource::file`, `ProcSource::file_names`, and the `/type::var` read
@@ -953,6 +953,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md): `Snapshot::compile`, `Snapshot::known_bugs`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): caller of `chain_targets_in_proc`
+- [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `Snapshot::from_tree`
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `ProcReload`
 - [Built-in variable defaults from the running world and variable tables](debug-server/0036-built-in-var-defaults-come-from-the-running-world.md): `VAR_TABLE_BUILTINS`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `Plan`, `Changes`, `Changes::deferred`, `Changes::settings_as_built`, `diff`, setting check (`in_world_record`) in `var_default`

@@ -7,7 +7,7 @@ use dreammaker::preprocessor::DefineHistory;
 use dreammaker::{Context, FileId, Severity};
 
 use crate::compiler::{
-    compile_proc, definition_order, definition_order_at, CompiledProc, ProcSource,
+    compile_proc, definition_order, definition_order_at, CompiledProc, ProcSource, VisitingOrder,
 };
 use crate::diagnostic::{Diagnostic, Id};
 use crate::syntax;
@@ -625,6 +625,7 @@ const PRELUDE: &str = "<hot reload prelude>";
 pub struct Snapshot {
     ctx: Context,
     tree: ObjectTree,
+    order: VisitingOrder,
     procs: BTreeMap<ProcKey, (String, String, usize)>,
     defines: Option<DefineHistory>,
     stopped: bool,
@@ -1126,8 +1127,8 @@ impl Snapshot {
     }
 
     pub fn from_tree(ctx: Context, mut tree: ObjectTree) -> Snapshot {
-        crate::compiler::new_tree();
         crate::compiler::unfold_unsupported_proc_references(&mut tree);
+        let order = VisitingOrder::new(&tree);
         let mut procs = BTreeMap::new();
         for ty in tree.iter_types() {
             for name in ty.get().procs.keys() {
@@ -1148,6 +1149,7 @@ impl Snapshot {
         Snapshot {
             ctx,
             tree,
+            order,
             procs,
             defines: None,
             stopped: false,
@@ -1194,9 +1196,13 @@ impl Snapshot {
                     if !is_const {
                         continue;
                     }
-                    if let Some(constant) =
-                        crate::compiler::fold_initializer(&self.tree, ty, expression, self.byond)
-                    {
+                    if let Some(constant) = crate::compiler::fold_initializer(
+                        &self.tree,
+                        &self.order,
+                        ty,
+                        expression,
+                        self.byond,
+                    ) {
                         found.push((ty.index(), name.clone(), constant, location));
                     }
                 }
@@ -1488,6 +1494,7 @@ impl Snapshot {
         let file = self.debug_file_name(location.file);
         let source = ProcSource {
             tree: &self.tree,
+            order: &self.order,
             ty,
             name,
             value: &value,
@@ -1544,6 +1551,7 @@ impl Snapshot {
         let file = self.debug_file_name(value.location.file);
         let source = ProcSource {
             tree: &self.tree,
+            order: &self.order,
             ty,
             name,
             value,
@@ -2239,7 +2247,7 @@ fn local_consts<'a>(
             })
             .collect();
         let value = var.value.as_ref().and_then(|value| {
-            crate::compiler::fold_in_scope(&s.tree, ty, value, &in_scope, s.byond)
+            crate::compiler::fold_in_scope(&s.tree, &s.order, ty, value, &in_scope, s.byond)
         });
         if let Some(value) = &value {
             folded.insert(
@@ -2454,7 +2462,14 @@ fn folds_changed(
             _ => vec![],
         };
         let folded = |s: &Snapshot| {
-            crate::compiler::fold_in_proc(&s.tree, s.find_type(ty)?, &expression, &locals, s.byond)
+            crate::compiler::fold_in_proc(
+                &s.tree,
+                &s.order,
+                s.find_type(ty)?,
+                &expression,
+                &locals,
+                s.byond,
+            )
         };
         folded(old) != folded(new)
     };
@@ -2550,7 +2565,9 @@ fn chain_rebinds(
         };
         let globals = |s: &Snapshot| {
             s.find_type(ty).map(|t| {
-                crate::compiler::chain_targets_in_proc(&s.tree, t, expression, &locals, s.byond)
+                crate::compiler::chain_targets_in_proc(
+                    &s.tree, &s.order, t, expression, &locals, s.byond,
+                )
             })
         };
         found = globals(old) != globals(new);
@@ -2659,8 +2676,12 @@ fn implicit_type_changes(
         };
         let implicit = |s: &Snapshot| {
             s.find_type(ty).map(|t| match place {
-                true => crate::compiler::place_type_in_proc(&s.tree, t, expr, &locals, s.byond),
-                false => crate::compiler::value_type_in_proc(&s.tree, t, expr, &locals, s.byond),
+                true => crate::compiler::place_type_in_proc(
+                    &s.tree, &s.order, t, expr, &locals, s.byond,
+                ),
+                false => crate::compiler::value_type_in_proc(
+                    &s.tree, &s.order, t, expr, &locals, s.byond,
+                ),
             })
         };
         found = implicit(old) != implicit(new);

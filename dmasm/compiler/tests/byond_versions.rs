@@ -24,6 +24,7 @@ fn compile_for(byond: ByondVersion, code: &str) -> Result<String, String> {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -195,6 +196,7 @@ fn pushed_number(byond: ByondVersion, expr: &str) -> f32 {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,

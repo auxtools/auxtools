@@ -21,6 +21,16 @@ foldable.
   global directly without evaluating the object it was reached through.
 - In a chain, the last `::` before any safe access that reads a static or const variable is read
   alone, and DreamMaker omits the code before it.
+- When a field or a call follows that `::` static (as in `a::s.x`, `a::s.x = 1`, `a::s.g()`,
+  `/datum/t::s.g()`, or `src::s.g()`), or a `::` static reached after `?.` (as in `a?.o::s.x` or
+  `a?.o::s.g(x)`), DreamMaker reads the static's global onto the stack, stores it in the cache, and
+  continues the chain from the cache. For a read, this is `GetVar global("s")`, `SetVar cache`, and
+  `GetVar cache["x"]`. For a call, it also saves the cache around the arguments (`PushCache` before
+  them, `PopCache` after) and calls through the cache, so the call goes to the object the static
+  held before the arguments ran, even when an argument assigns a new object to the static. By
+  contrast, a static reached with `.` (`a.s.g()`) is read inside a single chained access when the
+  call instruction runs, after the arguments, so an argument that assigns the static changes which
+  object is called. dmasm matches DreamMaker for both.
 - Similarly, `/type::a::b` (where `b` is a static variable) reads `b`'s global slot alone without
   evaluating `/type::a`.
 - A static variable of `src`'s type named alone is reached through `src` when a field or call
@@ -42,6 +52,26 @@ with side effects) and produce different bytecode.
   any default that reads that variable with `type::var` loses its folded value too.
 - Reading a non-const static with `type::var` is unaffected, because DreamMaker reads a static's
   current value at runtime.
+- In a global proc, bare `vars` refers to the built-in `global.vars`, which is declared const with
+  no foldable value. Rather than folding it to `null`, dmasm matches DreamMaker and reads the
+  global slot directly (`GetVar global("vars")`).
+
+## Writing a const
+
+DreamMaker refuses assignments (including `+=`, `||=`, and the like), `++` or `--`, use as a `for`
+loop variable, `&`, and `*` on a const variable with the error "cannot change constant value". The
+built-in `global.vars` (including `vars` named alone in a global proc, which reads
+`GetVar global("vars")`) is declared const and is refused the same way. Indexing `global.vars`
+(`global.vars["gv"] = 2`) and indexing a const list (`a::cl[1] = 2`) remain allowed.
+
+dmasm refuses the same operations on a global slot whose declaration is const: a user-defined const
+(global, or declared on a type and stored in a global slot), a local const, a `var/static/const`
+local, and the built-in `global.vars` (including `vars` alone in a global proc). It reports the
+expression with the compile error "expected an assignable expression". The check matches the exact
+slot by name and its number in the proc, so a static local and a const local with the same name in
+sibling blocks of one proc still compile. Built-in consts of an object (such as `src.vars`,
+`src.type`, and `world.vars`) are fields rather than global slots and are not checked by dmasm,
+though DreamMaker refuses writes to them.
 
 ## Hot reload tracking
 
@@ -54,10 +84,10 @@ chains now read a different global or call a different proc and therefore need r
 ## Applies to
 
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
-  `unfold_unsupported_proc_references`
+  `unfold_unsupported_proc_references`, `is_const_global`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
-  `chain_targets_in_proc`
+  `chain_targets_in_proc`, `Compiler::is_writable`
 - `dmasm/reload/src/reload.rs`: caller of `chain_targets_in_proc`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`
 - `dmasm/compiler/src/compiler/statements.rs`: the `var` statement

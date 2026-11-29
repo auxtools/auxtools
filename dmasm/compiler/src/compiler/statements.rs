@@ -1439,7 +1439,7 @@ fn unparenthesised(expr: &Expression) -> Expression {
 
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
     match kind {
-        EvalKind::Var(var) if super::is_writable(&var) => Ok(var),
+        EvalKind::Var(var) if compiler.is_writable(&var) => Ok(var),
         EvalKind::Field(builder, field) => Ok(builder.get_field(field)),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));

@@ -1,7 +1,7 @@
 use dreammaker::ast::{AssignOp, Expression, Follow, PropertyAccessKind};
 
 use crate::{
-    compiler::{is_writable, CompileError, Compiler, EvalKind},
+    compiler::{CompileError, Compiler, EvalKind},
     operands::{Label, Variable},
     Instruction,
 };
@@ -259,7 +259,7 @@ fn emit_assignment(
     let rhs = compiler.emit_expr(rhs)?;
     compiler.emit_move_to_stack(rhs)?;
     let var = match compiler.emit_place(op, lhs)?.kind {
-        EvalKind::Var(var) if is_writable(&var) => var,
+        EvalKind::Var(var) if compiler.is_writable(&var) => var,
         EvalKind::Field(builder, field) => builder.get_field(field),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
@@ -305,7 +305,7 @@ fn emit_value_assignment(
         }
         let place = compiler.emit_place(op, lhs.clone())?;
         let var = match place.kind {
-            EvalKind::Var(var) if is_writable(&var) => var,
+            EvalKind::Var(var) if compiler.is_writable(&var) => var,
             EvalKind::Field(builder, field) => builder.get_field(field),
             EvalKind::ListRef => {
                 compiler.emit_ins(Instruction::ListSet);
@@ -335,7 +335,7 @@ fn emit_value_assignment(
                     (Variable::CacheIndex, true)
                 }
                 EvalKind::Field(builder, field) => (builder.get_field(field), true),
-                EvalKind::Var(var) if is_writable(&var) => (var, false),
+                EvalKind::Var(var) if compiler.is_writable(&var) => (var, false),
                 _ => return Err(CompileError::ExpectedLValue),
             };
             compiler.emit_ins(Instruction::GetVar(var.clone()));
@@ -378,7 +378,7 @@ fn emit_value_assignment(
                     Variable::CacheIndex
                 }
                 EvalKind::Field(builder, field) => builder.get_field(field),
-                EvalKind::Var(var) if is_writable(&var) => var,
+                EvalKind::Var(var) if compiler.is_writable(&var) => var,
                 _ => return Err(CompileError::ExpectedLValue),
             };
             compiler.emit_ins(super::statements::aug_instruction(op, var));

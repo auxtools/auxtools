@@ -27,6 +27,7 @@ fn compile_on(code: &str, ty: &str, name: &str, byond: dmasm_compiler::ByondVers
         .expect("proc value");
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name,
         value,
@@ -146,6 +147,7 @@ fn a_safe_chain_finds_a_var_after_an_index_as_untyped_colon_finds_it() {
             .unwrap();
         let source = ProcSource {
             tree: &tree,
+            order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
             ty: tree.root(),
             name: "f",
             value,
@@ -227,6 +229,7 @@ fn a_var_after_a_call_is_found_by_the_procs_return_type() {
             .unwrap();
         let source = ProcSource {
             tree: &tree,
+            order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
             ty: tree.root(),
             name: "f",
             value,
@@ -273,6 +276,7 @@ fn global_scopes_in(src: &str, ty: &str) -> Vec<String> {
     let value = ty.get().procs.get("f").unwrap().value.last().unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name: "f",
         value,
@@ -778,6 +782,7 @@ fn an_implicit_value_for_a_destination_without_a_type_is_refused() {
     let item = tree.find("/datum/item").unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: item,
         name: "g",
         value: &tree.root().get().procs["g"].value[0],
@@ -1032,6 +1037,7 @@ fn a_var_after_an_index_is_found_as_untyped_colon_finds_it() {
             .unwrap();
         let source = ProcSource {
             tree: &tree,
+            order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
             ty: tree.root(),
             name: "f",
             value,
@@ -1249,6 +1255,7 @@ fn same_named_static_locals_in_one_proc_are_different_globals() {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -1373,6 +1380,7 @@ fn compile_error(code: &str) -> String {
     let value = &tree.root().get().procs["g"].value[0];
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "g",
         value,
@@ -2931,6 +2939,7 @@ fn compile_with_lines_of(src: &str, ty: &str, name: &str) -> Vec<String> {
     let value = ty.get().procs.get(name).unwrap().value.last().unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name,
         value,
@@ -3088,6 +3097,7 @@ fn a_folded_default_from_another_file_still_names_the_file_again() {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -3145,6 +3155,7 @@ fn records_with_default_from_other_file(expr: &str) -> Vec<String> {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -3293,6 +3304,7 @@ fn compiled_of(
     let value = ty.get().procs.get(name).unwrap().value.last().unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty,
         name,
         value,
@@ -3539,6 +3551,7 @@ fn warnings_for(code: &str, byond: dmasm_compiler::ByondVersion) -> Vec<String> 
         .unwrap();
     let source = ProcSource {
         tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
         ty: tree.root(),
         name: "f",
         value,
@@ -4190,8 +4203,99 @@ fn a_comparison_leaves_its_result_in_the_test_flag() {
             "GetVar arg(1);GetVar arg(0);IsIn Value;GetFlag;SetVar cache;GetVar global(\"s\");Ret;End",
         ),
     ] {
-        dmasm_compiler::compiler::new_tree();
         let code = compile(&format!("/proc/f(a, b)\n{body}"), "", "f");
         assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn a_scoped_static_followed_by_a_field_or_call_is_read_into_the_cache() {
+    let types =
+        "/datum/u\n\tvar/x\n/datum/u/proc/g(a)\n/datum/t\n\tvar/static/datum/u/s\n\tvar/datum/t/o\n";
+    for (body, want) in [
+        (
+            "\treturn a::s.x\n",
+            "GetVar global(\"s\");SetVar cache;GetVar cache[\"x\"];Ret;End",
+        ),
+        (
+            "\ta::s.x = 1\n",
+            "PushInt 1;GetVar global(\"s\");SetVar cache;SetVar cache[\"x\"];End",
+        ),
+        (
+            "\ta::s.g(a)\n",
+            "GetVar global(\"s\");SetVar cache;PushCache;GetVar arg(0);PopCache;Call dynamic_proc(\"g\") 1;Pop;End",
+        ),
+        ("\treturn a::s\n", "GetVar global(\"s\");Ret;End"),
+        (
+            "\treturn a?.o::s.g(a)\n",
+            "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;GetVar global(\"s\");SetVar cache;PushCache;GetVar arg(0);PopCache;Call dynamic_proc(\"g\") 1;PopCache;LAB_0001:;Ret;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn vars_named_alone_in_a_global_proc_reads_the_global_vars_list() {
+    for (body, want) in [
+        ("\treturn vars\n", "GetVar global(\"vars\");Ret;End"),
+        (
+            "\treturn vars[\"gv\"]\n",
+            "GetVar global(\"vars\");PushVal \"gv\";ListGet;Ret;End",
+        ),
+    ] {
+        let code = compile(&format!("var/gv = 1\n/proc/f()\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn a_write_to_a_const_global_is_refused() {
+    let globals =
+        "var/const/GC = 1\nvar/gv = 1\n/datum/t\n\tvar/const/c = 2\n\tvar/const/list/cl\n";
+    for body in [
+        "\tglobal.vars = list()\n",
+        "\tglobal.vars += 1\n",
+        "\tglobal.vars++\n",
+        "\treturn &global.vars\n",
+        "\treturn *global.vars\n",
+        "\tvars = list()\n",
+        "\treturn *vars\n",
+        "\tGC = 2\n",
+        "\tglobal.GC ||= 2\n",
+        "\tfor (GC in list(1))\n",
+        "\treturn &GC\n",
+        "\treturn *GC\n",
+        "\t*GC = 2\n",
+        "\ta::c = 3\n",
+        "\tvar/const/L = 1\n\tL = 2\n",
+        "\tvar/const/L = 1\n\treturn &L\n",
+        "\tvar/const/L = 1\n\treturn *L\n",
+        "\tvar/static/const/SL = 1\n\tSL = 2\n",
+    ] {
+        let code = format!("{globals}/proc/g(datum/t/a)\n{body}");
+        let line = 7 + body.lines().count() - 1;
+        assert_eq!(
+            compile_error(&code),
+            format!("line {line}: expected an assignable expression"),
+            "{body}"
+        );
+    }
+    for (body, want) in [
+        ("\tglobal.vars[\"gv\"] = 2\n", "ListSet"),
+        ("\tglobal.gv = 2\n", "SetVar global(\"gv\")"),
+        ("\ta::cl[1] = 2\n", "GetVar global(\"cl\")"),
+        (
+            "\tif (gv)\n\t\tvar/const/L = 1\n\t\treturn L\n\telse\n\t\tvar/static/L = 2\n\t\tL = 3\n",
+            "SetVar global(\"L\")",
+        ),
+        (
+            "\tif (gv)\n\t\tvar/static/L = 2\n\t\tL = 3\n\telse\n\t\tvar/const/L = 1\n\t\treturn L\n",
+            "SetVar global(\"L\")",
+        ),
+    ] {
+        let code = compile(&format!("{globals}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert!(code.contains(want), "{}: {}", body, code);
     }
 }
