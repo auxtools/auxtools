@@ -424,6 +424,40 @@ pub fn statics(built: Built) {
 		"field value after `=`, `++`, and `+=` through `?.` and a skipped `null` write"
 	);
 	println!("ok: safe-chain writes through `?.` update a `::` static's field");
+
+	assert_eq!(eval(&mut client, "st_alone_read()"), "0");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_alone_read()\n\treturn 0",
+		"/proc/st_alone_read()\n\treturn global.st_alone"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "\"[st_alone_read()] [st_alone_static()]\""),
+		"\"1 2\"",
+		"the global read by the reloaded proc and the static of its name"
+	);
+	println!("ok: a reloaded proc reads a global and not a static of its name whose proc's old code doesn't compile");
+
+	assert_eq!(eval(&mut client, "st_read_twice_read()"), "0");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_read_twice_read()\n\treturn 0",
+		"/proc/st_read_twice_read()\n\treturn global.st_read_twice"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "\"[st_read_twice_read()] [st_read_twice_static()]\""),
+		"\"1 2\"",
+		"the global read by the reloaded proc and the static of its name"
+	);
+	println!("ok: a reloaded proc reads a global that other code reads beside a static of its name whose proc's old code doesn't compile");
+
+	assert_eq!(eval(&mut client, "\"[st_hidden_global()] [st_hidden_static()]\""), "\"5 8\"");
+	let changes = source.edit("statics.dm", "ST_HIDDEN = 5", "ST_HIDDEN = 10");
+	reload(&mut watcher, &changes);
+	assert_eq!(eval(&mut client, "\"[st_hidden_global()] [st_hidden_static()]\""), "\"10 9\"");
+	println!("ok: a global const changes beside a static of its name whose proc's old code doesn't compile");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {

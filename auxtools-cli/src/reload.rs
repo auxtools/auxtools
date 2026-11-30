@@ -20,7 +20,7 @@ pub fn request(changes: &Changes, before: &Snapshot, restarted: bool) -> HotRelo
 		local_reads.extend(owners_locals(init, &plan, before));
 	}
 	HotReloadRequest {
-		shadowing_procs: shadowing_procs(&plan, before),
+		shadowing_procs: shadowing_procs(before),
 		local_reads,
 		plan,
 		resources: vec![],
@@ -63,43 +63,33 @@ fn old_and_new_locals<'a>(code: &ProcReload, changes: &'a Changes, before: &'a S
 	(declared(old), declared(new))
 }
 
-fn shadowing_procs(plan: &Plan, before: &Snapshot) -> Vec<ShadowingProc> {
-	let globals: Vec<&str> = plan
-		.redeclared
-		.iter()
-		.filter(|var| var.type_path.is_empty())
-		.map(|var| var.var.as_str())
-		.collect();
-	if globals.is_empty() {
-		return vec![];
-	}
+pub fn shadowing_procs(source: &Snapshot) -> Vec<ShadowingProc> {
+	let globals = &source.tree().root().get().vars;
 	let mut found = vec![];
-	for key in before.procs() {
-		let Some(code) = before.proc_code(key) else {
+	for key in source.procs() {
+		let Some(code) = source.proc_code(key) else {
 			continue;
 		};
-		let declared = locals::declared(code);
-		let shadowed: Vec<&str> = globals
-			.iter()
-			.copied()
-			.filter(|global| declared.iter().any(|local| local.name == *global))
+		let mut shadowed: Vec<&str> = (locals::declared(code).iter())
+			.map(|local| local.name)
+			.filter(|name| globals.contains_key(*name))
 			.collect();
 		if shadowed.is_empty() {
 			continue;
 		}
-		let Ok(compiled) = before.compile(key) else {
-			continue;
-		};
-		let reads = local_reads(&compiled.nodes);
+		shadowed.sort_unstable();
+		shadowed.dedup();
+		let old = OldLocals::of(source, key);
 		for global in shadowed {
+			let (reads, parsed) = (old.reads.iter())
+				.find(|(name, ..)| name == global)
+				.map(|(_, reads, parsed)| (reads.clone(), parsed.clone()))
+				.unwrap_or_default();
 			found.push(ShadowingProc {
 				global: global.to_owned(),
 				proc: key.clone(),
-				reads: reads
-					.iter()
-					.find(|(name, _)| name == global)
-					.map(|(_, reads)| reads.clone())
-					.unwrap_or_default()
+				reads,
+				parsed
 			});
 		}
 	}
@@ -467,9 +457,9 @@ mod tests {
 
 	use dmasm::reload::{diff, Changes, ParseOptions, Snapshot};
 
-	use auxtools_protocol::HotReloadRequest;
+	use auxtools_protocol::{HotReloadRequest, ReadOf};
 
-	use super::{merge, request, unmatched_locals};
+	use super::{merge, request, shadowing_procs, unmatched_locals};
 
 	fn edited(name: &str, before: &str, after: &str) -> (Snapshot, Changes) {
 		let dir = std::env::temp_dir().join(format!("auxtools-reload-{}-{}", name, std::process::id()));
@@ -726,11 +716,12 @@ mod tests {
 	}
 
 	#[test]
-	fn a_request_names_the_procs_whose_locals_share_a_changed_globals_name() {
-		let before = "var/const/N = 5\n/proc/a()\n\treturn N\n/proc/b()\n\tvar/static/N = 7\n\treturn N\n/proc/c()\n\tif \
-		              (prob(50))\n\t\tvar/const/N = 8\n\t\treturn N\n/proc/d()\n\tvar/static/N = 9\n\treturn N + global.N\n";
-		let (old, changes) = edited("shadowing", before, &before.replace("N = 5", "N = 10"));
-		assert_eq!(changes.plan.redeclared.len(), 1, "{:?}", changes.plan);
+	fn every_proc_whose_static_shares_a_root_variables_name_is_listed() {
+		let source = "var/N = 5\nvar/x = 1\n/proc/a()\n\treturn N\n/proc/b()\n\tvar/static/N = 7\n\treturn N\n/proc/c()\n\tif \
+		              (prob(50))\n\t\tvar/const/N = 8\n\t\treturn N\n/proc/d()\n\tvar/static/N = 9\n\treturn N + \
+		              global.N\n/proc/e()\n\tvar/static/M = 1\n\treturn M\n/proc/q()\n\treturn 1\n";
+		let (old, changes) = edited("shadowing", source, &source.replace("\treturn 1\n", "\treturn 2\n"));
+		assert!(changes.plan.redeclared.is_empty(), "{:?}", changes.plan);
 		let sent = request(&changes, &old, false);
 		let procs: Vec<String> = sent
 			.shadowing_procs
@@ -738,6 +729,22 @@ mod tests {
 			.map(|p| format!("{} {} {:?}", p.global, p.proc.path, p.reads))
 			.collect();
 		assert_eq!(procs, ["N /b [Some(0)]", "N /c [Some(0)]", "N /d [Some(0), None]"]);
+	}
+
+	#[test]
+	fn a_proc_whose_old_code_does_not_compile_is_listed_with_its_parsed_reads() {
+		let source = "var/N = 5\n/datum/t/proc/f()\n\treturn 0\n/datum/t/f()\n\treturn 1\n/datum/t/f()\n\treturn 2\n/proc/p()\n\tvar/static/N = \
+		              2\n\tN++\n\tif (/datum/t::f())\n\t\treturn N\n";
+		let (old, _) = edited("shadowing-parsed", source, source);
+		let listed = shadowing_procs(&old);
+		assert_eq!(listed.len(), 1, "{:?}", listed);
+		assert_eq!((listed[0].global.as_str(), listed[0].proc.path.as_str()), ("N", "/p"));
+		assert!(listed[0].reads.is_empty(), "{:?}", listed[0]);
+		assert!(
+			!listed[0].parsed.is_empty() && listed[0].parsed.iter().all(|read| read.of == ReadOf::Local(0)),
+			"{:?}",
+			listed[0]
+		);
 	}
 
 	#[test]

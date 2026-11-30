@@ -9,7 +9,7 @@ use dmasm::{
 
 use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, PROTOCOL_VERSION};
 
-const RECORDED: (u32, u64) = (18, 0x449A_7091_496B_D437);
+const RECORDED: (u32, u64) = (19, 0x5FE0_E689_1700_FC98);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -217,7 +217,12 @@ fn sample() -> HotReloadRequest {
 		shadowing_procs: vec![ShadowingProc {
 			global: "total".to_owned(),
 			proc: key("/datum/a/f", 1),
-			reads: vec![None, Some(0)]
+			reads: vec![None, Some(0)],
+			parsed: vec![ParsedRead {
+				first_line: 7,
+				last_line: 8,
+				of: ReadOf::Global
+			}]
 		}],
 		local_reads: vec![LocalReads {
 			proc: key("/datum/a/f", 1),

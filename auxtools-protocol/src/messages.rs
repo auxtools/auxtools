@@ -841,7 +841,9 @@ pub struct ShadowingProc {
 	pub global: String,
 	pub proc: dmasm::reload::ProcKey,
 	#[serde(default)]
-	pub reads: Vec<Option<u32>>
+	pub reads: Vec<Option<u32>>,
+	#[serde(default)]
+	pub parsed: Vec<ParsedRead>
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
