@@ -662,6 +662,11 @@ struct MovedDefault {
 
 type RecordedLines = std::collections::BTreeSet<u32>;
 
+struct Patched {
+    previous: Vec<(ProcKey, Option<ProcValue>)>,
+    moved: Vec<MovedDefault>,
+}
+
 type ProcDeclaration = (
     dreammaker::ast::ProcDeclKind,
     dreammaker::ast::ProcFlags,
@@ -796,16 +801,12 @@ impl Snapshot {
                 (key, compiled)
             })
             .collect();
-        let previous: Vec<(ProcKey, Option<ProcValue>)> = pairs
-            .iter()
-            .map(|(key, _, new_value)| {
-                (
-                    (*key).clone(),
-                    self.patched.insert((*key).clone(), (*new_value).clone()),
-                )
-            })
-            .collect();
-        let built = self.move_defaults(&moved);
+        let undo = self.patch(
+            pairs
+                .iter()
+                .map(|(key, _, new_value)| ((*key).clone(), (*new_value).clone())),
+            &moved,
+        );
         for (key, old_value, new_value) in &pairs {
             let reload = if old_value.code != new_value.code {
                 self.compile_with_lists(key)
@@ -853,13 +854,7 @@ impl Snapshot {
                 },
             );
         }
-        self.move_defaults(&built);
-        for (key, value) in previous {
-            match value {
-                Some(value) => self.patched.insert(key, value),
-                None => self.patched.remove(&key),
-            };
-        }
+        self.unpatch(undo);
         changes.keep_new_code(|key| {
             let (.., new_value) = pairs.iter().find(|(had, ..)| *had == key)?;
             new_value.code.as_ref()
@@ -1054,6 +1049,37 @@ impl Snapshot {
             }
         }
         self.resource_index = Default::default();
+    }
+
+    pub fn with_kept<R>(&mut self, reload: &FileReload, f: impl FnOnce(&Snapshot) -> R) -> R {
+        let undo = self.patch(reload.patched.iter().cloned(), &reload.moved);
+        let result = f(self);
+        self.unpatch(undo);
+        result
+    }
+
+    fn patch(
+        &mut self,
+        patched: impl Iterator<Item = (ProcKey, ProcValue)>,
+        moved: &[MovedDefault],
+    ) -> Patched {
+        let previous = patched
+            .map(|(key, value)| (key.clone(), self.patched.insert(key, value)))
+            .collect();
+        Patched {
+            previous,
+            moved: self.move_defaults(moved),
+        }
+    }
+
+    fn unpatch(&mut self, undo: Patched) {
+        self.move_defaults(&undo.moved);
+        for (key, value) in undo.previous {
+            match value {
+                Some(value) => self.patched.insert(key, value),
+                None => self.patched.remove(&key),
+            };
+        }
     }
 
     pub fn has_patches(&self) -> bool {

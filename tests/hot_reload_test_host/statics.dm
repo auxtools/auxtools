@@ -342,3 +342,13 @@ var/const/ST_HIDDEN = 5
 
 /proc/st_hidden_global()
 	return global.ST_HIDDEN
+
+var/st_counted = 30
+
+/proc/st_counted_static()
+	var/static/st_counted = 3
+	st_counted++
+	return st_counted
+
+/proc/st_counted_global()
+	return st_counted

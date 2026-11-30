@@ -605,12 +605,9 @@ impl Server {
 		let scope = dmasm::compiler::ExprScope {
 			has_src_var: &|name| src.as_ref().is_some_and(|src| has_var(src, name)),
 			has_src_proc: &|name| src.as_ref().is_some_and(|src| crate::assemble_env::AssembleEnv::has_proc(src, name)),
-			global: &|name| {
-				if has_var(&Value::GLOBAL, name) {
-					Some(dmasm::compiler::ExprGlobal::Listed)
-				} else {
-					hot_reload::added_global(name).map(dmasm::compiler::ExprGlobal::Id)
-				}
+			global: &|name| match hot_reload::evaluated_global(name) {
+				Ok(id) => id.map(dmasm::compiler::ExprGlobal::Id),
+				Err(slots) => Some(dmasm::compiler::ExprGlobal::Ambiguous { slots })
 			},
 			globals: GLOBALS,
 			proc_ref: &crate::assemble_env::type_proc,

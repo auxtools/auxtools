@@ -139,6 +139,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `catch_up`, `restore_resources`, `reload_resources`, and the wait for `Command::Reloaded` in `reload`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Code::run`, `MOST_ALONE`, `give_back_memory`, `Code::changed_macros`, `Code::give_macros`
 - [Detecting changed source files by modification time](cli/0030-detecting-changed-files.md): `STAMP_LAG`, `Watched`, `unless_saved_since`, `listed_times`, `listed`
+- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `Code::give_globals`, `Code::reload`, `Event::SourceGlobals`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Code::reload`
 
 ### `auxtools-cli/src/coverage.rs`
@@ -187,7 +188,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/reload.rs`
 
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `unmatched_locals`, `shadowing_procs`, `without_existing_statics`, `removed_locals`, `owners_locals`
-- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `shadowing_procs`
+- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `shadowing_procs`, `source_globals`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `refuse_hidden`
 
 ### `auxtools-cli/src/reload/reads.rs`
@@ -247,7 +248,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-protocol/src/messages.rs`
 
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `Request`
-- [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Request::Defines`, `Request::JournalAdd`, `Request::CatchRuntimes`
+- [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Request::Defines`, `Request::SourceGlobals`, `Request::JournalAdd`, `Request::CatchRuntimes`
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Request::HoldPause`, `Request::HoldMax`, `Request::Watcher`, `Stop::paused_by`
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Request::BreakpointSet`, `Request::BreakpointTrigger`, `Request::BreakpointUnset`, `HitCondition::parse`, `HitCondition::takes`, `Response::ConditionFailed`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Request::Eval` (`ending` field), `Response::ShuttingDown`
@@ -524,7 +525,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `ProcGlobals::told_apart_by_line`, `GlobalUses::lines_of`
-- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ADDED_GLOBALS`, `added_global`
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `evaluated_global`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `restore_breakpoints` loop in `apply`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `adapt_debug_info`, `remap_lines`, `map_line`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `apply`
@@ -541,7 +542,7 @@ file after adding a note or changing an `## Applies to` list.
 - [The world's proc name map](debug-server/0039-the-worlds-proc-name-map.md): `Rename`, `renamed`, `rename_world_proc`, `edit_world_names`, `make_waiting_world_edits`, `PINNED_WORLD_PROCS`, and the `/world` branch of the new-proc step
 - [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): the relinking step of the new-proc code
 - [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `ReloadEnv::get_type`, `image_type`, `removed_path_type`, `removed_proc`
-- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `PROC_LOCALS`, `PLACES_AT_INIT`, `owned_slots`, `owned_slot`, `global_slots`, `prepare_redeclared`, `WorldGlobals::place_at_init`, `WorldGlobals::global_slot`, `WorldGlobals::initialized_within`, `reload_applied_ahead_of_its_procs`, `deferred_reloads_applied`, `ReloadEnv::get_global_index`
+- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `PROC_LOCALS`, `PLACES_AT_INIT`, `owned_slots`, `owned_slot`, `global_slots`, `prepare_redeclared`, `WorldGlobals::place_at_init`, `WorldGlobals::global_slot`, `SOURCE_GLOBALS`, `source_globals_given`, `apply`, `WorldGlobals::initialized_within`, `reload_applied_ahead_of_its_procs`, `deferred_reloads_applied`, `ReloadEnv::get_global_index`
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `prepare_global_init`, `global_init_proc`
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `prepare_init_proc`
 - [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `apply`, `prepare`
@@ -674,6 +675,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/server/reading.rs`
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr`, `read`, `RUNS_CODE`
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `global`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr`
 
 ### `debug_server/src/server/reload.rs`
@@ -963,6 +965,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `Snapshot::from_tree`
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `ProcReload`
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `new_type`
+- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `Snapshot::with_kept`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `Plan`, `Changes`, `Changes::deferred`, `Changes::settings_as_built`, `diff`, setting check (`in_world_record`) in `var_default`
 - [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `Plan`, `Plan::len`, `ProcReload`
 - [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `Snapshot::parse` (the `PRELUDE` file), `Snapshot::reload_files`, `Snapshot::keep`, `Snapshot::clear_patches`, `Snapshot::place`, default comparison in `compare_types`, `default_locations`, `same_default`, `Snapshot::default_readers`, `reader_change`

@@ -405,6 +405,28 @@ fn starting_at_world_new() {
 	world.end();
 }
 
+fn globals_beside_statics() {
+	let dir = TempDir::new("dap_test_globals_beside_statics");
+	std::fs::write(dir.join("dap_test_host.dme"), "#define DEBUG\n#include \"bare.dm\"\n").unwrap();
+	std::fs::write(
+		dir.join("bare.dm"),
+		"/world/New()\n\tworld.log << \"dap: world/New\"\n\nvar/seen = 50\n\n/proc/seed()\n\treturn 7\n\n/proc/seen_static()\n\tvar/static/seen = \
+		 seed()\n\treturn 0\n\n/proc/seen_global()\n\treturn seen\n"
+	)
+	.unwrap();
+	paths::compile(&dir.join("dap_test_host.dme"));
+	let mut world = World::launch_in(dir.to_path_buf(), json!({ "hotReload": true }));
+	world.configure();
+	world.wait_output("Hot reload active");
+	assert_eq!(world.eval_global("seen"), "50");
+	assert_eq!(world.eval_global("seen = 99"), "99");
+	assert_eq!(world.eval_global("seen_global()"), "99", "the global as a proc reads it");
+	let hovered = world.request("evaluate", json!({ "expression": "global.seen", "context": "hover" }));
+	assert_eq!(hovered["result"], "99", "{}", hovered);
+	ok("evaluation and hover read and write a global and not a static of its name");
+	world.end();
+}
+
 fn completion_after_a_rename() {
 	let dir = TempDir::new("dap_test_renamed");
 	std::fs::write(dir.join("dap_test_host.dme"), "#define DEBUG\n#include \"bare.dm\"\n").unwrap();
@@ -1628,6 +1650,7 @@ pub fn edits() {
 	saved_without_reloading();
 	behind_the_clients_back();
 	starting_at_world_new();
+	globals_beside_statics();
 	types_changed_before_reboot();
 	saves_with_nothing_to_reload();
 	retry_after_a_refused_save();

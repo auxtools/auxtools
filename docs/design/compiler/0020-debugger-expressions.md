@@ -12,16 +12,16 @@ hands back any values the expression changed.
   resolve as globals.
 - BYOND declares `vars` at the root as a `const` with no value, so the compiler treats `vars` as a
   normal name (`src`'s variable, or else a global) rather than the root `const`.
-- A bare name cannot distinguish a global from a type's static variable of the same name, so
-  BYOND's `global.vars` list is the only exact way to reach globals (see
-  [the `global.vars` table](../auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md)).
-  That list is read-only, though its entries can be assigned. The scope passes `global.vars` in as
-  a parameter (`ExprScope::globals`), named `global vars` (`GLOBALS`) by the debug server so no
-  user variable can shadow it (DM identifiers cannot contain a space). A listed global is read and
-  written as an entry of that parameter, and `global.vars` itself reads the parameter unless a real
-  global named `vars` exists.
-- A global that `global.vars` does not list, but that a hot reload recorded as added
-  (`ADDED_GLOBALS`, `added_global`), is read by its slot ID instead.
+- Globals are read and written directly in their own slots, using the same lookup as hot reload (see
+  [finding the slots of statics and consts](../debug-server/0042-finding-the-slots-of-statics-and-consts.md)).
+  Looking them up through `global.vars` does not work because `global.vars` cannot distinguish a
+  global from a static of the same name (see
+  [the global variable list](../auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md)).
+  If statics sharing the global's name cannot be distinguished from it, the expression fails to
+  compile.
+- The scope passes `global.vars` in as a parameter (`ExprScope::globals`), and `global.vars` reads
+  that parameter. The debug server names the parameter `global vars` (`GLOBALS`) so no user
+  variable can shadow it, because DM identifiers cannot contain spaces.
 
 ## Return values and places
 
@@ -39,4 +39,5 @@ hands back any values the expression changed.
 - `dmasm/compiler/src/compiler/follow.rs`: `Global` arm
 - `dmasm/compiler/src/compiler/procs.rs`: `vars` check in `const_lookup`
 - `debug_server/src/server/eval.rs`: `ExprReturn`, `GLOBALS`, `compile_and_run_expr`
-- `debug_server/src/hot_reload.rs`: `ADDED_GLOBALS`, `added_global`
+- `debug_server/src/hot_reload.rs`: `evaluated_global`
+- `debug_server/src/server/reading.rs`: `global`

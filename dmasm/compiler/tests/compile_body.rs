@@ -9,7 +9,7 @@ fn with_scope<R>(compile: impl FnOnce(&ExprScope) -> R) -> R {
     let scope = ExprScope {
         has_src_var: &|name| name == "hp",
         has_src_proc: &|name| name == "bump",
-        global: &|name| (name == "ticks").then_some(ExprGlobal::Listed),
+        global: &|name| (name == "ticks").then_some(ExprGlobal::Id(5)),
         globals: "globals",
         proc_ref: &|ty, name| match (ty, name) {
             ("/datum/foo", "double") => Ok(FoundProc {
@@ -202,7 +202,7 @@ fn names_are_the_body_s_then_the_frame_s_then_src_s_then_globals() {
     let (code, _) = body("var/x = hp + by + ticks\nx").unwrap();
     assert_has(&code, &["GetVar cache = arg(1); cache[\"hp\"]"]);
     assert_has(&code, &["GetVar arg(2)"]);
-    assert_has(&code, &["GetVar arg(3)", "PushVal \"ticks\"", "ListGet"]);
+    assert_has(&code, &["GetVar global(\"ticks\")"]);
     let (code, _) = body("var/x = bump(1)\nx").unwrap();
     assert_has(&code, &["GetVar arg(1)", "PushVal \"bump\""]);
     assert!(
@@ -562,13 +562,7 @@ fn a_body_refuses_calls_to_the_proc_itself_and_its_parent() {
 
 #[test]
 fn an_assignment_to_a_global_is_a_value_too() {
-    let written = [
-        "PushInt 3",
-        "PushTop",
-        "GetVar arg(3)",
-        "PushVal \"ticks\"",
-        "ListSet",
-    ];
+    let written = ["PushInt 3", "SetVarExpr global(\"ticks\")"];
     for code in [
         "var/a = (ticks = 3)\na",
         "by = ticks = 3",
@@ -789,13 +783,7 @@ fn an_assignment_is_the_same_value_alone_as_in_a_body() {
     );
     assert_has(
         &same_alone_and_in_a_body("ticks = 3"),
-        &[
-            "PushInt 3",
-            "PushTop",
-            "GetVar arg(3)",
-            "PushVal \"ticks\"",
-            "ListSet",
-        ],
+        &["PushInt 3", "SetVarExpr global(\"ticks\")"],
     );
     for code in [
         "*by = 1",

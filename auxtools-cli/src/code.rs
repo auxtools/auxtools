@@ -8,7 +8,7 @@ use std::{
 };
 
 use auxtools_cli::reload::{self, merge, refuse_hidden, refuse_other_maps};
-use auxtools_protocol::{HotReloadRequest, HotReloadResource, Macro, ReloadedResource, ScriptRequest, SkinRequest};
+use auxtools_protocol::{HotReloadRequest, HotReloadResource, Macro, ReloadedResource, ScriptRequest, SkinRequest, SourceGlobals};
 use dmasm::{
 	diagnostic::{Diagnostic, Id},
 	reload::{diff, Changes, ParseOptions, Refusal, Snapshot, Until}
@@ -42,7 +42,8 @@ pub type Texts = HashMap<PathBuf, Option<Vec<String>>>;
 struct Read<'a> {
 	defines: Option<Vec<(String, Option<String>)>>,
 	texts: Option<Texts>,
-	source: Option<&'a Snapshot>
+	source: Option<&'a Snapshot>,
+	globals: SourceGlobals
 }
 
 pub enum Event {
@@ -75,6 +76,7 @@ pub enum Event {
 		macros: Option<Vec<Macro>>
 	},
 	Macros(Vec<Macro>),
+	SourceGlobals(SourceGlobals),
 	Skin {
 		request: SkinRequest,
 		file: PathBuf,
@@ -123,6 +125,7 @@ pub fn start(mut options: Options, out: Arc<Output>, inputs: mpsc::Sender<Input>
 				parsed_since_trim: Cell::new(false),
 				parse_started: Cell::new(SystemTime::UNIX_EPOCH),
 				given_macros: RefCell::new(None),
+				running_globals: RefCell::new(SourceGlobals::default()),
 				resource_dirs: RefCell::new(vec![]),
 				reloaded_resources: RefCell::new(vec![]),
 				named_resources: RefCell::new(vec![]),
@@ -153,6 +156,7 @@ struct Code {
 	parsed_since_trim: Cell<bool>,
 	parse_started: Cell<SystemTime>,
 	given_macros: RefCell<Option<Vec<Macro>>>,
+	running_globals: RefCell<SourceGlobals>,
 	resource_dirs: RefCell<Vec<String>>,
 	reloaded_resources: RefCell<Vec<ReloadedResource>>,
 	named_resources: RefCell<Vec<String>>,
@@ -260,7 +264,7 @@ impl Code {
 			},
 			resources
 		};
-		if !self.give_macros(Some(&watching.built)) {
+		if !self.give_macros(Some(&watching.built)) || !self.give_globals(&watching.built) {
 			return;
 		}
 		self.out.console("Hot reload active");
@@ -358,7 +362,8 @@ impl Code {
 				let read = Read {
 					defines: None,
 					texts: Some(texts),
-					source: None
+					source: None,
+					globals: current.with_kept(&reload, reload::source_globals)
 				};
 				return match self.reload(&reload.changes, current, vec![], false, true, read) {
 					None => false,
@@ -408,7 +413,8 @@ impl Code {
 			Read {
 				defines: read_with,
 				texts: Some(texts),
-				source: Some(&new)
+				source: Some(&new),
+				globals: reload::source_globals(&new)
 			}
 		) {
 			None => false,
@@ -479,7 +485,7 @@ impl Code {
 					};
 					watching.resources = resources;
 					watching.built = built;
-					if !self.rebuilt() {
+					if !self.rebuilt() || !self.give_globals(&watching.built) {
 						return false;
 					}
 				}
@@ -499,6 +505,9 @@ impl Code {
 		let selected = self.selected_defines();
 		let other_defines = selected != *self.running_defines.borrow();
 		watching.built.clear_patches();
+		if !self.give_globals(&watching.built) {
+			return false;
+		}
 		watching.skin.rebooted();
 		if !self.reload_skin(watching, true) {
 			return false;
@@ -525,10 +534,12 @@ impl Code {
 			files.sort();
 			if let Ok(reload) = watching.built.reload_files(&self.root, &files) {
 				let texts = Some(self.still_read(read));
+				let globals = watching.built.with_kept(&reload, reload::source_globals);
 				let Some(applied) = self.reload(&reload.changes, &watching.built, vec![], true, true, Read {
 					defines: None,
 					texts,
-					source: Some(&watching.built)
+					source: Some(&watching.built),
+					globals
 				}) else {
 					return false;
 				};
@@ -565,7 +576,8 @@ impl Code {
 		let read = Read {
 			defines: read_with,
 			texts,
-			source: Some(&current)
+			source: Some(&current),
+			globals: reload::source_globals(&current)
 		};
 		let Some(applied) = self.reload(&changes, &watching.built, vec![], true, true, read) else {
 			return false;
@@ -631,7 +643,8 @@ impl Code {
 		let read = Read {
 			defines: None,
 			texts: Some(Texts::new()),
-			source: None
+			source: None,
+			globals: self.running_globals.borrow().clone()
 		};
 		match self.reload(&changes, current, resources, false, false, read) {
 			None => false,
@@ -736,6 +749,12 @@ impl Code {
 		self.send(Event::Macros(macros))
 	}
 
+	fn give_globals(&self, source: &Snapshot) -> AdapterConnected {
+		let globals = reload::source_globals(source);
+		*self.running_globals.borrow_mut() = globals.clone();
+		self.send(Event::SourceGlobals(globals))
+	}
+
 	fn not_reloaded(&self, error: String, built: Vec<PathBuf>) -> AdapterConnected {
 		self.send(Event::NotReloaded {
 			summary: "could not read source code".to_owned(),
@@ -758,7 +777,8 @@ impl Code {
 		let Read {
 			defines: read_with,
 			texts,
-			source
+			source,
+			globals
 		} = read;
 		let applies_now = |deferred: &&Refusal| restarted && deferred.until == Until::Reboot;
 		let changes_nothing = changes.refused.is_empty()
@@ -798,7 +818,13 @@ impl Code {
 			};
 			return (self.send(event) && self.refused_by(refused, whole)).then_some(false);
 		}
-		let mut request = reload::request(changes, before, restarted);
+		let mut request = reload::request(
+			changes,
+			before,
+			self.running_globals.borrow().shadowing_procs.clone(),
+			globals.clone(),
+			restarted
+		);
 		*self.named_resources.borrow_mut() = reload::resource_names(&request);
 		let files: Vec<String> = resources.iter().map(|r| r.path.clone()).collect();
 		request.resources = resources;
@@ -850,6 +876,7 @@ impl Code {
 			}
 		};
 		if applied {
+			*self.running_globals.borrow_mut() = globals;
 			if macros.is_some() {
 				*self.given_macros.borrow_mut() = macros;
 			}
@@ -1516,7 +1543,7 @@ mod tests {
 			let new = Snapshot::parse(&aside.dme(), &options).unwrap();
 			let changed: HashSet<PathBuf> = changed.iter().map(|file| PathBuf::from(format!("code/{file}.dm"))).collect();
 			let changes = diff(&old, &new, Some(&changed));
-			format!("{:#?}", reload::request(&changes, &old, restarted).plan)
+			format!("{:#?}", reload::request(&changes, &old, vec![], SourceGlobals::default(), restarted).plan)
 		}
 	}
 

@@ -62,7 +62,11 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Va
 				if value == Value::NULL && matches!(kind, PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon) {
 					return Ok(Value::NULL);
 				}
-				value.get(StringRef::new(name).map_err(runtime)?).map_err(runtime)?
+				if value == Value::GLOBAL {
+					global(name)?
+				} else {
+					value.get(StringRef::new(name).map_err(runtime)?).map_err(runtime)?
+				}
 			}
 			Follow::Index(kind, key) => {
 				if value == Value::NULL && *kind == ListAccessKind::Safe {
@@ -120,7 +124,16 @@ fn named(name: &str, frame: Option<&debug::StackFrame>) -> Result<Value, String>
 }
 
 fn global(name: &str) -> Result<Value, String> {
-	StringRef::new(name)
-		.and_then(|var| Value::GLOBAL.get(var))
-		.map_err(|_| format!("undefined variable: {}", name))
+	if name == "vars" {
+		return Ok(unsafe { Value::new(ValueTag::GlobalVars, ValueData { id: 0 }) });
+	}
+	match crate::hot_reload::evaluated_global(name) {
+		Ok(Some(id)) => runtime_tables::global_value(id).map(|value| unsafe { Value::from_raw_borrowed(value) }),
+		Ok(None) => Err(format!("undefined variable: {}", name)),
+		Err(slots) => Err(dmasm::compiler::CompileError::AmbiguousGlobal {
+			name: name.to_owned(),
+			slots
+		}
+		.to_string())
+	}
 }

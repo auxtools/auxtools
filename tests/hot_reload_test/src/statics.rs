@@ -3,6 +3,27 @@ use super::*;
 pub fn statics(built: Built) {
 	let (mut source, _world, mut client, mut watcher) = start(built);
 
+	assert!(
+		eval_error(&mut client, "st_late").contains("cannot distinguish the global from static variables"),
+		"evaluating a global beside a static of its name, before the procs that declare such statics are known"
+	);
+	client.send(Request::SourceGlobals(auxtools_cli::reload::source_globals(
+		source.snapshot.as_ref().unwrap()
+	)));
+	assert_eq!(eval(&mut client, "\"[st_late] [global.st_late]\""), "\"50 50\"");
+	assert_eq!(eval(&mut client, "st_late = 99"), "99");
+	assert_eq!(eval(&mut client, "st_late_global()"), "99", "the global as a proc reads it");
+	assert_eq!(eval(&mut client, "global.st_late = 50"), "50");
+	println!("ok: evaluation reads and writes a global and not a static of its name that only its initializer sets");
+
+	assert_eq!(eval(&mut client, "st_counted = 99"), "99");
+	assert_eq!(
+		eval(&mut client, "\"[st_counted] [st_counted_global()] [st_counted_static()]\""),
+		"\"99 99 4\"",
+		"the global as evaluated and as a proc reads it, and the static of its name"
+	);
+	println!("ok: evaluation reads and writes a global and not a static of its name that its proc reads");
+
 	assert_eq!(eval(&mut client, "st_add_total()"), "1");
 	let changes = source.edit(
 		"statics.dm",

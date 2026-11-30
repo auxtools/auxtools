@@ -98,8 +98,10 @@ fn scoped(code: &str, params: &[&str]) -> Result<Vec<Instruction>, CompileError>
         has_src_var: &|name| matches!(name, "hp" | "name"),
         has_src_proc: &|name| name == "bump",
         global: &|name| match name {
-            "ticks" | "name" => Some(ExprGlobal::Listed),
+            "ticks" => Some(ExprGlobal::Id(5)),
+            "name" => Some(ExprGlobal::Id(6)),
             "added" => Some(ExprGlobal::Id(77)),
+            "shared" => Some(ExprGlobal::Ambiguous { slots: 3 }),
             _ => None,
         },
         globals: "globals",
@@ -195,42 +197,49 @@ fn a_var_of_src_comes_before_a_global() {
 }
 
 #[test]
-fn a_global_is_read_and_written_through_the_globals_list() {
-    assert_eq!(
-        scoped("ticks", &[]).unwrap(),
-        written_out("globals[\"ticks\"]", &[])
-    );
-    assert_eq!(
-        scoped("ticks + hp", &[]).unwrap(),
-        written_out("globals[\"ticks\"] + src.hp", &[])
-    );
-    assert_eq!(
-        scoped("ticks = 3", &[]).unwrap(),
-        written_out("globals[\"ticks\"] = 3", &[])
-    );
-    assert_eq!(
-        scoped("ticks.len", &[]).unwrap(),
-        written_out("globals[\"ticks\"].len", &[])
-    );
-}
-
-#[test]
-fn a_global_that_isnt_listed_is_read_by_its_id() {
-    for code in ["added", "global.added"] {
+fn a_global_is_read_and_written_in_its_own_slot() {
+    let slot = |ins: &[Instruction], name: &str| {
+        ins.iter()
+            .flat_map(|i| i.variables())
+            .flat_map(|v| v.globals())
+            .find(|g| g.name.0 == name.as_bytes())
+            .and_then(|g| g.id)
+    };
+    for (code, name, id) in [
+        ("ticks", "ticks", 5),
+        ("ticks + hp", "ticks", 5),
+        ("ticks = 3", "ticks", 5),
+        ("ticks.len", "ticks", 5),
+        ("global.ticks", "ticks", 5),
+        ("global.ticks.len", "ticks", 5),
+        ("global.ticks = hp", "ticks", 5),
+        ("global.name", "name", 6),
+        ("added", "added", 77),
+        ("global.added", "added", 77),
+        ("added = 3", "added", 77),
+    ] {
         let ins = scoped(code, &[]).unwrap();
+        assert_eq!(slot(&ins, name), Some(id), "{}: {:?}", code, ins);
         assert!(
-            matches!(&ins[1], Instruction::GetVar(dmasm_bytecode::Variable::Global(global)) if global.id == Some(77)),
+            !ins.iter().any(|i| matches!(i, Instruction::PushVal(dmasm_bytecode::Value::DMString(s)) if s.0 == name.as_bytes())),
             "{}: {:?}",
             code,
             ins
         );
     }
-    let ins = scoped("added = 3", &[]).unwrap();
-    assert!(
-        ins.iter().any(|i| matches!(i, Instruction::SetVarExpr(dmasm_bytecode::Variable::Global(global)) if global.id == Some(77))),
-        "{:?}",
-        ins
-    );
+}
+
+#[test]
+fn a_global_that_shares_its_name_with_statics_it_cannot_be_told_from_is_an_error() {
+    for code in ["shared + 1", "global.shared = 2"] {
+        let error = scoped(code, &[]).unwrap_err();
+        assert!(
+            matches!(&error, CompileError::AmbiguousGlobal { name, slots: 3 } if name == "shared"),
+            "{}: {}",
+            code,
+            error
+        );
+    }
 }
 
 #[test]
@@ -277,26 +286,6 @@ fn what_the_frame_has_keeps_its_meaning() {
             name
         );
     }
-}
-
-#[test]
-fn global_dot_is_a_global_whatever_src_has() {
-    assert_eq!(
-        scoped("global.ticks", &[]).unwrap(),
-        written_out("globals[\"ticks\"]", &[])
-    );
-    assert_eq!(
-        scoped("global.name", &[]).unwrap(),
-        written_out("globals[\"name\"]", &[])
-    );
-    assert_eq!(
-        scoped("global.ticks.len", &[]).unwrap(),
-        written_out("globals[\"ticks\"].len", &[])
-    );
-    assert_eq!(
-        scoped("global.ticks = hp", &[]).unwrap(),
-        written_out("globals[\"ticks\"] = src.hp", &[])
-    );
 }
 
 #[test]

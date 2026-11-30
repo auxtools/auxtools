@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, ShadowingProc};
+use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals};
 use dmasm::{
 	diagnostic::Id,
 	reload::{locals, Changes, GlobalInit, Plan, ProcKey, ProcReload, Refusal, Snapshot, StaticVar},
@@ -11,7 +11,13 @@ mod reads;
 
 pub const RESTART: &str = "Rebuild the .dmb, then restart the world to load all of the new code.";
 
-pub fn request(changes: &Changes, before: &Snapshot, restarted: bool) -> HotReloadRequest {
+pub fn request(
+	changes: &Changes,
+	before: &Snapshot,
+	shadowing_procs: Vec<ShadowingProc>,
+	source_globals: SourceGlobals,
+	restarted: bool
+) -> HotReloadRequest {
 	let mut plan = changes.plan.clone();
 	let mut local_reads = without_existing_statics(&mut plan, changes, before);
 	local_reads.extend(removed_locals(&plan, before));
@@ -20,12 +26,13 @@ pub fn request(changes: &Changes, before: &Snapshot, restarted: bool) -> HotRelo
 		local_reads.extend(owners_locals(init, &plan, before));
 	}
 	HotReloadRequest {
-		shadowing_procs: shadowing_procs(before),
+		shadowing_procs,
 		local_reads,
 		plan,
 		resources: vec![],
 		resource_dirs: vec![],
-		global_init
+		global_init,
+		source_globals
 	}
 }
 
@@ -61,6 +68,16 @@ fn old_and_new_locals<'a>(code: &ProcReload, changes: &'a Changes, before: &'a S
 	};
 	let declared = |body: Option<&'a dreammaker::ast::Block>| body.map(|body| locals::declared(body)).unwrap_or_default();
 	(declared(old), declared(new))
+}
+
+pub fn source_globals(source: &Snapshot) -> SourceGlobals {
+	SourceGlobals {
+		names: (source.tree().root().get().vars.iter())
+			.filter(|(_, var)| var.declaration.is_some())
+			.map(|(name, _)| name.to_string())
+			.collect(),
+		shadowing_procs: shadowing_procs(source)
+	}
 }
 
 pub fn shadowing_procs(source: &Snapshot) -> Vec<ShadowingProc> {
@@ -457,9 +474,9 @@ mod tests {
 
 	use dmasm::reload::{diff, Changes, ParseOptions, Snapshot};
 
-	use auxtools_protocol::{HotReloadRequest, ReadOf};
+	use auxtools_protocol::{HotReloadRequest, ReadOf, SourceGlobals};
 
-	use super::{merge, request, shadowing_procs, unmatched_locals};
+	use super::{merge, request, shadowing_procs, source_globals, unmatched_locals};
 
 	fn edited(name: &str, before: &str, after: &str) -> (Snapshot, Changes) {
 		let dir = std::env::temp_dir().join(format!("auxtools-reload-{}-{}", name, std::process::id()));
@@ -485,7 +502,7 @@ mod tests {
 		let after = "var/LIMIT = 1\n/proc/f()\n\tvar/const/LIMIT = 10\n\tvar/const/UNREAD = 2\n\treturn LIMIT\n/proc/g()\n\tvar/const/LIMIT = \
 		             7\n\treturn LIMIT\n";
 		let (old, changes) = edited("consts", before, after);
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let statics: Vec<String> = sent
 			.plan
 			.reloads
@@ -505,7 +522,7 @@ mod tests {
 		let before = "/proc/f()\n\tvar/const/SEED = 1\n\treturn SEED\n";
 		let after = "/proc/f()\n\tvar/const/SEED = 2\n\tvar/static/list/cache = list(SEED)\n\treturn cache\n";
 		let (old, changes) = edited("initializer-consts", before, after);
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let statics: Vec<String> = sent.plan.reloads[0]
 			.statics
 			.iter()
@@ -520,7 +537,7 @@ mod tests {
 		              7\n\tLIMIT++\n\treturn list(LIMIT, global.LIMIT)\n";
 		let after = before.replace("return global.LIMIT", "return LIMIT").replace("LIMIT++", "LIMIT += 2");
 		let (old, changes) = edited("told-apart", before, &after);
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let statics: Vec<String> = sent
 			.plan
 			.reloads
@@ -548,7 +565,7 @@ mod tests {
 		let after = before.replace("\tif (/datum/t::f())\n\t\treturn count", "\tvar/static/added = 1\n\treturn count + added");
 		let (old, changes) = edited("uncompiled-statics", &before, &after);
 		assert!(old.compile(&changes.plan.reloads[0].proc).is_err(), "dmasm compiles the old code");
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let statics: Vec<&str> = sent.plan.reloads[0].statics.iter().map(|local| local.name.as_str()).collect();
 		assert_eq!(statics, ["count", "added"]);
 		assert_eq!(sent.local_reads[0].kept, [(0, 0)]);
@@ -558,7 +575,7 @@ mod tests {
 	fn a_request_leaves_out_an_unread_static_whose_initializer_ran_at_the_start() {
 		let before = "/proc/register()\n\treturn 1\n/proc/f()\n\tvar/static/kept = register()\n\tvar/static/plain = 2\n\treturn 0\n";
 		let (old, changes) = edited("unread-initialized", before, &before.replace("return 0\n", "return kept + plain\n"));
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let statics: Vec<&str> = sent.plan.reloads[0].statics.iter().map(|local| local.name.as_str()).collect();
 		assert_eq!(statics, ["plain"]);
 	}
@@ -573,7 +590,7 @@ mod tests {
 		let after = before.replace("\tif (/datum/t::f())\n\t\treturn global.LIMIT + count", "\treturn LIMIT + count");
 		let (old, changes) = edited("uncompiled-global", &before, &after);
 		assert!(old.compile(&changes.plan.reloads[0].proc).is_err(), "dmasm compiles the old code");
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let statics: Vec<String> = sent.plan.reloads[0]
 			.statics
 			.iter()
@@ -593,7 +610,7 @@ mod tests {
 		let after = before.replace("\tif (/datum/t::f())\n\t\treturn list(LIMIT + 1, x)", "\treturn LIMIT");
 		let (old, changes) = edited("uncompiled-default", &before, &after);
 		assert!(old.compile(&changes.plan.reloads[0].proc).is_err(), "dmasm compiles the old code");
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let statics: Vec<String> = sent.plan.reloads[0]
 			.statics
 			.iter()
@@ -634,13 +651,13 @@ mod tests {
 		let added = "\tif (x == 2)\n\t\tvar/static/n = 10\n\t\tn++\n\t\treturn n\n";
 		let after = before.replace("\tif (x == 1)", &format!("{added}\tif (x == 1)"));
 		let (old, changes) = edited("branch-added", before, &after);
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		assert_eq!(sent_statics(&sent), ["n Proc { path: \"/proc/f\", nth: 0 }"]);
 		let kept: Vec<String> = sent.local_reads.iter().map(|reads| format!("{} {:?}", reads.name, reads.kept)).collect();
 		assert_eq!(kept, ["n [(1, 0)]"]);
 
 		let (old, changes) = edited("branch-edited", before, &before.replace("x == 1", "x > 0"));
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		assert!(sent_statics(&sent).is_empty(), "expected no statics sent, got {:?}", sent_statics(&sent));
 		assert_eq!(sent.local_reads[0].kept, [(0, 0)]);
 	}
@@ -661,7 +678,7 @@ mod tests {
 	fn a_request_sends_the_reads_of_a_local_that_the_new_code_renamed() {
 		let before = "/proc/f()\n\tvar/static/n = 7\n\tn++\n\treturn n\n";
 		let (old, changes) = edited("renamed", before, "/proc/f()\n\tvar/m = 7\n\tm++\n\treturn m\n");
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let reads: Vec<String> = sent
 			.local_reads
 			.iter()
@@ -675,7 +692,7 @@ mod tests {
 		let before = "var/state = 0\n/proc/register()\n\treturn 1\n/proc/f()\n\tvar/static/state = register()\n\treturn global.state + 1\n";
 		let (old, changes) = edited("unread-static", before, &before.replace("global.state + 1", "global.state + 2"));
 		assert_eq!(changes.plan.reloads[0].statics.len(), 1, "{:?}", changes.plan);
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let statics: Vec<&str> = sent.plan.reloads[0].statics.iter().map(|local| local.name.as_str()).collect();
 		assert!(statics.is_empty(), "expected no statics sent, got {:?}", statics);
 	}
@@ -685,7 +702,7 @@ mod tests {
 		let before = "var/const/N = 5\n/datum/t\n/datum/t/proc/f()\n\tvar/static/N = 7\n\tN++\n\treturn N + global.N\n";
 		let (old, changes) = edited("removed", before, "var/const/N = 5\n/datum/t\n");
 		assert_eq!(changes.plan.removed_procs.len(), 1, "{:?}", changes.plan);
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let reads: Vec<String> = sent
 			.local_reads
 			.iter()
@@ -705,7 +722,7 @@ mod tests {
 		};
 		assert_eq!(statics(&changes.plan), ["kept", "added"]);
 
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		assert_eq!(statics(&sent.plan), ["added"]);
 		let procs = |plan: &dmasm::reload::Plan| plan.reloads.iter().map(|reload| reload.proc.to_string()).collect::<Vec<_>>();
 		assert_eq!(procs(&sent.plan), procs(&changes.plan));
@@ -722,13 +739,20 @@ mod tests {
 		              global.N\n/proc/e()\n\tvar/static/M = 1\n\treturn M\n/proc/q()\n\treturn 1\n";
 		let (old, changes) = edited("shadowing", source, &source.replace("\treturn 1\n", "\treturn 2\n"));
 		assert!(changes.plan.redeclared.is_empty(), "{:?}", changes.plan);
-		let sent = request(&changes, &old, false);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		let procs: Vec<String> = sent
 			.shadowing_procs
 			.iter()
 			.map(|p| format!("{} {} {:?}", p.global, p.proc.path, p.reads))
 			.collect();
 		assert_eq!(procs, ["N /b [Some(0)]", "N /c [Some(0)]", "N /d [Some(0), None]"]);
+		let names = source_globals(&old).names;
+		assert!(
+			names.iter().any(|name| name == "N") && names.iter().any(|name| name == "x"),
+			"{:?}",
+			names
+		);
+		assert!(!names.iter().any(|name| name == "M"), "{:?}", names);
 	}
 
 	#[test]
@@ -751,8 +775,10 @@ mod tests {
 	fn the_global_init_proc_goes_to_a_world_that_restarted() {
 		let (old, changes) = edited("global-init", "var/list/all = list(1)\n", "var/list/all = list(2)\n");
 		assert!(changes.global_init.is_some(), "{:?}", changes.deferred);
-		assert!(request(&changes, &old, false).global_init.is_none());
-		let restarted = request(&changes, &old, true);
+		assert!(request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false)
+			.global_init
+			.is_none());
+		let restarted = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), true);
 		assert_eq!(restarted.global_init, changes.global_init);
 		assert!(changes.plan.is_empty() && !restarted.is_empty());
 	}

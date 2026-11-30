@@ -96,7 +96,11 @@ impl Source {
 		let edited: HashSet<PathBuf> = [Path::new(file).to_owned()].into_iter().collect();
 		let changes = diff(&old, self.snapshot.as_ref().unwrap(), Some(&edited));
 		assert!(changes.refused.is_empty(), "the edit was refused: {:?}", changes.refused);
-		Edit { changes, before: old }
+		Edit {
+			changes,
+			before: old,
+			after: auxtools_cli::reload::source_globals(self.snapshot.as_ref().unwrap())
+		}
 	}
 
 	fn move_code(&mut self, code: &str, from: &str, to: &str) -> Edit {
@@ -109,13 +113,18 @@ impl Source {
 		let edited: HashSet<PathBuf> = [Path::new(from).to_owned(), Path::new(to).to_owned()].into_iter().collect();
 		let changes = diff(&old, self.snapshot.as_ref().unwrap(), Some(&edited));
 		assert!(changes.refused.is_empty(), "the edit was refused: {:?}", changes.refused);
-		Edit { changes, before: old }
+		Edit {
+			changes,
+			before: old,
+			after: auxtools_cli::reload::source_globals(self.snapshot.as_ref().unwrap())
+		}
 	}
 }
 
 struct Edit {
 	changes: Changes,
-	before: Snapshot
+	before: Snapshot,
+	after: SourceGlobals
 }
 
 impl std::ops::Deref for Edit {
@@ -127,7 +136,14 @@ impl std::ops::Deref for Edit {
 }
 
 fn reload_request(edit: &Edit) -> Request {
-	Request::HotReload(Box::new(auxtools_cli::reload::request(&edit.changes, &edit.before, false)))
+	let shadowing = auxtools_cli::reload::shadowing_procs(&edit.before);
+	Request::HotReload(Box::new(auxtools_cli::reload::request(
+		&edit.changes,
+		&edit.before,
+		shadowing,
+		edit.after.clone(),
+		false
+	)))
 }
 
 fn resource_id(reference: &str) -> u32 {
@@ -147,7 +163,13 @@ fn reload_resources(client: &mut Client, source: &Source, files: &[(&str, &str, 
 	let current = source.snapshot.as_ref().unwrap();
 	let changes = current.resource_users(&names);
 	assert!(changes.refused.is_empty(), "the resource reload was refused: {:?}", changes.refused);
-	let mut request = auxtools_cli::reload::request(&changes, current, false);
+	let mut request = auxtools_cli::reload::request(
+		&changes,
+		current,
+		auxtools_cli::reload::shadowing_procs(current),
+		auxtools_cli::reload::source_globals(current),
+		false
+	);
 	request.resources = files
 		.iter()
 		.map(|(file, _, ids)| HotReloadResource {

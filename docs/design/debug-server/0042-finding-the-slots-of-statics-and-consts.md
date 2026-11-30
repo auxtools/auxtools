@@ -17,8 +17,13 @@ so the scope alone does not say which override declared a static.
   If several slots remain, a slot that one of those procs reads as the global decides. Otherwise,
   the lookup fails rather than guessing. Without debug information, a static that only the global
   init proc sets cannot be excluded.
-- Every reload request carries that list of procs, taken from the source the running world was built
-  or reloaded from.
+- The list the world keeps for evaluation always matches the source it currently runs. Each reload
+  request carries both the list for the source running before the reload (`shadowing_procs`) and the
+  root variable names and list for the source being applied (`source_globals`). The world stores
+  `source_globals` when it applies the reload, so the list and the code change together and no
+  evaluation sees a list for a different source. The launcher sends the names and list in the
+  one-way `SourceGlobals` request when hot reload starts watching the source and when a world
+  reconnects after a reboot or a rebuild, computing them once per source.
 - `vars` resolves to the single slot named `vars` outside the global variable list that code reads
   as a global.
 - A proc static in a global initializer uses the owner the compiler names for each initializer to
@@ -52,6 +57,10 @@ init then fails with a warning that a reboot will use the build's initializers.
 
 - `debug_server/src/hot_reload.rs`: `PROC_LOCALS`, `PLACES_AT_INIT`, `owned_slots`, `owned_slot`,
   `global_slots`, `prepare_redeclared`, `WorldGlobals::place_at_init`, `WorldGlobals::global_slot`,
-  `WorldGlobals::initialized_within`, `reload_applied_ahead_of_its_procs`, `deferred_reloads_applied`, `ReloadEnv::get_global_index`
+  `SOURCE_GLOBALS`, `source_globals_given`, `apply`,
+  `WorldGlobals::initialized_within`,
+  `reload_applied_ahead_of_its_procs`, `deferred_reloads_applied`, `ReloadEnv::get_global_index`
 - `debug_server/src/server/reload.rs`: `hot_reload`, `world_data_loaded`
-- `auxtools-cli/src/reload.rs`: `shadowing_procs`
+- `auxtools-cli/src/reload.rs`: `shadowing_procs`, `source_globals`
+- `auxtools-cli/src/code.rs`: `Code::give_globals`, `Code::reload`, `Event::SourceGlobals`
+- `dmasm/reload/src/reload.rs`: `Snapshot::with_kept`

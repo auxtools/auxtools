@@ -9,7 +9,7 @@ use auxtools::{
 	runtime_tables::{self, type_fields, ProcEntryWords, NONE},
 	shutdown, Proc, StringRef
 };
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc};
+use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc, SourceGlobals};
 use dmasm::{
 	encodings::{var_flags, ChoiceSource},
 	reload::{
@@ -53,7 +53,8 @@ pub struct Prepared {
 	new_types: Vec<String>,
 	table_strings: Vec<StringRef>,
 	proc_locals: Vec<u32>,
-	code_strings: CodeStrings
+	code_strings: CodeStrings,
+	source_globals: SourceGlobals
 }
 
 struct PreparedNewVar {
@@ -435,7 +436,8 @@ pub fn prepare(
 		resource_dirs: _,
 		global_init,
 		shadowing_procs,
-		local_reads
+		local_reads,
+		source_globals
 	} = request;
 	let Plan {
 		new_types,
@@ -472,6 +474,7 @@ pub fn prepare(
 	let mut prepared = Prepared {
 		new_types: new_types.iter().map(|new| new.path.clone()).collect(),
 		appearances: reset_types.iter().copied().collect(),
+		source_globals: source_globals.clone(),
 		..Default::default()
 	};
 	let mut errors = vec![];
@@ -2880,6 +2883,7 @@ pub fn apply<K: Claimant, T>(
 		added: _
 	} = appended;
 	code_changed();
+	source_globals_given(std::mem::take(&mut prepared.source_globals));
 	let mut unsettled = UNSETTLED_TYPES.lock().unwrap();
 	for path in &prepared.new_types {
 		unsettled.remove(path);
@@ -3450,6 +3454,28 @@ pub fn deferred_reloads_applied() {
 	PLACES_AT_INIT.lock().unwrap().global_init_ahead = false;
 }
 
+static SOURCE_GLOBALS: Mutex<SourceGlobals> = Mutex::new(SourceGlobals {
+	names: Vec::new(),
+	shadowing_procs: Vec::new()
+});
+
+pub fn source_globals_given(mut source: SourceGlobals) {
+	source.names.sort_unstable();
+	*SOURCE_GLOBALS.lock().unwrap() = source;
+}
+
+pub fn evaluated_global(name: &str) -> Result<Option<u32>, usize> {
+	let mut world_globals = WorldGlobals::of_running_source();
+	if name == "vars" || world_globals.names_a_global(name.as_bytes()) == Some(false) && added_global(name).is_none() {
+		return Ok(None);
+	}
+	match world_globals.global_slot(name.as_bytes(), &[]) {
+		GlobalSlot::Found(id) => Ok(Some(id)),
+		GlobalSlot::Missing => Ok(None),
+		GlobalSlot::Ambiguous(slots) => Err(slots)
+	}
+}
+
 pub fn added_global(name: &str) -> Option<u32> {
 	ADDED_GLOBALS.lock().unwrap().get(name).copied()
 }
@@ -3600,6 +3626,7 @@ pub(crate) fn world_has_debug_info() -> bool {
 fn forget_world() {
 	ADDED_GLOBALS.lock().unwrap().clear();
 	PROC_LOCALS.lock().unwrap().clear();
+	*SOURCE_GLOBALS.lock().unwrap() = SourceGlobals::default();
 	*PLACES_AT_INIT.lock().unwrap() = PlacesAtInit::new();
 	TYPE_STRINGS.lock().unwrap().clear();
 	PROC_STRINGS.lock().unwrap().clear();
@@ -4027,6 +4054,7 @@ enum GlobalSlot {
 struct WorldGlobals {
 	local_reads: HashMap<u32, Vec<LocalReads>>,
 	shadowing: Vec<ShadowingProc>,
+	root_names: Vec<String>,
 	type_statics: Option<BTreeSet<u32>>,
 	users: Option<HashMap<Vec<u8>, Vec<(u32, String)>>>,
 	initialized: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
@@ -4040,6 +4068,19 @@ impl WorldGlobals {
 			shadowing,
 			..Self::default()
 		}
+	}
+
+	fn of_running_source() -> Self {
+		let source = SOURCE_GLOBALS.lock().unwrap().clone();
+		Self {
+			shadowing: source.shadowing_procs,
+			root_names: source.names,
+			..Self::default()
+		}
+	}
+
+	fn names_a_global(&self, name: &[u8]) -> Option<bool> {
+		(!self.root_names.is_empty()).then(|| self.root_names.binary_search_by(|root| root.as_bytes().cmp(name)).is_ok())
 	}
 
 	fn of(&mut self, proc: &Proc) -> Rc<GlobalUses> {
