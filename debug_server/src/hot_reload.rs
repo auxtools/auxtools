@@ -3476,6 +3476,94 @@ pub fn evaluated_global(name: &str) -> Result<Option<u32>, usize> {
 	}
 }
 
+pub enum ListedGlobal {
+	Global(Result<u32, usize>),
+	TypeStatic { owner: String, slot: u32 }
+}
+
+pub fn listed_globals() -> Vec<(String, ListedGlobal)> {
+	let Ok(listed) = runtime_tables::global_var_ids() else {
+		return vec![];
+	};
+	let mut world_globals = WorldGlobals::of_running_source();
+	let owners = world_globals.type_owners().clone();
+	let proc_locals = PROC_LOCALS.lock().unwrap().clone();
+	let mut by_name: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+	for id in listed {
+		if let Some(name) = runtime_tables::variable_name(id) {
+			by_name.entry(name).or_default().push(id);
+		}
+	}
+	let mut rows = vec![];
+	for (name, slots) in by_name {
+		let name = String::from(unsafe { StringRef::from_id(raw_types::strings::StringId(name)) });
+		for slot in &slots {
+			if let Some(&owner) = owners.get(slot) {
+				rows.push((name.clone(), ListedGlobal::TypeStatic {
+					owner: type_path(owner),
+					slot: *slot
+				}));
+			}
+		}
+		if world_globals.names_a_global(name.as_bytes()) == Some(false) && added_global(&name).is_none() {
+			continue;
+		}
+		let others: Vec<u32> = (slots.iter().copied())
+			.filter(|slot| !owners.contains_key(slot) && !proc_locals.contains(slot))
+			.collect();
+		let global = match others[..] {
+			[] => continue,
+			[slot] => Ok(slot),
+			_ => match world_globals.global_slot(name.as_bytes(), &[]) {
+				GlobalSlot::Found(slot) => Ok(slot),
+				GlobalSlot::Missing => continue,
+				GlobalSlot::Ambiguous(slots) => Err(slots)
+			}
+		};
+		rows.push((name, ListedGlobal::Global(global)));
+	}
+	rows
+}
+
+pub fn listed_global_slot(row: &str) -> Result<u32, String> {
+	if let Some((owner, name)) = row.rsplit_once("::") {
+		return declared_global(owner, name).ok_or_else(|| format!("undefined variable: {}", row));
+	}
+	match evaluated_global(row) {
+		Ok(Some(slot)) => Ok(slot),
+		Ok(None) => Err(format!("undefined variable: {}", row)),
+		Err(slots) => Err(dmasm::compiler::CompileError::AmbiguousGlobal { name: row.to_owned(), slots }.to_string())
+	}
+}
+
+fn type_static_owners() -> HashMap<u32, u32> {
+	let mut declaring: HashMap<u32, BTreeSet<u32>> = HashMap::new();
+	for type_id in 0..runtime_tables::type_count().unwrap_or(0) {
+		let Some(declared) = runtime_tables::type_field(type_id, type_fields::DECLARED_VARS)
+			.ok()
+			.and_then(runtime_tables::misc_words)
+		else {
+			continue;
+		};
+		for pair in declared
+			.chunks(2)
+			.filter(|pair| pair.len() == 2 && pair[1] & (var_flags::STATIC | var_flags::CONST) != 0)
+		{
+			declaring.entry(pair[0]).or_default().insert(type_id);
+		}
+	}
+	let parent = |type_id: u32| runtime_tables::type_field(type_id, type_fields::PARENT).ok();
+	(declaring.into_iter())
+		.filter_map(|(slot, types)| {
+			let owner = types
+				.iter()
+				.copied()
+				.find(|&type_id| !parent(type_id).is_some_and(|parent| types.contains(&parent)))?;
+			Some((slot, owner))
+		})
+		.collect()
+}
+
 pub enum Unresolved {
 	Ambiguous(usize),
 	NotFound
@@ -4064,7 +4152,7 @@ struct WorldGlobals {
 	local_reads: HashMap<u32, Vec<LocalReads>>,
 	shadowing: Vec<ShadowingProc>,
 	root_names: Vec<String>,
-	type_statics: Option<BTreeSet<u32>>,
+	type_owners: Option<HashMap<u32, u32>>,
 	users: Option<HashMap<Vec<u8>, Vec<(u32, String)>>>,
 	initialized: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
 	assigned: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
@@ -4159,8 +4247,8 @@ impl WorldGlobals {
 		}
 		slots.retain(is_listed);
 		if slots.len() > 1 {
-			let type_statics = self.type_statics();
-			slots.retain(|id| !type_statics.contains(id));
+			let type_owners = self.type_owners();
+			slots.retain(|id| !type_owners.contains_key(id));
 			let proc_locals = PROC_LOCALS.lock().unwrap();
 			slots.retain(|id| !proc_locals.contains(id) && !also_locals.contains(id));
 		}
@@ -4191,8 +4279,8 @@ impl WorldGlobals {
 		if self.names_a_global(name) == Some(false) {
 			let mut named = read;
 			named.extend(self.initialized_within(proc, name));
-			let type_statics = self.type_statics();
-			own.extend(named.into_iter().filter(|id| !type_statics.contains(id)));
+			let owners = self.type_owners();
+			own.extend(named.into_iter().filter(|id| !owners.contains_key(id)));
 		} else if let Some(shadowing) = (self.shadowing.iter())
 			.find(|shadowing| shadowing.global.as_bytes() == name && find(&shadowing.proc).is_ok_and(|found| found.id() == proc.id()))
 			.cloned()
@@ -4253,19 +4341,8 @@ impl WorldGlobals {
 		Some((own.into_values().collect(), globals))
 	}
 
-	fn type_statics(&mut self) -> &BTreeSet<u32> {
-		self.type_statics.get_or_insert_with(|| {
-			(0..runtime_tables::type_count().unwrap_or(0))
-				.filter_map(|type_id| runtime_tables::type_field(type_id, type_fields::DECLARED_VARS).ok())
-				.filter_map(runtime_tables::misc_words)
-				.flat_map(|declared| {
-					(declared.chunks(2))
-						.filter(|pair| pair.len() == 2 && pair[1] & (var_flags::STATIC | var_flags::CONST) != 0)
-						.map(|pair| pair[0])
-						.collect::<Vec<_>>()
-				})
-				.collect()
-		})
+	fn type_owners(&mut self) -> &HashMap<u32, u32> {
+		self.type_owners.get_or_insert_with(type_static_owners)
 	}
 
 	fn users(&mut self, name: &[u8]) -> &[(u32, String)] {

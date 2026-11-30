@@ -405,33 +405,101 @@ fn starting_at_world_new() {
 	world.end();
 }
 
-fn globals_beside_statics() {
-	let dir = TempDir::new("dap_test_globals_beside_statics");
-	std::fs::write(dir.join("dap_test_host.dme"), "#define DEBUG\n#include \"bare.dm\"\n").unwrap();
-	std::fs::write(
-		dir.join("bare.dm"),
-		"/world/New()\n\tworld.log << \"dap: world/New\"\n\tspawn(1)\n\t\twatch()\n\nvar/seen = 50\nvar/go = 0\n\n/proc/seed()\n\treturn \
-		 7\n\n/proc/seen_static()\n\tvar/static/seen = seed()\n\treturn 0\n\n/proc/seen_global()\n\treturn \
-		 seen\n\n/proc/seen_read()\n\tvar/static/seen = 3\n\tseen++\n\treturn seen // @seen_read\n\n/proc/watch()\n\twhile (1)\n\t\tif \
-		 (go)\n\t\t\tgo = 0\n\t\t\tseen_read()\n\t\tsleep(1)\n"
-	)
-	.unwrap();
-	paths::compile(&dir.join("dap_test_host.dme"));
+const GLOBALS_BESIDE_STATICS: &str =
+	"/world/New()\n\tworld.log << \"dap: world/New\"\n\tspawn(1)\n\t\twatch()\n\nvar/seen = 50\nvar/go = 0\nvar/blur = 1\n\n/proc/seed()\n\treturn \
+	 7\n\n/proc/seen_static()\n\tvar/static/seen = seed()\n\treturn 0\n\n/proc/seen_global()\n\treturn seen\n\n/proc/seen_read()\n\tvar/static/seen \
+	 = 3\n\tseen++\n\treturn seen // @seen_read\n\n/proc/blur_static()\n\tvar/static/blur = 2\n\treturn 0\n\n/proc/cache_a()\n\tvar/static/cache = \
+	 1\n\tcache++\n\treturn cache // @cache_a\n\n/proc/cache_b()\n\tvar/static/cache = 100\n\tcache++\n\treturn \
+	 cache\n\n/proc/later_user()\n\tvar/static/later = 5\n\tlater++\n\treturn later // @later_user\n\n/proc/filler()\n\treturn \
+	 0\n\n/datum/held\n\tvar/static/kept = 4\n\n/datum/a\n\tvar/count = 3\n\n/datum/a/proc/peek(datum/b/b)\n\t. = b.count // \
+	 @peek\n\n/datum/b\n\tvar/static/count = 9\n\n/proc/peek_a()\n\tvar/datum/a/a = new\n\treturn a.peek(new /datum/b)\n\n/proc/watch()\n\twhile \
+	 (1)\n\t\tvar/doing = go\n\t\tgo = 0\n\t\tif (doing == 1)\n\t\t\tseen_read()\n\t\tif (doing == 2)\n\t\t\tcache_a()\n\t\tif (doing == \
+	 3)\n\t\t\tlater_user()\n\t\tif (doing == 4)\n\t\t\tpeek_a()\n\t\tif (doing == 9)\n\t\t\tworld.Reboot()\n\t\tsleep(1)\n";
+
+fn pause_in(world: &mut World, mark: &str, go: u32) -> Value {
+	world.break_on(&[mark]);
+	assert_eq!(world.eval_global(&format!("go = {}", go)), go.to_string());
+	world.stop_on("breakpoint", &format!("/{}", mark), mark);
+	world.break_on(&[]);
+	world.top_frame()
+}
+
+fn globals_named(world: &mut World, frame: &Value, names: &[&str]) -> Vec<(String, String)> {
+	let globals = world.scope(&frame["id"], "Globals");
+	named(&world.variables(&globals))
+		.into_iter()
+		.filter(|(name, _)| names.contains(&name.as_str()))
+		.collect()
+}
+
+const PAIRED_BY_LINE: &str = "/world/New()\n\tworld.log << \"dap: world/New\"\n\nvar/seen = 50\n\n/datum/t/proc/f()\n\treturn \
+                              0\n\n/datum/t/f()\n\treturn 1\n\n/datum/t/f()\n\treturn 2\n\n/proc/odd()\n\tvar/static/seen = 3\n\tseen++\n\tif \
+                              (/datum/t::f())\n\t\treturn seen\n\n/proc/reader()\n\treturn 0\n";
+
+fn statics_paired_by_line_across_reloads() {
+	let dir = TempDir::new("dap_test_statics_paired_by_line");
+	let dme = dir.join("dap_test_host.dme");
+	std::fs::write(&dme, "#define DEBUG\n#include \"bare.dm\"\n").unwrap();
+	std::fs::write(dir.join("bare.dm"), PAIRED_BY_LINE).unwrap();
+	paths::compile(&dme);
 	let mut world = World::launch_in(dir.to_path_buf(), json!({ "hotReload": true }));
 	world.configure();
 	world.wait_output("Hot reload active");
-	assert_eq!(world.eval_global("seen"), "50");
+	assert_eq!(world.eval_global("\"[seen] [odd()]\""), "\"50 4\"");
+	edit(&mut world, "bare.dm", "\n/proc/odd()\n", "\n\n\n\n/proc/odd()\n");
+	assert_eq!(
+		world.eval_global("\"[seen] [odd()]\""),
+		"\"50 5\"",
+		"as soon as the reload that moved the proc is applied"
+	);
+	edit(
+		&mut world,
+		"bare.dm",
+		"/proc/reader()\n\treturn 0\n",
+		"/proc/reader()\n\treturn global.seen\n"
+	);
+	assert_eq!(world.eval_global("\"[reader()] [seen] [odd()]\""), "\"50 50 6\"");
+	ok("a global stays told from a static paired by line once a reload moves the static's proc");
+	world.end();
+}
+
+fn evaluates_to(world: &mut World, expression: &str, value: &str, when: &str) {
+	let deadline = std::time::Instant::now() + Duration::from_secs(10);
+	loop {
+		let said = world.try_request("evaluate", json!({ "expression": expression, "context": "repl" }));
+		if said["body"]["result"] == value {
+			return;
+		}
+		assert!(std::time::Instant::now() < deadline, "{}: {}", when, said);
+		std::thread::sleep(Duration::from_millis(100));
+	}
+}
+
+fn globals_beside_statics() {
+	let dir = TempDir::new("dap_test_globals_beside_statics");
+	let dme = dir.join("dap_test_host.dme");
+	std::fs::write(&dme, "#define DEBUG\n#include \"bare.dm\"\n").unwrap();
+	std::fs::write(dir.join("bare.dm"), GLOBALS_BESIDE_STATICS).unwrap();
+	paths::compile(&dme);
+	let mut world = World::launch_in(dir.to_path_buf(), json!({ "hotReload": true }));
+	world.configure();
+	world.wait_output("Hot reload active");
+	let restarts = world.output.matches("Reconnected to the world").count();
+	assert_eq!(world.eval_global("go = 9"), "9");
+	world.wait_count("dap: world/New", 2);
+	world.wait_until("the reconnection", |output| output.matches("Reconnected to the world").count() > restarts);
+	evaluates_to(&mut world, "seen", "50", "after a reboot before any reload");
+	ok("evaluation tells a global from statics after a reboot before any reload");
 	assert_eq!(world.eval_global("seen = 99"), "99");
 	assert_eq!(world.eval_global("seen_global()"), "99", "the global as a proc reads it");
 	let hovered = world.request("evaluate", json!({ "expression": "global.seen", "context": "hover" }));
 	assert_eq!(hovered["result"], "99", "{}", hovered);
 	ok("evaluation and hover read and write a global and not a static of its name");
+	let why = world.refused("evaluate", json!({ "expression": "blur", "context": "repl" }));
+	assert!(why.contains("cannot distinguish the global from static variables"), "{}", why);
+	ok("evaluating a global beside a static that cannot be told apart from it is refused");
 
-	world.break_on(&["seen_read"]);
-	assert_eq!(world.eval_global("go = 1"), "1");
-	world.stop_on("breakpoint", "/seen_read", "seen_read");
-	world.break_on(&[]);
-	let frame = world.top_frame();
+	let frame = pause_in(&mut world, "seen_read", 1);
 	assert_eq!(world.evaluate(&frame, "seen"), "4", "the paused proc's static");
 	assert_eq!(world.evaluate(&frame, "global.seen"), "99");
 	let hovered = world.request("evaluate", json!({ "expression": "seen", "frameId": frame["id"], "context": "hover" }));
@@ -440,7 +508,78 @@ fn globals_beside_statics() {
 	assert_eq!(world.evaluate(&frame, "\"[seen] [global.seen]\""), "\"10 99\"");
 	ok("evaluation and hover in a frame reach the paused proc's static and not the global of its name");
 
+	let rows = globals_named(&mut world, &frame, &["seen", "cache", "later", "kept", "/datum/held::kept"]);
+	assert_eq!(
+		rows,
+		[("/datum/held::kept".to_owned(), "4".to_owned()), ("seen".to_owned(), "99".to_owned())],
+		"the rows"
+	);
+	let blur = globals_named(&mut world, &frame, &["blur"]);
+	assert!(blur.len() == 1 && blur[0].1.contains("cannot distinguish"), "{:?}", blur);
+	let globals = world.scope(&frame["id"], "Globals");
+	let set = world.request("setVariable", json!({ "variablesReference": globals, "name": "seen", "value": "60" }));
+	assert_eq!(set["value"], "60", "{}", set);
+	assert_eq!(world.evaluate(&frame, "\"[seen] [global.seen] [seen_global()]\""), "\"10 60 60\"");
+	let set = world.request(
+		"setVariable",
+		json!({ "variablesReference": globals, "name": "/datum/held::kept", "value": "9" })
+	);
+	assert_eq!(set["value"], "9", "{}", set);
+	assert_eq!(world.evaluate(&frame, "/datum/held::kept"), "9");
+	ok("the globals scope shows and sets a global once, by its slot, and a type static under its type");
 	world.resume();
+
+	let frame = pause_in(&mut world, "cache_a", 2);
+	assert_eq!(world.evaluate(&frame, "cache"), "2", "the paused proc's static of a name no global has");
+	let hovered = world.request("evaluate", json!({ "expression": "cache", "frameId": frame["id"], "context": "hover" }));
+	assert_eq!(hovered["result"], "2", "{}", hovered);
+	world.resume();
+	ok("a frame reaches its proc's static when other procs have statics of that name and no global does");
+
+	world.break_on(&["peek"]);
+	assert_eq!(world.eval_global("go = 4"), "4");
+	world.stop_on("breakpoint", "/datum/a/peek", "peek");
+	world.break_on(&[]);
+	let frame = world.top_frame();
+	assert_eq!(world.evaluate(&frame, "\"[count] [src.count] [b.count]\""), "\"3 3 9\"");
+	world.resume();
+	ok("a frame reaches src's variable and not a type static its proc reads through a typed variable");
+
+	edit(&mut world, "bare.dm", "\n/proc/seen_read()\n", "\n\n/proc/seen_read()\n");
+	assert_eq!(world.eval_global("seen"), "60", "after a reload that moved the static's proc");
+	edit(&mut world, "bare.dm", "\tseen++\n", "\tseen += 2\n");
+	assert_eq!(
+		world.eval_global("\"[seen] [seen_read()]\""),
+		"\"60 12\"",
+		"after a reload that edited the static's proc"
+	);
+	ok("evaluation keeps the global after reloads of a proc with a static of its name");
+
+	edit(
+		&mut world,
+		"bare.dm",
+		"/proc/filler()\n\treturn 0\n",
+		"var/later = 77\n\n/proc/filler()\n\treturn later\n"
+	);
+	assert_eq!(world.eval_global("filler()"), "77");
+	let frame = pause_in(&mut world, "later_user", 3);
+	assert_eq!(world.evaluate(&frame, "\"[later] [global.later]\""), "\"6 77\"");
+	world.resume();
+	ok("a frame reaches its proc's static after a reload adds a global of its name");
+
+	let restarts = world.output.matches("Reconnected to the world").count();
+	assert_eq!(world.eval_global("go = 9"), "9");
+	rebooted(&mut world, 3, restarts);
+	assert_eq!(world.eval_global("\"[seen] [filler()]\""), "\"50 77\"");
+	ok("evaluation tells a global from statics after a reboot");
+
+	paths::compile(&dme);
+	let restarts = world.output.matches("Reconnected to the world").count();
+	assert_eq!(world.eval_global("go = 9"), "9");
+	world.wait_count("dap: world/New", 4);
+	world.wait_until("the reconnection", |output| output.matches("Reconnected to the world").count() > restarts);
+	evaluates_to(&mut world, "\"[seen] [later]\"", "\"50 77\"", "after the rebuild");
+	ok("evaluation tells a global from statics after a rebuild");
 	world.end();
 }
 
@@ -1668,6 +1807,7 @@ pub fn edits() {
 	behind_the_clients_back();
 	starting_at_world_new();
 	globals_beside_statics();
+	statics_paired_by_line_across_reloads();
 	types_changed_before_reboot();
 	saves_with_nothing_to_reload();
 	retry_after_a_refused_save();

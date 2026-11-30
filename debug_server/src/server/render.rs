@@ -21,18 +21,10 @@ impl Pausing {
 			}
 			Variables::Globals { .. } | Variables::Builtins => {
 				let builtin = matches!(container, Variables::Builtins);
-				let builtins = values::builtin_constants();
-				let names = List::from_value(&unsafe { Value::new(ValueTag::GlobalVars, ValueData { id: 0 }) }).map_err(|e| e.message)?;
+				let (listed, _) = values::listed_globals(builtin).map_err(|e| e.message)?;
 				let mut values = vec![];
-				for i in 1..=names.len() {
-					let name = names.get(i).and_then(|name| name.as_string()).map_err(|e| e.message)?;
-					if builtins.contains(&name) != builtin {
-						continue;
-					}
-					let value = StringRef::new(name.as_str())
-						.and_then(|var| Value::GLOBAL.get(var))
-						.map_err(|e| e.message)?;
-					values.push((name, value));
+				for (name, value) in listed {
+					values.push((name, value.or_else(|why| Value::from_string(why.as_str()).map_err(|e| e.message))?));
 				}
 				values.sort_by_key(|(name, _)| name.to_lowercase());
 				Ok(values)
