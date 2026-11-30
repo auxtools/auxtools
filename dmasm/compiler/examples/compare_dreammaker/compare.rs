@@ -71,8 +71,8 @@ pub fn compare(
                 .or_insert_with(|| name.to_vec());
         }
     }
-    let mut asm = Assemble::new(dmb);
     let mut used: HashMap<String, usize> = HashMap::new();
+    let mut compiled_procs = vec![];
 
     for ty in tree.iter_types() {
         for (name, type_proc) in ty.get().procs.iter() {
@@ -112,36 +112,47 @@ pub fn compare(
                     byond,
                     file_names: Some(&file_name),
                 };
-                let allowed = known.get(&path).copied();
-                let verdict = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let compiled = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     compile_proc(&source)
                 })) {
-                    Ok(Ok(compiled)) => {
-                        let angles = if allowed == Some(Allowed::RoundedAngles) {
-                            folded_angles(&compiled.warnings)
-                        } else {
-                            vec![]
-                        };
-                        asm.set_proc_globals(theirs);
-                        match dmasm_bytecode::assembler::assemble(&compiled.nodes, &mut asm) {
-                            Ok(ours) => judge(dmb, &ours, theirs, &call_names, &angles, show),
-                            Err(e) => Err(format!("assemble error: {e:?}")),
-                        }
-                    }
+                    Ok(Ok(compiled)) => Ok(compiled),
                     Ok(Err(e)) => Err(format!("compile error: {e}")),
                     Err(_) => Err("the compiler panicked".to_owned()),
                 };
-                match (verdict, allowed) {
-                    (Ok(Verdict::RoundedAngles), _) => out.known += 1,
-                    (Ok(_), Some(_)) => out.findings.push(format!(
-                        "{path}: is listed as a known difference, but its code is DreamMaker's"
-                    )),
-                    (Ok(Verdict::Exact), None) => out.exact += 1,
-                    (Ok(_), None) => out.equivalent += 1,
-                    (Err(_), Some(Allowed::Anything)) => out.known += 1,
-                    (Err(why), _) => out.findings.push(format!("{path}: {why}")),
-                }
+                compiled_procs.push((path, theirs, compiled));
             }
+        }
+    }
+
+    let mut asm = Assemble::new(dmb);
+    asm.learn_globals(
+        compiled_procs.iter().filter_map(|(_, theirs, compiled)| {
+            Some((&compiled.as_ref().ok()?.nodes[..], *theirs))
+        }),
+    );
+    for (path, theirs, compiled) in compiled_procs {
+        let allowed = known.get(&path).copied();
+        let verdict = compiled.and_then(|compiled| {
+            let angles = if allowed == Some(Allowed::RoundedAngles) {
+                folded_angles(&compiled.warnings)
+            } else {
+                vec![]
+            };
+            asm.set_proc_globals(theirs);
+            match dmasm_bytecode::assembler::assemble(&compiled.nodes, &mut asm) {
+                Ok(ours) => judge(dmb, &ours, theirs, &call_names, &angles, show),
+                Err(e) => Err(format!("assemble error: {e:?}")),
+            }
+        });
+        match (verdict, allowed) {
+            (Ok(Verdict::RoundedAngles), _) => out.known += 1,
+            (Ok(_), Some(_)) => out.findings.push(format!(
+                "{path}: is listed as a known difference, but its code is DreamMaker's"
+            )),
+            (Ok(Verdict::Exact), None) => out.exact += 1,
+            (Ok(_), None) => out.equivalent += 1,
+            (Err(_), Some(Allowed::Anything)) => out.known += 1,
+            (Err(why), _) => out.findings.push(format!("{path}: {why}")),
         }
     }
     for path in known.keys() {

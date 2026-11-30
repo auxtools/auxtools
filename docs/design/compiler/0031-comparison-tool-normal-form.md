@@ -23,6 +23,17 @@ proc. `normalize` applies four rewrites:
 `value_to_string_data` never answers "unknown", which would stop the disassembler. Any value it
 cannot name is rendered as `<what#number>`, unequal to every real name.
 
+## Resolving global slots
+
+dmasm's code refers to each global by name, so the tool must assign it the slot DreamMaker chose,
+but no table in the `.dmb` distinguishes a global from a static of the same name (see
+[the global variable list](../auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md)).
+Before assembling, the tool pairs each proc's reads of a name in dmasm's code one-to-one in order
+with DreamMaker's whenever both sides read the name the same number of times and each scope pairs
+with a single slot. A global takes the slot that every such proc pairs it with, and a proc static
+never takes a slot paired with the global. If the procs disagree or none pairs, the tool falls back
+to the first variable of that name that no type declares.
+
 ## Building cases and the fuzz harness
 
 DreamMaker builds each case through `world.dme` including `case.dm` (see
@@ -36,7 +47,8 @@ between a reloaded world and a fresh build, so `fz_show` sorts an `alist`'s part
 
 ## Applies to
 
-- `dmasm/compiler/examples/compare_dreammaker/compare.rs`: `judge`, `normalize`, `canonical`
-- `dmasm/compiler/examples/compare_dreammaker/env.rs`: `value_to_string_data`
+- `dmasm/compiler/examples/compare_dreammaker/compare.rs`: `judge`, `normalize`, `canonical`, `compare`
+- `dmasm/compiler/examples/compare_dreammaker/env.rs`: `value_to_string_data`,
+  `Assemble::learn_globals`, `Assemble::get_global_index`, `globals_read_alike`
 - `dmasm/compiler/examples/compare_dreammaker/main.rs`: `run_case`
 - `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`: `fz_show`
