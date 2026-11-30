@@ -7,6 +7,7 @@ const PARAMS: [&str; 4] = [".", "src", "by", "globals"];
 
 fn with_scope<R>(compile: impl FnOnce(&ExprScope) -> R) -> R {
     let scope = ExprScope {
+        static_local: &|_| None,
         has_src_var: &|name| name == "hp",
         has_src_proc: &|name| name == "bump",
         global: &|name| (name == "ticks").then_some(ExprGlobal::Id(5)),
@@ -859,6 +860,7 @@ fn an_expression_is_the_body_that_returns_it() {
 #[test]
 fn a_discarded_call_to_a_proc_of_src_is_a_call_statement() {
     let scope = ExprScope {
+        static_local: &|_| None,
         has_src_var: &|_| false,
         has_src_proc: &|name| name == "Topic",
         global: &|_| None,

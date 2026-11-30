@@ -95,13 +95,21 @@ use dmasm_compiler::ByondVersion;
 
 fn scoped(code: &str, params: &[&str]) -> Result<Vec<Instruction>, CompileError> {
     let scope = ExprScope {
-        has_src_var: &|name| matches!(name, "hp" | "name"),
+        static_local: &|name| match name {
+            "kept" => Some(ExprGlobal::Id(9)),
+            "twin" | "own" => Some(ExprGlobal::Id(11)),
+            "unpaired" => Some(ExprGlobal::Ambiguous { slots: 2 }),
+            "lost" => Some(ExprGlobal::NotFound),
+            _ => None,
+        },
+        has_src_var: &|name| matches!(name, "hp" | "name" | "own"),
         has_src_proc: &|name| name == "bump",
         global: &|name| match name {
             "ticks" => Some(ExprGlobal::Id(5)),
             "name" => Some(ExprGlobal::Id(6)),
             "added" => Some(ExprGlobal::Id(77)),
             "shared" => Some(ExprGlobal::Ambiguous { slots: 3 }),
+            "twin" => Some(ExprGlobal::Id(12)),
             _ => None,
         },
         globals: "globals",
@@ -227,6 +235,45 @@ fn a_global_is_read_and_written_in_its_own_slot() {
             ins
         );
     }
+}
+
+#[test]
+fn a_static_of_the_frame_s_proc_comes_before_src_and_globals() {
+    let slot = |ins: &[Instruction], name: &str| {
+        ins.iter()
+            .flat_map(|i| i.variables())
+            .flat_map(|v| v.globals())
+            .find(|g| g.name.0 == name.as_bytes())
+            .and_then(|g| g.id)
+    };
+    for (code, name, id) in [
+        ("kept", "kept", 9),
+        ("kept = 2", "kept", 9),
+        ("kept + ticks", "kept", 9),
+        ("twin", "twin", 11),
+        ("own", "own", 11),
+        ("global.twin", "twin", 12),
+        ("global.twin = 1", "twin", 12),
+    ] {
+        let ins = scoped(code, &[]).unwrap();
+        assert_eq!(slot(&ins, name), Some(id), "{}: {:?}", code, ins);
+    }
+    assert_eq!(
+        scoped("kept", &["kept"]).unwrap(),
+        written_out("kept", &["kept"])
+    );
+    let error = scoped("unpaired", &[]).unwrap_err();
+    assert!(
+        matches!(&error, CompileError::AmbiguousGlobal { name, slots: 2 } if name == "unpaired"),
+        "{}",
+        error
+    );
+    let error = scoped("lost + 1", &[]).unwrap_err();
+    assert!(
+        matches!(&error, CompileError::StaticNotFound(name) if name == "lost"),
+        "{}",
+        error
+    );
 }
 
 #[test]
@@ -494,6 +541,7 @@ fn a_proc_path_dreammaker_refuses_is_taken_with_a_warning() {
         "/datum/foo/bar/proc/twice",
         &["globals"],
         Some(&ExprScope {
+            static_local: &|_| None,
             has_src_var: &|_| false,
             has_src_proc: &|_| false,
             global: &|_| None,

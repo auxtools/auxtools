@@ -410,8 +410,10 @@ fn globals_beside_statics() {
 	std::fs::write(dir.join("dap_test_host.dme"), "#define DEBUG\n#include \"bare.dm\"\n").unwrap();
 	std::fs::write(
 		dir.join("bare.dm"),
-		"/world/New()\n\tworld.log << \"dap: world/New\"\n\nvar/seen = 50\n\n/proc/seed()\n\treturn 7\n\n/proc/seen_static()\n\tvar/static/seen = \
-		 seed()\n\treturn 0\n\n/proc/seen_global()\n\treturn seen\n"
+		"/world/New()\n\tworld.log << \"dap: world/New\"\n\tspawn(1)\n\t\twatch()\n\nvar/seen = 50\nvar/go = 0\n\n/proc/seed()\n\treturn \
+		 7\n\n/proc/seen_static()\n\tvar/static/seen = seed()\n\treturn 0\n\n/proc/seen_global()\n\treturn \
+		 seen\n\n/proc/seen_read()\n\tvar/static/seen = 3\n\tseen++\n\treturn seen // @seen_read\n\n/proc/watch()\n\twhile (1)\n\t\tif \
+		 (go)\n\t\t\tgo = 0\n\t\t\tseen_read()\n\t\tsleep(1)\n"
 	)
 	.unwrap();
 	paths::compile(&dir.join("dap_test_host.dme"));
@@ -424,6 +426,21 @@ fn globals_beside_statics() {
 	let hovered = world.request("evaluate", json!({ "expression": "global.seen", "context": "hover" }));
 	assert_eq!(hovered["result"], "99", "{}", hovered);
 	ok("evaluation and hover read and write a global and not a static of its name");
+
+	world.break_on(&["seen_read"]);
+	assert_eq!(world.eval_global("go = 1"), "1");
+	world.stop_on("breakpoint", "/seen_read", "seen_read");
+	world.break_on(&[]);
+	let frame = world.top_frame();
+	assert_eq!(world.evaluate(&frame, "seen"), "4", "the paused proc's static");
+	assert_eq!(world.evaluate(&frame, "global.seen"), "99");
+	let hovered = world.request("evaluate", json!({ "expression": "seen", "frameId": frame["id"], "context": "hover" }));
+	assert_eq!(hovered["result"], "4", "{}", hovered);
+	assert_eq!(world.evaluate(&frame, "seen = 10"), "10");
+	assert_eq!(world.evaluate(&frame, "\"[seen] [global.seen]\""), "\"10 99\"");
+	ok("evaluation and hover in a frame reach the paused proc's static and not the global of its name");
+
+	world.resume();
 	world.end();
 }
 

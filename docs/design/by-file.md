@@ -525,7 +525,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `ProcGlobals::told_apart_by_line`, `GlobalUses::lines_of`
-- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `evaluated_global`
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `evaluated_global`, `frame_static`, `WorldGlobals::own_static`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `restore_breakpoints` loop in `apply`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `adapt_debug_info`, `remap_lines`, `map_line`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `apply`
@@ -675,7 +675,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/server/reading.rs`
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr`, `read`, `RUNS_CODE`
-- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `global`
+- [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `global`, `named`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr`
 
 ### `debug_server/src/server/reload.rs`

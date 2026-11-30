@@ -3476,6 +3476,15 @@ pub fn evaluated_global(name: &str) -> Result<Option<u32>, usize> {
 	}
 }
 
+pub enum Unresolved {
+	Ambiguous(usize),
+	NotFound
+}
+
+pub fn frame_static(proc: &Proc, name: &str) -> Result<Option<u32>, Unresolved> {
+	WorldGlobals::of_running_source().own_static(proc, name.as_bytes())
+}
+
 pub fn added_global(name: &str) -> Option<u32> {
 	ADDED_GLOBALS.lock().unwrap().get(name).copied()
 }
@@ -4171,6 +4180,35 @@ impl WorldGlobals {
 			}
 		}
 		Self::only(&slots, &read_as_global)
+	}
+
+	fn own_static(&mut self, proc: &Proc, name: &[u8]) -> Result<Option<u32>, Unresolved> {
+		let uses = self.of(proc);
+		let read: BTreeSet<u32> = uses.ids_of(name).into_iter().collect();
+		let proc_locals = PROC_LOCALS.lock().unwrap();
+		let mut own: BTreeSet<u32> = read.iter().copied().filter(|id| proc_locals.contains(id)).collect();
+		drop(proc_locals);
+		if self.names_a_global(name) == Some(false) {
+			let mut named = read;
+			named.extend(self.initialized_within(proc, name));
+			let type_statics = self.type_statics();
+			own.extend(named.into_iter().filter(|id| !type_statics.contains(id)));
+		} else if let Some(shadowing) = (self.shadowing.iter())
+			.find(|shadowing| shadowing.global.as_bytes() == name && find(&shadowing.proc).is_ok_and(|found| found.id() == proc.id()))
+			.cloned()
+		{
+			let (slots, _) = Self::own_and_global_slots(&uses, name, &shadowing).ok_or(Unresolved::NotFound)?;
+			own.extend(slots);
+			own.extend(self.initialized_within(proc, name));
+			if own.is_empty() {
+				return Err(Unresolved::NotFound);
+			}
+		}
+		match own.len() {
+			0 => Ok(None),
+			1 => Ok(own.first().copied()),
+			slots => Err(Unresolved::Ambiguous(slots))
+		}
 	}
 
 	fn initialized_within(&mut self, proc: &Proc, name: &[u8]) -> BTreeSet<u32> {

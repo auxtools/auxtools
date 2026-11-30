@@ -87,6 +87,7 @@ pub enum Id {
     GlobalInitKept,
     TooManyCatchParameters,
     AmbiguousGlobal,
+    StaticNotFound,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
