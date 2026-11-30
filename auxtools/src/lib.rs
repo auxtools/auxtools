@@ -104,10 +104,11 @@
 //! `Send` nor `Sync`. Most functions do not check thread affinity or
 //! initialization state: before the first initialization they call through
 //! null function pointers and crash the process, and off BYOND's thread they
-//! race BYOND. Only the hook functions (`hooks::hook`, `Proc::hook`,
-//! `Proc::is_hooked`, and `hooks::clear_hooks`) check and panic. To act from
-//! another thread, queue a function with [`at_proc_calls`], which runs it on
-//! BYOND's thread at the next proc call.
+//! race BYOND. Only the hook functions (`hooks::hook`, `hooks::unhook`,
+//! `Proc::hook`, `Proc::hook_raw`, `Proc::unhook`, `Proc::is_hooked`, and
+//! `hooks::clear_hooks`) check and panic.
+//! To act from another thread, queue a function with [`at_proc_calls`], which
+//! runs it on BYOND's thread at the next proc call.
 //!
 //! A [`Value`] holds a BYOND reference until it is dropped and is not released
 //! automatically at shutdown. Do not keep a [`Value`] past the hook that
@@ -291,7 +292,7 @@ pub use bytecode_manager::{bytecode_at, bytecode_changes, copy_code, own_code, r
 pub use ctor;
 #[doc(hidden)]
 pub use hooks::{CompileTimeHook, RuntimeErrorHook};
-pub use hooks::{HookFailure, ProcHook};
+pub use hooks::{HookFailure, ProcHook, RawProcHook};
 use init::{get_init_level, set_init_level, InitLevel};
 #[doc(hidden)]
 pub use init::{FullInitFunc, FullShutdownFunc, PartialInitFunc, PartialShutdownFunc};

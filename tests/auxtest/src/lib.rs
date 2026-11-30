@@ -6,6 +6,7 @@ mod bytecode;
 mod hooks;
 mod lists;
 mod procs;
+mod raw_hooks;
 mod strings;
 mod tables;
 mod turfs;
@@ -37,6 +38,7 @@ byond_ffi_fn! { auxtest_fail_next_init() {
 #[init(partial)]
 fn fail_init_on_request() -> Result<(), String> {
 	if FAIL_NEXT_INIT.load(Ordering::Relaxed) {
+		raw_hooks::hook_before_failed_init();
 		return Err("auxtest asked for this init to fail".to_owned());
 	}
 	Ok(())
