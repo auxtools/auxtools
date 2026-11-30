@@ -1127,6 +1127,10 @@ impl<'a> Compiler<'a> {
             && !matches!(var, Variable::Global(global) if procs::is_const_global(self, global))
     }
 
+    fn is_writable_field(&self, field: &Field) -> bool {
+        !matches!(field, Field::Named(name) if procs::is_builtin_const_var(self, name))
+    }
+
     fn emit_move_to_stack_or_flag(&mut self, kind: EvalKind) -> Result<EvalKind, CompileError> {
         match kind {
             EvalKind::Flag { .. } => Ok(kind),

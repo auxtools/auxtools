@@ -633,6 +633,18 @@ pub(super) fn is_const_global(compiler: &Compiler, global: &GlobalVar) -> bool {
     }
 }
 
+pub(super) fn is_builtin_const_var(compiler: &Compiler, name: &str) -> bool {
+    compiler
+        .proc
+        .tree
+        .find("/datum")
+        .and_then(|datum| member_var(datum, name))
+        .is_some_and(|decl| {
+            decl.get().var_type.flags.is_const()
+                && decl.get().location.file == dreammaker::FileId::BUILTINS
+        })
+}
+
 pub(super) fn list_elem_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
     let rest = path.strip_prefix("/list/")?;
     compiler.proc.tree.find(&format!("/{rest}"))

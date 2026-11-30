@@ -1456,7 +1456,9 @@ fn emit_catch_store(
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
     match kind {
         EvalKind::Var(var) if compiler.is_writable(&var) => Ok(var),
-        EvalKind::Field(builder, field) => Ok(builder.get_field(field)),
+        EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
+            Ok(builder.get_field(field))
+        }
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -1807,6 +1809,11 @@ pub(super) fn emit_safe_chain_write<'a>(
     write: SafeWrite,
     value_form: bool,
 ) -> Result<(), CompileError> {
+    if chain.index.is_none()
+        && matches!(chain.last.last(), Some(Follow::Field(_, name)) if super::procs::is_builtin_const_var(compiler, name.as_str()))
+    {
+        return Err(CompileError::ExpectedLValue);
+    }
     let fields = chain.fields();
     let computed = chain.computed();
     let jump = |end: Label| match value_form {
