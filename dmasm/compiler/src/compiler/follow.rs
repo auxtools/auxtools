@@ -97,6 +97,15 @@ pub(super) fn emit_after<'a>(
         }
         match sub_expr {
             Follow::Field(access_kind, ident) => {
+                if matches!(kind, EvalKind::Global)
+                    && field_buffer.is_empty()
+                    && !compiler.debugger
+                    && !super::procs::is_root_global(compiler, ident.as_str())
+                {
+                    return Err(CompileError::UndefinedVar(format!(
+                        "global{access_kind}{ident}"
+                    )));
+                }
                 let field_ty =
                     super::procs::field_var(compiler, ty, access_kind, ident.as_str(), before);
                 ty =

@@ -633,6 +633,10 @@ pub(super) fn is_const_global(compiler: &Compiler, global: &GlobalVar) -> bool {
     }
 }
 
+pub(super) fn is_root_global(compiler: &Compiler, name: &str) -> bool {
+    (compiler.proc.tree.root().get().vars.get(name)).is_some_and(|var| var.declaration.is_some())
+}
+
 pub(super) fn is_builtin_const_var(compiler: &Compiler, name: &str) -> bool {
     compiler
         .proc
