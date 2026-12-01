@@ -35,6 +35,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Binding `#[hook]` parameters in a single `let`](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md)
 - [Applying `libbyond.so` relocations in the recipe checker](auxtools/0024-the-recipe-checker-applies-libbyonds-relocations.md)
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md)
+- [Raw proc hooks](auxtools/0026-raw-proc-hooks.md)
 
 ## Debug server
 
@@ -208,3 +209,4 @@ note conventions, when to add a note, and how to update the indexes.
 - [Evaluation cache entries hold references to the strings they name](tests/0049-an-evaluation-holds-references-to-its-names.md)
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md)
 - [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md)
+- [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md)

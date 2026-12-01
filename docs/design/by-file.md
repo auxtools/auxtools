@@ -312,6 +312,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `runtime_hook`, `call_proc_by_id_hook_trampoline`, `PROC_TYPE_DISCARD_RESULT`
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_keeping_registers`, `call_original`, `CallProcById_Ptr`
+- [Raw proc hooks](auxtools/0026-raw-proc-hooks.md): `call_proc_by_id_hook_trampoline`
 
 ### `auxtools/src/hooks.h`
 
@@ -321,10 +322,11 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/hooks.rs`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `call_proc_by_id_entry`
-- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`, `GameThreadOnly`, `PROC_HOOKS`, `hook`, `Proc::hook`, `Proc::is_hooked`, `clear_hooks`
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`, `GameThreadOnly`, `PROC_HOOKS`, `hook`, `unhook`, `Proc::hook`, `Proc::hook_raw`, `Proc::unhook`, `Proc::is_hooked`, `clear_hooks`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `call_proc_by_id_hook`, `proc_starting`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `calls_bypass_detour`, `RETURN_DOT`, `proc_starting`
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `call_proc_by_id_hook`, `proc_starting`
+- [Raw proc hooks](auxtools/0026-raw-proc-hooks.md): `Hook`, `PROC_HOOKS`, `HOOKED_LOW_WORDS`, `mark_low_word`, `unmark_low_word`, `hook_by_id`, `unhook_by_id`, `Proc::hook_raw`, `clear_hooks`, `calls_bypass_detour`, `call_proc_by_id_hook`, `hook_failed`
 
 ### `auxtools/src/instruction_hook`
 
@@ -1032,10 +1034,15 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `auxtest_fail_next_init`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
+- [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `fail_init_on_request`
 
 ### `tests/auxtest/src/procs.rs`
 
 - [Constructing a verb with a new name appends to BYOND's proc table](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `test_procs`
+
+### `tests/auxtest/src/raw_hooks.rs`
+
+- [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `test_raw_hooks`, `hook_before_failed_init`, `auxtest_raw_cleared_by_failed_init`
 
 ### `tests/auxtest/src/weak.rs`
 
@@ -1049,6 +1056,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Temporary savefiles clash under Wine when worlds start in the same second](tests/0018-byond-fact-temporary-savefiles-clash-under-wine.md): `auxtest_open_savefile`, `auxtest_close_savefile`
 - [Constructing a verb with a new name appends to BYOND's proc table](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `auxtest_grow_proc_table`
 - [Building maximum-size 65,535-word test procs from macros](tests/0021-procs-of-the-most-words-are-built-from-macros.md): `BIG1` to `BIG_MAX`, `BIG_TWINS`
+- [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `auxtest_raw_left_over`, `auxtest_failed_init`
 
 ### `tests/dap_test/src/groups/basics.rs`
 

@@ -25,6 +25,9 @@
 		reached_hook = FALSE
 	ASSERT(!reached_hook)
 
+	ASSERT(auxtest_raw_after_failed_init() == "dm")
+	ASSERT(call_ext(auxtest_dll, "auxtest_raw_cleared_by_failed_init")() == "SUCCESS")
+
 /proc/concat_strings(a, b)
 	return addtext(a, b)
 
@@ -121,9 +124,61 @@ var/savefile/auxtest_savefile
 	catch(var/exception/e)
 		raised = e.name
 	ASSERT(findtext(raised, "panicked: auxtest asked for this panic"))
+	ASSERT(findtext(raised, "HookPath: /auxtest_panics"))
 	ASSERT(call_ext(auxtest_dll, "auxtest_ffi_panics")() == "")
 
 /proc/auxtest_hooks()
+	CRASH()
+
+/proc/auxtest_raw_handled(x)
+	return "dm"
+
+/proc/auxtest_raw_declined(x)
+	return x
+
+/proc/auxtest_raw_stray()
+	return "dm"
+
+/proc/auxtest_raw_unhooks_itself()
+	return "dm"
+
+/proc/auxtest_raw_managed()
+	return "dm"
+
+/proc/auxtest_raw_left_over()
+	return "dm"
+
+/proc/auxtest_raw_after_failed_init()
+	return "dm"
+
+/datum/auxtest_raw_new/New()
+	CRASH()
+
+/proc/auxtest_raw_call_handled(x)
+	return auxtest_raw_handled(x)
+
+/proc/auxtest_raw_call_declined(x)
+	return auxtest_raw_declined(x)
+
+/proc/auxtest_raw_call_stray()
+	return auxtest_raw_stray()
+
+/proc/auxtest_raw_call_arglist()
+	return auxtest_raw_handled(arglist(list(1, 2)))
+
+/proc/auxtest_raw_call_unhooks_itself()
+	return auxtest_raw_unhooks_itself()
+
+/proc/auxtest_raw_call_managed()
+	return auxtest_raw_managed()
+
+/proc/auxtest_raw_call_left_over()
+	return auxtest_raw_left_over()
+
+/proc/auxtest_raw_new()
+	new /datum/auxtest_raw_new
+
+/proc/auxtest_raw_hooks()
 	CRASH()
 
 /proc/auxtest_lists()
@@ -218,6 +273,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	ASSERT(init_result == "SUCCESS")
 
 	ASSERT(auxtest_hooks() == TRUE)
+	ASSERT(auxtest_raw_hooks() == TRUE)
 	auxtest_panic_is_caught(auxtest_dll)
 	ASSERT(auxtest_lists() == TRUE)
 	auxtest_close_savefile()

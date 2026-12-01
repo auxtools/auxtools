@@ -7,6 +7,10 @@ and which hook path runs.
   argument references, so `call_proc_by_id_hook` takes them over (`Value::from_raw_owned`) to
   release them when the hook finishes. BYOND keeps its references to `src` and `usr`, so the hook
   acquires new ones (`Value::from_raw_borrowed`).
+- **Raw hook arguments:** A raw hook that handles the call releases each argument once itself, and
+  `call_proc_by_id_hook` releases nothing. When the hook declines, nothing is released, because
+  BYOND's original `call_proc_by_id` then consumes the arguments (see
+  [raw proc hooks](0026-raw-proc-hooks.md)).
 - **Detour return value:** BYOND takes over the reference carried by the detour's return value, so
   the detour forgets its `Value` instead of dropping it.
 - **Frame values in `proc_starting`:** The running frame keeps its references to `src`, `usr`, and
