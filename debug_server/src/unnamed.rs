@@ -1,4 +1,7 @@
-use auxtools::{raw_types::procs::ProcId, runtime_tables, Proc};
+use auxtools::{
+	internals::{raw_types::procs::ProcId, runtime_tables},
+	Proc
+};
 
 use auxtools_protocol::{ProcRef, Reloaded, GLOBAL_INIT};
 
@@ -50,7 +53,7 @@ pub fn find(path: &str, override_id: u32) -> Option<Proc> {
 		(IN_LIST, n) => *kinds.in_lists.get(n as usize)?,
 		_ => return None
 	};
-	Proc::from_id(ProcId(id))
+	Proc::from_id(ProcId::new(id))
 }
 
 struct UnnamedProcKinds {
@@ -66,16 +69,16 @@ impl UnnamedProcKinds {
 			.map(|proc| proc.id())
 			.filter(|&id| {
 				Proc::from_id(id).is_some_and(|now| now.path().is_empty())
-					&& !in_lists.contains(&id.0)
-					&& hot_reload::reloaded(id.0) != Some(Reloaded::Added)
+					&& !in_lists.contains(&id.index())
+					&& hot_reload::reloaded(id.index()) != Some(Reloaded::Added)
 			})
-			.map(|id| id.0)
+			.map(|id| id.index())
 			.max();
 		Ok(Self { in_lists, global_init })
 	}
 
 	fn name(&self, proc: &Proc) -> Option<ProcRef> {
-		let id = proc.id().0;
+		let id = proc.id().index();
 		let (path, override_id) = if self.global_init == Some(id) {
 			(GLOBAL_INIT, 0)
 		} else {

@@ -194,10 +194,10 @@ Use the `check_recipes` example to verify that auxtools resolves every required 
 
 ```sh
 # Linux
-cargo run -p auxtools --target i686-unknown-linux-gnu --example check_recipes -- linux 516.1689 BYOND/bin/libbyond.so
+cargo run -p auxtools --features internals --target i686-unknown-linux-gnu --example check_recipes -- linux 516.1689 BYOND/bin/libbyond.so
 
 # Windows
-cargo run -p auxtools --target i686-pc-windows-msvc --example check_recipes -- windows 516.1689 BYOND/bin/byondcore.dll
+cargo run -p auxtools --features internals --target i686-pc-windows-msvc --example check_recipes -- windows 516.1689 BYOND/bin/byondcore.dll
 ```
 
 `check_recipes` exits with `0` if every required symbol resolves, `1` if any lookup fails, `2` if

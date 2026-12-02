@@ -20,7 +20,7 @@ use std::{
 use retour::RawDetour;
 
 use super::{proc::Proc, raw_types, value::Value};
-use crate::{byond_thread, runtime::DMResult};
+use crate::{byond_thread, DMResult};
 
 #[doc(hidden)]
 pub struct CompileTimeHook {
@@ -41,6 +41,7 @@ extern "C" {
 	fn runtime_hook(error: *const c_char);
 
 	static runtime_intercepted: bool;
+	static mut runtime_detour_enabled: bool;
 
 	fn call_proc_by_id_hook_trampoline(
 		usr: raw_types::values::Value,
@@ -127,6 +128,7 @@ pub(crate) fn init() -> Result<(), String> {
 
 		runtime_hook.enable().unwrap();
 		runtime_original = runtime_hook.trampoline() as *const () as *const c_void;
+		runtime_detour_enabled = true;
 
 		let call_hook = RawDetour::new(raw_types::funcs::call_proc_by_id_byond as *const (), call_proc_by_id_entry as *const ()).unwrap();
 
@@ -149,6 +151,7 @@ pub(crate) fn shutdown() {
 			let runtime_hook = detours.runtime_detour.as_ref().unwrap();
 			let call_proc_hook = detours.call_proc_detour.as_ref().unwrap();
 			runtime_hook.disable().unwrap();
+			runtime_detour_enabled = false;
 			call_proc_hook.disable().unwrap();
 		});
 	}
@@ -517,10 +520,10 @@ fn call_hook(hook: ProcHook, src: &Value, usr: &Value, args: Vec<Value>) -> DMRe
 	crate::catch_panic(|| hook(src, usr, args)).unwrap_or_else(|panic| Err(crate::runtime!("panicked: {}", crate::panic_message(&*panic))))
 }
 
-fn hook_failed(path: &str, error: &crate::Runtime) {
+fn hook_failed(path: &str, error: &crate::Error) {
 	if let (Some(trace), Ok(message)) = (
 		Proc::find("/proc/auxtools_stack_trace"),
-		Value::from_string(format!("{} HookPath: {}", error.message, path))
+		Value::from_string(format!("{} HookPath: {}", error.message(), path))
 	) {
 		let _ = trace.call(&[&message]);
 	}

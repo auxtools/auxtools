@@ -221,6 +221,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-impl/src/lib.rs`
 
 - [Binding `#[hook]` parameters in a single `let`](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md): `hook` attribute macro
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `pin_dll`
 
 ## `auxtools-protocol/`
 
@@ -286,6 +287,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): offset constants, `UNUSED_ID`, `find`, `Appearances::insert`, `Appearances::check`, `shown_in`, `bounds_order`, `equal_neighbour`, `repoint`
 
+### `auxtools/src/byond.rs`
+
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `Byond`, `Byond::try_new`, `Byond::new_unchecked`, `ByondUnavailable`, `ByondCell`
+
 ### `auxtools/src/byond_ffi.rs`
 
 - [Strings returned to DM are truncated at a NUL](auxtools/0022-strings-returned-to-dm-are-truncated-at-a-nul.md): `byond_return`
@@ -293,6 +298,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/byond_thread.rs`
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `record`, `assert_on_it`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `record`, `recorded`, `on_it`
 
 ### `auxtools/src/bytecode_manager.rs`
 
@@ -347,11 +353,16 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md)
 
+### `auxtools/src/internals.rs`
+
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `ctor`
+
 ### `auxtools/src/lib.rs`
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `shut_down_until_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `pin_dll`, `FREE_AT_FULL_SHUTDOWN`, `__macro_support`
 
 ### `auxtools/src/list.rs`
 

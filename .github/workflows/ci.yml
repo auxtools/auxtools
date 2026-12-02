@@ -284,7 +284,7 @@ jobs:
         run: cargo build --release --locked --target "$TARGET" --workspace
 
       - name: Build recipe checker
-        run: cargo build --release --locked --target "$TARGET" -p auxtools --example check_recipes
+        run: cargo build --release --locked --target "$TARGET" -p auxtools --features internals --example check_recipes
 
       - name: Build DreamMaker comparison tool
         run: cargo build --release --locked --target "$TARGET" -p dmasm-compiler --example compare_dreammaker
@@ -440,7 +440,7 @@ jobs:
       - name: Build recipe checker
         run: |
           . ci/msvc/env.sh
-          cargo build --release --locked --target "$TARGET" -p auxtools --example check_recipes
+          cargo build --release --locked --target "$TARGET" -p auxtools --features internals --example check_recipes
 
       - name: Build unit tests
         run: |

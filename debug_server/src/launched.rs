@@ -120,7 +120,7 @@ pub fn launched() -> bool {
 }
 
 #[cfg(unix)]
-#[auxtools::ctor::ctor]
+#[auxtools::internals::ctor::ctor]
 fn on_load() {
 	if !launched() {
 		return;
@@ -274,7 +274,7 @@ fn start() {
 	for path in HELPER_OVERRIDES {
 		if let Some(proc) = definition_count(path).checked_sub(1).and_then(|last| Proc::find_override(path, last)) {
 			proc.set_apart();
-			hot_reload::pin_world_proc(proc.id().0);
+			hot_reload::pin_world_proc(proc.id().index());
 		}
 	}
 

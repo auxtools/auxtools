@@ -31,7 +31,7 @@ fn heap_in_use() -> usize {
 
 #[cfg(target_os = "linux")]
 fn dropped_name_map_plans_free_their_memory() -> DMResult<()> {
-	use runtime_tables::{name_map_entries, plan_name_map};
+	use auxtools::internals::runtime_tables::{name_map_entries, plan_name_map};
 
 	const PLANS: usize = 10_000;
 	let entries = name_map_entries(0).map_err(|e| runtime!("test_tables: couldn't read a proc name map: {}", e))?;

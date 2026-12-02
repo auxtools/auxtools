@@ -1,4 +1,4 @@
-use auxtools::appearance_tables;
+use auxtools::internals::appearance_tables;
 
 use auxtools_protocol::{HotReloadResource, ReloadedResource};
 

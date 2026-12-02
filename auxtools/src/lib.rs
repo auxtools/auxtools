@@ -141,36 +141,60 @@
 //! opt-level = 3
 //! ```
 
-#[doc(hidden)]
-pub mod appearance_tables;
-#[doc(hidden)]
-pub mod byond_ffi;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod appearance_tables;
+mod byond;
+mod byond_ffi;
 mod byond_thread;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 mod bytecode_manager;
-#[doc(hidden)]
-pub mod debug;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod debug;
+mod error;
 pub mod hooks;
 mod init;
-#[doc(hidden)]
-pub mod instruction_hook;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod instruction_hook;
 mod list;
-#[doc(hidden)]
-pub mod pointer;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod pointer;
 mod proc;
 pub mod raw_types;
-#[doc(hidden)]
-pub mod registry;
-mod runtime;
-#[doc(hidden)]
-pub mod runtime_tables;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod registry;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod runtime_tables;
 mod string;
 mod string_intern;
 mod symbols;
 mod value;
 mod value_from;
-#[doc(hidden)]
-pub mod version;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod version;
 mod weak_value;
+
+#[cfg(feature = "internals")]
+pub mod internals;
+
+#[doc(hidden)]
+pub mod __macro_support {
+	pub use crate::{
+		byond_ffi::{byond_return, parse_args},
+		hooks::{CompileTimeHook, RuntimeErrorHook},
+		init::{FullInitFunc, FullShutdownFunc, PartialInitFunc, PartialShutdownFunc},
+		registry::{address as registry_address, defines as registry_defines},
+		string_intern::InternedString
+	};
+	pub use inventory;
+
+	pub struct Unpinned(());
+
+	pub const unsafe fn unpinned() -> Unpinned {
+		Unpinned(())
+	}
+
+	inventory::collect!(Unpinned);
+}
 
 use std::{
 	any::Any,
@@ -257,15 +281,26 @@ pub use auxtools_impl::hook;
 /// }
 /// ```
 pub use auxtools_impl::init;
-/// Configures whether auxtools pins its DLL in memory on Windows.
+/// Sets whether auxtools pins its DLL in memory on Windows.
 ///
-/// Invoke once at module scope with a `bool` literal (`pin_dll!(true);`, the
-/// default, or `pin_dll!(false);`). The setting is read when the library first
-/// initializes. A pinned DLL stays loaded until the process exits, keeping
-/// the DLL file locked while DreamDaemon runs. When unpinned,
-/// `auxtools_full_shutdown` calls `FreeLibrary` to unload the DLL, so the
-/// library must stop all spawned threads before `auxtools_full_shutdown`
-/// returns to avoid crashing DreamDaemon. Has no effect on Linux.
+/// Invoke once at module scope with `pin_dll!(true);` (the default) or
+/// `pin_dll!(unsafe false);`. The setting is read when the library first
+/// initializes, and this macro has no effect on Linux.
+///
+/// A pinned DLL stays loaded until the process exits, keeping the DLL file
+/// locked while DreamDaemon runs. Plain `pin_dll!(false);` is a compile error,
+/// and a crate with `#![forbid(unsafe_code)]` cannot unpin.
+///
+/// # Safety
+///
+/// Unpinning with `pin_dll!(unsafe false);` causes `auxtools_full_shutdown` to
+/// call `FreeLibrary`. The library must guarantee that none of its code runs
+/// afterward:
+///
+/// - All spawned threads must have stopped before `auxtools_full_shutdown`
+///   returns.
+/// - No frame of the library may be on any stack when BYOND releases the DLL
+///   (for example, a hook running DM code that calls `auxtools_full_shutdown`).
 pub use auxtools_impl::pin_dll;
 /// Registers a `fn(&str)` callback to receive each BYOND runtime error message
 /// on BYOND's thread before BYOND handles it.
@@ -285,32 +320,19 @@ pub use auxtools_impl::runtime_handler;
 /// it the place to drop any `Value`s kept by the library. Panics are caught
 /// and ignored.
 pub use auxtools_impl::shutdown;
-#[doc(hidden)]
-pub use bytecode_manager::{bytecode_at, bytecode_changes, copy_code, own_code, remember_bytecode};
-#[doc(hidden)]
-pub use ctor;
-#[doc(hidden)]
-pub use hooks::{CompileTimeHook, RuntimeErrorHook};
+pub use byond::{Byond, ByondCell, ByondUnavailable};
+pub use error::{DMResult, Error, ErrorKind};
 pub use hooks::{HookFailure, ProcHook, RawProcHook};
 use init::{get_init_level, set_init_level, InitLevel};
-#[doc(hidden)]
-pub use init::{FullInitFunc, FullShutdownFunc, PartialInitFunc, PartialShutdownFunc};
-#[doc(hidden)]
-pub use inventory;
 pub use list::List;
 pub use proc::Proc;
-pub use runtime::{DMResult, Runtime};
+pub use raw_types::{procs::ProcId, strings::StringId};
 pub use string::StringRef;
-#[doc(hidden)]
-pub use string_intern::InternedString;
 pub use value::Value;
 pub use weak_value::WeakValue;
 
 #[cfg(windows)]
 extern crate winapi;
-
-#[doc(hidden)]
-pub static PIN_DLL: AtomicBool = AtomicBool::new(true);
 
 #[cfg(windows)]
 fn pin_dll() -> Result<(), ()> {
@@ -318,9 +340,10 @@ fn pin_dll() -> Result<(), ()> {
 		use winapi::um::libloaderapi::{GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_PIN};
 		let mut module = std::ptr::null_mut();
 
-		let flags = match PIN_DLL.load(Ordering::Relaxed) {
-			true => GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
-			false => GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+		let unpinned = inventory::iter::<__macro_support::Unpinned>().next().is_some();
+		let flags = match unpinned {
+			false => GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+			true => GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
 		};
 
 		let res = GetModuleHandleExW(flags, pin_dll as *const _, &mut module);
@@ -328,9 +351,13 @@ fn pin_dll() -> Result<(), ()> {
 		if res == 0 {
 			return Err(());
 		}
+		FREE_AT_FULL_SHUTDOWN.store(unpinned, Ordering::Relaxed);
 	}
 	Ok(())
 }
+
+#[cfg(windows)]
+static FREE_AT_FULL_SHUTDOWN: AtomicBool = AtomicBool::new(false);
 #[cfg(unix)]
 const fn pin_dll() -> Result<(), ()> {
 	Ok(())
@@ -397,7 +424,7 @@ fn try_init_with(prepare: Option<fn() -> Result<(), String>>) -> Result<(), Stri
 }
 
 fn init_with(prepare: Option<fn() -> Result<(), String>>) -> Result<(), String> {
-	byond_thread::record();
+	byond_thread::record()?;
 	if get_init_level() == InitLevel::None {
 		return Ok(());
 	}
@@ -722,8 +749,8 @@ byond_ffi_fn! { auxtools_full_shutdown(_input) {
 	set_init_level(InitLevel::Full);
 	init::run_full_shutdown();
 
-	if !PIN_DLL.load(Ordering::Relaxed) {
-		#[cfg(windows)]
+	#[cfg(windows)]
+	if FREE_AT_FULL_SHUTDOWN.swap(false, Ordering::Relaxed) {
 		unsafe {
 			use winapi::um::libloaderapi::{
 				FreeLibrary, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,

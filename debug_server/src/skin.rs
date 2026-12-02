@@ -1,8 +1,11 @@
 use std::sync::OnceLock;
 
 #[cfg(feature = "test-commands")]
-use auxtools::raw_types::values::ValueData;
-use auxtools::{raw_types::values::ValueTag, registry, Proc, Value};
+use auxtools::internals::raw_types::values::ValueData;
+use auxtools::{
+	internals::{raw_types::values::ValueTag, registry},
+	Proc, Value
+};
 
 use auxtools_protocol::{Reconnected, SkinReloaded, SkinRequest};
 
@@ -61,14 +64,14 @@ pub(crate) fn run(code: &str, params: &[(&str, &Value)]) -> Result<Value, String
 	let proc = Proc::find("/proc/auxtools_expr_stub").ok_or("this world has no evaluation stub (/proc/auxtools_expr_stub)")?;
 	match crate::server::Evaluation::run_stub(&proc, assembled, &body.locals, &values, |call| call())? {
 		StubRun::Returned(returned) => Ok(returned.result()),
-		StubRun::Runtime(runtime) => Err(runtime.message),
+		StubRun::Runtime(runtime) => Err(runtime.message().to_owned()),
 		StubRun::StillRunning { .. } => Err("debug server code slept before returning a result".to_owned()),
 		StubRun::WorldEnded => Err("the world shut down".to_owned())
 	}
 }
 
 pub(crate) fn text(value: &str) -> Result<Value, String> {
-	Value::from_string(value).map_err(|e| e.message)
+	Value::from_string(value).map_err(|e| e.message().to_owned())
 }
 
 pub fn set(request: &SkinRequest) -> Result<SkinReloaded, String> {
@@ -87,7 +90,7 @@ pub fn set(request: &SkinRequest) -> Result<SkinReloaded, String> {
 
 pub(crate) fn clients() -> Result<u32, String> {
 	let count = run("var/n = 0\nfor(var/client/C)\n\tif(C.key)\n\t\tn++\nn\n", &[])?;
-	count.as_number().map(|n| n as u32).map_err(|e| e.message)
+	count.as_number().map(|n| n as u32).map_err(|e| e.message().to_owned())
 }
 
 #[cfg(feature = "test-commands")]
@@ -98,7 +101,7 @@ pub fn state() -> Result<Option<(u32, String)>, String> {
 	}
 	let resource = unsafe { Value::new(ValueTag::Resource, ValueData { id }) };
 	let text = run("file2text(skin)", &[("skin", &resource)])?;
-	Ok(Some((id, text.as_string().map_err(|e| e.message)?)))
+	Ok(Some((id, text.as_string().map_err(|e| e.message().to_owned())?)))
 }
 
 pub fn reconnect() -> Result<Reconnected, String> {
@@ -109,6 +112,6 @@ pub fn reconnect() -> Result<Reconnected, String> {
 		"var/n = 0\nfor(var/client/C)\n\tif(C.key)\n\t\twinset(C, null, \"command=.reconnect\")\n\t\tn++\nn\n",
 		&[]
 	)?;
-	let count = count.as_number().map_err(|e| e.message)?;
+	let count = count.as_number().map_err(|e| e.message().to_owned())?;
 	Ok(Reconnected::Clients(count as u32))
 }

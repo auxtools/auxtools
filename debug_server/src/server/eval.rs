@@ -48,12 +48,12 @@ impl ExprReturn {
 	}
 }
 
-pub(crate) type StubCall = Result<Result<Value, Runtime>, String>;
+pub(crate) type StubCall = Result<Result<Value, Error>, String>;
 
 pub(crate) enum StubRun {
 	Returned(ExprReturn),
 	StillRunning { background: Option<bool> },
-	Runtime(Runtime),
+	Runtime(Error),
 	WorldEnded
 }
 
@@ -294,8 +294,8 @@ impl Evaluation {
 		}
 	}
 
-	pub(crate) fn call_with_locals(proc: &Proc, locals: &[String], args: &[&Value]) -> Result<Result<Value, Runtime>, String> {
-		use auxtools::runtime_tables::{self, ProcEntryWords};
+	pub(crate) fn call_with_locals(proc: &Proc, locals: &[String], args: &[&Value]) -> Result<Result<Value, Error>, String> {
+		use auxtools::internals::runtime_tables::{self, ProcEntryWords};
 		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
 		let none = match locals.is_empty() {
 			true => None,
@@ -498,7 +498,7 @@ impl Server {
 	}
 
 	pub(super) fn eval_expr_plain(&mut self, request: EvalRequest) -> EvalOutcome {
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::begin();
 		let mut outcome = EvalOutcome {
 			value: Ok(Value::NULL),
@@ -627,7 +627,7 @@ impl Server {
 			command: command.to_owned(),
 			names: arg_names.iter().map(|name| (*name).to_owned()).collect(),
 			src_type: src.as_ref().and_then(values::kind),
-			proc: proc.as_ref().map(|proc| proc.id().0)
+			proc: proc.as_ref().map(|proc| proc.id().index())
 		};
 		let compiled = match self.eval.eval_code.get(&key) {
 			Some(compiled) => compiled.clone(),
@@ -711,7 +711,7 @@ impl Server {
 
 				Ok(returned.result())
 			}
-			StubRun::Runtime(Runtime { message }) => Err(format!("runtime error: {}", message)),
+			StubRun::Runtime(error) => Err(format!("runtime error: {}", error.message())),
 			StubRun::StillRunning { background } => {
 				outcome.still_running = true;
 				let background = background.unwrap_or_else(|| !Evaluation::ran().is_null() && unsafe { *(*Evaluation::ran()).background() } != 0);
@@ -825,7 +825,7 @@ impl Server {
 	}
 
 	pub(super) fn evaluating<T>(&mut self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::forget_error();
 		work()
 	}
@@ -836,7 +836,7 @@ impl Server {
 }
 
 fn background_known() -> bool {
-	auxtools::version::get().0 >= 516
+	auxtools::internals::version::get().0 >= 516
 }
 
 const MAX_CALLEE_ERRORS: usize = 5;

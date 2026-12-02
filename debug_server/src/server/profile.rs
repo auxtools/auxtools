@@ -1,4 +1,4 @@
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 
 use super::{Codes, Server};
 use auxtools_protocol::*;
@@ -31,7 +31,8 @@ impl Server {
 			}
 			ProfileRequest::Code { code } => {
 				self.own_profile()?;
-				let proc = Proc::from_id(raw_types::procs::ProcId(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
+				let proc =
+					Proc::from_id(raw_types::procs::ProcId::new(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
 				let bytecode = match code.old {
 					0 => unsafe { proc.bytecode_mut_ptr() }.0 as usize,
 					old => self.codes.old_code(proc.path(), old)?
@@ -39,7 +40,7 @@ impl Server {
 				if !profiler::exists() {
 					return Err(NO_PROFILE.to_owned());
 				}
-				profiler::instructions(proc.id().0, bytecode)
+				profiler::instructions(proc.id().index(), bytecode)
 					.map(ProfileReply::Code)
 					.ok_or_else(|| format!("{} was not profiled", proc.path()))
 			}
@@ -59,13 +60,16 @@ impl Server {
 			.codes
 			.into_iter()
 			.filter_map(|(proc, bytecode, total)| {
-				let proc = Proc::from_id(raw_types::procs::ProcId(proc))?;
+				let proc = Proc::from_id(raw_types::procs::ProcId::new(proc))?;
 				let current = unsafe { proc.bytecode_mut_ptr() }.0 as usize;
 				let old = if bytecode == current { 0 } else { self.codes.old_code_number(bytecode) };
 				let (file, line) = start_of(bytecode, &proc);
 				Some(ProfiledCode {
 					proc: unnamed::proc_ref(&proc),
-					code: CodeRef { proc: proc.id().0, old },
+					code: CodeRef {
+						proc: proc.id().index(),
+						old
+					},
 					file,
 					line,
 					total
@@ -89,12 +93,12 @@ fn start_of(bytecode: usize, proc: &Proc) -> (Option<String>, Option<u32>) {
 	let hooked = if current as usize == bytecode {
 		unsafe { std::slice::from_raw_parts(current, len as usize) }.to_vec()
 	} else {
-		auxtools::bytecode_at(bytecode as *const u32).unwrap_or_default()
+		auxtools::internals::bytecode::bytecode_at(bytecode as *const u32).unwrap_or_default()
 	};
 	let words = crate::instruction_hooking::original_words(bytecode as *const u32, hooked);
 	match words.as_slice() {
 		[file_op, file, rest @ ..] if *file_op == dbg_file => {
-			let name = unsafe { StringRef::from_id(raw_types::strings::StringId(*file)) };
+			let name = unsafe { StringRef::from_id(raw_types::strings::StringId::new(*file)) };
 			let line = match rest {
 				[line_op, line, ..] if *line_op == dbg_line => Some(*line),
 				_ => None

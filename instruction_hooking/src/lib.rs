@@ -1,6 +1,6 @@
 pub mod disassemble_env;
 
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 use std::cell::UnsafeCell;
 
 pub trait InstructionHook {
@@ -11,7 +11,7 @@ pub static mut INSTRUCTION_HOOKS: UnsafeCell<Vec<Box<dyn InstructionHook>>> = Un
 
 #[init(full)]
 fn instruction_hooking_init() -> Result<(), String> {
-	auxtools::instruction_hook::set_handler(handle_instruction)
+	auxtools::internals::instruction_hook::set_handler(handle_instruction)
 }
 
 #[shutdown]

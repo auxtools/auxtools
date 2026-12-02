@@ -1,4 +1,4 @@
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 
 const DISCARDED: &str = "a hook result nobody is going to look at";
 

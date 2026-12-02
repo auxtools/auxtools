@@ -12,7 +12,7 @@
 mod versioned_struct;
 
 use proc_macro::TokenStream;
-use quote::quote;
+use quote::{quote, quote_spanned};
 use syn::{spanned::Spanned, Lit};
 
 /// Internal attribute macro for BYOND structs whose memory layout varies across
@@ -21,7 +21,7 @@ use syn::{spanned::Spanned, Lit};
 /// Generates a concrete struct for each build layout along with accessor
 /// methods that dispatch to the running build's layout. Intended solely for
 /// internal use within the `auxtools` crate, because its expansion refers to
-/// `crate::init` and `crate::inventory`.
+/// `crate::init` and the `inventory` crate.
 #[doc(hidden)]
 #[proc_macro_attribute]
 pub fn versioned(attr: TokenStream, item: TokenStream) -> TokenStream {
@@ -42,13 +42,13 @@ pub fn init(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let func_name = &func.sig.ident;
 
 	let func_type = match init_type.to_string().as_str() {
-		"full" => quote! { auxtools::FullInitFunc },
-		"partial" => quote! { auxtools::PartialInitFunc },
+		"full" => quote! { auxtools::__macro_support::FullInitFunc },
+		"partial" => quote! { auxtools::__macro_support::PartialInitFunc },
 		_ => return syn::Error::new(init_type.span(), "invalid init type").to_compile_error().into()
 	};
 
 	let inventory_define = quote! {
-		auxtools::inventory::submit!(
+		auxtools::__macro_support::inventory::submit!(
 			#func_type(#func_name)
 		);
 	};
@@ -67,8 +67,8 @@ pub fn runtime_handler(_attr: TokenStream, item: TokenStream) -> TokenStream {
 	let func_name = &func.sig.ident;
 
 	let inventory_define = quote! {
-		auxtools::inventory::submit!(
-			auxtools::RuntimeErrorHook(#func_name)
+		auxtools::__macro_support::inventory::submit!(
+			auxtools::__macro_support::RuntimeErrorHook(#func_name)
 		);
 	};
 
@@ -86,8 +86,8 @@ pub fn shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 	let func_name = &func.sig.ident;
 
 	let inventory_define = quote! {
-		auxtools::inventory::submit!(
-			auxtools::PartialShutdownFunc(#func_name)
+		auxtools::__macro_support::inventory::submit!(
+			auxtools::__macro_support::PartialShutdownFunc(#func_name)
 		);
 	};
 
@@ -105,8 +105,8 @@ pub fn full_shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 	let func_name = &func.sig.ident;
 
 	let inventory_define = quote! {
-		auxtools::inventory::submit!(
-			auxtools::FullShutdownFunc(#func_name)
+		auxtools::__macro_support::inventory::submit!(
+			auxtools::__macro_support::FullShutdownFunc(#func_name)
 		);
 	};
 
@@ -120,16 +120,21 @@ pub fn full_shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
 
 #[proc_macro]
 pub fn pin_dll(attr: TokenStream) -> TokenStream {
-	let flag = syn::parse_macro_input!(attr as syn::LitBool);
-	let code = quote! {
-		#[auxtools::ctor::ctor]
-		#[cfg(windows)]
-		fn set_pin_dll() {
-			auxtools::PIN_DLL.store(#flag, ::std::sync::atomic::Ordering::Relaxed);
+	let parsed = syn::parse::Parser::parse(
+		|input: syn::parse::ParseStream| Ok((input.parse::<Option<syn::Token![unsafe]>>()?, input.parse::<syn::LitBool>()?)),
+		attr
+	);
+	match parsed {
+		Ok((_, flag)) if flag.value => quote! {}.into(),
+		Ok((Some(unsafe_token), _)) => quote_spanned! {unsafe_token.span=>
+			auxtools::__macro_support::inventory::submit!(unsafe { auxtools::__macro_support::unpinned() });
 		}
-	};
-
-	code.into()
+		.into(),
+		Ok((None, flag)) => syn::Error::new(flag.span(), "unpinning the DLL is unsafe: write `pin_dll!(unsafe false);`")
+			.to_compile_error()
+			.into(),
+		Err(e) => e.to_compile_error().into()
+	}
 }
 
 fn is_value(path: &syn::TypePath) -> bool {
@@ -162,8 +167,8 @@ pub fn hook(attr: TokenStream, item: TokenStream) -> TokenStream {
 	let cthook_prelude = match proc {
 		Some(Lit::Str(p)) => {
 			quote! {
-				auxtools::inventory::submit!({
-					auxtools::CompileTimeHook{ proc_path: #p, hook: #func_name }
+				auxtools::__macro_support::inventory::submit!({
+					auxtools::__macro_support::CompileTimeHook{ proc_path: #p, hook: #func_name }
 				});
 			}
 		}

@@ -4,7 +4,10 @@ use std::sync::{
 };
 
 use auxtools::{
-	raw_types::{procs::ProcId, strings, values},
+	internals::{
+		raw_types::{self, strings, values},
+		version
+	},
 	*
 };
 
@@ -49,7 +52,7 @@ unsafe extern "C" fn handled(
 		return 0;
 	}
 	HANDLED_ENTRIES.fetch_add(1, Ordering::Relaxed);
-	HANDLED_ID.store(proc_id.0, Ordering::Relaxed);
+	HANDLED_ID.store(proc_id.index(), Ordering::Relaxed);
 	release(args, arg_count);
 	*out = NATIVE_RAW;
 	1
@@ -293,8 +296,12 @@ fn test_raw_hooks() {
 		format!("the raw hook ran {} times for 3 calls", count(&HANDLED_ENTRIES))
 	)?;
 	ensure(
-		count(&HANDLED_ID) == handled_proc.id().0,
-		format!("the raw hook was handed proc ID {}, expected {}", count(&HANDLED_ID), handled_proc.id().0)
+		count(&HANDLED_ID) == handled_proc.id().index(),
+		format!(
+			"the raw hook was handed proc ID {}, expected {}",
+			count(&HANDLED_ID),
+			handled_proc.id().index()
+		)
 	)?;
 	ensure(
 		ref_count(&argument) == before,

@@ -36,7 +36,7 @@ use std::{
 
 pub(crate) use ::instruction_hooking::disassemble_env::DisassembleEnv;
 use ::instruction_hooking::{InstructionHook, INSTRUCTION_HOOKS};
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 
 static mut DEBUG_SERVER: UnsafeCell<Option<server::Server>> = UnsafeCell::new(None);
 
@@ -49,7 +49,7 @@ pub static WORLD_ENDS: AtomicU32 = AtomicU32::new(0);
 pub struct WorldEnded;
 
 pub(crate) fn world_byond() -> dmasm::ByondVersion {
-	let (major, build) = auxtools::version::get();
+	let (major, build) = auxtools::internals::version::get();
 	dmasm::ByondVersion::new(major, build)
 }
 
@@ -209,19 +209,19 @@ impl InstructionHook for DebugServerInstructionHook {
 
 #[inline(never)]
 fn attend(debug_server: &mut server::Server, ctx: *mut raw_types::procs::ExecutionContext) {
-	auxtools::instruction_hook::hear_all();
+	auxtools::internals::instruction_hook::hear_all();
 	let attended = guard_server(debug_server, |debug_server| {
 		profiler::enter(ctx, false);
 		debug_server.handle_instruction(ctx);
 	});
 	if attended.is_err() && lost() && unsafe { (*INSTRUCTION_HOOKS.get()).len() } == 1 {
-		auxtools::instruction_hook::hear_only(&[]);
+		auxtools::internals::instruction_hook::hear_only(&[]);
 	}
 }
 
 #[inline(never)]
 fn overhear(ctx: *mut raw_types::procs::ExecutionContext) {
-	auxtools::instruction_hook::hear_all();
+	auxtools::internals::instruction_hook::hear_all();
 	let _ = guard(|| {
 		profiler::enter(ctx, true);
 		instruction_hooking::runs_while_held(ctx);
@@ -231,7 +231,7 @@ fn overhear(ctx: *mut raw_types::procs::ExecutionContext) {
 fn install_server(server: server::Server) {
 	unsafe {
 		*DEBUG_SERVER.get() = Some(server);
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		INSTRUCTION_HOOKS.get_mut().push(Box::new(DebugServerInstructionHook));
 	}
 }

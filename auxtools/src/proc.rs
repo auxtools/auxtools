@@ -338,7 +338,7 @@ impl Proc {
 	///
 	/// Returns an error (`proc call failed`) only if the call into BYOND itself
 	/// fails.
-	pub fn call(&self, args: &[&Value]) -> runtime::DMResult {
+	pub fn call(&self, args: &[&Value]) -> DMResult {
 		let mut ret = raw_types::values::Value {
 			tag: raw_types::values::ValueTag::Null,
 			data: raw_types::values::ValueData { id: 0 }

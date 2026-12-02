@@ -127,7 +127,7 @@ macro_rules! byond_ffi_fn {
             _argc: ::std::os::raw::c_int, _argv: *const *const ::std::os::raw::c_char
         ) -> *const ::std::os::raw::c_char {
             let closure = || ($body);
-            $crate::byond_ffi::byond_return($crate::catch_panic(closure).unwrap_or(None).map(From::from))
+            $crate::__macro_support::byond_return($crate::catch_panic(closure).unwrap_or(None).map(From::from))
         }
     };
 
@@ -139,7 +139,7 @@ macro_rules! byond_ffi_fn {
         ) -> *const ::std::os::raw::c_char {
             let __args;
             unsafe {
-                __args = $crate::byond_ffi::parse_args(_argc, _argv);
+                __args = $crate::__macro_support::parse_args(_argc, _argv);
             }
 
             let mut __argn = 0;
@@ -152,7 +152,7 @@ macro_rules! byond_ffi_fn {
             )?
 
             let closure = || ($body);
-            $crate::byond_ffi::byond_return($crate::catch_panic(closure).unwrap_or(None).map(From::from))
+            $crate::__macro_support::byond_return($crate::catch_panic(closure).unwrap_or(None).map(From::from))
         }
     };
 }

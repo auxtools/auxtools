@@ -99,7 +99,7 @@ impl Spawns {
 	}
 
 	pub(super) fn set_stub_locals(&mut self, stub: &Proc, locals: &[String]) -> Result<(), String> {
-		use auxtools::runtime_tables::{self, ProcEntryWords};
+		use auxtools::internals::runtime_tables::{self, ProcEntryWords};
 		let now = runtime_tables::proc_entry(stub.id())
 			.ok_or("could not read proc entry for /proc/auxtools_spawn_stub")?
 			.0[ProcEntryWords::LOCALS];

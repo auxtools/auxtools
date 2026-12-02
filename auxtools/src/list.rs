@@ -104,7 +104,7 @@ impl List {
 	///
 	/// Returns an error if BYOND raises a runtime error, such as an
 	/// out-of-range numeric position.
-	pub fn get<I: Into<Value>>(&self, index: I) -> runtime::DMResult {
+	pub fn get<I: Into<Value>>(&self, index: I) -> DMResult {
 		let index = index.into();
 
 		let mut value = raw_types::values::Value {
@@ -132,7 +132,7 @@ impl List {
 	///
 	/// Returns an error if BYOND raises a runtime error, such as an
 	/// out-of-range numeric position.
-	pub fn set<K: Into<Value>, V: Into<Value>>(&self, index: K, value: V) -> Result<(), runtime::Runtime> {
+	pub fn set<K: Into<Value>, V: Into<Value>>(&self, index: K, value: V) -> Result<(), Error> {
 		let index = index.into();
 		let value = value.into();
 

@@ -1,6 +1,6 @@
 use std::cell::UnsafeCell;
 
-use crate::{inventory, StringRef};
+use crate::StringRef;
 
 /// Evaluates a string literal to a cached `&'static StringRef`.
 ///
@@ -18,8 +18,8 @@ use crate::{inventory, StringRef};
 macro_rules! byond_string {
 	($s:literal) => {
 		unsafe {
-			static mut STORE: $crate::InternedString = $crate::InternedString($s, std::cell::UnsafeCell::new(None));
-			$crate::inventory::submit!(unsafe { &*::std::ptr::addr_of!(STORE) });
+			static mut STORE: $crate::__macro_support::InternedString = $crate::__macro_support::InternedString($s, std::cell::UnsafeCell::new(None));
+			$crate::__macro_support::inventory::submit!(unsafe { &*::std::ptr::addr_of!(STORE) });
 			let x = &*STORE.1.get();
 			x.as_ref().unwrap()
 		}

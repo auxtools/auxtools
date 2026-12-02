@@ -12,7 +12,11 @@ use std::{
 };
 
 use auxtools::{
-	raw_types::values::{ValueData, ValueTag},
+	internals::{
+		debug, raw_types,
+		raw_types::values::{ValueData, ValueTag},
+		runtime_tables
+	},
 	*
 };
 use auxtools_protocol::*;
@@ -98,7 +102,7 @@ impl Server {
 	}
 
 	fn handle_request(&mut self, request: Request) -> bool {
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		match request {
 			Request::Disconnect => unreachable!(),
 			Request::CatchRuntimes { uncaught, caught } => {
@@ -152,7 +156,7 @@ impl Server {
 			}
 
 			Request::ByondVersion => {
-				let (version, build) = auxtools::version::get();
+				let (version, build) = auxtools::internals::version::get();
 				self.answer(Response::ByondVersion { version, build });
 			}
 

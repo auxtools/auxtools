@@ -5,20 +5,32 @@
 
 use std::os::raw::c_char;
 
-/// An index identifying a string in BYOND's string table.
+/// The index of a string in BYOND's string table.
 ///
-/// Holds no BYOND reference. When the last reference to a string is released,
-/// BYOND frees it and the ID may later name a different string or nothing. Hold
-/// a `StringRef` to keep the string alive.
+/// A `StringId` holds no BYOND reference. When the last reference to a string
+/// is released, BYOND frees it and the ID may later refer to a different
+/// string or nothing. Hold a [`StringRef`](crate::StringRef) to keep the
+/// string alive.
 ///
-/// [`crate::StringRef::id`] returns a string's `StringId`, and
-/// [`crate::StringRef::from_id`] converts a live ID back into a `StringRef`.
-/// This type is also stored in the `string` field of `ValueData`.
+/// [`StringRef::id`](crate::StringRef::id) returns a string's `StringId`, and
+/// [`StringRef::from_id`](crate::StringRef::from_id) converts a live ID back
+/// into a `StringRef`. This type is also stored in the `string` field of
+/// [`ValueData`](crate::raw_types::values::ValueData).
 #[repr(C)]
-#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq)]
-pub struct StringId(pub u32);
+#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub struct StringId(pub(crate) u32);
 
 impl StringId {
+	/// Creates a `StringId` for `index` in BYOND's string table.
+	pub const fn new(index: u32) -> Self {
+		Self(index)
+	}
+
+	/// Returns this ID's index in BYOND's string table.
+	pub const fn index(self) -> u32 {
+		self.0
+	}
+
 	/// Returns `true` if this ID is not BYOND's sentinel for "no string".
 	///
 	/// Does not check whether a live entry exists in BYOND's string table for

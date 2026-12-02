@@ -1,11 +1,11 @@
-use auxtools::{raw_types::procs::ProcId, *};
+use auxtools::{internals::raw_types::procs::ProcId, *};
 
 #[hook("/proc/auxtest_procs")]
 fn test_procs() {
-	let table_start = || Proc::from_id(ProcId(0)).unwrap().entry();
+	let table_start = || Proc::from_id(ProcId::new(0)).unwrap().entry();
 
 	let before: Vec<(Proc, Vec<u32>)> = (0..)
-		.map_while(|id| Proc::from_id(ProcId(id)))
+		.map_while(|id| Proc::from_id(ProcId::new(id)))
 		.map(|proc| {
 			let bytecode = unsafe { proc.bytecode() }.to_vec();
 			(proc, bytecode)

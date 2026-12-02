@@ -40,6 +40,7 @@ struct AuxtoolsException {
 };
 
 extern "C" bool runtime_intercepted;
+extern "C" bool runtime_detour_enabled;
 
 struct RuntimeContext {
     bool outer;
@@ -58,3 +59,8 @@ struct RuntimeContext {
     RuntimeContext& operator=(const RuntimeContext&) = delete;
     RuntimeContext& operator=(RuntimeContext&&) = delete;
 };
+
+#define INTERCEPT_RUNTIMES          \
+    if (!runtime_detour_enabled)    \
+        return 0;                   \
+    RuntimeContext ctx(true)

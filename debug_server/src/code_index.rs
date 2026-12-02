@@ -3,7 +3,7 @@ use std::{
 	sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError}
 };
 
-use auxtools::{raw_types::procs::ProcId, *};
+use auxtools::{internals::raw_types::procs::ProcId, *};
 use dmasm::disassembler::DisassembleEnv;
 
 use crate::instruction_hooking::{is_breakpoint_word, original_code};
@@ -364,12 +364,12 @@ fn index_for_sure() -> MutexGuard<'static, Index> {
 pub fn of(proc: &Proc) -> Arc<Code> {
 	let (at, len) = unsafe { proc.bytecode_mut_ptr() };
 	let at = at as usize;
-	if let Some(code) = index().and_then(|index| index.get(proc.id().0, at, len)) {
+	if let Some(code) = index().and_then(|index| index.get(proc.id().index(), at, len)) {
 		return code;
 	}
 	let code = Arc::new(Code::read(&original_code(proc), &mut crate::DisassembleEnv));
 	if let Some(mut index) = index() {
-		index.keep(proc.id().0, at, len, code.clone());
+		index.keep(proc.id().index(), at, len, code.clone());
 	}
 	code
 }
@@ -392,7 +392,7 @@ pub fn running(proc: &Proc, running: *const u32) -> Option<Arc<Code>> {
 		}
 	}
 
-	let old = auxtools::bytecode_at(running)?;
+	let old = auxtools::internals::bytecode::bytecode_at(running)?;
 	let alike = alike_but_lines(&old, &original_code(proc), &mut crate::DisassembleEnv);
 	let code = (!alike).then(|| Arc::new(Code::read(&old, &mut crate::DisassembleEnv)));
 	if !old.iter().any(|&word| is_breakpoint_word(word)) {
@@ -409,7 +409,7 @@ pub fn running(proc: &Proc, running: *const u32) -> Option<Arc<Code>> {
 pub fn start_file(bytecode: &[u32]) -> Option<String> {
 	match bytecode {
 		[op, id, ..] if *op == dmasm::Opcode::DbgFile.word() => {
-			let name = unsafe { StringRef::from_id(raw_types::strings::StringId(*id)) };
+			let name = unsafe { StringRef::from_id(StringId::new(*id)) };
 			Some(String::from_utf8_lossy(name.as_bytes()).into_owned())
 		}
 		_ => None
@@ -421,7 +421,7 @@ pub fn file_of(proc: &Proc) -> Option<String> {
 }
 
 fn files_named(id: u32) -> Vec<String> {
-	let Some(proc) = Proc::from_id(ProcId(id)) else {
+	let Some(proc) = Proc::from_id(ProcId::new(id)) else {
 		return vec![];
 	};
 	let bytecode = original_code(&proc);
@@ -440,7 +440,7 @@ fn files_named(id: u32) -> Vec<String> {
 }
 
 pub fn by_file() -> Arc<FileProcs> {
-	let count = auxtools::runtime_tables::proc_count();
+	let count = auxtools::internals::runtime_tables::proc_count();
 	let (counted, changed) = {
 		let mut index = index_for_sure();
 		let files = index.files.get_or_insert_default();
@@ -461,7 +461,7 @@ pub fn by_file() -> Arc<FileProcs> {
 }
 
 pub fn proc_changed(id: ProcId) {
-	index_for_sure().proc_changed(id.0);
+	index_for_sure().proc_changed(id.index());
 }
 
 fn forget_everything() {

@@ -7,7 +7,7 @@ use std::{
 	}
 };
 
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 use instruction_hooking::InstructionHook;
 
 use auxtools_protocol::{BreakpointReason, ContinueKind};
@@ -357,7 +357,7 @@ fn handle_runtime(error: &str) {
 		};
 		if let Some(action) = handle_breakpoint(server, ctx, reason) {
 			server.stepping.action = action;
-			auxtools::instruction_hook::hear_all();
+			auxtools::internals::instruction_hook::hear_all();
 		}
 	});
 }
@@ -446,19 +446,19 @@ pub(crate) fn passes(server: &mut Server, ctx: *mut raw_types::procs::ExecutionC
 }
 
 pub(crate) fn rest(server: &mut Server) {
-	if !auxtools::instruction_hook::hears_all() {
+	if !auxtools::internals::instruction_hook::hears_all() {
 		return;
 	}
 	let heard: &[u32] = match crate::coverage::running() {
 		true => &[OPCODE_THROW, crate::coverage::DBG_LINE],
 		false => &[OPCODE_THROW]
 	};
-	if !auxtools::instruction_hook::hear_only(heard) {
+	if !auxtools::internals::instruction_hook::hear_only(heard) {
 		return;
 	}
 	server.stepping.last_frame = std::ptr::null_mut();
 	if crate::waker::wants_world() {
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 	}
 }
 
@@ -658,7 +658,7 @@ fn instruction_length(proc: &Proc, offset: u32) -> Option<usize> {
 
 pub fn hook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionHookError> {
 	let instruction_length = instruction_length(proc, offset).ok_or(InstructionHookError::InvalidOffset)?;
-	unsafe { auxtools::own_code(proc) }.map_err(|_| InstructionHookError::NoOwnCode)?;
+	unsafe { auxtools::internals::bytecode::own_code(proc) }.map_err(|_| InstructionHookError::NoOwnCode)?;
 
 	let bytecode;
 	let opcode;

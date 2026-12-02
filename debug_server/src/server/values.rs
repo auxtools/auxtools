@@ -90,7 +90,7 @@ pub(super) fn stringify(value: &Value) -> String {
 	if List::is_list(value) {
 		match List::from_value(value) {
 			Ok(list) => format!("/{} {{len = {}}}", if list.is_alist() { "alist" } else { "list" }, list.len()),
-			Err(Runtime { message }) => format!("/list (could not read length: {:?})", message)
+			Err(error) => format!("/list (could not read length: {:?})", error.message())
 		}
 	} else {
 		match value.format() {
@@ -102,8 +102,8 @@ pub(super) fn stringify(value: &Value) -> String {
 				_ => value.raw().to_string()
 			},
 			Ok(value) => value,
-			Err(Runtime { message }) => {
-				format!("{} (could not format value: {:?})", value.raw(), message)
+			Err(error) => {
+				format!("{} (could not format value: {:?})", value.raw(), error.message())
 			}
 		}
 	}
@@ -207,12 +207,12 @@ pub(super) fn entries(value: &Value) -> Option<u32> {
 
 pub(super) type ListedValues = Vec<(String, Result<Value, String>)>;
 
-pub(super) fn listed_globals(builtin: bool) -> Result<(ListedValues, usize), Runtime> {
+pub(super) fn listed_globals(builtin: bool) -> Result<(ListedValues, usize), Error> {
 	let builtins = builtin_constants();
 	let slot_value = |slot: u32| {
 		runtime_tables::global_value(slot)
 			.map(|value| unsafe { Value::from_raw_borrowed(value) })
-			.map_err(|message| Runtime { message })
+			.map_err(|message| Error::new(ErrorKind::Other, message))
 	};
 	let mut listed = vec![];
 	let mut constants = 0;
@@ -327,8 +327,8 @@ pub(super) fn members_of(value: &Value, found: &mut BTreeMap<String, bool>) {
 }
 
 pub(super) fn each_proc(mut each: impl FnMut(&str, &str)) {
-	for id in 0..auxtools::runtime_tables::proc_count() {
-		let Some(proc) = Proc::from_id(raw_types::procs::ProcId(id)) else {
+	for id in 0..auxtools::internals::runtime_tables::proc_count() {
+		let Some(proc) = Proc::from_id(raw_types::procs::ProcId::new(id)) else {
 			continue;
 		};
 		let Some((owner, name)) = proc.path().rsplit_once('/') else {
@@ -394,7 +394,7 @@ impl Server {
 		};
 
 		let vars = listed.unwrap_or_else(|e| {
-			self.notify(format!("Could not list variables: {}", e.message));
+			self.notify(format!("Could not list variables: {}", e.message()));
 			vec![]
 		});
 		self.answer(Response::Variables { vars });
@@ -464,7 +464,7 @@ impl Server {
 		self.pause.state.as_mut().unwrap().invalidate_stacks();
 		let value = outcome.value?;
 
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::forget_error();
 		let written = self.pause.write_variable(&container, name, &value);
 		self.refresh_watches();
@@ -482,7 +482,7 @@ impl Server {
 			Variables::ListContents(..) => (entry_number(name).map(|n| n - 1), Some(1)),
 			_ => (None, None)
 		};
-		let listed = self.pause.list_variables(container, start, count).map_err(|e| e.message)?;
+		let listed = self.pause.list_variables(container, start, count).map_err(|e| e.message().to_owned())?;
 		listed
 			.into_iter()
 			.find(|variable| variable.name == name)
@@ -508,7 +508,7 @@ impl Pausing {
 
 			Some(state) if is_object(value) => Some(state.get_ref(Variables::ObjectVars(value.clone(), expr, frame))),
 
-			Some(state) if value.raw().tag == ValueTag::Pointer && auxtools::pointer::read_raw(value).is_some() => {
+			Some(state) if value.raw().tag == ValueTag::Pointer && auxtools::internals::pointer::read_raw(value).is_some() => {
 				Some(state.get_ref(Variables::Pointee(value.clone(), expr, frame)))
 			}
 
@@ -523,7 +523,7 @@ impl Pausing {
 		frame: Option<u32>,
 		start: Option<u32>,
 		count: Option<u32>
-	) -> Result<Vec<Variable>, Runtime> {
+	) -> Result<Vec<Variable>, Error> {
 		let state = self.state.as_ref().unwrap();
 		let list = List::from_value(value)?;
 		let len = list.len();
@@ -575,7 +575,7 @@ impl Pausing {
 		Ok(variables)
 	}
 
-	pub(super) fn object_to_variables(&mut self, value: &Value, expr: Option<&str>, frame: Option<u32>) -> Result<Vec<Variable>, Runtime> {
+	pub(super) fn object_to_variables(&mut self, value: &Value, expr: Option<&str>, frame: Option<u32>) -> Result<Vec<Variable>, Error> {
 		let member = |name: &str| expr.map(|object| format!("{}.{}", object, name));
 
 		if let Some(fields) = primitive_fields(value) {
@@ -608,7 +608,7 @@ impl Pausing {
 		Ok(listed_first)
 	}
 
-	pub(super) fn globals_to_variables(&mut self, builtin: bool, frame: Option<u32>) -> Result<Vec<Variable>, Runtime> {
+	pub(super) fn globals_to_variables(&mut self, builtin: bool, frame: Option<u32>) -> Result<Vec<Variable>, Error> {
 		let (listed, constants) = listed_globals(builtin)?;
 		let mut variables = vec![];
 		for (name, value) in listed {
@@ -662,7 +662,7 @@ impl Pausing {
 			.collect()
 	}
 
-	pub(super) fn list_variables(&mut self, container: Variables, start: Option<u32>, count: Option<u32>) -> Result<Vec<Variable>, Runtime> {
+	pub(super) fn list_variables(&mut self, container: Variables, start: Option<u32>, count: Option<u32>) -> Result<Vec<Variable>, Error> {
 		match container {
 			Variables::Arguments { frame } => Ok(self.get_args(frame)),
 			Variables::Locals { frame } => Ok(self.get_locals(frame)),
@@ -677,7 +677,7 @@ impl Pausing {
 					self.value_to_variable("value".to_owned(), &value, entry, frame),
 				])
 			}
-			Variables::Pointee(pointer, expr, frame) => Ok(match auxtools::pointer::read(&pointer) {
+			Variables::Pointee(pointer, expr, frame) => Ok(match auxtools::internals::pointer::read(&pointer) {
 				Some(named) => vec![self.value_to_variable("*".to_owned(), &named, expr.map(|pointer| format!("*{}", pointer)), frame)],
 				None => vec![]
 			})
@@ -685,7 +685,7 @@ impl Pausing {
 	}
 
 	pub(super) fn write_variable(&mut self, container: &Variables, name: &str, value: &Value) -> Result<(), String> {
-		let runtime = |e: Runtime| format!("runtime error: {}", e.message);
+		let runtime = |e: Error| format!("runtime error: {}", e.message());
 		unsafe fn put(slot: *mut raw_types::values::Value, value: &Value) {
 			unsafe {
 				let _ = Value::from_raw_owned(*slot);

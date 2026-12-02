@@ -32,7 +32,7 @@ impl Server {
 			Some(guard) => &mut **guard,
 			None => &mut uncached
 		};
-		let now = auxtools::bytecode_changes();
+		let now = auxtools::internals::bytecode::bytecode_changes();
 		if *changes != now || known.as_ref().is_some_and(|known| known.len() >= MAX_KNOWN_FRAMES) {
 			*changes = now;
 			*known = None;

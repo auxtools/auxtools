@@ -1,7 +1,10 @@
 use std::{collections::HashMap, time::Instant};
 
 use auxtools::{
-	instruction_hook::{ticks_since_last, time_instructions, timestamp},
+	internals::{
+		instruction_hook::{ticks_since_last, time_instructions, timestamp},
+		raw_types
+	},
 	*
 };
 
@@ -326,23 +329,23 @@ impl Profiler {
 
 	fn code(&mut self, bytecode: *mut u32, proc: raw_types::procs::ProcId) -> *mut Code {
 		let address = bytecode as usize;
-		let slot = (address >> 3 ^ address >> 11 ^ proc.0 as usize) % CODE_CACHE_SLOTS;
+		let slot = (address >> 3 ^ address >> 11 ^ proc.index() as usize) % CODE_CACHE_SLOTS;
 		let (cached_proc, cached_address, cached) = self.cache[slot];
-		if cached_address == address && cached_proc == proc.0 {
+		if cached_address == address && cached_proc == proc.index() {
 			return cached;
 		}
 		let only = &self.only;
 		let code = self
 			.codes
-			.entry((proc.0, address))
+			.entry((proc.index(), address))
 			.or_insert_with(|| Self::measured(only.as_deref(), bytecode, proc));
 		let code = code.as_deref_mut().map_or(std::ptr::null_mut(), std::ptr::from_mut);
-		self.cache[slot] = (proc.0, address, code);
+		self.cache[slot] = (proc.index(), address, code);
 		code
 	}
 
 	fn measured(only: Option<&[u32]>, bytecode: *mut u32, proc: raw_types::procs::ProcId) -> Option<Box<Code>> {
-		if only.is_some_and(|only| !only.contains(&proc.0)) {
+		if only.is_some_and(|only| !only.contains(&proc.index())) {
 			return None;
 		}
 		let proc = Proc::from_id(proc)?;
@@ -353,10 +356,10 @@ impl Profiler {
 		let len = if current == bytecode {
 			len as usize
 		} else {
-			auxtools::bytecode_at(bytecode)?.len()
+			auxtools::internals::bytecode::bytecode_at(bytecode)?.len()
 		};
 		Some(Box::new(Code {
-			proc: proc.id().0,
+			proc: proc.id().index(),
 			bytecode: bytecode as usize,
 			calls: 0,
 			index: vec![0; len].into_boxed_slice(),

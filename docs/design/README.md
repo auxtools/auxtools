@@ -36,6 +36,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Applying `libbyond.so` relocations in the recipe checker](auxtools/0024-the-recipe-checker-applies-libbyonds-relocations.md)
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md)
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md)
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md)
 
 ## Debug server
 

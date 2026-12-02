@@ -1,4 +1,4 @@
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 use winapi::{
 	shared::{minwindef::HMODULE, ntdef::LONG},
 	um::{

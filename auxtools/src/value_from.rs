@@ -1,4 +1,4 @@
-use crate::{raw_types, runtime::Runtime, string, List, Value};
+use crate::{raw_types, string, Error, List, Value};
 use std::{collections::HashMap, convert::TryFrom};
 
 impl From<f32> for Value {
@@ -36,7 +36,7 @@ impl From<&Value> for Value {
 }
 
 impl<T: Into<Value> + Clone> TryFrom<&HashMap<String, T>> for Value {
-	type Error = Runtime;
+	type Error = Error;
 
 	fn try_from(hashmap: &HashMap<String, T>) -> Result<Self, Self::Error> {
 		let res = List::new();
@@ -51,7 +51,7 @@ impl<T: Into<Value> + Clone> TryFrom<&HashMap<String, T>> for Value {
 }
 
 impl<A: Into<Value> + Clone, B: Into<Value> + Clone> TryFrom<&HashMap<A, B>> for Value {
-	type Error = Runtime;
+	type Error = Error;
 
 	fn try_from(hashmap: &HashMap<A, B>) -> Result<Self, Self::Error> {
 		let res = List::new();

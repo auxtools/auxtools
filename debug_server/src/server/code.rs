@@ -25,7 +25,7 @@ impl Codes {
 
 	pub(super) fn code_of(&self, frame: &debug::StackFrame, old: bool) -> CodeRef {
 		let mut code = CodeRef {
-			proc: frame.proc.id().0,
+			proc: frame.proc.id().index(),
 			old: 0
 		};
 		if old {
@@ -55,12 +55,12 @@ impl Codes {
 	}
 
 	pub(super) fn disassemble(&self, code: CodeRef) -> Result<Disassembly, String> {
-		let proc = Proc::from_id(raw_types::procs::ProcId(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
+		let proc = Proc::from_id(raw_types::procs::ProcId::new(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
 		let bytecode = if code.old == 0 {
 			original_code(&proc)
 		} else {
 			let running = self.old_code(proc.path(), code.old)?;
-			match auxtools::bytecode_at(running as *const u32) {
+			match auxtools::internals::bytecode::bytecode_at(running as *const u32) {
 				Some(old) => Cow::Owned(crate::instruction_hooking::unpatched(running as *const u32, old)),
 				None => return Err(format!("{} has no old code version {}", proc.path(), code.old))
 			}
@@ -149,11 +149,14 @@ impl Codes {
 		};
 		Ok(ProcInfo {
 			proc: unnamed::proc_ref(&proc),
-			code: CodeRef { proc: proc.id().0, old: 0 },
+			code: CodeRef {
+				proc: proc.id().index(),
+				old: 0
+			},
 			file: code_index::file_of(&proc),
 			line: code_index::of(&proc).lines().next(),
 			definitions,
-			reloaded: hot_reload::reloaded(proc.id().0)
+			reloaded: hot_reload::reloaded(proc.id().index())
 		})
 	}
 
@@ -203,7 +206,7 @@ impl Codes {
 		let files: Vec<String> = named.iter().map(|name| file_names::normalized(name)).collect();
 		let procs = ids
 			.into_iter()
-			.filter_map(|id| Proc::from_id(raw_types::procs::ProcId(id)))
+			.filter_map(|id| Proc::from_id(raw_types::procs::ProcId::new(id)))
 			.map(|proc| {
 				let lines = code_index::of(&proc).lines_in(|file| files.contains(&file_names::normalized(file)));
 				let proc = unnamed::proc_ref(&proc);

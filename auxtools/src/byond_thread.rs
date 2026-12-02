@@ -19,15 +19,24 @@ fn current() -> usize {
 	pthread_self()
 }
 
-pub(crate) fn record() {
-	BYOND_THREAD.store(current(), Ordering::Relaxed);
+pub(crate) fn record() -> Result<(), String> {
+	let here = current();
+	match BYOND_THREAD.compare_exchange(0, here, Ordering::Relaxed, Ordering::Relaxed) {
+		Ok(_) => Ok(()),
+		Err(recorded) if recorded == here => Ok(()),
+		Err(_) => Err("initialized on a thread other than the one that initialized auxtools before".to_owned())
+	}
+}
+
+pub(crate) fn recorded() -> bool {
+	BYOND_THREAD.load(Ordering::Relaxed) != 0
+}
+
+pub(crate) fn on_it() -> bool {
+	current() == BYOND_THREAD.load(Ordering::Relaxed)
 }
 
 #[track_caller]
 pub(crate) fn assert_on_it(entry_point: &str) {
-	assert!(
-		current() == BYOND_THREAD.load(Ordering::Relaxed),
-		"{} called off BYOND's thread or before auxtools is initialized",
-		entry_point
-	);
+	assert!(on_it(), "{} called off BYOND's thread or before auxtools is initialized", entry_point);
 }

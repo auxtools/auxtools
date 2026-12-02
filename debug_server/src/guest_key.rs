@@ -8,7 +8,7 @@ use std::{
 	}
 };
 
-use auxtools::*;
+use auxtools::{internals::registry, *};
 use auxtools_protocol::guest;
 
 type Formatter = unsafe extern "C" fn(*mut c_void, *const c_char, ...) -> usize;

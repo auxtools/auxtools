@@ -1,6 +1,6 @@
 use std::ffi::CString;
 
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 
 #[hook("/proc/auxtest_strings")]
 fn test_strings() {
@@ -10,8 +10,8 @@ fn test_strings() {
 		let string_a_contents = CString::new("relatively unique testing string").unwrap();
 		let string_b_contents = CString::new("another string that should be unique").unwrap();
 
-		let mut string_a = strings::StringId(0);
-		let mut string_b = strings::StringId(0);
+		let mut string_a = strings::StringId::new(0);
+		let mut string_b = strings::StringId::new(0);
 		let mut string_a_entry: *mut strings::StringEntry = std::ptr::null_mut();
 		let mut string_b_entry: *mut strings::StringEntry = std::ptr::null_mut();
 		{

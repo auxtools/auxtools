@@ -5,17 +5,26 @@ use auxtools_impl::versioned;
 
 use super::{misc, strings, values};
 
-/// An index identifying a proc in BYOND's proc table.
+/// The index of a proc in BYOND's proc table.
 ///
-/// Each override of a proc has its own `ProcId`. [`crate::Proc`] exposes its ID
-/// through `Proc::id`, and [`crate::Proc::from_id`] converts a `ProcId` back
-/// into a `Proc`.
-///
-/// This type holds no BYOND resources and is valid only for the world that
-/// issued it.
+/// Each override of a proc has its own `ProcId`, returned by
+/// [`Proc::id`](crate::Proc::id). A `ProcId` holds no BYOND reference and is
+/// valid only within the world that issued it.
 #[repr(C)]
-#[derive(Copy, Clone, PartialEq, Eq, Hash)]
-pub struct ProcId(pub u32);
+#[derive(Copy, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ProcId(pub(crate) u32);
+
+impl ProcId {
+	/// Creates a `ProcId` for `index` in BYOND's proc table.
+	pub const fn new(index: u32) -> Self {
+		Self(index)
+	}
+
+	/// Returns this ID's index in BYOND's proc table.
+	pub const fn index(self) -> u32 {
+		self.0
+	}
+}
 
 #[doc(hidden)]
 #[repr(C)]

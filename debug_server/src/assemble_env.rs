@@ -3,7 +3,7 @@ use std::{
 	sync::Mutex
 };
 
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 
 #[derive(Default)]
 pub struct AssembleEnv {
@@ -23,7 +23,7 @@ static HELD_BY_INSTALLED: Mutex<BTreeMap<u32, Vec<u32>>> = Mutex::new(BTreeMap::
 impl CodeStrings {
 	pub fn intern(&mut self, string: &[u8]) -> Option<u32> {
 		let string = StringRef::from_bytes(string).ok()?;
-		let id = string.id().0;
+		let id = string.id().index();
 		self.held.entry(id).or_insert(string);
 		Some(id)
 	}
@@ -55,7 +55,7 @@ impl CodeStrings {
 				id
 			})
 			.collect();
-		let replaced = HELD_BY_INSTALLED.lock().unwrap().insert(proc.id().0, held);
+		let replaced = HELD_BY_INSTALLED.lock().unwrap().insert(proc.id().index(), held);
 		for id in replaced.into_iter().flatten() {
 			release_string(id);
 		}
@@ -227,7 +227,7 @@ fn ancestry(ty: &str) -> Vec<String> {
 fn found(proc: Proc, warning: Option<String>) -> dmasm::compiler::FoundProc {
 	dmasm::compiler::FoundProc {
 		tag: raw_types::values::ValueTag::ProcRef.0,
-		data: proc.id().0,
+		data: proc.id().index(),
 		warning
 	}
 }
@@ -271,11 +271,11 @@ impl AssembleEnv {
 		} else {
 			Proc::find(path)
 		};
-		proc.map(|p| p.id().0)
+		proc.map(|p| p.id().index())
 	}
 
 	pub fn type_of(path: &str) -> Option<(u8, u32)> {
-		Self::type_value(path).or_else(|| first_override(path).map(|proc| (raw_types::values::ValueTag::ProcRef.0, proc.id().0)))
+		Self::type_value(path).or_else(|| first_override(path).map(|proc| (raw_types::values::ValueTag::ProcRef.0, proc.id().index())))
 	}
 
 	pub fn resource_index(path: &str) -> Option<u32> {

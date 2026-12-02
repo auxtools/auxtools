@@ -12,7 +12,7 @@ impl Server {
 			Some(id) => Some(self.pause.get_stack_frame(id).ok_or_else(|| format!("frame {} does not exist", id))?),
 			None => None
 		};
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		read(&parsed, frame)
 	}
 
@@ -34,7 +34,7 @@ impl Server {
 }
 
 fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Value, String> {
-	let runtime = |e: Runtime| format!("runtime error: {}", e.message);
+	let runtime = |e: Error| format!("runtime error: {}", e.message());
 	let Expression::Base { term, follow } = expression else {
 		return Err(RUNS_CODE.to_owned());
 	};

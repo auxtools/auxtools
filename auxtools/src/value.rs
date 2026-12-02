@@ -1,5 +1,5 @@
 use super::{raw_types, string};
-use crate::{list, runtime, runtime::DMResult};
+use crate::{list, runtime, DMResult, Error};
 use std::{ffi::CString, fmt, marker::PhantomData};
 
 /// A reference-counted DM value.
@@ -216,7 +216,7 @@ impl Value {
 		}
 	}
 
-	fn set_by_id(&self, name_id: raw_types::strings::StringId, new_value: raw_types::values::Value) -> Result<(), runtime::Runtime> {
+	fn set_by_id(&self, name_id: raw_types::strings::StringId, new_value: raw_types::values::Value) -> Result<(), Error> {
 		unsafe {
 			if raw_types::funcs::set_variable(self.raw, name_id, new_value) != 1 {
 				let varname: String = string::StringRef::from_id(name_id).into();
@@ -474,7 +474,7 @@ impl Value {
 	/// # Panics
 	///
 	/// Panics if called before the first initialization or after shutdown.
-	pub fn type_path(&self) -> Result<String, runtime::Runtime> {
+	pub fn type_path(&self) -> Result<String, Error> {
 		self.get(crate::byond_string!("type"))?.format()
 	}
 

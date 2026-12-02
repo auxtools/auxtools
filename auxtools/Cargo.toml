@@ -16,13 +16,16 @@ include = ["/build.rs", "/src", "/README.md", "/LICENSE"]
 [package.metadata.docs.rs]
 targets = ["i686-unknown-linux-gnu", "i686-pc-windows-msvc"]
 
+[features]
+internals = ["dep:ctor"]
+
 [build-dependencies]
 cc = "1.0"
 
 [dependencies]
 auxtools-impl = { path = "../auxtools-impl", version = "=4.0.2-dev" }
 inventory = "0.3"
-ctor = "0.2"
+ctor = { version = "0.2", optional = true }
 retour = { workspace = true }
 byond-scan = { workspace = true }
 
@@ -48,6 +51,10 @@ crate-type = ["cdylib"]
 [[example]]
 name = "error_handling"
 crate-type = ["cdylib"]
+
+[[example]]
+name = "check_recipes"
+required-features = ["internals"]
 
 [lints]
 workspace = true

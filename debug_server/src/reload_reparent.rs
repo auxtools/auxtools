@@ -53,7 +53,7 @@ pub(super) fn parent_of(type_id: u32) -> Result<u32, String> {
 
 fn string_id(text: &str, names: &mut Vec<StringRef>) -> Result<u32, String> {
 	let name = StringRef::new(text).map_err(|_| format!("could not create string {}", text))?;
-	let id = name.id().0;
+	let id = name.id().index();
 	names.push(name);
 	Ok(id)
 }
@@ -274,7 +274,7 @@ pub(super) fn apply_tree(prepared: &mut PreparedReparents) {
 		plan.write();
 	}
 	for &(proc, next) in &prepared.relinks {
-		runtime_tables::set_proc_entry_word(raw_types::procs::ProcId(proc), ProcEntryWords::NEXT_OVERRIDE, next);
+		runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), ProcEntryWords::NEXT_OVERRIDE, next);
 	}
 }
 
@@ -380,7 +380,7 @@ fn inherit_builtins(b: &InheritedBuiltins) -> Result<Option<String>, String> {
 }
 
 fn bounds_block(block: &mut [u32; 5], values: &[u32], own: &HashSet<u32>) -> Option<String> {
-	let id = |name: &str| StringRef::new(name).ok().map(|name| name.id().0);
+	let id = |name: &str| StringRef::new(name).ok().map(|name| name.id().index());
 	let bounds = id("bounds");
 	let steps = ["step_x", "step_y", "step_size"].map(id);
 	let bound = ["bound_x", "bound_y", "bound_width", "bound_height"].map(id);
@@ -404,7 +404,7 @@ fn bounds_block(block: &mut [u32; 5], values: &[u32], own: &HashSet<u32>) -> Opt
 				}
 			} else if Some(name) == bounds && tag & 0xFF == 0x06 {
 				let id = ((tag & 0xFF00) << 8) | values[at + 2];
-				let text = String::from(unsafe { StringRef::from_id(raw_types::strings::StringId(id)) });
+				let text = String::from(unsafe { StringRef::from_id(raw_types::strings::StringId::new(id)) });
 				match pixel_bounds(&text) {
 					Some([x, y, width, height]) => {
 						half(&mut block[0], false, x as u32);

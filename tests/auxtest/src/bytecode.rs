@@ -1,11 +1,15 @@
 use std::sync::Mutex;
 
 use auxtools::{
-	runtime_tables::{self, ProcEntryWords},
+	internals::{
+		bytecode::{bytecode_changes, own_code},
+		raw_types,
+		runtime_tables::{self, ProcEntryWords}
+	},
 	*
 };
 
-fn find(path: &str) -> Result<Proc, Runtime> {
+fn find(path: &str) -> Result<Proc, Error> {
 	Proc::find(path).ok_or_else(|| runtime!("{} is not defined", path))
 }
 

@@ -1,6 +1,6 @@
 use std::{collections::HashMap, convert::TryFrom};
 
-use auxtools::*;
+use auxtools::{internals::raw_types, *};
 
 #[hook("/proc/auxtest_value_from")]
 fn test_value_from() {
@@ -36,7 +36,7 @@ fn test_value_from() {
 	Ok(Value::from(true))
 }
 
-fn assert_meow_equals_one(value: Value) -> Result<(), Runtime> {
+fn assert_meow_equals_one(value: Value) -> Result<(), Error> {
 	match value.raw().tag {
 		raw_types::values::ValueTag::List => (),
 		_ => {

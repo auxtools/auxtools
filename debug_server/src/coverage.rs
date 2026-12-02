@@ -1,9 +1,13 @@
 use std::collections::{BTreeMap, HashMap};
 
 use auxtools::{
-	raw_types::{
-		procs::{ExecutionContext, ProcId},
-		strings::StringId
+	internals::{
+		instruction_hook,
+		raw_types::{
+			procs::{ExecutionContext, ProcId},
+			strings::StringId
+		},
+		runtime_tables
 	},
 	*
 };
@@ -75,15 +79,15 @@ pub fn enter(ctx: *mut ExecutionContext) {
 impl Recording {
 	#[inline]
 	unsafe fn ran(&mut self, file: StringId, line: u32) {
-		if self.last.0 != file.0 || self.last.1.is_null() {
-			let known = self.files.entry(file.0).or_insert_with(|| {
+		if self.last.0 != file.index() || self.last.1.is_null() {
+			let known = self.files.entry(file.index()).or_insert_with(|| {
 				let name = unsafe { StringRef::from_id(file) };
 				Box::new(File {
 					name: String::from_utf8_lossy(name.as_bytes()).into_owned(),
 					hits: vec![]
 				})
 			});
-			self.last = (file.0, &mut **known);
+			self.last = (file.index(), &mut **known);
 		}
 		let hits = unsafe { &mut (*self.last.1).hits };
 		let line = line as usize;
@@ -121,7 +125,7 @@ impl Recording {
 fn lines_with_code() -> BTreeMap<String, BTreeMap<u32, u64>> {
 	let mut files: BTreeMap<String, BTreeMap<u32, u64>> = BTreeMap::new();
 	for id in 0..runtime_tables::proc_count() {
-		let Some(proc) = Proc::from_id(ProcId(id)) else {
+		let Some(proc) = Proc::from_id(ProcId::new(id)) else {
 			continue;
 		};
 		let code = Code::read(&original_code(&proc), &mut crate::DisassembleEnv);
