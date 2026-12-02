@@ -1296,7 +1296,13 @@ impl<'a> Compiler<'a> {
             }
             Expression::Base { term, follow }
                 if match follow.first().map(|f| &f.elem) {
-                    Some(Follow::Unary(dreammaker::ast::UnaryOp::Reference)) => true,
+                    Some(Follow::Unary(
+                        dreammaker::ast::UnaryOp::Reference
+                        | dreammaker::ast::UnaryOp::PreIncr
+                        | dreammaker::ast::UnaryOp::PostIncr
+                        | dreammaker::ast::UnaryOp::PreDecr
+                        | dreammaker::ast::UnaryOp::PostDecr,
+                    )) => true,
                     Some(Follow::Unary(dreammaker::ast::UnaryOp::Dereference)) => matches!(
                         &term.elem,
                         dreammaker::ast::Term::Expr(inner) if matches!(&**inner,
@@ -1351,8 +1357,17 @@ impl<'a> Compiler<'a> {
                             Some(StaticScope::of_type(&scope)),
                         )));
                         let ty = procs::declared_type(self, &decl.get().var_type);
-                        self.global_field = true;
                         let rest = unspanned_follows[at + 1..].to_vec();
+                        if follow::rewrites_scoped_static(place, &rest) {
+                            let holder = Expression::Base {
+                                term,
+                                follow: follow[..at].to_vec().into_boxed_slice(),
+                            };
+                            let holder = self.emit_expr(holder)?;
+                            self.emit_move_to_stack(holder)?;
+                            self.emit_ins(Instruction::SetVar(Variable::Cache));
+                        }
+                        self.global_field = true;
                         let kind = follow::scoped_static_receiver(self, kind, &rest)?;
                         self.value_discarded = value_discarded;
                         return follow::emit_typed(self, rest, kind, ty);

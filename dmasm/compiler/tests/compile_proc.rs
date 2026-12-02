@@ -4351,3 +4351,112 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
         "line 2: duplicate definition of `e`"
     );
 }
+
+#[test]
+fn changing_a_scoped_static_in_place_first_evaluates_the_expression_before_it() {
+    let types = "/datum/t\n\tvar/static/n\n/proc/mk() as /datum/t\n";
+    for (body, want) in [
+        (
+            "\tmk()::n++\n",
+            "CallGlob 0 /proc/mk;SetVar cache;Inc global(\"n\");End",
+        ),
+        (
+            "\tmk()::n += 2\n",
+            "PushInt 2;CallGlob 0 /proc/mk;SetVar cache;AugAdd global(\"n\");End",
+        ),
+        (
+            "\treturn mk()::n--\n",
+            "CallGlob 0 /proc/mk;SetVar cache;PostDec global(\"n\");Ret;End",
+        ),
+        (
+            "\tmk()::n ||= 2\n",
+            "CallGlob 0 /proc/mk;SetVar cache;GetVar global(\"n\");Test;Jnz LAB_0000;PushInt 2;SetVar global(\"n\");LAB_0000:;End",
+        ),
+        ("\tmk()::n = 2\n", "PushInt 2;SetVar global(\"n\");End"),
+        ("\treturn mk()::n\n", "GetVar global(\"n\");Ret;End"),
+    ] {
+        let code = compile(&format!("{types}/proc/f()\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn deleting_a_scoped_static_or_a_chain_through_one_clears_it_first() {
+    let types = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/d\n";
+    for (body, want) in [
+        (
+            "\tdel a::s\n",
+            "GetVar global(\"s\");PushVal null;SetVar global(\"s\");Del;End",
+        ),
+        (
+            "\tdel a::s.d\n",
+            "GetVar global(\"s\");SetVar cache;GetVar cache[\"d\"];PushVal null;GetVar global(\"s\");SetVar cache;SetVar cache[\"d\"];Del;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
+    let types = "/datum/t\n\tvar/static/n\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n";
+    for (body, want) in [
+        (
+            "\ta?.o::s.x = 1\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;GetVar global(\"s\");SetVar cache;SetVar cache[\"x\"];PopCache;LAB_0001:;End",
+        ),
+        (
+            "\ta?.o::s.x++\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;GetVar global(\"s\");SetVar cache;Inc cache[\"x\"];PopCache;LAB_0001:;End",
+        ),
+        (
+            "\ta?.o::s.x += 1\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;GetVar global(\"s\");SetVar cache;AugAdd cache[\"x\"];PopCache;LAB_0001:;End",
+        ),
+        (
+            "\ta?.o::n = 1\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;SetVar global(\"n\");PopCache;LAB_0001:;End",
+        ),
+        (
+            "\ta?.o::n++\n",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;GetVar cache[\"o\"];SetVar cache;Inc global(\"n\");PopCache;LAB_0001:;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn deleting_through_a_safe_chain_clears_the_place_when_the_chain_reaches_it() {
+    let types = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/datum/t/d\n";
+    for (body, want) in [
+        (
+            "\tdel a?.o.d\n",
+            "GetVar arg(0);SetCacheJmpIfNull LAB_0001;GetVar cache = cache[\"o\"]; cache[\"d\"];LAB_0001:;PushVal null;GetVar arg(0);SetCachePopJmpIfNull LAB_0003;SetVar cache = cache[\"o\"]; cache[\"d\"];LAB_0003:;Del;End",
+        ),
+        (
+            "\tdel a?.o::s\n",
+            "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;GetVar global(\"s\");PopCache;LAB_0001:;PushVal null;GetVar arg(0);SetCachePopJmpIfNull LAB_0003;PushCache;PopCache;SetVar global(\"s\");LAB_0003:;Del;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn an_increment_of_a_parenthesised_place_compiles_when_its_value_is_used() {
+    let types = "/datum/t\n\tvar/x\n";
+    for (body, want) in [
+        ("\treturn (v)++\n", "PostInc arg(1);Ret;End"),
+        (
+            "\treturn --(a.x)\n",
+            "PreDec cache = arg(0); cache[\"x\"];Ret;End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a, v)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}

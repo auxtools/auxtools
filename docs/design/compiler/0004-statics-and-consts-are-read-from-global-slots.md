@@ -22,6 +22,16 @@ expressions.
 - A static variable of `src`'s type named alone, followed by a field or call, is reached through
   `src`: `cache = src; cache = global(x); ...`.
 
+## Changing statics
+
+When a `::` static variable itself is changed in place (with prefix or postfix `++` or `--`, `&`, or
+any assignment operator other than `=`), DreamMaker first evaluates the expression before the last
+`::`, stores its value in the cache, and then operates on the static's global slot. Any call in that
+expression therefore runs, and DreamMaker performs this evaluation even when the expression is a
+plain variable or a type path. After a `?.`, the evaluated expression is the part between the `?.`
+and the `::`, starting from the object that `?.` tested. Plain `=` and `del` skip the expression the
+same way a read does.
+
 ## Unfolded const reads and defaults
 
 - A bare const chosen by `&&`, `||`, or `? :` is read from its global slot (`7 && CONST` reads
@@ -52,9 +62,9 @@ not refuse writes to them even though DreamMaker does.
 
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
   `unfold_unsupported_proc_references`, `is_const_global`
-- `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
+- `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain, `rewrites_scoped_static`
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
   `Compiler::is_writable`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`
-- `dmasm/compiler/src/compiler/statements.rs`: the `var` statement
+- `dmasm/compiler/src/compiler/statements.rs`: the `var` statement, `emit_safe_chain_write`
 - `dmasm/compiler/src/compiler/chain_builder.rs`: `Field`

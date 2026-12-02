@@ -12,7 +12,9 @@ dmasm saves the cache (`PushCache` and `PopCache`) in the same cases DreamMaker 
 list element also saves the key (`PushCacheKey` and `PopCacheKey`) when the value changes it. The
 cache is saved when the value contains a global call, a list index, or a field access or receiver
 call through the cache. A `::` static read counts, whereas static and const reads through `.` and
-`global.x` do not.
+`global.x` do not. The cache is also saved in these cases when the place is a `::` static changed
+in place whose expression before `::` DreamMaker evaluates into the cache (under "Changing statics"
+in [reading static and const variables from global slots](0004-statics-and-consts-are-read-from-global-slots.md)).
 
 The place is emitted again for the write unless it was already in the cache before the test, and
 the value does not reuse field chains the test loaded. The test and the write read the place the
@@ -21,9 +23,9 @@ same way (including the separate cache rule for `src.x` and bare `x` in
 
 ## Safe chains
 
-On a safe chain such as `a?.b.c ||= v`, DreamMaker does not preserve the cache when the value
-changes it and instead rewrites the place through the whole chain from whatever the cache then
-holds, so `a?.b.c ||= x.c` writes `a.b.b.c` or fails on `null`.
+On a safe chain such as `a?.b.c ||= v`, DreamMaker saves the cache across the value in the same
+cases as on plain chains, then rewrites the place through the whole chain from the saved cache
+(which holds the object the test read), so `a?.b.c ||= x.c` writes `a.b.b.c` or fails on `null`.
 
 dmasm diverges on purpose: it saves the cache (and the key if the value changes it), writes only
 the last variable from the saved cache (the one the test read), and warns `ByondSafeLogicalWrite`.
