@@ -4299,3 +4299,55 @@ fn a_write_to_a_const_global_is_refused() {
         assert!(code.contains(want), "{}: {}", body, code);
     }
 }
+
+#[test]
+fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
+    let catch = |target: &str| format!("\ttry\n\t\tthrow 1\n\tcatch({target})\n");
+    let globals = "var/const/GC = 1\n";
+    for (body, error) in [
+        (catch("GC"), "line 3: expected an assignable expression"),
+        (catch("vars"), "line 3: expected an assignable expression"),
+        (catch("var/const/c"), "line 3: expected an assignable expression"),
+        (catch("var/static/const/c"), "line 3: expected an assignable expression"),
+        (catch("var/list/const/c"), "line 3: expected an assignable expression"),
+        (
+            format!("\tvar/e = 1\n{}", catch("var/e")),
+            "line 4: duplicate definition of `e`",
+        ),
+        (
+            format!("\tvar/static/e = 1\n\tif (e)\n\t{}", catch("var/e").replace("\n\t", "\n\t\t")),
+            "line 5: duplicate definition of `e`",
+        ),
+        (
+            format!("{}{}", catch("var/e"), catch("var/datum/e")),
+            "line 6: duplicate definition of `e`",
+        ),
+        (
+            format!("\tvar/const/L = 1\n{}", catch("L")),
+            "line 4: expected an assignable expression",
+        ),
+        (
+            catch("obj/o"),
+            "line 3: unsupported: `catch` parameter other than a `var/` declaration or a single variable name",
+        ),
+        (
+            "\ttry\n\t\tthrow 1\n\tcatch(var/a, var/b)\n".to_owned(),
+            "line 3: `catch` takes at most one parameter",
+        ),
+        (
+            "\ttry\n\t\tthrow 1\n\tcatch(var/a, GC)\n".to_owned(),
+            "line 3: `catch` takes at most one parameter",
+        ),
+        (
+            catch("src.n"),
+            "line 3: unsupported: `catch` parameter other than a `var/` declaration or a single variable name",
+        ),
+    ] {
+        let code = format!("{globals}/proc/g()\n{body}");
+        assert_eq!(compile_error(&code), error, "{body}");
+    }
+    assert_eq!(
+        compile_error(&format!("/proc/g(e)\n{}", catch("var/e"))),
+        "line 2: duplicate definition of `e`"
+    );
+}

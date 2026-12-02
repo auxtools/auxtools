@@ -1,7 +1,7 @@
 use auxtools_protocol::{ParsedRead, ReadOf};
 use dmasm::{
 	reload::locals,
-	syntax::{walk_expression, Node}
+	syntax::{catch_parameter, walk_expression, CatchParameter, Node}
 };
 use dreammaker::ast::{Case, Expression, Follow, Parameter, Spanned, Statement, Term, VarStatement};
 
@@ -17,6 +17,7 @@ pub fn parsed_reads(params: &[Parameter], block: &[Spanned<Statement>], name: &s
 		frames: vec![Frame::default()],
 		statics: 0,
 		lines: (0, 0),
+		reached: 0,
 		seen: vec![]
 	};
 	for param in params {
@@ -60,6 +61,7 @@ struct Scan<'n, 'a> {
 	frames: Vec<Frame<'a>>,
 	statics: u32,
 	lines: (u32, u32),
+	reached: u32,
 	seen: Vec<ParsedRead>
 }
 
@@ -96,13 +98,17 @@ impl<'a> Scan<'_, 'a> {
 
 	fn declared_later(&self, rest: &[Spanned<Statement>]) -> Option<Visible> {
 		rest.iter().find_map(|statement| {
-			let declares = |var: &VarStatement| var.name.as_str() == self.name;
-			let var = match &statement.elem {
-				Statement::Var(var) => Some(&**var).filter(|var| declares(var)),
-				Statement::Vars(vars) => vars.iter().find(|var| declares(var)),
+			let declares = |var: &&VarStatement| var.name.as_str() == self.name;
+			let flags = match &statement.elem {
+				Statement::Var(var) => Some(&**var).filter(declares).map(|var| var.var_type.flags),
+				Statement::Vars(vars) => vars.iter().find(declares).map(|var| var.var_type.flags),
+				Statement::TryCatch { catch_params, .. } => match catch_parameter(catch_params) {
+					Some(CatchParameter::Declared { name, var_type }) if name.as_str() == self.name => Some(var_type.flags),
+					_ => None
+				},
 				_ => None
 			}?;
-			if !(var.var_type.flags.is_static() || var.var_type.flags.is_const()) {
+			if !(flags.is_static() || flags.is_const()) {
 				return Some(Visible::Other);
 			}
 			let on_line: Vec<u32> = (self.declared.iter())
@@ -135,6 +141,7 @@ impl<'a> Scan<'_, 'a> {
 				frame.rest = &block[at..];
 			}
 			self.lines = (statement.location.line, statement.location.line);
+			self.reached = self.reached.max(self.lines.1);
 			self.statement(&statement.elem);
 		}
 		self.frames.pop();
@@ -280,16 +287,29 @@ impl<'a> Scan<'_, 'a> {
 				catch_params,
 				catch_block
 			} => {
+				let line = self.lines.0;
+				let reached = std::mem::replace(&mut self.reached, line);
 				self.block(try_block);
-				self.scoped(|scan| {
-					if catch_params
-						.iter()
-						.any(|path| path.iter().last().is_some_and(|last| last.as_str() == scan.name))
-					{
-						scan.visible(Visible::Other);
+				let last = std::mem::replace(&mut self.reached, reached);
+				self.reached = reached.max(last);
+				match catch_parameter(catch_params) {
+					Some(CatchParameter::Declared { name, var_type }) if name.as_str() == self.name => {
+						if var_type.flags.is_static() {
+							self.visible(Visible::Local(self.statics));
+							self.statics += 1;
+							self.lines = (line, last);
+							self.bare();
+						} else {
+							self.visible(Visible::Other);
+						}
 					}
-					scan.block(catch_block);
-				});
+					Some(CatchParameter::Named(name)) if name.as_str() == self.name => {
+						self.lines = (line, last);
+						self.bare();
+					}
+					_ => {}
+				}
+				self.block(catch_block);
 			}
 			Statement::Continue(_) | Statement::Break(_) | Statement::Goto(_) => {}
 		}
@@ -298,6 +318,7 @@ impl<'a> Scan<'_, 'a> {
 	fn expression(&mut self, expression: &Expression) {
 		let name = self.name;
 		self.lines.1 = self.lines.0.max(last_line(expression));
+		self.reached = self.reached.max(self.lines.1);
 		walk_expression(expression, &mut |node| match node {
 			Node::Term(Term::Ident(used)) if used.as_str() == name => self.bare(),
 			Node::Term(Term::GlobalIdent(used)) if used.as_str() == name => self.note(ReadOf::Global),
@@ -412,6 +433,8 @@ mod tests {
 			"8:1", "0:1"
 		]);
 		assert!(reads("\t. = n\n\tvar/n = 0\n", "n").is_empty());
+		let body = "\t. = n\n\ttry\n\t\tthrow 1\n\tcatch(var/static/n)\n";
+		assert_eq!(reads(body, "n"), ["6:0", "0:0", "7-8:0"]);
 	}
 
 	#[test]
@@ -440,6 +463,26 @@ mod tests {
 	fn a_loop_variable_without_a_list_reads_on_its_loop_s_line() {
 		let body = "\tvar/static/n = 0\n\tx = g(1,\n\t\t2)\n\tfor (n)\n\t\tx++\n";
 		assert_eq!(reads(body, "n"), ["9:0"]);
+	}
+
+	#[test]
+	fn a_catch_into_a_static_writes_on_the_lines_of_its_try_block() {
+		let body = "\tvar/static/n = 0\n\ttry\n\t\tx++\n\t\tif (x)\n\t\t\tthrow 1\n\tcatch(n)\n\t\treturn n\n";
+		assert_eq!(reads(body, "n"), ["7-10:0", "12:0"]);
+		let body = "\tvar/static/n = 0\n\ttry\n\t\tg(1,\n\t\t\tg(2,\n\t\t\t\t3))\n\tcatch(n)\n\treturn n\n";
+		assert_eq!(reads(body, "n"), ["7-10:0", "12:0"]);
+	}
+
+	#[test]
+	fn a_catch_declaration_hides_a_static_of_its_name_after_its_try() {
+		let body = "\tif (x)\n\t\tvar/static/n = 0\n\t\treturn n\n\ttry\n\t\tthrow 1\n\tcatch(var/n)\n\treturn n\n";
+		assert_eq!(reads(body, "n"), ["8:0"]);
+	}
+
+	#[test]
+	fn a_catch_into_a_static_declaration_writes_that_static_on_the_lines_of_its_try_block() {
+		let body = "\tif (x)\n\t\tvar/static/n = 0\n\t\treturn n\n\ttry\n\t\tthrow 1\n\tcatch(var/static/n)\n\t\tx = n\n\treturn n\n";
+		assert_eq!(reads(body, "n"), ["8:0", "9-10:1", "12:1", "13:1"]);
 	}
 
 	#[test]

@@ -5387,4 +5387,23 @@ mod tests {
             ["as_a_field", "in_a_strings_code", "named", "scoped"]
         );
     }
+
+    #[test]
+    fn a_catch_variable_is_read_as_a_local_after_its_try() {
+        let project = Project::new(
+            "catch-scope",
+            &[(
+                "code.dm",
+                "/datum/c\n/proc/f()\n\ttry\n\t\tthrow 1\n\tcatch(var/datum/c/e)\n\treturn e\n",
+            )],
+        );
+        let s = project.parse();
+        let key = s.procs().find(|key| key.path == "/f").unwrap().clone();
+        let (_, value) = s.find(&key).unwrap();
+        let read: Vec<String> = retargeted::local_read_types(value)
+            .into_iter()
+            .map(|((_, name), ty)| format!("{name} {ty}"))
+            .collect();
+        assert_eq!(read, ["e /datum/c"]);
+    }
 }

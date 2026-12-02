@@ -55,6 +55,24 @@ var/big_count = 0
 	count++
 	return count
 
+var/catch_global = "start"
+
+/datum/catch_holder
+	var/caught = "start"
+
+/datum/catch_holder/proc/catch_into_var()
+	return caught
+
+/proc/catch_into_targets()
+	return "none"
+
+/proc/catch_into_static(n)
+	try
+		if (n)
+			throw n
+	catch(var/static/kept)
+	return kept
+
 /proc/arm_runtime()
 	runtime_armed = TRUE
 

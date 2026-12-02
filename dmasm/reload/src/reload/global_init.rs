@@ -1,7 +1,8 @@
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use dreammaker::ast::{
-    Expression, Follow, PropertyAccessKind, Spanned, Statement, Term, VarStatement,
+    Expression, Follow, PropertyAccessKind, Spanned, Statement, Term, VarStatement, VarType,
 };
 use dreammaker::objtree::TypeRef;
 use std::path::{Path, PathBuf};
@@ -141,15 +142,13 @@ impl Snapshot {
                 .iter()
                 .map(|p| (p.name.to_string(), p.var_type.type_path.to_string()))
                 .collect();
-            let proc_static_names: Vec<String> = found
-                .iter()
-                .map(|(_, var)| var.name.as_str().to_owned())
-                .collect();
+            let proc_static_names: Vec<String> =
+                found.iter().map(|(_, var)| var.name.to_owned()).collect();
             let declared = super::locals::declared(code);
             let mut seen: Vec<&str> = vec![];
             let proc_name = name;
             for (location, var) in found {
-                let name = var.name.as_str();
+                let name = var.name;
                 let number = seen.iter().filter(|n| **n == name).count();
                 seen.push(name);
                 if var.var_type.flags.is_const() {
@@ -160,7 +159,7 @@ impl Snapshot {
                     line: 0,
                     column: 0,
                 };
-                let constant = match &var.value {
+                let constant = match var.value {
                     None => Some(ConstValue::Null),
                     Some(value) => value
                         .simple_evaluate(nowhere)
@@ -181,7 +180,7 @@ impl Snapshot {
                         location,
                         ty,
                         declared: var.var_type.type_path.to_string(),
-                        expression: var.value.as_ref(),
+                        expression: var.value,
                         constant,
                         proc_path: Some(proc_path.clone()),
                         proc_static_names: proc_static_names.clone(),
@@ -351,7 +350,7 @@ impl Snapshot {
             let mut statics = vec![];
             static_statements(code, None, &mut statics);
             statics.iter().any(|(_, var)| {
-                var.value.as_ref().is_some_and(|value| {
+                var.value.is_some_and(|value| {
                     let mut found = false;
                     syntax::walk_expression(value, &mut |node| found |= reads(node));
                     found
@@ -1580,27 +1579,44 @@ pub(super) fn static_initializers(
     found
         .into_iter()
         .map(|(_, var)| {
-            let name = var.name.as_str();
+            let name = var.name;
             let nth = seen.iter().filter(|had| **had == name).count() as u32;
             seen.push(name);
             let declared_type = var.var_type.type_path.to_string();
-            let made = (var.value.as_ref())
+            let made = var
+                .value
                 .and_then(|value| super::constructed_type(&declared_type, value))
                 .map(str::to_owned);
             let visible = super::visible_statics(&declared, name, nth);
-            let bound = bound_statics(var.value.as_ref(), &visible)
+            let bound = bound_statics(var.value, &visible)
                 .into_iter()
                 .map(|(name, nth, ty)| (name.to_owned(), nth, ty.to_owned()))
                 .collect();
-            (name, made, var.value.as_ref(), bound)
+            (name, made, var.value, bound)
         })
         .collect()
+}
+
+pub(super) struct StaticStatement<'a> {
+    name: &'a str,
+    var_type: Cow<'a, VarType>,
+    value: Option<&'a Expression>,
+}
+
+impl<'a> From<&'a VarStatement> for StaticStatement<'a> {
+    fn from(var: &'a VarStatement) -> Self {
+        StaticStatement {
+            name: var.name.as_str(),
+            var_type: Cow::Borrowed(&var.var_type),
+            value: var.value.as_ref(),
+        }
+    }
 }
 
 pub(super) fn static_statements<'a>(
     block: &'a [Spanned<Statement>],
     at: Option<Location>,
-    out: &mut Vec<(Location, &'a VarStatement)>,
+    out: &mut Vec<(Location, StaticStatement<'a>)>,
 ) {
     for statement in block {
         one_statement(&statement.elem, at.unwrap_or(statement.location), out);
@@ -1610,15 +1626,16 @@ pub(super) fn static_statements<'a>(
 fn one_statement<'a>(
     statement: &'a Statement,
     location: Location,
-    out: &mut Vec<(Location, &'a VarStatement)>,
+    out: &mut Vec<(Location, StaticStatement<'a>)>,
 ) {
-    let is_static =
-        |var: &VarStatement| var.var_type.flags.is_static() || var.var_type.flags.is_const();
+    let is_static = |var_type: &VarType| var_type.flags.is_static() || var_type.flags.is_const();
     match statement {
-        Statement::Var(var) if is_static(var) => out.push((location, var)),
-        Statement::Vars(vars) => {
-            out.extend(vars.iter().filter(|v| is_static(v)).map(|v| (location, v)))
-        }
+        Statement::Var(var) if is_static(&var.var_type) => out.push((location, (&**var).into())),
+        Statement::Vars(vars) => out.extend(
+            vars.iter()
+                .filter(|v| is_static(&v.var_type))
+                .map(|v| (location, v.into())),
+        ),
         Statement::While { block, .. }
         | Statement::DoWhile { block, .. }
         | Statement::ForInfinite { block }
@@ -1656,10 +1673,26 @@ fn one_statement<'a>(
         }
         Statement::TryCatch {
             try_block,
+            catch_params,
             catch_block,
-            ..
         } => {
             static_statements(try_block, None, out);
+            if let Some(syntax::CatchParameter::Declared { name, var_type }) =
+                syntax::catch_parameter(catch_params)
+            {
+                if is_static(&var_type) {
+                    let var_type = Cow::Owned(var_type);
+                    let name = name.as_str();
+                    out.push((
+                        location,
+                        StaticStatement {
+                            name,
+                            var_type,
+                            value: None,
+                        },
+                    ));
+                }
+            }
             static_statements(catch_block, None, out);
         }
         _ => {}

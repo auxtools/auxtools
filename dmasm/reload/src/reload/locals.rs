@@ -1,4 +1,6 @@
-use dreammaker::ast::{Case, Expression, Spanned, Statement, VarStatement};
+use dreammaker::ast::{Case, Expression, Spanned, Statement, VarType};
+
+use crate::syntax::{catch_parameter, CatchParameter};
 
 pub struct Declared<'a> {
     pub name: &'a str,
@@ -80,13 +82,12 @@ impl<'a> Walk<'a> {
         self.place.pop();
     }
 
-    fn var(&mut self, var: &'a VarStatement, line: u32) {
-        if var.var_type.flags.is_static() || var.var_type.flags.is_const() {
-            let name = var.name.as_str();
+    fn var(&mut self, name: &'a str, var_type: &VarType, line: u32) {
+        if var_type.flags.is_static() || var_type.flags.is_const() {
             self.out.push(Declared {
                 name,
                 nth: self.out.iter().filter(|had| had.name == name).count() as u32,
-                type_path: var.var_type.type_path.to_string(),
+                type_path: var_type.type_path.to_string(),
                 place: self.place.clone(),
                 blocks: self.blocks.clone(),
                 line,
@@ -96,8 +97,10 @@ impl<'a> Walk<'a> {
 
     fn statement(&mut self, statement: &'a Statement, line: u32) {
         match statement {
-            Statement::Var(one) => self.var(one, line),
-            Statement::Vars(all) => all.iter().for_each(|one| self.var(one, line)),
+            Statement::Var(one) => self.var(&one.name, &one.var_type, line),
+            Statement::Vars(all) => all
+                .iter()
+                .for_each(|one| self.var(&one.name, &one.var_type, line)),
             Statement::While { condition, block } => {
                 self.nested(Step::While(&condition.elem), block)
             }
@@ -174,10 +177,15 @@ impl<'a> Walk<'a> {
             }
             Statement::TryCatch {
                 try_block,
+                catch_params,
                 catch_block,
-                ..
             } => {
                 self.nested(Step::Try, try_block);
+                if let Some(CatchParameter::Declared { name, var_type }) =
+                    catch_parameter(catch_params)
+                {
+                    self.var(name, &var_type, line);
+                }
                 self.nested(Step::Catch, catch_block);
             }
             _ => {}

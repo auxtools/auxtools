@@ -899,7 +899,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
-- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch` and `Del` arms, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch`, `TryCatch` and `Del` arms, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
 
@@ -932,6 +932,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/syntax.rs`
 
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `catch_parameter`
 - [Walking SpacemanDMM syntax trees exhaustively](compiler/0034-exhaustive-syntax-walk.md): `Node`, `walk_proc`, and the walk functions
 
 ### `dmasm/compiler/src/target.rs`
@@ -975,12 +976,14 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/reload/src/reload/global_init.rs`
 
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `static_statements`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `changed`, `global_init_proc`
 - [Rebuilding the global init proc for reboots after a hot reload](reload/0004-a-reboot-after-a-reload-runs-dmasms-global-init-proc.md): `GlobalInit`, `StaticOwner`, `owners`, `renumber_old_statics`, `global_init_proc`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `Walk`, `Walk::finish`, `Walk::absolute`, `Walk::absolute_order`, `include_chains`, `var_blocks`, `LATE_TYPES`, `visited_late`, `LIST_PROCS`
 
 ### `dmasm/reload/src/reload/locals.rs`
 
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `declared`
 - [Matching `static` and `const` locals by enclosing blocks](reload/0016-static-and-const-locals-are-matched-by-their-blocks.md): `Declared`, `Step`, `declared`, `visible_at`, `matched`
 
 ### `dmasm/reload/src/reload/resources.rs`

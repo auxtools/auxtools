@@ -4805,6 +4805,17 @@ fn a_global_initializer_naming_a_retargeted_path_is_given_to_a_reboot() {
 }
 
 #[test]
+fn a_static_declared_by_a_catch_takes_its_place_in_the_numbering_of_its_procs_statics() {
+    let before = "/datum/t/proc/f()\n\treturn 0\n\n/datum/t/f()\n\treturn 1\n\n/datum/t/f()\n\treturn 2\n\n\
+                  /proc/caught(a)\n\tif (a)\n\t\ttry\n\t\t\tthrow 1\n\t\tcatch(var/static/s)\n\t\treturn s\n\
+                  \tvar/static/list/s = list(/datum/t/f)\n\treturn s\n";
+    let removed = before.replace("/datum/t/f()\n\treturn 1\n\n", "");
+    let changes = changes("global-init-catch-static", before, &removed);
+    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
+    assert_eq!(global_init_sets(&changes), ["/proc/caught#1:s @13"]);
+}
+
+#[test]
 fn an_implicit_new_follows_the_vars_declared_type() {
     let before = "/datum/a\n/datum/b\n\n\
                   /datum/holder\n\tvar/datum/a/item = new\n\n\
@@ -4824,7 +4835,7 @@ fn an_implicit_new_follows_the_vars_declared_type() {
 }
 
 #[test]
-fn a_member_var_added_takes_bare_names_in_new_and_loop_targets() {
+fn a_member_var_added_takes_bare_names_in_new_loop_and_catch_targets() {
     let before = "/datum/a\n/datum/b\n\nvar/item_type = /datum/a\nvar/count = 100\nvar/other = 0\n\n\
                   /datum/t\n\n\
                   /datum/t/proc/make()\n\treturn new item_type()\n\n\
@@ -4832,6 +4843,8 @@ fn a_member_var_added_takes_bare_names_in_new_and_loop_targets() {
                   /datum/t/proc/range()\n\tfor(count in 1 to 3)\n\t\tbreak\n\n\
                   /datum/t/proc/stepped()\n\tfor(count = 1 to 3 step 2)\n\t\tbreak\n\n\
                   /datum/t/proc/pairs()\n\tfor(other, count in list(1, 2))\n\t\tbreak\n\n\
+                  /datum/t/proc/caught()\n\ttry\n\t\tthrow 7\n\tcatch(count)\n\n\
+                  /datum/t/proc/declared()\n\ttry\n\t\tthrow 7\n\tcatch(var/count)\n\t\treturn count\n\n\
                   /datum/t/proc/unrelated()\n\tfor(other in list(7))\n\t\tbreak\n\treturn new /datum/a()\n";
     let added = before.replace(
         "/datum/t\n\n",
@@ -4845,6 +4858,7 @@ fn a_member_var_added_takes_bare_names_in_new_and_loop_targets() {
         assert_eq!(
             sorted_reloads(&changes),
             [
+                "/datum/t/caught",
                 "/datum/t/each",
                 "/datum/t/make",
                 "/datum/t/pairs",

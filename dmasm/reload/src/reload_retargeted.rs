@@ -7,6 +7,7 @@ use dreammaker::ast::{
 
 use super::*;
 use crate::operands::{Proc, Value};
+use crate::syntax::CatchParameter;
 
 #[derive(Debug, PartialEq)]
 enum Named<'a> {
@@ -557,7 +558,7 @@ impl<'r, 's> Scan<'r, 's> {
                 self.rebinds_var(address(term), &expr.ident)
             }
             syntax::Node::Statement(statement) => {
-                loop_targets(statement).any(|name| self.rebinds_var(address(statement), name))
+                assigned_names(statement).any(|name| self.rebinds_var(address(statement), name))
             }
             syntax::Node::Term(Term::Call(name, _)) => self
                 .ty
@@ -764,12 +765,14 @@ pub(super) fn walk_scopes<'a>(
                     catch_block,
                 } => {
                     self.block(try_block);
-                    self.scopes.push(vec![]);
-                    if let Some(name) = catch_params.first().and_then(|path| path.iter().last()) {
-                        self.declare(name, None, None);
+                    match syntax::catch_parameter(catch_params) {
+                        Some(CatchParameter::Declared { name, var_type }) => {
+                            self.declare(name, Some(&var_type), None)
+                        }
+                        Some(CatchParameter::Named(name)) => self.read(at, name),
+                        _ => {}
                     }
                     self.block(catch_block);
-                    self.scopes.pop();
                 }
                 Statement::Continue(_) | Statement::Break(_) | Statement::Goto(_) => {}
                 Statement::Label { block, .. } => self.block(block),
@@ -800,8 +803,12 @@ pub(super) fn walk_scopes<'a>(
     locals.reads
 }
 
-fn loop_targets(statement: &Statement) -> impl Iterator<Item = &str> {
+fn assigned_names(statement: &Statement) -> impl Iterator<Item = &str> {
     let names: [Option<&Ident>; 2] = match statement {
+        Statement::TryCatch { catch_params, .. } => match syntax::catch_parameter(catch_params) {
+            Some(CatchParameter::Named(name)) => [Some(name), None],
+            _ => [None, None],
+        },
         Statement::ForList(f) if f.var_type.is_none() => [Some(&f.name), None],
         Statement::ForRange(f) if f.var_type.is_none() => [Some(&f.name), None],
         Statement::ForKeyValue(f) if f.var_type.is_none() => [Some(&f.key), Some(&f.value)],

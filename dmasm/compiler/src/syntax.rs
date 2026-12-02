@@ -1,6 +1,7 @@
 use dreammaker::ast::{
-    Case, Expression, Follow, ForKeyValueStatement, ForListStatement, ForRangeStatement, MiniExpr,
-    Parameter, Prefab, Spanned, Statement, Term, VarStatement, VarType,
+    AbsolutePath, Case, Expression, Follow, ForKeyValueStatement, ForListStatement,
+    ForRangeStatement, Ident, MiniExpr, Parameter, Prefab, Spanned, Statement, Term, VarStatement,
+    VarType, VarTypeBuilder,
 };
 use dreammaker::constants::{Constant, Pop};
 use dreammaker::objtree::ProcValue;
@@ -198,6 +199,28 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             each(Node::Name(name.as_str()));
             walk_block(block, each);
         }
+    }
+}
+
+pub enum CatchParameter<'a> {
+    Declared { name: &'a Ident, var_type: VarType },
+    Named(&'a Ident),
+    Path,
+    Several,
+}
+
+pub fn catch_parameter(params: &[AbsolutePath]) -> Option<CatchParameter<'_>> {
+    match params {
+        [] => None,
+        [param] => Some(match param.as_slice() {
+            [var, ty @ .., name] if var.as_str() == "var" => CatchParameter::Declared {
+                name,
+                var_type: ty.iter().cloned().collect::<VarTypeBuilder>().build(),
+            },
+            [name] => CatchParameter::Named(name),
+            _ => CatchParameter::Path,
+        }),
+        _ => Some(CatchParameter::Several),
     }
 }
 

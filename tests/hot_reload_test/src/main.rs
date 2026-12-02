@@ -418,6 +418,38 @@ fn procs(built: Built) {
 	assert_eq!(eval(&mut client, "counter()"), "12");
 	println!("ok: static local value preservation");
 
+	let changes = source.edit_many("reload.dm", &[
+		(
+			"/proc/catch_into_var()\n\treturn caught",
+			"/proc/catch_into_var()\n\ttry\n\t\tthrow \"var\"\n\tcatch(caught)\n\treturn caught"
+		),
+		(
+			"/proc/catch_into_targets()\n\treturn \"none\"",
+			"/proc/catch_into_targets()\n\tvar/e = \"none\"\n\ttry\n\t\tthrow \"local\"\n\tcatch(e)\n\ttry\n\t\tthrow \
+			 \"global\"\n\tcatch(catch_global)\n\tvar/datum/catch_holder/holder = new\n\treturn \"[e] [catch_global] [holder.catch_into_var()]\""
+		)
+	]);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "catch_into_targets()"),
+		"\"local global var\"",
+		"what `catch` without `var/` stored in an existing local, a global and a variable of src"
+	);
+	println!("ok: catch without var stores the exception in an existing variable");
+
+	assert_eq!(eval(&mut client, "catch_into_static(5)"), "5");
+	assert_eq!(eval(&mut client, "catch_into_static(0)"), "5");
+	let changes = source.edit("reload.dm", "\treturn kept\n", "\treturn kept * 10\n");
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "catch_into_static(0)"),
+		"50",
+		"the static DreamMaker's code caught into, read by reloaded code"
+	);
+	assert_eq!(eval(&mut client, "catch_into_static(7)"), "70");
+	assert_eq!(eval(&mut client, "catch_into_static(0)"), "70", "the static reloaded code caught into");
+	println!("ok: catch into a static declaration stores the exception in the static");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");
