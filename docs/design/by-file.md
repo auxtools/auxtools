@@ -43,7 +43,7 @@ file after adding a note or changing an `## Applies to` list.
 ## `Cargo.toml`
 
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
-- [Git dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.auxtools]`
+- [Dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `[workspace.dependencies]`, `[profile.dev.package.byond-scan]`
 
 ## `auxtools-cli/`
 
@@ -268,7 +268,8 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/Cargo.toml`
 
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
-- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `include`, `license`, `[package.metadata.docs.rs]`, `auxtools-impl` requirement
+- [Dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `byond-scan`
+- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `include`, `[package.metadata.docs.rs]`, `auxtools-impl` requirement
 
 ### `auxtools/build.rs`
 
@@ -286,10 +287,6 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/byond_ffi.rs`
 
 - [Strings returned to DM are truncated at a NUL](auxtools/0022-strings-returned-to-dm-are-truncated-at-a-nul.md): `byond_return`
-
-### `auxtools/src/byond_scan`
-
-- [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md)
 
 ### `auxtools/src/byond_thread.rs`
 
@@ -478,6 +475,10 @@ file after adding a note or changing an `## Applies to` list.
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 
 ## `debug_server/`
+
+### `debug_server/Cargo.toml`
+
+- [Dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `byond-scan`
 
 ### `debug_server/src/assemble_env.rs`
 

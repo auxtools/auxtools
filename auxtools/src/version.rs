@@ -2,7 +2,7 @@ pub static mut BYOND_VERSION_MAJOR: u32 = 0;
 pub static mut BYOND_VERSION_MINOR: u32 = 0;
 
 pub fn init() -> Result<(), String> {
-	let (major, minor) = crate::byond_scan::version().map_err(|err| format!("could not read the BYOND version ({err})"))?;
+	let (major, minor) = byond_scan::version().map_err(|err| format!("could not read the BYOND version ({err})"))?;
 
 	unsafe {
 		BYOND_VERSION_MAJOR = major;

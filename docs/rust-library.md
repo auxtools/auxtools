@@ -17,12 +17,12 @@ crate-type = ["cdylib"]
 [dependencies]
 auxtools = "4"
 
-[profile.dev.package.auxtools]
+[profile.dev.package.byond-scan]
 opt-level = 3
 ```
 
-Without `[profile.dev.package.auxtools]`, dev builds compile `auxtools` unoptimized and the first
-`auxtools_init` call takes minutes instead of seconds, making the world appear to hang on startup.
+Set `opt-level = 3` under `[profile.dev.package.byond-scan]`. Without it, dev builds compile
+`byond-scan` unoptimized and the first `auxtools_init` call takes minutes instead of seconds.
 
 ## Writing a hook
 

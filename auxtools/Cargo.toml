@@ -8,7 +8,7 @@ rust-version = "1.88"
 repository.workspace = true
 documentation = "https://docs.rs/auxtools"
 readme = "README.md"
-license = "MIT AND MPL-2.0"
+license.workspace = true
 keywords = ["byond", "dm", "ss13", "hooking", "ffi"]
 categories = ["api-bindings", "development-tools::ffi", "game-development"]
 include = ["/build.rs", "/src", "/README.md", "/LICENSE"]
@@ -24,11 +24,7 @@ auxtools-impl = { path = "../auxtools-impl", version = "=4.0.2-dev" }
 inventory = "0.3"
 ctor = "0.2"
 retour = { workspace = true }
-iced-x86 = { version = "1.21", default-features = false, features = ["std", "decoder"] }
-thiserror = "2"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
+byond-scan = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 winapi = { version = "0.3.9", features = ["libloaderapi"] }

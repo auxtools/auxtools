@@ -128,15 +128,16 @@
 //!
 //! # Build speed
 //!
-//! At the first initialization (and again after `auxtools_full_shutdown`),
-//! auxtools finds BYOND's internal functions by scanning BYOND's code. The
-//! first `Proc::set_bytecode` call in each world scans for additional
-//! functions. In an unoptimized (`dev` profile) build of `auxtools`, this scan
-//! takes minutes instead of seconds. Because Cargo ignores a dependency's own
-//! profile settings, optimize `auxtools` in your crate's `Cargo.toml`:
+//! Set `opt-level = 3` under `[profile.dev.package.byond-scan]` in your
+//! crate's `Cargo.toml`. Without it, dev builds compile `byond-scan`
+//! unoptimized and scanning BYOND's code for internal functions (at the first
+//! initialization and again after `auxtools_full_shutdown`) takes minutes
+//! instead of seconds. The first `Proc::set_bytecode` call in each world scans
+//! for additional functions as well. Because Cargo ignores a dependency's own
+//! profile settings, your crate must declare this override itself:
 //!
 //! ```toml
-//! [profile.dev.package.auxtools]
+//! [profile.dev.package.byond-scan]
 //! opt-level = 3
 //! ```
 
@@ -144,8 +145,6 @@
 pub mod appearance_tables;
 #[doc(hidden)]
 pub mod byond_ffi;
-#[doc(hidden)]
-pub mod byond_scan;
 mod byond_thread;
 mod bytecode_manager;
 #[doc(hidden)]
