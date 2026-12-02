@@ -1,7 +1,7 @@
 use auxtools::*;
 
 #[hook("/proc/auxtest_tables")]
-fn test_tables() {
+fn test_tables(byond: Byond) {
 	#[cfg(target_os = "linux")]
 	dropped_name_map_plans_free_their_memory()?;
 	byond.value(true)

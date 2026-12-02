@@ -1,4 +1,4 @@
-use crate::{Byond, DMResult, List, StringRef, Value};
+use crate::{raw_types::values::ValueTag, Byond, DMResult, Error, ErrorKind, List, StringRef, Value, WeakValue};
 
 /// A Rust value that can be converted into a DM [`Value`].
 ///
@@ -198,5 +198,104 @@ impl<T: IntoValue + Clone> IntoArgs for &[T] {
 impl<T: IntoValue> IntoArgs for Vec<T> {
 	fn into_args(self, byond: Byond) -> DMResult<Vec<Value>> {
 		self.into_iter().map(|arg| arg.into_value(byond)).collect()
+	}
+}
+
+/// A Rust value that can be extracted from a DM [`Value`].
+///
+/// Used by [`#[hook]`](macro@crate::hook) to convert hook arguments.
+/// Implemented for [`Value`] and `&Value`, `f32`, `i32`, and `u32` (`i32` and
+/// `u32` require a whole number in range), `bool` (using DM truthiness, where
+/// `null`, `0`, and `""` are `false`), `String`, [`StringRef`], [`List`],
+/// [`WeakValue`] (created with [`Value::downgrade`]), and `Option<T>` (`None`
+/// for `null`).
+pub trait FromValue<'a>: Sized {
+	/// Reads `value` as `Self`.
+	///
+	/// # Errors
+	///
+	/// Returns [`ErrorKind::Type`](crate::ErrorKind::Type) if `value` does not
+	/// match the expected type, with a message such as
+	/// `expected a number, got "abc"`. Converting to [`WeakValue`] propagates
+	/// any error from [`Value::downgrade`] instead.
+	fn from_value(value: &'a Value) -> DMResult<Self>;
+}
+
+fn mismatch(expected: &str, value: &Value) -> Error {
+	Error::new(ErrorKind::Type, format!("expected {}, got {}", expected, value))
+}
+
+impl<'a> FromValue<'a> for Value {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		Ok(value.clone())
+	}
+}
+
+impl<'a> FromValue<'a> for &'a Value {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		Ok(value)
+	}
+}
+
+impl<'a> FromValue<'a> for f32 {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		value.as_number().map_err(|_| mismatch("a number", value))
+	}
+}
+
+impl<'a> FromValue<'a> for i32 {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		match value.as_number() {
+			Ok(n) if n.fract() == 0.0 && n >= i32::MIN as f32 && n < i32::MAX as f32 => Ok(n as i32),
+			_ => Err(mismatch("a whole number that fits an i32", value))
+		}
+	}
+}
+
+impl<'a> FromValue<'a> for u32 {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		match value.as_number() {
+			Ok(n) if n.fract() == 0.0 && n >= 0.0 && n < u32::MAX as f32 => Ok(n as u32),
+			_ => Err(mismatch("a whole number that fits a u32", value))
+		}
+	}
+}
+
+impl<'a> FromValue<'a> for bool {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		Ok(value.is_truthy())
+	}
+}
+
+impl<'a> FromValue<'a> for String {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		value.to_string_lossy().map_err(|_| mismatch("a string", value))
+	}
+}
+
+impl<'a> FromValue<'a> for StringRef {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		StringRef::from_value(value.clone()).ok_or_else(|| mismatch("a string", value))
+	}
+}
+
+impl<'a> FromValue<'a> for List {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		value.as_list()
+	}
+}
+
+impl<'a> FromValue<'a> for WeakValue {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		value.downgrade()
+	}
+}
+
+impl<'a, T: FromValue<'a>> FromValue<'a> for Option<T> {
+	fn from_value(value: &'a Value) -> DMResult<Self> {
+		if value.raw.tag == ValueTag::Null {
+			return Ok(None);
+		}
+		T::from_value(value).map(Some)
 	}
 }

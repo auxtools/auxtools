@@ -1,7 +1,7 @@
 use auxtools::*;
 
 #[hook("/proc/auxtest_value_from")]
-fn test_value_from() {
+fn test_value_from(byond: Byond) {
 	let value = byond.value(30)?;
 	if value.as_number()? != 30.0 {
 		return Err(runtime!("value_from: an i32 did not become the number 30"));

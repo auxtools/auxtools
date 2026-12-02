@@ -1,7 +1,7 @@
 use auxtools::{internals::procs::ProcInternals, *};
 
 #[hook("/proc/auxtest_procs")]
-fn test_procs() {
+fn test_procs(byond: Byond) {
 	let table_start = || byond.proc_by_id(ProcId::new(0)).unwrap().entry();
 
 	let before: Vec<(Proc, Vec<u32>)> = (0..)

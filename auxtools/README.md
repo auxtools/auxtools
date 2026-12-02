@@ -37,8 +37,8 @@ A `#[hook]` replaces a DM proc's body with a Rust function once DM calls `auxtoo
 use auxtools::*;
 
 #[hook("/proc/add_one")]
-fn add_one(x: Value) {
-	Ok(byond.number(x.as_number()? + 1.0))
+fn add_one(x: f32) -> DMResult<f32> {
+	Ok(x + 1.0)
 }
 ```
 
@@ -78,8 +78,9 @@ and `byond_ffi_fn!` functions that ask for one. Store BYOND-thread state in a `s
 `ByondCell<T>` without `thread_local!` and access it with `cell.get(byond)`.
 
 **Hooks and FFI functions.** Use `#[hook]` to replace a DM proc when `auxtools_init` runs, or
-`Byond::hook`, `Byond::unhook`, and `Byond::clear_hooks` to add and remove hooks dynamically. Use
-`byond_ffi_fn!` to expose a native function directly.
+`Byond::hook`, `Byond::unhook`, and `Byond::clear_hooks` to add and remove hooks dynamically. Hook
+parameters convert DM arguments in order, and you can also request a `Byond` token, `#[src]`,
+`#[usr]`, or `#[args]` (`&[Value]`). Use `byond_ffi_fn!` to expose a native function directly.
 
 **Values, lists, strings, and procs.** Create `Value`, `List`, `StringRef`, and `Proc` handles
 through `Byond`, then call methods on them directly without passing the token again. Read and write

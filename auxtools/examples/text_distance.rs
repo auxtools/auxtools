@@ -48,22 +48,19 @@ fn levenshtein(a: &str, b: &str) -> usize {
 	previous[b.len()]
 }
 
-// Exported for direct `call_ext` calls without `auxtools_init`. Arguments
-// arrive as `&str` (lossily converted from UTF-8, or `""` when DM passes
-// fewer arguments), and the return value is always text ("3", not a number).
-// Simplest way to expose a fast native function that takes and returns text.
+// Exported for direct `call_ext` calls, which work without `auxtools_init`.
+// Arguments arrive as `&str` (with invalid UTF-8 bytes replaced, or `""` when
+// DM passes fewer), and DM always receives a string (`"3"`, not a number).
 byond_ffi_fn! {
 	fn text_distance(a: &str, b: &str) -> String {
 		levenshtein(a, b).to_string()
 	}
 }
 
-// Replaces the DM proc body after `auxtools_init` succeeds, so DM calls it
-// like any proc and gets a real DM number back. Parameters are `Value`s in
-// DM argument order (`src`, `usr`, and `args` are also in scope), and the
-// body returns a `DMResult` with no return type written.
+// Replaces the DM proc's body once `auxtools_init` succeeds. DM calls it like
+// any proc, passing positional arguments in order and receiving the `u32`
+// result as a DM number.
 #[hook("/proc/text_distance")]
-fn text_distance_hook(a: Value, b: Value) {
-	let distance = levenshtein(&a.to_string_lossy()?, &b.to_string_lossy()?);
-	Ok(byond.number(distance as f32))
+fn text_distance_hook(a: String, b: String) -> DMResult<u32> {
+	Ok(levenshtein(&a, &b) as u32)
 }

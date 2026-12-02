@@ -15,13 +15,14 @@
 //! Windows under `target/<target>/release/examples/`. In a library of your own,
 //! set `[lib] crate-type = ["cdylib"]`.
 //!
+//! Watched datum types must declare `var/__auxtools_weakref_id`. Because weak
+//! references do not keep a datum alive, the world must hold its own reference
+//! to any watcher it wants notified. Deleted or unreferenced datums are
+//! dropped on the next `notify_watchers` call.
+//!
 //! On the DM side, use `"weak_watchers.dll"` on Windows instead of
 //! `"./libweak_watchers.so"`, and call `call_ext(lib, "auxtools_shutdown")()`
-//! in `/world/Del()` and before `/world/Reboot()`. Watched datum types must
-//! declare `var/__auxtools_weakref_id`. Because weak references do not keep a
-//! datum alive, the world must hold its own reference to any watcher it wants
-//! notified. Deleted or unreferenced datums stop being notified and are
-//! dropped on the next `notify_watchers` call.
+//! in `/world/Del()` and before `/world/Reboot()`.
 //!
 //! ```dm
 //! /proc/watch(datum)
@@ -49,40 +50,38 @@ use std::sync::Mutex;
 
 use auxtools::*;
 
-// A `Value` must not be kept past the hook that produced it and is neither
-// `Send` nor `Sync`. `WeakValue` is `Copy`, `Send`, and `Sync`, so it can live
-// in a `static`.
+// A `WeakValue` holds no reference, so it is `Send` and `Sync` and can live in
+// a `static` behind a `Mutex`.
 static WATCHERS: Mutex<Vec<WeakValue>> = Mutex::new(Vec::new());
 
+// Converting the argument to a `WeakValue` requires `var/__auxtools_weakref_id`
+// on the datum's type, where auxtools stores the datum's ID.
 #[hook("/proc/watch")]
-fn watch(datum: Value) {
-	// Requires `var/__auxtools_weakref_id` on the datum's type so `downgrade()`
-	// can store an ID there.
-	let watcher = datum.downgrade()?;
+fn watch(watcher: WeakValue) -> DMResult<()> {
 	WATCHERS.lock().unwrap().push(watcher);
-	Ok(byond.null())
+	Ok(())
 }
 
 #[hook("/proc/notify_watchers")]
-fn notify_watchers(message: Value) {
-	// Take the list out and drop the lock before calling DM code. `on_notify`
-	// can call back into this library (for example `watch()`), and holding the
-	// mutex across the call would deadlock.
+fn notify_watchers(byond: Byond, message: Value) -> DMResult<u32> {
+	// Drop the lock before calling DM. `on_notify` can call back into this
+	// library (for example, `watch()`), which would deadlock if the lock were
+	// still held.
 	let watchers = std::mem::take(&mut *WATCHERS.lock().unwrap());
 	let mut alive = Vec::new();
 	for watcher in watchers {
-		// Returns `None` once the datum is deleted, dropping it from `alive`.
+		// `upgrade` returns `None` once the datum is deleted.
 		if let Some(datum) = watcher.upgrade(byond) {
 			let _ = datum.call("on_notify", (&message,));
 			alive.push(watcher);
 		}
 	}
-	let notified = alive.len();
+	let notified = alive.len() as u32;
 	WATCHERS.lock().unwrap().extend(alive);
-	Ok(byond.number(notified as f32))
+	Ok(notified)
 }
 
-// Clear registered watchers on shutdown, since they belong to the ending world.
+// Watchers belong to the world that is ending.
 #[shutdown(world)]
 fn forget_watchers(_: Byond) {
 	WATCHERS.lock().unwrap().clear();

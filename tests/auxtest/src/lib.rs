@@ -16,6 +16,7 @@ mod raw_hooks;
 mod strings;
 mod tables;
 mod turfs;
+mod typed;
 mod value_from;
 mod weak;
 
@@ -32,7 +33,7 @@ fn ref_count(string: &StringRef) -> u32 {
 static COUNTER: ByondCell<Cell<u32>> = ByondCell::new(|| Cell::new(0));
 
 #[hook("/proc/auxtest_inc_counter")]
-fn inc_counter() {
+fn inc_counter(byond: Byond) {
 	let counter = COUNTER.get(byond)?;
 	counter.set(counter.get() + 1);
 	byond.value(counter.get())

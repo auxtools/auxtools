@@ -5,7 +5,7 @@ use auxtools::*;
 static REMEMBERED: Mutex<Option<WeakValue>> = Mutex::new(None);
 
 #[hook("/proc/auxtest_weak_remember")]
-fn test_weak_remember(someval: Value) {
+fn test_weak_remember(byond: Byond, someval: Value) {
 	let weak = someval.downgrade()?;
 
 	if weak.upgrade(byond).is_none() {
@@ -17,7 +17,7 @@ fn test_weak_remember(someval: Value) {
 }
 
 #[hook("/proc/auxtest_weak_upgrades")]
-fn test_weak_upgrades() {
+fn test_weak_upgrades(byond: Byond) {
 	let weak = REMEMBERED
 		.lock()
 		.unwrap()

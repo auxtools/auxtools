@@ -3,7 +3,7 @@ use std::ffi::CString;
 use auxtools::{internals::raw_types, *};
 
 #[hook("/proc/auxtest_strings")]
-fn test_strings() {
+fn test_strings(byond: Byond) {
 	use raw_types::{funcs, strings, values};
 
 	unsafe {

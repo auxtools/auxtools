@@ -209,6 +209,39 @@ var/savefile/auxtest_savefile
 /proc/auxtest_turfs(first, last)
 	CRASH()
 
+/proc/auxtest_typed_add(x, y, label)
+	CRASH()
+
+/proc/auxtest_typed_flags(a, b, c, d, count)
+	CRASH()
+
+/datum/auxtest_typed/proc/describe(first)
+	CRASH()
+
+/proc/auxtest_typed_nothing(x)
+	CRASH()
+
+/proc/auxtest_typed_error(x, y)
+	try
+		auxtest_typed_add(x, y)
+	catch(var/exception/e)
+		return e.name
+
+/proc/auxtest_typed()
+	ASSERT(auxtest_typed_add(1.5, 2, "x") == "3.5 x")
+	ASSERT(auxtest_typed_add(1, 2) == "3 ")
+	ASSERT(findtext(auxtest_typed_error("abc", 2), "/proc/auxtest_typed_add: argument 1 (x): expected a number, got \"abc\""))
+	ASSERT(findtext(auxtest_typed_error(1, 2.5), "/proc/auxtest_typed_add: argument 2 (y): expected a whole number that fits an i32, got 2.5"))
+	ASSERT(findtext(auxtest_typed_error(1), "argument 2 (y): expected a whole number that fits an i32, got null"))
+	var/list/flags = auxtest_typed_flags(1, 0, "", "no")
+	ASSERT(flags ~= list(1, 0, 0, 1, 1))
+	var/datum/auxtest_typed/D = new
+	var/list/described = D.describe(D, 7, 8)
+	ASSERT(described ~= list(1, 1, 3, D))
+	described = D.describe()
+	ASSERT(described ~= list(1, 1, 0, null))
+	ASSERT(isnull(auxtest_typed_nothing(1)))
+
 var/auxtest_big = 0
 #define BIG1 auxtest_big += 1;
 #define BIG4 BIG1 BIG1 BIG1 BIG1
@@ -293,6 +326,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	world.maxy = 2
 	world.maxz = 2
 	ASSERT(auxtest_turfs(locate(1, 1, 1), locate(world.maxx, world.maxy, world.maxz)) == TRUE)
+	auxtest_typed()
 	ASSERT(auxtest_code_before_shutdown() == TRUE)
 	ASSERT(auxtest_shared_code() == TRUE)
 	ASSERT(auxtest_entry_users() == TRUE)

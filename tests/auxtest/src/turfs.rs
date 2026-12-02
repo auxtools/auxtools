@@ -1,7 +1,7 @@
 use auxtools::*;
 
 #[hook("/proc/auxtest_turfs")]
-fn test_turfs(first: Value, last: Value) {
+fn test_turfs(byond: Byond, first: Value, last: Value) {
 	let world = byond.world();
 	let max_x = world.get_number(byond_string!("maxx"))? as u32;
 	let max_y = world.get_number(byond_string!("maxy"))? as u32;

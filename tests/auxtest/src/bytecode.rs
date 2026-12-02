@@ -23,7 +23,7 @@ fn entry_of(proc: &Proc) -> u32 {
 }
 
 #[hook("/proc/auxtest_shared_code")]
-fn test_shared_code() {
+fn test_shared_code(byond: Byond) {
 	let mut failures = vec![];
 
 	let (big_a, big_b) = (find(byond, "/proc/auxtest_big_a")?, find(byond, "/proc/auxtest_big_b")?);
@@ -74,7 +74,7 @@ fn test_shared_code() {
 }
 
 #[hook("/proc/auxtest_entry_users")]
-fn test_entry_users() {
+fn test_entry_users(byond: Byond) {
 	let mut failures = vec![];
 	let r_code = code_of(&find(byond, "/proc/auxtest_code_r")?);
 	let s_code = code_of(&find(byond, "/proc/auxtest_code_s")?);
@@ -176,7 +176,7 @@ struct BeforeShutdown {
 static BEFORE_SHUTDOWN: Mutex<Option<BeforeShutdown>> = Mutex::new(None);
 
 #[hook("/proc/auxtest_code_before_shutdown")]
-fn code_before_shutdown() {
+fn code_before_shutdown(byond: Byond) {
 	let fail = |e: String| runtime!("code_before_shutdown: {}", e);
 	let (t, u) = (find(byond, "/proc/auxtest_code_t")?, find(byond, "/proc/auxtest_code_u")?);
 	let r_code = code_of(&find(byond, "/proc/auxtest_code_r")?);

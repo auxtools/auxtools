@@ -29,13 +29,6 @@ pub fn versioned(attr: TokenStream, item: TokenStream) -> TokenStream {
 	versioned_struct::versioned(attr.into(), item.into()).into()
 }
 
-fn extract_args(a: &syn::FnArg) -> &syn::PatType {
-	match a {
-		syn::FnArg::Typed(p) => p,
-		_ => panic!("Not supported on types with `self`!")
-	}
-}
-
 fn registered(attr: TokenStream, item: TokenStream, kinds: [(&str, proc_macro2::TokenStream); 2], usage: &str) -> TokenStream {
 	let func = syn::parse_macro_input!(item as syn::ItemFn);
 	let func_name = &func.sig.ident;
@@ -143,15 +136,6 @@ fn is_named(ty: &syn::Type, name: &str) -> bool {
 	last_segment(ty, name).is_some_and(syn::PathArguments::is_none)
 }
 
-fn is_value(path: &syn::TypePath) -> bool {
-	path.qself.is_none()
-		&& path
-			.path
-			.segments
-			.last()
-			.is_some_and(|last| last.ident == "Value" && last.arguments.is_none())
-}
-
 fn is_option_of(ty: &syn::Type, name: &str) -> bool {
 	let Some(syn::PathArguments::AngleBracketed(arguments)) = last_segment(ty, "Option") else {
 		return false;
@@ -240,84 +224,153 @@ pub fn byond_ffi_fn(item: TokenStream) -> TokenStream {
 	.into()
 }
 
-#[proc_macro_attribute]
-pub fn hook(attr: TokenStream, item: TokenStream) -> TokenStream {
-	let input = syn::parse_macro_input!(item as syn::ItemFn);
-	let proc = syn::parse_macro_input!(attr as Option<syn::Lit>);
-	let func_name = &input.sig.ident;
-	let args = &input.sig.inputs;
-	let args_len = args.len();
+enum Binding {
+	Byond,
+	Src,
+	Usr,
+	Args,
+	Argument(usize)
+}
 
-	match &input.sig.output {
-		syn::ReturnType::Default => {}
-
-		syn::ReturnType::Type(_, ty) => {
-			return syn::Error::new(ty.span(), "Do not specify the return value of hooks")
-				.to_compile_error()
-				.into()
+fn take_marker(attrs: &mut Vec<syn::Attribute>) -> Result<Option<Binding>, syn::Error> {
+	let mut found = None;
+	let mut kept = vec![];
+	for attr in attrs.drain(..) {
+		let marker = if attr.path().is_ident("src") {
+			Some(Binding::Src)
+		} else if attr.path().is_ident("usr") {
+			Some(Binding::Usr)
+		} else if attr.path().is_ident("args") {
+			Some(Binding::Args)
+		} else {
+			None
+		};
+		match marker {
+			Some(_) if !matches!(attr.meta, syn::Meta::Path(_)) => {
+				return Err(syn::Error::new(attr.span(), "`#[src]`, `#[usr]` and `#[args]` take no arguments"))
+			}
+			Some(_) if found.is_some() => {
+				return Err(syn::Error::new(
+					attr.span(),
+					"a hook parameter can have only one of `#[src]`, `#[usr]` and `#[args]`"
+				))
+			}
+			Some(marker) => found = Some(marker),
+			None => kept.push(attr)
 		}
 	}
+	*attrs = kept;
+	Ok(found)
+}
 
-	let cthook_prelude = match proc {
-		Some(Lit::Str(p)) => {
-			quote! {
-				auxtools::__macro_support::inventory::submit!({
-					auxtools::__macro_support::CompileTimeHook{ proc_path: #p, hook: #func_name }
-				});
-			}
-		}
-		Some(other_literal) => {
-			return syn::Error::new(other_literal.span(), "Hook attributes must be a string literal")
-				.to_compile_error()
-				.into()
-		}
-		None => quote! {}
+fn is_value_slice(ty: &syn::Type) -> bool {
+	let syn::Type::Reference(reference) = ty else {
+		return false;
+	};
+	reference.mutability.is_none() && matches!(&*reference.elem, syn::Type::Slice(slice) if is_named(&slice.elem, "Value"))
+}
+
+fn hook_impl(attr: TokenStream, item: TokenStream) -> Result<proc_macro2::TokenStream, syn::Error> {
+	let mut input: syn::ItemFn = syn::parse(item)?;
+	let proc: Option<syn::Lit> = syn::parse(attr)?;
+	let func_name = input.sig.ident.clone();
+
+	let path = match &proc {
+		Some(Lit::Str(path)) => Some(path.value()),
+		Some(other) => return Err(syn::Error::new(other.span(), "a hook's path must be a string literal")),
+		None => None
+	};
+	if !input.sig.generics.params.is_empty() || input.sig.asyncness.is_some() || input.sig.variadic.is_some() {
+		return Err(syn::Error::new(input.sig.span(), "a hook cannot be generic, async or variadic"));
+	}
+
+	let returned = match &input.sig.output {
+		syn::ReturnType::Default => quote! { auxtools::DMResult<auxtools::Value> },
+		syn::ReturnType::Type(_, ty) if last_segment(ty, "DMResult").is_some() => quote! { #ty },
+		syn::ReturnType::Type(_, ty) => return Err(syn::Error::new(ty.span(), "a hook must return `DMResult<T>`, or have no return type"))
 	};
 
-	let body = &input.block;
-	let (mut names, mut types, mut values) = (vec![], vec![], vec![]);
-	for (index, arg) in args.iter().map(extract_args).enumerate() {
-		let value = match &*arg.ty {
-			syn::Type::Path(path) if is_value(path) => quote! { args[#index].clone() },
-			syn::Type::Reference(reference)
-				if reference.mutability.is_none() && matches!(&*reference.elem, syn::Type::Path(path) if is_value(path)) =>
-			{
-				quote! { &args[#index] }
-			}
-			other => {
-				return syn::Error::new(other.span(), "a hook argument must be `Value` or `&Value`")
-					.to_compile_error()
-					.into()
+	let mut bindings = vec![];
+	let mut positional = 0usize;
+	for input in input.sig.inputs.iter_mut() {
+		let syn::FnArg::Typed(arg) = input else {
+			return Err(syn::Error::new(input.span(), "a hook cannot take `self`"));
+		};
+		let binding = match take_marker(&mut arg.attrs)? {
+			Some(Binding::Args) if !is_value_slice(&arg.ty) => return Err(syn::Error::new(arg.ty.span(), "`#[args]` must be `&[Value]`")),
+			Some(marker) => marker,
+			None if is_named(&arg.ty, "Byond") => Binding::Byond,
+			None => {
+				positional += 1;
+				Binding::Argument(positional)
 			}
 		};
-		let (pat, ty) = (&arg.pat, &arg.ty);
-		match &**pat {
-			syn::Pat::Wild(_) => {}
-			syn::Pat::Ident(ident) if ident.subpat.is_none() => {
-				names.push(pat);
-				types.push(ty);
-				values.push(value);
-			}
-			other => {
-				return syn::Error::new(other.span(), "a hook argument must be a name or `_`")
-					.to_compile_error()
-					.into()
-			}
-		}
+		let name = match &*arg.pat {
+			syn::Pat::Ident(ident) => ident.ident.to_string(),
+			syn::Pat::Wild(_) => "_".to_owned(),
+			other => return Err(syn::Error::new(other.span(), "a hook parameter must be a name or `_`"))
+		};
+		bindings.push((binding, name, arg.ty.clone()));
 	}
-	let result = quote! {
-		#cthook_prelude
-		#[allow(unused_variables, unused_mut)]
-		fn #func_name(byond: auxtools::Byond, __call: &auxtools::HookCall) -> auxtools::DMResult<auxtools::Value> {
-			let src: &auxtools::Value = __call.src();
-			let usr: &auxtools::Value = __call.usr();
-			let mut args: Vec<auxtools::Value> = __call.args().to_vec();
-			while args.len() < #args_len {
-				args.push(byond.null());
-			}
-			let (#(#names,)*): (#(#types,)*) = (#(#values,)*);
-			#body
-		}
+
+	let path_text = match &path {
+		Some(path) => quote! { #path },
+		None => quote! { __call.proc_path() }
 	};
-	result.into()
+	let mut values = vec![];
+	for (binding, name, ty) in &bindings {
+		let convert = |source: proc_macro2::TokenStream, what: proc_macro2::TokenStream| {
+			quote! {
+				<#ty as auxtools::FromValue>::from_value(#source).map_err(|e| {
+					auxtools::Error::new(e.kind(), format!("{}: {}: {}", #path_text, #what, e.message()))
+				})?
+			}
+		};
+		values.push(match binding {
+			Binding::Byond => quote! { __byond },
+			Binding::Args => quote! { __call.args() },
+			Binding::Src => convert(quote! { __call.src() }, quote! { "src" }),
+			Binding::Usr => convert(quote! { __call.usr() }, quote! { "usr" }),
+			Binding::Argument(n) => {
+				let index = n - 1;
+				convert(
+					quote! { __call.args().get(#index).unwrap_or(&__null) },
+					quote! { format!("argument {} ({})", #n, #name) }
+				)
+			}
+		});
+	}
+	let null = (positional > 0).then(|| quote! { let __null = __byond.null(); });
+
+	let attrs = std::mem::take(&mut input.attrs);
+	let cfgs = cfg_attrs(&attrs);
+	let cthook = path.as_ref().map(|path| {
+		quote! {
+			#(#cfgs)*
+			auxtools::__macro_support::inventory::submit!({
+				auxtools::__macro_support::CompileTimeHook { proc_path: #path, hook: #func_name }
+			});
+		}
+	});
+
+	let vis = std::mem::replace(&mut input.vis, syn::Visibility::Inherited);
+	input.sig.output = syn::parse2(quote! { -> #returned })?;
+	Ok(quote! {
+		#cthook
+		#(#attrs)*
+		#vis fn #func_name(__byond: auxtools::Byond, __call: &auxtools::HookCall) -> auxtools::DMResult<auxtools::Value> {
+			#input
+			#null
+			let __returned = #func_name(#(#values),*)?;
+			auxtools::IntoValue::into_value(__returned, __byond)
+		}
+	})
+}
+
+#[proc_macro_attribute]
+pub fn hook(attr: TokenStream, item: TokenStream) -> TokenStream {
+	match hook_impl(attr, item) {
+		Ok(code) => code.into(),
+		Err(e) => e.to_compile_error().into()
+	}
 }

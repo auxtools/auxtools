@@ -239,7 +239,7 @@ fn unhook_by_path(byond: Byond) -> DMResult<()> {
 }
 
 #[hook("/proc/auxtest_raw_hooks")]
-fn test_raw_hooks() {
+fn test_raw_hooks(byond: Byond) {
 	if let Some(id) = LEFT_OVER.lock().unwrap().take() {
 		let left_over = byond
 			.proc_by_id(id)

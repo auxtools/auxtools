@@ -1,7 +1,7 @@
-//! List helper hooks for DM: `/proc/sum_numbers(list)` totals the numbers in a
-//! list and skips other elements, and `/proc/filter_by_var(things, var_name,
-//! wanted)` returns a new list of items whose variable `var_name` matches
-//! `wanted`.
+//! List helper hooks for DM. `/proc/sum_numbers(list)` totals the numeric
+//! elements in a list and skips the rest. `/proc/filter_by_var(things,
+//! var_name, wanted)` returns a new list of items whose `var_name` variable
+//! matches `wanted`.
 //!
 //! BYOND is 32-bit, so build with a 32-bit target:
 //!
@@ -43,39 +43,28 @@
 
 use auxtools::*;
 
+// Typing the parameter as `List` rejects non-list arguments automatically:
+// the proc returns `null` without raising a BYOND runtime error, and
+// auxtools passes the conversion error to `/proc/auxtools_stack_trace` if
+// defined.
 #[hook("/proc/sum_numbers")]
-fn sum_numbers(list: Value) {
-	// `as_list()` returns an error for non-lists, and `?` returns that `Err`
-	// from the hook. That does not raise a BYOND runtime error: the DM proc
-	// returns `null`, and the message goes to `/proc/auxtools_stack_trace` if
-	// defined (with ` HookPath: ` and the hook's path appended).
-	let list = list.as_list()?;
-	let mut total = 0.0;
-	// DM list indices are 1-based.
-	for item in list.iter() {
-		if let Ok(number) = item.as_number() {
-			total += number;
-		}
-	}
-	Ok(byond.number(total))
+fn sum_numbers(list: List) -> DMResult<f32> {
+	Ok(list.iter().filter_map(|item| item.as_number().ok()).sum())
 }
 
+// A hook receives the `Byond` token needed by `byond.new_list()` by declaring
+// a `Byond` parameter. Prefer `byond_string!("name")` for a variable name
+// known at compile time, and pass a `&str` when the name arrives at run time.
 #[hook("/proc/filter_by_var")]
-fn filter_by_var(things: Value, var_name: Value, wanted: Value) {
-	let things = things.as_list()?;
-	// Prefer `byond_string!("name")` for compile-time variable names, since it
-	// is cached. A name arriving at runtime needs `StringRef::new`.
-	let var_name = byond.string_ref(var_name.to_string_lossy()?)?;
+fn filter_by_var(byond: Byond, things: List, var_name: String, wanted: Value) -> DMResult<List> {
 	let found = byond.new_list()?;
 	for thing in things.iter() {
-		// Reading a variable on an item that lacks it (such as a number) fails,
-		// so `is_ok_and` treats that as no match instead of failing the call.
-		// `==` compares `Value` identity (same datum, number, or string, since
-		// BYOND keeps one copy of each string), not full DM `==`, so two
-		// distinct lists with the same contents are not equal.
-		if thing.get(&var_name).is_ok_and(|value| value == wanted) {
+		// `get` returns `Err` if an item has no such variable (for example, a
+		// number), so `is_ok_and` skips it. `==` checks identity (the same
+		// datum, number, or string), not DM's `==`.
+		if thing.get(var_name.as_str()).is_ok_and(|value| value == wanted) {
 			found.append(&thing)?;
 		}
 	}
-	Ok(found.into())
+	Ok(found)
 }

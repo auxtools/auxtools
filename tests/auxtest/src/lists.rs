@@ -5,7 +5,7 @@ fn at(index: u32) -> ListIndex {
 }
 
 #[hook("/proc/auxtest_lists")]
-fn test_lists() {
+fn test_lists(byond: Byond) {
 	if ListIndex::new(0).is_some() {
 		return Err(runtime!("test_lists: ListIndex::new(0) gave a position"));
 	}

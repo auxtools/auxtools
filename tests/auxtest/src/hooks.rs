@@ -9,32 +9,56 @@ use auxtools::*;
 const DISCARDED: &str = "a hook result nobody is going to look at";
 
 #[hook("/datum/auxtest_discard/New")]
-fn discard_new() {
+fn discard_new(byond: Byond) {
 	byond.string(DISCARDED)
 }
 
 #[hook("/proc/auxtest_hooked_global")]
-fn hooked_global(x: Value) {
+fn hooked_global(byond: Byond, x: Value) {
 	Ok(byond.number(x.as_number()? + 1.0))
 }
 
-#[init(world)]
-#[cfg(any())]
-fn init_cfg_off(_: Byond) -> Result<(), String> {
-	compile_error!("#[init] dropped a #[cfg] attribute")
+mod written {
+	use auxtools::*;
+
+	#[hook]
+	pub fn public_hook() -> DMResult<()> {
+		Ok(())
+	}
+
+	#[hook("/proc/auxtest_cfg_off")]
+	#[cfg(any())]
+	fn cfg_off() {
+		compile_error!("#[hook] dropped a #[cfg] attribute")
+	}
+
+	byond_ffi_fn! {
+		#[cfg(any())]
+		fn auxtest_ffi_cfg_off() {
+			compile_error!("byond_ffi_fn! dropped a #[cfg] attribute")
+		}
+	}
+
+	#[init(world)]
+	#[cfg(any())]
+	fn init_cfg_off(_: Byond) -> Result<(), String> {
+		compile_error!("#[init] dropped a #[cfg] attribute")
+	}
+
+	#[shutdown(world)]
+	#[cfg(any())]
+	fn shutdown_cfg_off(_: Byond) {
+		compile_error!("#[shutdown] dropped a #[cfg] attribute")
+	}
+
+	#[runtime_handler]
+	#[cfg(any())]
+	fn runtime_handler_cfg_off(_: Byond, _: &str) {
+		compile_error!("#[runtime_handler] dropped a #[cfg] attribute")
+	}
 }
 
-#[shutdown(world)]
-#[cfg(any())]
-fn shutdown_cfg_off(_: Byond) {
-	compile_error!("#[shutdown] dropped a #[cfg] attribute")
-}
-
-#[runtime_handler]
-#[cfg(any())]
-fn runtime_handler_cfg_off(_: Byond, _: &str) {
-	compile_error!("#[runtime_handler] dropped a #[cfg] attribute")
-}
+const _: ProcHook = written::public_hook;
 
 static NESTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
@@ -70,17 +94,17 @@ fn nested_shutdown(byond: Byond) {
 }
 
 #[hook("/datum/auxtest_hooked/proc/hooked_method")]
-fn hooked_method(x: Value) {
+fn hooked_method(byond: Byond, x: Value) {
 	Ok(byond.number(x.as_number()? * 2.0))
 }
 
 #[hook("/proc/auxtest_skips_an_arg")]
-fn skips_an_arg(_: Value, second: &Value, third: Value) {
+fn skips_an_arg(byond: Byond, _: Value, second: &Value, third: Value) {
 	Ok(byond.number(second.as_number()? + third.as_number()? * 10.0))
 }
 
 #[hook("/proc/auxtest_names_an_arg_args")]
-fn names_an_arg_args(args: Value, next: &Value) {
+fn names_an_arg_args(byond: Byond, args: Value, next: &Value) {
 	Ok(byond.number(args.as_number()? + next.as_number()? * 10.0))
 }
 
@@ -213,7 +237,7 @@ static LATE_WORLD_LOAD: WorldLoad = WorldLoad {
 };
 
 #[hook("/proc/auxtest_hooks")]
-fn test_hooks() {
+fn test_hooks(byond: Byond) {
 	if !*REENTERED.get(byond)? {
 		return Err(runtime!(
 			"test_hooks: ByondCell::get did not return ErrorKind::ReentrantInit when re-entered from its initializer"

@@ -33,14 +33,27 @@ A `#[hook]` replaces a DM proc's body with a Rust function once DM calls `auxtoo
 use auxtools::*;
 
 #[hook("/proc/add_one")]
-fn add_one(x: Value) {
-	Ok(byond.number(x.as_number()? + 1.0))
+fn add_one(x: f32) -> DMResult<f32> {
+	Ok(x + 1.0)
 }
 ```
 
-The world must declare the hooked proc, provide `/proc/auxtools_stack_trace(msg)` for error
-reporting, call `auxtools_init` before invoking hooks, and call `auxtools_shutdown` before rebooting
-or exiting:
+Hook parameters are explicit. Include a `Byond` parameter when your hook needs to call into BYOND,
+mark `src` with `#[src]`, `usr` with `#[usr]`, or the full argument slice with
+`#[args] all: &[Value]`, and list any remaining parameters to convert DM arguments in order.
+Arguments convert through `FromValue` (`Value`, `&Value`, `f32`, `i32`, `u32`, `bool`, `String`,
+`StringRef`, `List`, `WeakValue`, and `Option<T>`). Return `DMResult<T>` for any `T` implementing
+`IntoValue`, or omit the return type to default to `DMResult<Value>`.
+
+To install hooks at runtime instead of using `#[hook]`, pass a `ProcHook`
+(`fn(Byond, &HookCall) -> DMResult<Value>`) to `Byond::hook`, and remove them with `Byond::unhook`
+or `Byond::clear_hooks`. `HookCall` gives access to `src()`, `usr()`, `args()`, and `proc_path()`.
+To expose a standalone native function instead of hooking a DM proc, use `byond_ffi_fn!`, which
+can also take a `Byond` parameter.
+
+On the DM side, declare each hooked proc, define `/proc/auxtools_stack_trace(msg)` for error
+reporting, call `auxtools_init` before invoking hooks, and call `auxtools_shutdown` before
+rebooting or exiting:
 
 ```dm
 /proc/add_one(x)

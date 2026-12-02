@@ -220,7 +220,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-impl/src/lib.rs`
 
-- [Binding `#[hook]` parameters in a single `let`](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md): `hook` attribute macro
+- [The `#[hook]` macro calls the written function from a wrapper](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md): `hook`, `hook_impl`, `take_marker`, `Binding`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `byond_ffi_fn`, `pin_dll`
 
 ### `auxtools-impl/src/versioned_struct.rs`
@@ -315,6 +315,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `shutdown`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `give_own_entry`
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `set_bytecode`
+
+### `auxtools/src/convert.rs`
+
+- [The `#[hook]` macro calls the written function from a wrapper](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md): `FromValue`, `IntoValue`
 
 ### `auxtools/src/debug.rs`
 

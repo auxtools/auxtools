@@ -20,8 +20,8 @@
 //! use auxtools::*;
 //!
 //! #[hook("/proc/add_one")]
-//! fn add_one(x: Value) {
-//! 	Ok(byond.number(x.as_number()? + 1.0))
+//! fn add_one(x: f32) -> DMResult<f32> {
+//! 	Ok(x + 1.0)
 //! }
 //! ```
 //!
@@ -281,7 +281,56 @@ use std::{
 ///
 /// DM calls them with `call_ext("mylib.dll", "greet")("world")`.
 pub use auxtools_impl::byond_ffi_fn;
-/// Makes a function a DM proc hook.
+/// Turns a function into a DM proc hook.
+///
+/// With a proc path, auxtools installs the hook on the first definition of
+/// that proc whenever a world initializes. Initialization fails with
+/// `could not hook proc PATH: proc not found` if no such proc exists. Other
+/// definitions at the same path and overrides on subtypes are separate procs
+/// (see [`Byond::hook`]). Without a path, the macro produces a [`ProcHook`]
+/// that can be installed with [`Byond::hook`] or [`Proc::hook`].
+///
+/// Each parameter specifies what it receives:
+///
+/// - A parameter of type `Byond` receives the token.
+/// - `#[src]` and `#[usr]` mark parameters that receive `src` and `usr`.
+/// - `#[args]` marks a `&[Value]` parameter that receives all arguments passed
+///   by the caller.
+/// - Every other parameter receives the next DM argument in order, defaulting
+///   to `null` if the caller omitted it.
+///
+/// Arguments, `src`, and `usr` are converted with [`FromValue`]. A conversion
+/// error fails the hook with a message naming the proc and argument, such as
+/// `/proc/add_one: argument 1 (x): expected a number, got "abc"`. The hook may
+/// declare a return type of `DMResult<T>` (converting `T` with [`IntoValue`])
+/// or omit the return type to default to `DMResult<Value>`.
+///
+/// If the hook returns `Err` or panics, the hooked proc returns `null` and
+/// auxtools passes the message to `/proc/auxtools_stack_trace` if the world
+/// defines it. The generated hook preserves the function's written visibility,
+/// so `#[hook] pub fn` can be used from other modules. Attributes on the
+/// function (such as `#[cfg(...)]`, lint attributes, and doc comments) apply to
+/// the generated hook, and `#[cfg]` also applies to the registration of a hook
+/// with a path.
+///
+/// # Examples
+///
+/// ```no_run
+/// use auxtools::*;
+///
+/// #[hook("/proc/add_one")]
+/// fn add_one(x: f32) -> DMResult<f32> {
+/// 	Ok(x + 1.0)
+/// }
+///
+/// #[hook("/mob/proc/on_honked")]
+/// fn on_honked(#[src] mob: Value, honker: Option<Value>) -> DMResult<()> {
+/// 	if let Some(honker) = honker {
+/// 		honker.call("laugh", (&mob,))?;
+/// 	}
+/// 	Ok(())
+/// }
+/// ```
 pub use auxtools_impl::hook;
 /// Registers a `fn(Byond) -> Result<(), String>` callback to run on BYOND's
 /// thread when auxtools initializes.
@@ -366,7 +415,7 @@ pub use auxtools_impl::runtime_handler;
 pub use auxtools_impl::shutdown;
 pub(crate) use byond::ByondStatic;
 pub use byond::{Byond, ByondCell, ByondUnavailable};
-pub use convert::{IntoArgs, IntoValue};
+pub use convert::{FromValue, IntoArgs, IntoValue};
 pub use error::{DMResult, Error, ErrorKind};
 pub use hooks::{HookCall, HookFailure, ProcHook, RawProcHook};
 use init::{get_init_level, set_init_level, InitLevel};
