@@ -1,4 +1,7 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+	cell::RefCell,
+	collections::{BTreeMap, HashMap}
+};
 
 use auxtools::{
 	internals::{
@@ -30,11 +33,15 @@ struct Recording {
 	last: (u32, *mut File)
 }
 
-static mut RECORDING: Option<Box<Recording>> = None;
+static RECORDING: ByondCell<RefCell<Option<Box<Recording>>>> = ByondCell::new(|| RefCell::new(None));
 
-pub fn start(_: Byond) {
-	unsafe {
-		RECORDING = Some(Box::new(Recording {
+fn take(byond: Byond) -> Option<Box<Recording>> {
+	RECORDING.get(byond).ok()?.try_borrow_mut().ok()?.take()
+}
+
+pub fn start(byond: Byond) {
+	if let Some(mut recording) = RECORDING.get(byond).ok().and_then(|recording| recording.try_borrow_mut().ok()) {
+		*recording = Some(Box::new(Recording {
 			files: HashMap::new(),
 			last: (0, std::ptr::null_mut())
 		}));
@@ -42,18 +49,20 @@ pub fn start(_: Byond) {
 	instruction_hook::hear_all();
 }
 
-pub fn running(_: Byond) -> bool {
-	unsafe { RECORDING.is_some() }
+pub fn running(byond: Byond) -> bool {
+	RECORDING
+		.get(byond)
+		.is_ok_and(|recording| recording.try_borrow().is_ok_and(|recording| recording.is_some()))
 }
 
 pub fn stop(byond: Byond) -> Option<Coverage> {
-	let recording = unsafe { RECORDING.take() }?;
+	let recording = take(byond)?;
 	instruction_hook::hear_all();
 	Some(recording.report(byond))
 }
 
-pub fn discard(_: Byond) {
-	if unsafe { RECORDING.take() }.is_some() {
+pub fn discard(byond: Byond) {
+	if take(byond).is_some() {
 		instruction_hook::hear_all();
 	}
 }
@@ -64,9 +73,12 @@ fn coverage_shutdown(byond: Byond) {
 }
 
 #[inline]
-pub fn enter(_: Byond, ctx: *mut ExecutionContext) {
+pub fn enter(byond: Byond, ctx: *mut ExecutionContext) {
+	let Some(mut recording) = RECORDING.get(byond).ok().and_then(|recording| recording.try_borrow_mut().ok()) else {
+		return;
+	};
 	unsafe {
-		let Some(recording) = RECORDING.as_mut() else {
+		let Some(recording) = recording.as_mut() else {
 			return;
 		};
 		let at = (*(*ctx).bytecode()).add(*(*ctx).bytecode_offset() as usize);

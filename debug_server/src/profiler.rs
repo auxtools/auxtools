@@ -1,4 +1,8 @@
-use std::{collections::HashMap, time::Instant};
+use std::{
+	cell::{Cell, RefCell},
+	collections::HashMap,
+	time::Instant
+};
 
 use auxtools::{
 	internals::{
@@ -125,42 +129,56 @@ pub struct Profiler {
 	stopped: Option<(Instant, u64, f64)>
 }
 
-static mut PROFILER: Option<Box<Profiler>> = None;
-static mut RUNNING: bool = false;
+struct Profiling {
+	profiler: RefCell<Option<Box<Profiler>>>,
+	running: Cell<bool>
+}
+
+static PROFILING: ByondCell<Profiling> = ByondCell::new(|| Profiling {
+	profiler: RefCell::new(None),
+	running: Cell::new(false)
+});
 
 pub fn start(byond: Byond, only: Option<Vec<u32>>) {
-	unsafe {
-		PROFILER = Some(Box::new(Profiler::new(only)));
-		RUNNING = true;
+	let Ok(profiling) = PROFILING.get(byond) else {
+		return;
+	};
+	if let Ok(mut profiler) = profiling.profiler.try_borrow_mut() {
+		*profiler = Some(Box::new(Profiler::new(only)));
+		profiling.running.set(true);
+		time_instructions(byond, true);
 	}
-	time_instructions(byond, true);
 }
 
 pub fn stop(byond: Byond) {
-	unsafe {
-		if RUNNING {
-			RUNNING = false;
-			time_instructions(byond, false);
-			if let Some(profiler) = PROFILER.as_mut() {
-				profiler.stopped = Some((Instant::now(), timestamp(), profiler.floor()));
-			}
+	let Ok(profiling) = PROFILING.get(byond) else {
+		return;
+	};
+	if profiling.running.replace(false) {
+		time_instructions(byond, false);
+		if let Ok(Some(profiler)) = profiling.profiler.try_borrow_mut().as_deref_mut() {
+			profiler.stopped = Some((Instant::now(), timestamp(), profiler.floor()));
 		}
 	}
 }
 
 pub fn discard(byond: Byond) {
 	stop(byond);
-	unsafe {
-		PROFILER = None;
-	}
+	let discarded = PROFILING
+		.get(byond)
+		.ok()
+		.and_then(|profiling| profiling.profiler.try_borrow_mut().ok().map(|mut profiler| profiler.take()));
+	drop(discarded);
 }
 
-pub fn exists(_: Byond) -> bool {
-	unsafe { PROFILER.is_some() }
+pub fn exists(byond: Byond) -> bool {
+	PROFILING
+		.get(byond)
+		.is_ok_and(|profiling| profiling.profiler.try_borrow().is_ok_and(|profiler| profiler.is_some()))
 }
 
-pub fn running(_: Byond) -> bool {
-	unsafe { RUNNING }
+pub fn running(byond: Byond) -> bool {
+	PROFILING.get(byond).is_ok_and(|profiling| profiling.running.get())
 }
 
 #[shutdown(world)]
@@ -170,11 +188,12 @@ fn profiler_shutdown(byond: Byond) {
 
 #[inline]
 pub fn enter(byond: Byond, ctx: *mut raw_types::procs::ExecutionContext, evaluating: bool) {
-	unsafe {
-		if RUNNING {
-			if let Some(profiler) = PROFILER.as_mut() {
-				profiler.enter(byond, ctx, evaluating);
-			}
+	let Ok(profiling) = PROFILING.get(byond) else {
+		return;
+	};
+	if profiling.running.get() {
+		if let Ok(Some(profiler)) = profiling.profiler.try_borrow_mut().as_deref_mut() {
+			unsafe { profiler.enter(byond, ctx, evaluating) };
 		}
 	}
 }
@@ -427,7 +446,8 @@ pub struct Totals {
 }
 
 pub fn totals(byond: Byond) -> Option<Totals> {
-	let profiler = unsafe { PROFILER.as_ref() }?;
+	let profiler = PROFILING.get(byond).ok()?.profiler.try_borrow().ok()?;
+	let profiler = profiler.as_ref()?;
 	let (ns, seconds) = profiler.clock();
 	let floor = profiler.floor();
 	let mut codes = vec![];
@@ -456,8 +476,9 @@ pub fn totals(byond: Byond) -> Option<Totals> {
 	})
 }
 
-pub fn instructions(_: Byond, proc: u32, bytecode: usize) -> Option<Vec<ProfiledInstruction>> {
-	let profiler = unsafe { PROFILER.as_ref() }?;
+pub fn instructions(byond: Byond, proc: u32, bytecode: usize) -> Option<Vec<ProfiledInstruction>> {
+	let profiler = PROFILING.get(byond).ok()?.profiler.try_borrow().ok()?;
+	let profiler = profiler.as_ref()?;
 	let code = profiler.codes.get(&(proc, bytecode))?.as_ref()?;
 	let (ns, _) = profiler.clock();
 	let floor = profiler.floor();

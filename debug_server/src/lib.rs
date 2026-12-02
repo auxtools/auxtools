@@ -38,7 +38,7 @@ pub(crate) use ::instruction_hooking::disassemble_env::DisassembleEnv;
 use ::instruction_hooking::InstructionHook;
 use auxtools::{internals::raw_types, *};
 
-static mut DEBUG_SERVER: UnsafeCell<Option<server::Server>> = UnsafeCell::new(None);
+static DEBUG_SERVER: ByondCell<UnsafeCell<Option<server::Server>>> = ByondCell::new(|| UnsafeCell::new(None));
 
 static SERVER_HELD: AtomicBool = AtomicBool::new(false);
 
@@ -92,7 +92,8 @@ fn free_server() -> Option<&'static mut server::Server> {
 	if server_held() {
 		return None;
 	}
-	unsafe { (*DEBUG_SERVER.get()).as_mut() }
+	let byond = Byond::try_new().ok()?;
+	unsafe { (*DEBUG_SERVER.get(byond).ok()?.get()).as_mut() }
 }
 
 pub(crate) fn guard<R>(work: impl FnOnce() -> R) -> Result<R, String> {
@@ -193,13 +194,13 @@ fn give_up(server: &mut server::Server, reason: String) {
 }
 
 #[shutdown(world)]
-fn debugger_shutdown(_: Byond) {
+fn debugger_shutdown(byond: Byond) {
 	WORLD_ENDS.fetch_add(1, Ordering::Relaxed);
 	SERVER_HELD.store(false, Ordering::Relaxed);
 	SERVER_LENT.store(std::ptr::null_mut(), Ordering::Relaxed);
 	GIVING_UP.lock().unwrap_or_else(PoisonError::into_inner).take();
-	unsafe {
-		DEBUG_SERVER.get_mut().take();
+	if let Ok(server) = DEBUG_SERVER.get(byond) {
+		unsafe { (*server.get()).take() };
 	}
 }
 
@@ -213,7 +214,7 @@ impl InstructionHook for DebugServerInstructionHook {
 			overhear(byond, ctx);
 			return;
 		}
-		let Some(debug_server) = (unsafe { (*DEBUG_SERVER.get()).as_mut() }) else {
+		let Some(debug_server) = DEBUG_SERVER.get(byond).ok().and_then(|server| unsafe { (*server.get()).as_mut() }) else {
 			return;
 		};
 		coverage::enter(byond, ctx);
@@ -249,8 +250,8 @@ fn overhear(byond: Byond, ctx: *mut raw_types::procs::ExecutionContext) {
 }
 
 fn install_server(byond: Byond, server: server::Server) {
-	unsafe {
-		*DEBUG_SERVER.get() = Some(server);
+	if let Ok(slot) = DEBUG_SERVER.get(byond) {
+		unsafe { *slot.get() = Some(server) };
 	}
 	auxtools::internals::instruction_hook::hear_all();
 	::instruction_hooking::add_hook(byond, Box::new(DebugServerInstructionHook));
