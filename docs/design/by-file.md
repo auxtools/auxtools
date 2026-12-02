@@ -631,6 +631,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
+- [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md): `DebugServerInstructionHook`, `install_server`
 
 ### `debug_server/src/profiler.rs`
 
@@ -1080,6 +1081,12 @@ file after adding a note or changing an `## Applies to` list.
 ### `editors/vscode/report.js`
 
 - [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): `confined`
+
+## `instruction_hooking/`
+
+### `instruction_hooking/src/lib.rs`
+
+- [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md): `InstructionHook`, `INSTRUCTION_HOOKS`, `add_hook`, `handle_instruction`, `instruction_hooking_shutdown`
 
 ## `rust-toolchain.toml`
 

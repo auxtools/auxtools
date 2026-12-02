@@ -1,23 +1,37 @@
 pub mod disassemble_env;
 
-use std::cell::UnsafeCell;
+use std::{cell::RefCell, rc::Rc};
 
 use auxtools::{internals::raw_types::procs::ExecutionContext, *};
 
 pub trait InstructionHook {
-	fn handle_instruction(&mut self, byond: Byond, ctx: *mut ExecutionContext);
+	fn handle_instruction(&self, byond: Byond, ctx: *mut ExecutionContext);
 }
 
-static mut INSTRUCTION_HOOKS: UnsafeCell<Vec<Box<dyn InstructionHook>>> = UnsafeCell::new(Vec::new());
+type Hooks = Rc<[Rc<dyn InstructionHook>]>;
 
-pub fn add_hook(_: Byond, hook: Box<dyn InstructionHook>) {
-	unsafe {
-		INSTRUCTION_HOOKS.get_mut().push(hook);
-	}
+static INSTRUCTION_HOOKS: ByondCell<RefCell<Option<Hooks>>> = ByondCell::new(|| RefCell::new(None));
+
+fn current(byond: Byond) -> Option<Hooks> {
+	INSTRUCTION_HOOKS.get(byond).ok()?.try_borrow().ok()?.clone()
 }
 
-pub fn hook_count(_: Byond) -> usize {
-	unsafe { (*INSTRUCTION_HOOKS.get()).len() }
+fn replace(byond: Byond, hooks: Option<Hooks>) {
+	let Ok(slot) = INSTRUCTION_HOOKS.get(byond) else {
+		return;
+	};
+	let replaced = slot.try_borrow_mut().map(|mut slot| std::mem::replace(&mut *slot, hooks));
+	drop(replaced);
+}
+
+pub fn add_hook(byond: Byond, hook: Rc<dyn InstructionHook>) {
+	let mut hooks: Vec<Rc<dyn InstructionHook>> = current(byond).map(|hooks| hooks.to_vec()).unwrap_or_default();
+	hooks.push(hook);
+	replace(byond, Some(hooks.into()));
+}
+
+pub fn hook_count(byond: Byond) -> usize {
+	current(byond).map_or(0, |hooks| hooks.len())
 }
 
 #[init(library)]
@@ -26,16 +40,15 @@ fn instruction_hooking_init(byond: Byond) -> Result<(), String> {
 }
 
 #[shutdown(world)]
-fn instruction_hooking_shutdown(_: Byond) {
-	unsafe {
-		INSTRUCTION_HOOKS.get_mut().clear();
-	}
+fn instruction_hooking_shutdown(byond: Byond) {
+	replace(byond, None);
 }
 
 fn handle_instruction(byond: Byond, ctx: *mut ExecutionContext) {
-	unsafe {
-		for hook in &mut *INSTRUCTION_HOOKS.get() {
-			hook.handle_instruction(byond, ctx);
-		}
+	let Some(hooks) = current(byond) else {
+		return;
+	};
+	for hook in hooks.iter() {
+		hook.handle_instruction(byond, ctx);
 	}
 }

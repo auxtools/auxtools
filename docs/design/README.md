@@ -82,6 +82,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md)
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md)
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md)
+- [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md)
 
 ## Launcher, CLI, debug adapter, and protocol
 

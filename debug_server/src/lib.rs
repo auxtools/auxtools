@@ -28,6 +28,7 @@ mod socket_hold_windows;
 use std::{
 	any::Any,
 	cell::UnsafeCell,
+	rc::Rc,
 	sync::{
 		atomic::{AtomicBool, AtomicPtr, AtomicU32, Ordering},
 		Mutex, PoisonError
@@ -208,7 +209,7 @@ struct DebugServerInstructionHook;
 
 impl InstructionHook for DebugServerInstructionHook {
 	#[inline]
-	fn handle_instruction(&mut self, byond: Byond, ctx: *mut raw_types::procs::ExecutionContext) {
+	fn handle_instruction(&self, byond: Byond, ctx: *mut raw_types::procs::ExecutionContext) {
 		if server_held() {
 			coverage::enter(byond, ctx);
 			overhear(byond, ctx);
@@ -254,7 +255,7 @@ fn install_server(byond: Byond, server: server::Server) {
 		unsafe { *slot.get() = Some(server) };
 	}
 	auxtools::internals::instruction_hook::hear_all();
-	::instruction_hooking::add_hook(byond, Box::new(DebugServerInstructionHook));
+	::instruction_hooking::add_hook(byond, Rc::new(DebugServerInstructionHook));
 }
 
 #[cfg(test)]
