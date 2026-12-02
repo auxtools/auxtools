@@ -205,6 +205,34 @@ pub(super) fn entries(value: &Value) -> Option<u32> {
 	List::from_value(value).ok().map(|list| list.len())
 }
 
+pub(super) type ListedValues = Vec<(String, Result<Value, String>)>;
+
+pub(super) fn listed_globals(builtin: bool) -> Result<(ListedValues, usize), Runtime> {
+	let builtins = builtin_constants();
+	let slot_value = |slot: u32| {
+		runtime_tables::global_value(slot)
+			.map(|value| unsafe { Value::from_raw_borrowed(value) })
+			.map_err(|message| Runtime { message })
+	};
+	let mut listed = vec![];
+	let mut constants = 0;
+	for (name, row) in hot_reload::listed_globals() {
+		if builtins.contains(&name) != builtin {
+			constants += 1;
+			continue;
+		}
+		listed.push(match row {
+			hot_reload::ListedGlobal::Global(Ok(slot)) => (name, Ok(slot_value(slot)?)),
+			hot_reload::ListedGlobal::Global(Err(slots)) => {
+				let why = dmasm::compiler::CompileError::AmbiguousGlobal { name: name.clone(), slots }.to_string();
+				(name, Err(why))
+			}
+			hot_reload::ListedGlobal::TypeStatic { owner, slot } => (format!("{}::{}", owner, name), Ok(slot_value(slot)?))
+		});
+	}
+	Ok((listed, constants))
+}
+
 pub(super) fn builtin_constants() -> std::collections::HashSet<String> {
 	let mut names = std::collections::HashSet::new();
 	let mut in_consts = false;
@@ -581,20 +609,23 @@ impl Pausing {
 	}
 
 	pub(super) fn globals_to_variables(&mut self, builtin: bool, frame: Option<u32>) -> Result<Vec<Variable>, Runtime> {
-		let names = List::from_value(&unsafe { Value::new(ValueTag::GlobalVars, ValueData { id: 0 }) })?;
-		let builtins = builtin_constants();
-
+		let (listed, constants) = listed_globals(builtin)?;
 		let mut variables = vec![];
-		let mut constants = 0;
-		for i in 1..=names.len() {
-			let name = names.get(i)?.as_string()?;
-			if builtins.contains(&name) != builtin {
-				constants += 1;
-				continue;
+		for (name, value) in listed {
+			match value {
+				Ok(value) => {
+					let expr = if name.contains("::") { name.clone() } else { format!("global.{}", name) };
+					variables.push(self.value_to_variable(name, &value, Some(expr), frame));
+				}
+				Err(value) => variables.push(Variable {
+					name,
+					value,
+					variables: None,
+					kind: None,
+					expr: None,
+					entries: None
+				})
 			}
-			let value = Value::GLOBAL.get(StringRef::new(name.as_str())?)?;
-			let expr = format!("global.{}", name);
-			variables.push(self.value_to_variable(name, &value, Some(expr), frame));
 		}
 		variables.sort_by_key(|a| a.name.to_lowercase());
 
@@ -696,7 +727,7 @@ impl Pausing {
 				Ok(())
 			}
 
-			Variables::Globals { .. } => Value::GLOBAL.set(StringRef::new(name).map_err(runtime)?, value).map_err(runtime),
+			Variables::Globals { .. } => runtime_tables::set_global_value(hot_reload::listed_global_slot(name)?, value.clone()),
 			Variables::Builtins => Err("BYOND built-in constants cannot be modified".to_owned()),
 			Variables::ObjectVars(object, ..) => object.set(StringRef::new(name).map_err(runtime)?, value).map_err(runtime),
 

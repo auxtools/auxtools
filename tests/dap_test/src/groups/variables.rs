@@ -523,9 +523,10 @@ pub fn run() {
 	assert_eq!(value_of(&globals, "global_number"), "5");
 	assert_eq!(value_of(&globals, "global_list"), "/list {len = 3}");
 	assert_eq!(value_of(&globals, "early_global"), "5");
-	assert_eq!(value_of(&globals, "shared"), "9");
-	assert_eq!(value_of(&globals, "K"), "4");
-	ok("globals include statics and consts");
+	assert_eq!(value_of(&globals, "/datum/thing::shared"), "9");
+	assert_eq!(value_of(&globals, "/datum/thing::K"), "4");
+	assert!(!globals.iter().any(|(name, _)| name == "shared" || name == "K"), "{:?}", globals);
+	ok("globals include type statics and consts under their types");
 
 	assert!(!globals.iter().any(|(name, _)| name == "NORTH" || name == "MOB_LAYER"), "{:?}", globals);
 	let last = world.variable("Globals", "(BYOND built-ins)");

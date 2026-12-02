@@ -287,6 +287,10 @@ impl Server {
 				crate::macros::set(macros);
 				hot_reload::code_changed();
 			}
+			Request::SourceGlobals(source) => {
+				hot_reload::source_globals_given(source);
+				hot_reload::code_changed();
+			}
 			Request::Spawn { expression, object } => self.handle_spawn(&expression, object.as_deref()),
 
 			Request::Configured | Request::Continue { .. } => {

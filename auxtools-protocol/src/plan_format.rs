@@ -7,9 +7,9 @@ use dmasm::{
 	DMString, GlobalVar, Instruction, Label, Node, StaticScope, Value, Variable
 };
 
-use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, PROTOCOL_VERSION};
+use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals, PROTOCOL_VERSION};
 
-const RECORDED: (u32, u64) = (18, 0x449A_7091_496B_D437);
+const RECORDED: (u32, u64) = (19, 0xC10D_F62F_8AAA_7CA8);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -217,7 +217,12 @@ fn sample() -> HotReloadRequest {
 		shadowing_procs: vec![ShadowingProc {
 			global: "total".to_owned(),
 			proc: key("/datum/a/f", 1),
-			reads: vec![None, Some(0)]
+			reads: vec![None, Some(0)],
+			parsed: vec![ParsedRead {
+				first_line: 7,
+				last_line: 8,
+				of: ReadOf::Global
+			}]
 		}],
 		local_reads: vec![LocalReads {
 			proc: key("/datum/a/f", 1),
@@ -241,7 +246,16 @@ fn sample() -> HotReloadRequest {
 				},
 			],
 			kept: vec![(0, 1)]
-		}]
+		}],
+		source_globals: SourceGlobals {
+			names: vec!["seen".to_owned()],
+			shadowing_procs: vec![ShadowingProc {
+				global: "seen".to_owned(),
+				proc: key("/datum/a/f", 1),
+				reads: vec![Some(0)],
+				parsed: vec![]
+			}]
+		}
 	}
 }
 

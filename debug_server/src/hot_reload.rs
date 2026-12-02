@@ -1,5 +1,4 @@
 use std::{
-	borrow::Cow,
 	collections::{btree_map::Entry, BTreeMap, BTreeSet, HashMap, HashSet},
 	rc::Rc,
 	sync::Mutex
@@ -10,7 +9,7 @@ use auxtools::{
 	runtime_tables::{self, type_fields, ProcEntryWords, NONE},
 	shutdown, Proc, StringRef
 };
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc};
+use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc, SourceGlobals};
 use dmasm::{
 	encodings::{var_flags, ChoiceSource},
 	reload::{
@@ -54,7 +53,8 @@ pub struct Prepared {
 	new_types: Vec<String>,
 	table_strings: Vec<StringRef>,
 	proc_locals: Vec<u32>,
-	code_strings: CodeStrings
+	code_strings: CodeStrings,
+	source_globals: SourceGlobals
 }
 
 struct PreparedNewVar {
@@ -285,15 +285,6 @@ impl TypeVars {
 		Self::words(&mut self.declared, type_id, type_fields::DECLARED_VARS)
 	}
 
-	fn declared_now(&self, type_id: u32) -> Result<Cow<'_, [u32]>, String> {
-		if let Some(words) = self.declared.get(&type_id) {
-			return Ok(Cow::Borrowed(words));
-		}
-		let id = runtime_tables::type_field(type_id, type_fields::DECLARED_VARS)?;
-		let words = runtime_tables::misc_words(id).ok_or_else(|| format!("could not read variables of type {}", type_id))?;
-		Ok(Cow::Owned(words))
-	}
-
 	fn name_of(&self, var_id: u32) -> u32 {
 		self.new_names
 			.get(&var_id)
@@ -445,7 +436,8 @@ pub fn prepare(
 		resource_dirs: _,
 		global_init,
 		shadowing_procs,
-		local_reads
+		local_reads,
+		source_globals
 	} = request;
 	let Plan {
 		new_types,
@@ -482,10 +474,11 @@ pub fn prepare(
 	let mut prepared = Prepared {
 		new_types: new_types.iter().map(|new| new.path.clone()).collect(),
 		appearances: reset_types.iter().copied().collect(),
+		source_globals: source_globals.clone(),
 		..Default::default()
 	};
 	let mut errors = vec![];
-	let mut world_globals = WorldGlobals::default();
+	let mut world_globals = WorldGlobals::with_shadowing(shadowing_procs.clone());
 	for reads in local_reads {
 		if let Ok(proc) = find(&reads.proc) {
 			world_globals.local_reads.entry(proc.id().0).or_default().push(reads.clone());
@@ -532,10 +525,8 @@ pub fn prepare(
 		}
 	}
 	for var in redeclared {
-		let shadowing: Vec<&ShadowingProc> = shadowing_procs.iter().filter(|p| p.global == var.var).collect();
 		if let Err(e) = prepare_redeclared(
 			var,
-			&shadowing,
 			&mut added,
 			&mut type_vars,
 			&mut world_globals,
@@ -962,7 +953,7 @@ fn prepare_global_init(
 	let (owned, _) = owned_slots(init, world_globals, &added.owned_statics)?;
 	let code = value_code(owned.code);
 	let Some(proc) = global_init_proc() else {
-		let known = global_slots(&code, init, pending, added);
+		let known = global_slots(&code, init, pending, world_globals, added);
 		let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
 		return Ok(Some(StartingInit::Now(bytecode)));
 	};
@@ -970,7 +961,7 @@ fn prepare_global_init(
 		warnings.push(ran());
 		return Ok(None);
 	}
-	let known = global_slots(&code, init, pending, added);
+	let known = global_slots(&code, init, pending, world_globals, added);
 	let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
 	let at_start = proc.id() == start;
 	prepared_code(proc, NAME.to_owned(), &code, bytecode, pending, world_globals, added).map(|code| Some(StartingInit::Proc(code, at_start)))
@@ -1005,7 +996,7 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 		proc_locals: vec![],
 		code_strings: CodeStrings::default()
 	};
-	let mut world_globals = WorldGlobals::default();
+	let mut world_globals = WorldGlobals::with_shadowing(rest.shadowing_procs.clone());
 	for reads in &rest.local_reads {
 		if let Ok(proc) = find(&reads.proc) {
 			world_globals.local_reads.entry(proc.id().0).or_default().push(reads.clone());
@@ -1021,7 +1012,7 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 		.collect();
 	let (init, waits) = owned_slots(init, &mut world_globals, &allocated_later)?;
 	let code = value_code(init.code.clone());
-	let known = global_slots(&code, &init, &Pending::default(), &added);
+	let known = global_slots(&code, &init, &Pending::default(), &mut world_globals, &added);
 	let (mut left, mut set) = (0, 0);
 	let init = init.without(|var| {
 		let key = (var.scope.clone().unwrap_or_default(), var.name.0.clone());
@@ -1034,7 +1025,13 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 	Ok((init, left))
 }
 
-fn global_slots(code: &ProcReload, init: &dmasm::reload::GlobalInit, pending: &Pending, added: &AddedVars) -> HashMap<(StaticScope, Vec<u8>), u32> {
+fn global_slots(
+	code: &ProcReload,
+	init: &dmasm::reload::GlobalInit,
+	pending: &Pending,
+	world_globals: &mut WorldGlobals,
+	added: &AddedVars
+) -> HashMap<(StaticScope, Vec<u8>), u32> {
 	let mut known = HashMap::new();
 	let mut set = 0;
 	for node in &code.nodes {
@@ -1061,13 +1058,10 @@ fn global_slots(code: &ProcReload, init: &dmasm::reload::GlobalInit, pending: &P
 			.or_else(|| added.statics.get(&key))
 			.copied()
 			.or_else(|| match scope {
-				StaticScope::Global => {
-					let globals = runtime_tables::global_var_ids().ok()?;
-					match variable_ids(name).into_iter().filter(|id| globals.contains(id)).collect::<Vec<_>>()[..] {
-						[id] => Some(id),
-						_ => None
-					}
-				}
+				StaticScope::Global => match world_globals.global_slot(name, &[]) {
+					GlobalSlot::Found(id) => Some(id),
+					GlobalSlot::Missing | GlobalSlot::Ambiguous(_) => None
+				},
 				StaticScope::Proc { .. } => None,
 				StaticScope::Type(path) => declared_global(path, &String::from_utf8_lossy(name))
 			});
@@ -1143,11 +1137,7 @@ fn owned_slot(owner: &dmasm::reload::StaticOwner, nth: u32, name: &[u8], world_g
 	if let Some(id) = world_globals.globals_of(&proc).local(name, nth) {
 		return Some(id);
 	}
-	let (file, first, last) = world_globals.place_at_init(&proc)?;
-	let ids: BTreeSet<u32> = (world_globals.assigned().iter())
-		.filter(|(at, global, line, _)| *at == file && global == name && (first..=last).contains(line))
-		.map(|(.., id)| *id)
-		.collect();
+	let ids = world_globals.initialized_within(&proc, name);
 	(ids.len() == 1).then(|| ids.first().copied()).flatten()
 }
 
@@ -2621,7 +2611,6 @@ fn moved_var_warning(declaring: &str, var: &str, kept: &[u32]) -> Option<String>
 
 fn prepare_redeclared(
 	var: &Redeclared,
-	shadowing: &[&ShadowingProc],
 	added: &mut AddedVars,
 	type_vars: &mut TypeVars,
 	world_globals: &mut WorldGlobals,
@@ -2631,36 +2620,10 @@ fn prepare_redeclared(
 	let fail = |e: String| format!("{}/var/{}: {}", var.type_path, var.var, e);
 
 	if var.type_path.is_empty() {
-		let mut ids = variable_ids(var.var.as_bytes());
-		if ids.len() > 1 {
-			for type_id in 0..runtime_tables::type_count().map_err(fail)? {
-				let declared = type_vars.declared_now(type_id).map_err(fail)?;
-				ids.retain(|id| !declared.chunks(2).any(|pair| pair[0] == *id));
-			}
-			let proc_locals = PROC_LOCALS.lock().unwrap();
-			ids.retain(|id| !proc_locals.contains(id));
-			drop(proc_locals);
-			let mut global_reads = vec![];
-			for shadowing in shadowing {
-				let Ok(proc) = find(&shadowing.proc) else {
-					continue;
-				};
-				let read = world_globals.of(&proc).ids_of(var.var.as_bytes());
-				if shadowing.reads.iter().all(Option::is_some) {
-					ids.retain(|id| !read.contains(id));
-				} else if let Some((own, globals)) = ProcGlobals::told_apart(&read, &shadowing.reads) {
-					ids.retain(|id| !own.values().any(|own| own == id));
-					added.proc_locals.extend(own.values());
-					global_reads.extend(globals);
-				}
-			}
-			let read: Vec<u32> = ids.iter().copied().filter(|id| global_reads.contains(id)).collect();
-			if let [id] = read[..] {
-				ids = vec![id];
-			}
-		}
-		let [id] = ids[..] else {
-			return Err(fail(format!("expected one matching runtime variable, found {}", ids.len())));
+		let id = match world_globals.global_slot(var.var.as_bytes(), &[]) {
+			GlobalSlot::Found(id) => id,
+			GlobalSlot::Missing => return Err(fail("expected one matching runtime variable, found 0".to_owned())),
+			GlobalSlot::Ambiguous(slots) => return Err(fail(format!("expected one matching runtime variable, found {}", slots)))
 		};
 		if let Some(init) = &var.init {
 			added.run_once.push((id, format!("/var/{}", var.var), (**init).clone(), HashMap::new()));
@@ -2920,6 +2883,7 @@ pub fn apply<K: Claimant, T>(
 		added: _
 	} = appended;
 	code_changed();
+	source_globals_given(std::mem::take(&mut prepared.source_globals));
 	let mut unsettled = UNSETTLED_TYPES.lock().unwrap();
 	for path in &prepared.new_types {
 		unsettled.remove(path);
@@ -3490,6 +3454,125 @@ pub fn deferred_reloads_applied() {
 	PLACES_AT_INIT.lock().unwrap().global_init_ahead = false;
 }
 
+static SOURCE_GLOBALS: Mutex<SourceGlobals> = Mutex::new(SourceGlobals {
+	names: Vec::new(),
+	shadowing_procs: Vec::new()
+});
+
+pub fn source_globals_given(mut source: SourceGlobals) {
+	source.names.sort_unstable();
+	*SOURCE_GLOBALS.lock().unwrap() = source;
+}
+
+pub fn evaluated_global(name: &str) -> Result<Option<u32>, usize> {
+	let mut world_globals = WorldGlobals::of_running_source();
+	if name == "vars" || world_globals.names_a_global(name.as_bytes()) == Some(false) && added_global(name).is_none() {
+		return Ok(None);
+	}
+	match world_globals.global_slot(name.as_bytes(), &[]) {
+		GlobalSlot::Found(id) => Ok(Some(id)),
+		GlobalSlot::Missing => Ok(None),
+		GlobalSlot::Ambiguous(slots) => Err(slots)
+	}
+}
+
+pub enum ListedGlobal {
+	Global(Result<u32, usize>),
+	TypeStatic { owner: String, slot: u32 }
+}
+
+pub fn listed_globals() -> Vec<(String, ListedGlobal)> {
+	let Ok(listed) = runtime_tables::global_var_ids() else {
+		return vec![];
+	};
+	let mut world_globals = WorldGlobals::of_running_source();
+	let owners = world_globals.type_owners().clone();
+	let proc_locals = PROC_LOCALS.lock().unwrap().clone();
+	let mut by_name: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+	for id in listed {
+		if let Some(name) = runtime_tables::variable_name(id) {
+			by_name.entry(name).or_default().push(id);
+		}
+	}
+	let mut rows = vec![];
+	for (name, slots) in by_name {
+		let name = String::from(unsafe { StringRef::from_id(raw_types::strings::StringId(name)) });
+		for slot in &slots {
+			if let Some(&owner) = owners.get(slot) {
+				rows.push((name.clone(), ListedGlobal::TypeStatic {
+					owner: type_path(owner),
+					slot: *slot
+				}));
+			}
+		}
+		if world_globals.names_a_global(name.as_bytes()) == Some(false) && added_global(&name).is_none() {
+			continue;
+		}
+		let others: Vec<u32> = (slots.iter().copied())
+			.filter(|slot| !owners.contains_key(slot) && !proc_locals.contains(slot))
+			.collect();
+		let global = match others[..] {
+			[] => continue,
+			[slot] => Ok(slot),
+			_ => match world_globals.global_slot(name.as_bytes(), &[]) {
+				GlobalSlot::Found(slot) => Ok(slot),
+				GlobalSlot::Missing => continue,
+				GlobalSlot::Ambiguous(slots) => Err(slots)
+			}
+		};
+		rows.push((name, ListedGlobal::Global(global)));
+	}
+	rows
+}
+
+pub fn listed_global_slot(row: &str) -> Result<u32, String> {
+	if let Some((owner, name)) = row.rsplit_once("::") {
+		return declared_global(owner, name).ok_or_else(|| format!("undefined variable: {}", row));
+	}
+	match evaluated_global(row) {
+		Ok(Some(slot)) => Ok(slot),
+		Ok(None) => Err(format!("undefined variable: {}", row)),
+		Err(slots) => Err(dmasm::compiler::CompileError::AmbiguousGlobal { name: row.to_owned(), slots }.to_string())
+	}
+}
+
+fn type_static_owners() -> HashMap<u32, u32> {
+	let mut declaring: HashMap<u32, BTreeSet<u32>> = HashMap::new();
+	for type_id in 0..runtime_tables::type_count().unwrap_or(0) {
+		let Some(declared) = runtime_tables::type_field(type_id, type_fields::DECLARED_VARS)
+			.ok()
+			.and_then(runtime_tables::misc_words)
+		else {
+			continue;
+		};
+		for pair in declared
+			.chunks(2)
+			.filter(|pair| pair.len() == 2 && pair[1] & (var_flags::STATIC | var_flags::CONST) != 0)
+		{
+			declaring.entry(pair[0]).or_default().insert(type_id);
+		}
+	}
+	let parent = |type_id: u32| runtime_tables::type_field(type_id, type_fields::PARENT).ok();
+	(declaring.into_iter())
+		.filter_map(|(slot, types)| {
+			let owner = types
+				.iter()
+				.copied()
+				.find(|&type_id| !parent(type_id).is_some_and(|parent| types.contains(&parent)))?;
+			Some((slot, owner))
+		})
+		.collect()
+}
+
+pub enum Unresolved {
+	Ambiguous(usize),
+	NotFound
+}
+
+pub fn frame_static(proc: &Proc, name: &str) -> Result<Option<u32>, Unresolved> {
+	WorldGlobals::of_running_source().own_static(proc, name.as_bytes())
+}
+
 pub fn added_global(name: &str) -> Option<u32> {
 	ADDED_GLOBALS.lock().unwrap().get(name).copied()
 }
@@ -3640,6 +3723,7 @@ pub(crate) fn world_has_debug_info() -> bool {
 fn forget_world() {
 	ADDED_GLOBALS.lock().unwrap().clear();
 	PROC_LOCALS.lock().unwrap().clear();
+	*SOURCE_GLOBALS.lock().unwrap() = SourceGlobals::default();
 	*PLACES_AT_INIT.lock().unwrap() = PlacesAtInit::new();
 	TYPE_STRINGS.lock().unwrap().clear();
 	PROC_STRINGS.lock().unwrap().clear();
@@ -4057,9 +4141,18 @@ impl ProcGlobals {
 	}
 }
 
+enum GlobalSlot {
+	Found(u32),
+	Missing,
+	Ambiguous(usize)
+}
+
 #[derive(Default)]
 struct WorldGlobals {
 	local_reads: HashMap<u32, Vec<LocalReads>>,
+	shadowing: Vec<ShadowingProc>,
+	root_names: Vec<String>,
+	type_owners: Option<HashMap<u32, u32>>,
 	users: Option<HashMap<Vec<u8>, Vec<(u32, String)>>>,
 	initialized: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
 	assigned: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
@@ -4067,6 +4160,26 @@ struct WorldGlobals {
 }
 
 impl WorldGlobals {
+	fn with_shadowing(shadowing: Vec<ShadowingProc>) -> Self {
+		Self {
+			shadowing,
+			..Self::default()
+		}
+	}
+
+	fn of_running_source() -> Self {
+		let source = SOURCE_GLOBALS.lock().unwrap().clone();
+		Self {
+			shadowing: source.shadowing_procs,
+			root_names: source.names,
+			..Self::default()
+		}
+	}
+
+	fn names_a_global(&self, name: &[u8]) -> Option<bool> {
+		(!self.root_names.is_empty()).then(|| self.root_names.binary_search_by(|root| root.as_bytes().cmp(name)).is_ok())
+	}
+
 	fn of(&mut self, proc: &Proc) -> Rc<GlobalUses> {
 		let (at, len) = unsafe { proc.bytecode_mut_ptr() };
 		let at = at as usize;
@@ -4115,6 +4228,121 @@ impl WorldGlobals {
 		};
 		self.initialized = Some(read.iter().flat_map(|read| (0..read.uses.len()).map(|at| placed(read, at))).collect());
 		self.assigned = Some(read.iter().flat_map(|read| read.sets.iter().map(|at| placed(read, *at))).collect());
+	}
+
+	fn global_slot(&mut self, name: &[u8], also_locals: &[u32]) -> GlobalSlot {
+		if let Some(id) = added_global(&String::from_utf8_lossy(name)) {
+			return GlobalSlot::Found(id);
+		}
+		let listed = runtime_tables::global_var_ids().ok();
+		let is_listed = |id: &u32| listed.as_ref().is_none_or(|listed| listed.contains(id));
+		let mut slots = variable_ids(name);
+		if name == b"vars" {
+			slots.retain(|id| !is_listed(id));
+			if slots.len() > 1 {
+				let read: BTreeSet<u32> = self.users(name).iter().map(|(id, _)| *id).collect();
+				slots.retain(|id| read.contains(id));
+			}
+			return Self::only(&slots, &BTreeSet::new());
+		}
+		slots.retain(is_listed);
+		if slots.len() > 1 {
+			let type_owners = self.type_owners();
+			slots.retain(|id| !type_owners.contains_key(id));
+			let proc_locals = PROC_LOCALS.lock().unwrap();
+			slots.retain(|id| !proc_locals.contains(id) && !also_locals.contains(id));
+		}
+		let mut read_as_global = BTreeSet::new();
+		if slots.len() > 1 {
+			let shadowing: Vec<ShadowingProc> = (self.shadowing.iter()).filter(|proc| proc.global.as_bytes() == name).cloned().collect();
+			for shadowing in shadowing {
+				let Ok(proc) = find(&shadowing.proc) else {
+					continue;
+				};
+				if let Some((own, globals)) = Self::own_and_global_slots(&self.of(&proc), name, &shadowing) {
+					slots.retain(|id| !own.contains(id));
+					read_as_global.extend(globals);
+				}
+				let initialized = self.initialized_within(&proc, name);
+				slots.retain(|id| !initialized.contains(id));
+			}
+		}
+		Self::only(&slots, &read_as_global)
+	}
+
+	fn own_static(&mut self, proc: &Proc, name: &[u8]) -> Result<Option<u32>, Unresolved> {
+		let uses = self.of(proc);
+		let read: BTreeSet<u32> = uses.ids_of(name).into_iter().collect();
+		let proc_locals = PROC_LOCALS.lock().unwrap();
+		let mut own: BTreeSet<u32> = read.iter().copied().filter(|id| proc_locals.contains(id)).collect();
+		drop(proc_locals);
+		if self.names_a_global(name) == Some(false) {
+			let mut named = read;
+			named.extend(self.initialized_within(proc, name));
+			let owners = self.type_owners();
+			own.extend(named.into_iter().filter(|id| !owners.contains_key(id)));
+		} else if let Some(shadowing) = (self.shadowing.iter())
+			.find(|shadowing| shadowing.global.as_bytes() == name && find(&shadowing.proc).is_ok_and(|found| found.id() == proc.id()))
+			.cloned()
+		{
+			let (slots, _) = Self::own_and_global_slots(&uses, name, &shadowing).ok_or(Unresolved::NotFound)?;
+			own.extend(slots);
+			own.extend(self.initialized_within(proc, name));
+			if own.is_empty() {
+				return Err(Unresolved::NotFound);
+			}
+		}
+		match own.len() {
+			0 => Ok(None),
+			1 => Ok(own.first().copied()),
+			slots => Err(Unresolved::Ambiguous(slots))
+		}
+	}
+
+	fn initialized_within(&mut self, proc: &Proc, name: &[u8]) -> BTreeSet<u32> {
+		let Some((file, first, last)) = self.place_at_init(proc) else {
+			return BTreeSet::new();
+		};
+		(self.assigned().iter())
+			.filter(|(at, global, line, _)| *at == file && global == name && (first..=last).contains(line))
+			.map(|(.., id)| *id)
+			.collect()
+	}
+
+	fn only(slots: &[u32], read_as_global: &BTreeSet<u32>) -> GlobalSlot {
+		match slots {
+			[id] => GlobalSlot::Found(*id),
+			[] => GlobalSlot::Missing,
+			_ => match slots.iter().filter(|id| read_as_global.contains(id)).collect::<Vec<_>>()[..] {
+				[id] => GlobalSlot::Found(*id),
+				_ => GlobalSlot::Ambiguous(slots.len())
+			}
+		}
+	}
+
+	fn own_and_global_slots(uses: &GlobalUses, name: &[u8], shadowing: &ShadowingProc) -> Option<(Vec<u32>, Vec<u32>)> {
+		let ids = uses.ids_of(name);
+		let only_own = if shadowing.parsed.is_empty() {
+			!ids.is_empty() && ids.len() == shadowing.reads.len() && shadowing.reads.iter().all(Option::is_some)
+		} else {
+			let parsed = uses.parsed_lines(&shadowing.parsed);
+			let on_parsed_lines =
+				(uses.lines_of(name)?.iter()).all(|(line, _)| parsed.iter().any(|read| (read.first_line..=read.last_line).contains(line)));
+			on_parsed_lines && shadowing.parsed.iter().all(|read| matches!(read.of, ReadOf::Local(_)))
+		};
+		if only_own {
+			return Some((ids, vec![]));
+		}
+		let (own, globals) = if shadowing.parsed.is_empty() {
+			ProcGlobals::told_apart(&ids, &shadowing.reads)?
+		} else {
+			ProcGlobals::told_apart_by_line(&uses.lines_of(name)?, &uses.parsed_lines(&shadowing.parsed))?
+		};
+		Some((own.into_values().collect(), globals))
+	}
+
+	fn type_owners(&mut self) -> &HashMap<u32, u32> {
+		self.type_owners.get_or_insert_with(type_static_owners)
 	}
 
 	fn users(&mut self, name: &[u8]) -> &[(u32, String)] {
@@ -4266,6 +4494,23 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 			return Some(id);
 		}
 
+		if scope == Some(&StaticScope::Global) {
+			return match self.world_globals.global_slot(name, self.proc_locals) {
+				GlobalSlot::Found(id) => Some(id),
+				GlobalSlot::Missing => {
+					self.error = Some(format!("global variable not found in the running world: {}", shown));
+					None
+				}
+				GlobalSlot::Ambiguous(slots) => {
+					self.error = Some(format!(
+						"ambiguous variable: {} runtime slots share the name {} in the world",
+						slots, shown
+					));
+					None
+				}
+			};
+		}
+
 		let mut candidates = variable_ids(name);
 		if candidates.len() > 1 {
 			let proc_locals = PROC_LOCALS.lock().unwrap();
@@ -4283,14 +4528,6 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 			}
 			1 => return Some(candidates[0]),
 			_ => {}
-		}
-
-		if scope == Some(&StaticScope::Global) {
-			if let Ok(globals) = runtime_tables::global_var_ids() {
-				if let [id] = candidates.iter().filter(|id| globals.contains(id)).collect::<Vec<_>>()[..] {
-					return Some(*id);
-				}
-			}
 		}
 
 		let declaring = match scope {

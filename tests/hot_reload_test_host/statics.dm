@@ -308,3 +308,47 @@ var/st_doomed_seen = ""
 
 /proc/st_safe()
 	return 0
+
+var/st_alone = 1
+
+/proc/st_alone_static()
+	var/static/st_alone = 2
+	if (/datum/st_twice::f())
+		return st_alone
+
+/proc/st_alone_read()
+	return 0
+
+var/st_read_twice = 1
+
+/proc/st_read_twice_static()
+	var/static/st_read_twice = 2
+	if (/datum/st_twice::f())
+		return st_read_twice
+
+/proc/st_read_twice_global()
+	return global.st_read_twice
+
+/proc/st_read_twice_read()
+	return 0
+
+var/const/ST_HIDDEN = 5
+
+/proc/st_hidden_static()
+	var/static/ST_HIDDEN = 7
+	ST_HIDDEN++
+	if (/datum/st_twice::f())
+		return ST_HIDDEN
+
+/proc/st_hidden_global()
+	return global.ST_HIDDEN
+
+var/st_counted = 30
+
+/proc/st_counted_static()
+	var/static/st_counted = 3
+	st_counted++
+	return st_counted
+
+/proc/st_counted_global()
+	return st_counted

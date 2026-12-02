@@ -155,7 +155,8 @@ pub enum Request {
 	Coverage,
 	GuestKey {
 		key: String
-	}
+	},
+	SourceGlobals(SourceGlobals)
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -808,7 +809,8 @@ pub struct HotReloadRequest {
 	pub global_init: Option<dmasm::reload::GlobalInit>,
 	pub shadowing_procs: Vec<ShadowingProc>,
 	#[serde(default)]
-	pub local_reads: Vec<LocalReads>
+	pub local_reads: Vec<LocalReads>,
+	pub source_globals: SourceGlobals
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -836,12 +838,20 @@ pub enum ReadOf {
 	Either
 }
 
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct SourceGlobals {
+	pub names: Vec<String>,
+	pub shadowing_procs: Vec<ShadowingProc>
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct ShadowingProc {
 	pub global: String,
 	pub proc: dmasm::reload::ProcKey,
 	#[serde(default)]
-	pub reads: Vec<Option<u32>>
+	pub reads: Vec<Option<u32>>,
+	#[serde(default)]
+	pub parsed: Vec<ParsedRead>
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

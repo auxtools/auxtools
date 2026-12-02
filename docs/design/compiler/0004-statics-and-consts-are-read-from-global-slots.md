@@ -54,17 +54,23 @@ remains allowed (`global.vars["gv"] = 2`, `a::cl[1] = 2`).
 dmasm refuses the same operations on any global slot whose declaration is const (a user const on a
 type or global, a local const, a `var/static/const` local, and `global.vars`), reporting "expected
 an assignable expression". The check matches the exact slot by name and its number in the proc, so
-a static local and a const local with the same name in sibling blocks both compile. Built-in object
-consts (`src.vars`, `src.type`, `world.vars`) are fields rather than global slots, so dmasm does
-not refuse writes to them even though DreamMaker does.
+a static local and a const local with the same name in sibling blocks both compile.
+
+An object's built-in consts (`type`, `parent_type`, and `vars`) are fields rather than global slots.
+DreamMaker refuses the same write operations on these three regardless of object type, both through
+`.`, `:`, `?.`, and `?:` and when named bare in a type's proc. dmasm refuses writes to any field
+that `/datum` declares as a built-in const, checking by name because no type can declare another
+variable with any of those names. DreamMaker also refuses writes to built-in variables of specific
+types, such as `world.cpu`, `world.contents`, and `client.address`, but SpacemanDMM's built-ins do
+not declare them const, so dmasm still compiles those writes.
 
 ## Applies to
 
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
-  `unfold_unsupported_proc_references`, `is_const_global`
+  `unfold_unsupported_proc_references`, `is_const_global`, `is_builtin_const_var`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain, `rewrites_scoped_static`
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
-  `Compiler::is_writable`
+  `Compiler::is_writable`, `Compiler::is_writable_field`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`
 - `dmasm/compiler/src/compiler/statements.rs`: the `var` statement, `emit_safe_chain_write`
 - `dmasm/compiler/src/compiler/chain_builder.rs`: `Field`

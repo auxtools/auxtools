@@ -62,7 +62,11 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Va
 				if value == Value::NULL && matches!(kind, PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon) {
 					return Ok(Value::NULL);
 				}
-				value.get(StringRef::new(name).map_err(runtime)?).map_err(runtime)?
+				if value == Value::GLOBAL {
+					global(name)?
+				} else {
+					value.get(StringRef::new(name).map_err(runtime)?).map_err(runtime)?
+				}
 			}
 			Follow::Index(kind, key) => {
 				if value == Value::NULL && *kind == ListAccessKind::Safe {
@@ -106,6 +110,12 @@ fn named(name: &str, frame: Option<&debug::StackFrame>) -> Result<Value, String>
 		{
 			return Ok(value.clone());
 		}
+		match crate::hot_reload::frame_static(&frame.proc, name) {
+			Ok(Some(id)) => return slot_value(id),
+			Err(crate::hot_reload::Unresolved::Ambiguous(slots)) => return Err(ambiguous(name, slots)),
+			Err(crate::hot_reload::Unresolved::NotFound) => return Err(dmasm::compiler::CompileError::StaticNotFound(name.to_owned()).to_string()),
+			Ok(None) => {}
+		}
 		if frame.src != Value::NULL {
 			if let Ok(value) = StringRef::new(name).and_then(|var| frame.src.get(var)) {
 				return Ok(value);
@@ -119,8 +129,25 @@ fn named(name: &str, frame: Option<&debug::StackFrame>) -> Result<Value, String>
 	}
 }
 
+fn slot_value(id: u32) -> Result<Value, String> {
+	runtime_tables::global_value(id).map(|value| unsafe { Value::from_raw_borrowed(value) })
+}
+
+fn ambiguous(name: &str, slots: usize) -> String {
+	dmasm::compiler::CompileError::AmbiguousGlobal {
+		name: name.to_owned(),
+		slots
+	}
+	.to_string()
+}
+
 fn global(name: &str) -> Result<Value, String> {
-	StringRef::new(name)
-		.and_then(|var| Value::GLOBAL.get(var))
-		.map_err(|_| format!("undefined variable: {}", name))
+	if name == "vars" {
+		return Ok(unsafe { Value::new(ValueTag::GlobalVars, ValueData { id: 0 }) });
+	}
+	match crate::hot_reload::evaluated_global(name) {
+		Ok(Some(id)) => slot_value(id),
+		Ok(None) => Err(format!("undefined variable: {}", name)),
+		Err(slots) => Err(ambiguous(name, slots))
+	}
 }

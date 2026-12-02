@@ -850,6 +850,11 @@ impl Adapter {
 				self.journal_reload(true, "no runtime changes".to_owned(), vec![], texts(&warnings));
 			}
 			code::Event::Macros(macros) => self.take_macros(Some(macros)),
+			code::Event::SourceGlobals(globals) => {
+				if let Some(debuggee) = &mut self.debuggee {
+					let _ = debuggee.send(&AuxRequest::SourceGlobals(globals));
+				}
+			}
 			code::Event::Skin {
 				request,
 				file,

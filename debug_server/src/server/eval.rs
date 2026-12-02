@@ -9,7 +9,8 @@ pub(super) struct EvalCodeKey {
 	generation: u32,
 	command: String,
 	names: Vec<String>,
-	src_type: Option<String>
+	src_type: Option<String>,
+	proc: Option<u32>
 }
 
 pub(crate) struct Evaluation {
@@ -547,6 +548,7 @@ impl Server {
 
 		let globals = unsafe { Value::new(ValueTag::GlobalVars, ValueData { id: 0 }) };
 		let mut src = None;
+		let mut proc = None;
 
 		let (ctx, instance, mut args) = match frame_id {
 			None => {
@@ -570,6 +572,7 @@ impl Server {
 				if frame.src != Value::NULL {
 					src = Some(frame.src.clone());
 				}
+				proc = Some(frame.proc.clone());
 
 				let mut args = vec![
 					("args".to_owned(), Value::from(frame_args), ArgType::Given),
@@ -603,14 +606,17 @@ impl Server {
 
 		let has_var = |object: &Value, name: &str| StringRef::new(name).is_ok_and(|name| object.get(name).is_ok());
 		let scope = dmasm::compiler::ExprScope {
+			static_local: &|name| match proc.as_ref().map(|proc| hot_reload::frame_static(proc, name)) {
+				Some(Ok(Some(id))) => Some(dmasm::compiler::ExprGlobal::Id(id)),
+				Some(Err(hot_reload::Unresolved::Ambiguous(slots))) => Some(dmasm::compiler::ExprGlobal::Ambiguous { slots }),
+				Some(Err(hot_reload::Unresolved::NotFound)) => Some(dmasm::compiler::ExprGlobal::NotFound),
+				None | Some(Ok(None)) => None
+			},
 			has_src_var: &|name| src.as_ref().is_some_and(|src| has_var(src, name)),
 			has_src_proc: &|name| src.as_ref().is_some_and(|src| crate::assemble_env::AssembleEnv::has_proc(src, name)),
-			global: &|name| {
-				if has_var(&Value::GLOBAL, name) {
-					Some(dmasm::compiler::ExprGlobal::Listed)
-				} else {
-					hot_reload::added_global(name).map(dmasm::compiler::ExprGlobal::Id)
-				}
+			global: &|name| match hot_reload::evaluated_global(name) {
+				Ok(id) => id.map(dmasm::compiler::ExprGlobal::Id),
+				Err(slots) => Some(dmasm::compiler::ExprGlobal::Ambiguous { slots })
 			},
 			globals: GLOBALS,
 			proc_ref: &crate::assemble_env::type_proc,
@@ -620,7 +626,8 @@ impl Server {
 			generation: hot_reload::code_generation(),
 			command: command.to_owned(),
 			names: arg_names.iter().map(|name| (*name).to_owned()).collect(),
-			src_type: src.as_ref().and_then(values::kind)
+			src_type: src.as_ref().and_then(values::kind),
+			proc: proc.as_ref().map(|proc| proc.id().0)
 		};
 		let compiled = match self.eval.eval_code.get(&key) {
 			Some(compiled) => compiled.clone(),

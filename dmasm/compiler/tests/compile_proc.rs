@@ -1372,16 +1372,25 @@ fn type_proc_reference_to_a_verb_without_an_override_is_refused() {
 }
 
 fn compile_error(code: &str) -> String {
+    compile_error_in(code, "")
+}
+
+fn compile_error_in(code: &str, ty: &str) -> String {
     let ctx = dreammaker::Context::default();
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
     let mut parser = dreammaker::Parser::new(&ctx, pp);
     parser.enable_procs();
     let tree = parser.parse_object_tree();
-    let value = &tree.root().get().procs["g"].value[0];
+    let ty = if ty.is_empty() {
+        tree.root()
+    } else {
+        tree.find(ty).expect("type")
+    };
+    let value = &ty.get().procs["g"].value[0];
     let source = ProcSource {
         tree: &tree,
         order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
-        ty: tree.root(),
+        ty,
         name: "g",
         value,
         file: "test.dm",
@@ -4247,6 +4256,101 @@ fn vars_named_alone_in_a_global_proc_reads_the_global_vars_list() {
     ] {
         let code = compile(&format!("var/gv = 1\n/proc/f()\n{body}"), "", "f");
         assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn global_names_only_a_global_declared_at_the_root() {
+    let declared = "var/gv = 1\nvar/const/GC = 2\n/datum/q\n\tvar/static/ts = 1\n\tvar/global/tg = 2\n/datum/q/proc/m()\n\tvar/static/ms = 1\n\tvar/global/mg = 2\n\treturn ms + mg\n/proc/p()\n\tvar/static/ps = 1\n\treturn ps\n";
+    for (body, name) in [
+        ("\tglobal.type = 1\n", "global.type"),
+        ("\tglobal.parent_type = 1\n", "global.parent_type"),
+        ("\treturn global.ts\n", "global.ts"),
+        ("\treturn global.tg\n", "global.tg"),
+        ("\treturn global.ms\n", "global.ms"),
+        ("\treturn global.mg\n", "global.mg"),
+        ("\treturn global.ps\n", "global.ps"),
+        ("\treturn global.undeclared\n", "global.undeclared"),
+        ("\treturn global:ts\n", "global:ts"),
+    ] {
+        assert_eq!(
+            compile_error(&format!("{declared}/proc/g()\n{body}")),
+            format!("line 14: undefined variable: {name}"),
+            "{body}"
+        );
+    }
+    for (body, want) in [
+        ("\treturn global.gv\n", "GetVar global(\"gv\")"),
+        ("\treturn global:gv\n", "GetVar global(\"gv\")"),
+        ("\treturn global.GC\n", "GetVar global(\"GC\")"),
+        ("\treturn global.FLOAT_LAYER\n", "FLOAT_LAYER"),
+        ("\treturn global.vars[\"gv\"]\n", "GetVar global(\"vars\")"),
+    ] {
+        let code = compile(&format!("{declared}/proc/f()\n{body}"), "", "f");
+        assert!(code.contains(want), "{}: {}", body, code);
+    }
+}
+
+#[test]
+fn a_write_to_a_builtin_const_var_is_refused() {
+    let types = "/datum/q\n\tvar/plain\n\tvar/static/datum/q/held\n";
+    for (ty, body) in [
+        ("/datum/q", "\tsrc.type = 1\n"),
+        ("/datum/q", "\ttype = 1\n"),
+        ("/datum/q", "\tparent_type = 1\n"),
+        ("/datum/q", "\tvars = 1\n"),
+        ("/datum/q", "\tsrc.vars = 1\n"),
+        ("", "\ta.type = 1\n"),
+        ("", "\ta.vars = 1\n"),
+        ("", "\ta.parent_type = 1\n"),
+        ("", "\tl.type = 1\n"),
+        ("", "\tl.vars = 1\n"),
+        ("", "\tworld.vars = 1\n"),
+        ("", "\tu:type = 1\n"),
+        ("", "\ta:type = 1\n"),
+        ("", "\ta.type++\n"),
+        ("", "\t--a.type\n"),
+        ("", "\ta.type += 1\n"),
+        ("", "\ta.vars += 1\n"),
+        ("", "\ta.type ||= 1\n"),
+        ("", "\treturn &a.type\n"),
+        ("", "\treturn *a.type\n"),
+        ("", "\ta?.type = 1\n"),
+        ("", "\ta?.vars = 1\n"),
+        ("", "\ta?:type = 1\n"),
+        ("", "\treturn a?.type++\n"),
+        ("", "\tu = ++a?.type\n"),
+        ("", "\tu = a?.type--\n"),
+        ("", "\treturn a::held?.type++\n"),
+    ] {
+        let code = format!("{types}{ty}/proc/g(datum/q/a, list/l, u)\n{body}");
+        let line = 5;
+        assert_eq!(
+            compile_error_in(&code, ty),
+            format!("line {line}: expected an assignable expression"),
+            "{body}"
+        );
+    }
+    for (body, want) in [
+        ("\ta.vars[\"plain\"] = 1\n", "ListSet"),
+        ("\ta.vars.len = 0\n", "cache[\"len\"]"),
+        ("\ta.tag = 1\n", "cache[\"tag\"]"),
+        (
+            "\treturn a.type\n",
+            "GetVar cache = local(0); cache[\"type\"]",
+        ),
+    ] {
+        let code = compile(
+            &format!("{types}/proc/f()\n\tvar/datum/q/a = new\n{body}"),
+            "",
+            "f",
+        );
+        assert!(
+            code.replace('\n', "; ").contains(want),
+            "{}: {}",
+            body,
+            code
+        );
     }
 }
 

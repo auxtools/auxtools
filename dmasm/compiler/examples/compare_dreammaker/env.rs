@@ -70,6 +70,7 @@ pub struct Assemble<'a> {
     resources: HashMap<&'a str, u32>,
     scoped_vars: HashMap<(&'a [u8], String), u32>,
     proc_globals: HashMap<Vec<u8>, Vec<u32>>,
+    globals: HashMap<Vec<u8>, u32>,
 }
 
 impl<'a> Assemble<'a> {
@@ -145,7 +146,30 @@ impl<'a> Assemble<'a> {
             resources,
             scoped_vars,
             proc_globals: HashMap::new(),
+            globals: HashMap::new(),
         }
+    }
+
+    pub fn learn_globals<'n>(&mut self, procs: impl Iterator<Item = (&'n [Node], &'n [u32])>) {
+        let mut found: HashMap<Vec<u8>, Option<u32>> = HashMap::new();
+        for (ours, theirs) in procs {
+            let (theirs, _) =
+                dmasm_bytecode::disassembler::disassemble(theirs, &mut Disassemble(self.dmb));
+            for (name, id) in globals_read_alike(&global_reads(ours), &global_reads(&theirs)) {
+                found
+                    .entry(name)
+                    .and_modify(|known| {
+                        if *known != Some(id) {
+                            *known = None
+                        }
+                    })
+                    .or_insert(Some(id));
+            }
+        }
+        self.globals = found
+            .into_iter()
+            .filter_map(|(name, id)| Some((name, id?)))
+            .collect();
     }
 
     pub fn set_proc_globals(&mut self, bytecode: &[u32]) {
@@ -234,13 +258,20 @@ impl dmasm_bytecode::assembler::AssembleEnv for Assemble<'_> {
     }
 
     fn get_global_index(&mut self, name: &[u8], scope: Option<&StaticScope>) -> Option<u32> {
+        let global = self.globals.get(name);
         let declaring = match scope {
             Some(StaticScope::Proc { nth, .. }) => {
                 if let Some(ids) = self.proc_globals.get(name) {
+                    let ids: Vec<u32> = ids
+                        .iter()
+                        .copied()
+                        .filter(|id| Some(id) != global)
+                        .collect();
                     return ids.get(*nth as usize).or(ids.last()).copied();
                 }
                 None
             }
+            Some(StaticScope::Global) if global.is_some() => return global.copied(),
             Some(StaticScope::Global) => Some(""),
             Some(StaticScope::Type(path)) => Some(path.as_str()),
             None => None,
@@ -277,4 +308,54 @@ impl dmasm_bytecode::assembler::AssembleEnv for Assemble<'_> {
             })
             .map(|i| i as u32)
     }
+}
+
+fn global_reads<D>(nodes: &[Node<D>]) -> Vec<(Vec<u8>, Option<StaticScope>, Option<u32>)> {
+    nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Instruction(ins, _) => Some(ins),
+            _ => None,
+        })
+        .flat_map(|ins| ins.variables())
+        .flat_map(|var| var.globals())
+        .map(|global| (global.name.0.clone(), global.scope.clone(), global.id))
+        .collect()
+}
+
+fn globals_read_alike(
+    ours: &[(Vec<u8>, Option<StaticScope>, Option<u32>)],
+    theirs: &[(Vec<u8>, Option<StaticScope>, Option<u32>)],
+) -> Vec<(Vec<u8>, u32)> {
+    let mut found = vec![];
+    let mut names: Vec<&Vec<u8>> = ours
+        .iter()
+        .filter(|(_, scope, _)| *scope == Some(StaticScope::Global))
+        .map(|(name, ..)| name)
+        .collect();
+    names.sort();
+    names.dedup();
+    for name in names {
+        let ours = ours
+            .iter()
+            .filter(|(read, ..)| read == name)
+            .map(|(_, scope, _)| scope);
+        let theirs: Vec<u32> = theirs
+            .iter()
+            .filter(|(read, ..)| read == name)
+            .filter_map(|(.., id)| *id)
+            .collect();
+        if ours.clone().count() != theirs.len() {
+            continue;
+        }
+        let mut slots: HashMap<&Option<StaticScope>, u32> = HashMap::new();
+        let mut scopes: HashMap<u32, &Option<StaticScope>> = HashMap::new();
+        let alike = ours.zip(&theirs).all(|(scope, &id)| {
+            *slots.entry(scope).or_insert(id) == id && *scopes.entry(id).or_insert(scope) == scope
+        });
+        if let (true, Some(&id)) = (alike, slots.get(&Some(StaticScope::Global))) {
+            found.push((name.clone(), id));
+        }
+    }
+    found
 }

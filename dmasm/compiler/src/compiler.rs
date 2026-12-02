@@ -141,6 +141,8 @@ pub enum CompileError {
     UnsupportedCompilerMacro { name: String },
     UnsupportedStatement(&'static str),
     UndefinedVar(String),
+    AmbiguousGlobal { name: String, slots: usize },
+    StaticNotFound(String),
     UntypedDestination(String),
     AtLine(u32, Box<CompileError>),
 
@@ -179,6 +181,8 @@ impl CompileError {
             CompileError::UnsupportedCompilerMacro { .. } => Id::UnsupportedCompilerMacro,
             CompileError::UnsupportedStatement(_) => Id::UnsupportedStatement,
             CompileError::UndefinedVar(_) => Id::UndefinedVar,
+            CompileError::AmbiguousGlobal { .. } => Id::AmbiguousGlobal,
+            CompileError::StaticNotFound(_) => Id::StaticNotFound,
             CompileError::UntypedDestination(_) => Id::ImplicitNewUntyped,
             CompileError::AtLine(_, e) => e.id(),
             CompileError::AmbiguousListConstructor => Id::AmbiguousListConstructor,
@@ -233,6 +237,16 @@ impl fmt::Display for CompileError {
             }
 
             CompileError::UndefinedVar(name) => write!(f, "undefined variable: {}", name),
+            CompileError::AmbiguousGlobal { name, slots } => write!(
+                f,
+                "ambiguous global variable `{}`: cannot distinguish the global from static variables among {} candidates in the running world",
+                name, slots
+            ),
+            CompileError::StaticNotFound(name) => write!(
+                f,
+                "cannot identify static variable `{}` of the paused proc in the running world",
+                name
+            ),
             CompileError::UntypedDestination(place) => {
                 write!(f, "{}: unknown variable type", place)
             }
@@ -315,6 +329,7 @@ impl fmt::Display for CompileError {
 }
 
 pub struct ExprScope<'a> {
+    pub static_local: &'a dyn Fn(&str) -> Option<ExprGlobal>,
     pub has_src_var: &'a dyn Fn(&str) -> bool,
     pub has_src_proc: &'a dyn Fn(&str) -> bool,
     pub global: &'a dyn Fn(&str) -> Option<ExprGlobal>,
@@ -330,8 +345,9 @@ pub struct FoundProc {
 }
 
 pub enum ExprGlobal {
-    Listed,
     Id(u32),
+    Ambiguous { slots: usize },
+    NotFound,
 }
 
 pub fn compile_expr(code: &str, params: &[&str]) -> Result<Vec<Node>, CompileError> {
@@ -1058,6 +1074,9 @@ impl<'a> Compiler<'a> {
 
             name => match self.expr_scope {
                 Some(scope) => {
+                    if let Some(found) = (scope.static_local)(name) {
+                        return Self::global_kind(name, found);
+                    }
                     if (scope.has_src_var)(name) {
                         return self.emit_expr(src_member(Follow::Field(
                             dreammaker::ast::PropertyAccessKind::Dot,
@@ -1077,22 +1096,24 @@ impl<'a> Compiler<'a> {
             .expr_scope
             .expect("a global by name outside a debugger's expression");
         match (scope.global)(name) {
-            None => return Err(CompileError::UndefinedVar(name.to_owned())),
-            Some(ExprGlobal::Id(id)) => {
+            None => Err(CompileError::UndefinedVar(name.to_owned())),
+            Some(found) => Self::global_kind(name, found),
+        }
+    }
+
+    fn global_kind(name: &str, found: ExprGlobal) -> Result<EvalKind, CompileError> {
+        match found {
+            ExprGlobal::Ambiguous { slots } => Err(CompileError::AmbiguousGlobal {
+                name: name.to_owned(),
+                slots,
+            }),
+            ExprGlobal::NotFound => Err(CompileError::StaticNotFound(name.to_owned())),
+            ExprGlobal::Id(id) => {
                 let mut global = GlobalVar::named(name.as_bytes(), Some(StaticScope::Global));
                 global.id = Some(id);
-                return Ok(EvalKind::Var(Variable::Global(global)));
+                Ok(EvalKind::Var(Variable::Global(global)))
             }
-            Some(ExprGlobal::Listed) => {}
         }
-        let Some(index) = self.params.iter().rposition(|x| *x == scope.globals) else {
-            return Err(CompileError::UndefinedVar(scope.globals.to_owned()));
-        };
-        self.emit_ins(Instruction::GetVar(Variable::Arg(index as u32)));
-        self.emit_ins(Instruction::PushVal(operands::Value::DMString(DMString(
-            name.as_bytes().to_vec(),
-        ))));
-        Ok(EvalKind::ListRef)
     }
 
     fn emit_move_to_stack(&mut self, kind: EvalKind) -> Result<EvalKind, CompileError> {
@@ -1125,6 +1146,10 @@ impl<'a> Compiler<'a> {
     fn is_writable(&self, var: &Variable) -> bool {
         is_variable(var)
             && !matches!(var, Variable::Global(global) if procs::is_const_global(self, global))
+    }
+
+    fn is_writable_field(&self, field: &Field) -> bool {
+        !matches!(field, Field::Named(name) if procs::is_builtin_const_var(self, name))
     }
 
     fn emit_move_to_stack_or_flag(&mut self, kind: EvalKind) -> Result<EvalKind, CompileError> {

@@ -57,7 +57,9 @@ fn emit_single(
                     Variable::CacheKey
                 }
 
-                EvalKind::Field(builder, field) => builder.get_field(field),
+                EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
+                    builder.get_field(field)
+                }
 
                 EvalKind::ListRef => {
                     if op == UnaryOp::Dereference && compiler.byond.drops_pointer_index() {
