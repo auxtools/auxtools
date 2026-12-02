@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use auxtools::internals::raw_types::values::ValueData;
 use auxtools::{
 	internals::{raw_types::values::ValueTag, registry},
-	Proc, Value
+	Value
 };
 
 use auxtools_protocol::{Reconnected, SkinReloaded, SkinRequest};
@@ -61,7 +61,9 @@ pub(crate) fn run(code: &str, params: &[(&str, &Value)]) -> Result<Value, String
 	let values: Vec<&Value> = params.iter().map(|(_, value)| *value).collect();
 	let body = dmasm::compiler::compile_body_in(code, &names, None, crate::world_byond()).map_err(|e| e.to_string())?;
 	let assembled = crate::assemble_env::assemble(&body.nodes).map_err(|e| format!("{:?}", e))?;
-	let proc = Proc::find("/proc/auxtools_expr_stub").ok_or("this world has no evaluation stub (/proc/auxtools_expr_stub)")?;
+	let proc = crate::byond()
+		.proc("/proc/auxtools_expr_stub")
+		.ok_or("this world has no evaluation stub (/proc/auxtools_expr_stub)")?;
 	match crate::server::Evaluation::run_stub(&proc, assembled, &body.locals, &values, |call| call())? {
 		StubRun::Returned(returned) => Ok(returned.result()),
 		StubRun::Runtime(runtime) => Err(runtime.message().to_owned()),
@@ -71,7 +73,7 @@ pub(crate) fn run(code: &str, params: &[(&str, &Value)]) -> Result<Value, String
 }
 
 pub(crate) fn text(value: &str) -> Result<Value, String> {
-	Value::from_string(value).map_err(|e| e.message().to_owned())
+	crate::byond().string(value).map_err(|e| e.message().to_owned())
 }
 
 pub fn set(request: &SkinRequest) -> Result<SkinReloaded, String> {
@@ -101,7 +103,7 @@ pub fn state() -> Result<Option<(u32, String)>, String> {
 	}
 	let resource = unsafe { Value::new(ValueTag::Resource, ValueData { id }) };
 	let text = run("file2text(skin)", &[("skin", &resource)])?;
-	Ok(Some((id, text.as_string().map_err(|e| e.message().to_owned())?)))
+	Ok(Some((id, text.to_string_lossy().map_err(|e| e.message().to_owned())?)))
 }
 
 pub fn reconnect() -> Result<Reconnected, String> {

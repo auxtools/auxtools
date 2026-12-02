@@ -17,7 +17,7 @@ pub fn proc_ref(proc: &Proc) -> ProcRef {
 			override_id: proc.override_id()
 		};
 	}
-	if let Some(now) = Proc::from_id(proc.id()).filter(|now| !now.path().is_empty()) {
+	if let Some(now) = crate::proc_by_id(proc.id()).filter(|now| !now.path().is_empty()) {
 		return ProcRef {
 			path: now.path().to_owned(),
 			override_id: 0
@@ -42,10 +42,10 @@ pub fn proc_name(proc: &Proc) -> String {
 
 pub fn find(path: &str, override_id: u32) -> Option<Proc> {
 	if !path.starts_with('(') {
-		return Proc::find_override(path, override_id);
+		return crate::byond().proc_override(path, override_id);
 	}
 	if path == OTHER {
-		return Proc::find_override("", override_id);
+		return crate::byond().proc_override("", override_id);
 	}
 	let kinds = UnnamedProcKinds::read().ok()?;
 	let id = match (path, override_id) {
@@ -53,7 +53,7 @@ pub fn find(path: &str, override_id: u32) -> Option<Proc> {
 		(IN_LIST, n) => *kinds.in_lists.get(n as usize)?,
 		_ => return None
 	};
-	Proc::from_id(ProcId::new(id))
+	crate::proc_by_id(ProcId::new(id))
 }
 
 struct UnnamedProcKinds {
@@ -63,12 +63,13 @@ struct UnnamedProcKinds {
 
 impl UnnamedProcKinds {
 	fn read() -> Result<Self, String> {
-		let in_lists = runtime_tables::in_list_procs()?;
-		let global_init = Proc::overrides("")
+		let in_lists = unsafe { runtime_tables::in_list_procs() }?;
+		let global_init = crate::byond()
+			.proc_overrides("")
 			.iter()
 			.map(|proc| proc.id())
 			.filter(|&id| {
-				Proc::from_id(id).is_some_and(|now| now.path().is_empty())
+				crate::proc_by_id(id).is_some_and(|now| now.path().is_empty())
 					&& !in_lists.contains(&id.index())
 					&& hot_reload::reloaded(id.index()) != Some(Reloaded::Added)
 			})

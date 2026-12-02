@@ -32,7 +32,7 @@ struct Recording {
 
 static mut RECORDING: Option<Box<Recording>> = None;
 
-pub fn start() {
+pub fn start(_: Byond) {
 	unsafe {
 		RECORDING = Some(Box::new(Recording {
 			files: HashMap::new(),
@@ -42,29 +42,29 @@ pub fn start() {
 	instruction_hook::hear_all();
 }
 
-pub fn running() -> bool {
+pub fn running(_: Byond) -> bool {
 	unsafe { RECORDING.is_some() }
 }
 
-pub fn stop() -> Option<Coverage> {
+pub fn stop(byond: Byond) -> Option<Coverage> {
 	let recording = unsafe { RECORDING.take() }?;
 	instruction_hook::hear_all();
-	Some(recording.report())
+	Some(recording.report(byond))
 }
 
-pub fn discard() {
+pub fn discard(_: Byond) {
 	if unsafe { RECORDING.take() }.is_some() {
 		instruction_hook::hear_all();
 	}
 }
 
-#[shutdown]
-fn coverage_shutdown() {
-	discard();
+#[shutdown(world)]
+fn coverage_shutdown(byond: Byond) {
+	discard(byond);
 }
 
 #[inline]
-pub fn enter(ctx: *mut ExecutionContext) {
+pub fn enter(_: Byond, ctx: *mut ExecutionContext) {
 	unsafe {
 		let Some(recording) = RECORDING.as_mut() else {
 			return;
@@ -83,7 +83,7 @@ impl Recording {
 			let known = self.files.entry(file.index()).or_insert_with(|| {
 				let name = unsafe { StringRef::from_id(file) };
 				Box::new(File {
-					name: String::from_utf8_lossy(name.as_bytes()).into_owned(),
+					name: String::from_utf8_lossy(&name.to_bytes()).into_owned(),
 					hits: vec![]
 				})
 			});
@@ -100,8 +100,8 @@ impl Recording {
 		hits[line] = hits[line].saturating_add(1);
 	}
 
-	fn report(self) -> Coverage {
-		let mut files = lines_with_code();
+	fn report(self, byond: Byond) -> Coverage {
+		let mut files = lines_with_code(byond);
 		for file in self.files.into_values() {
 			let Some(lines) = files.get_mut(&file.name) else {
 				continue;
@@ -122,13 +122,13 @@ impl Recording {
 	}
 }
 
-fn lines_with_code() -> BTreeMap<String, BTreeMap<u32, u64>> {
+fn lines_with_code(byond: Byond) -> BTreeMap<String, BTreeMap<u32, u64>> {
 	let mut files: BTreeMap<String, BTreeMap<u32, u64>> = BTreeMap::new();
-	for id in 0..runtime_tables::proc_count() {
-		let Some(proc) = Proc::from_id(ProcId::new(id)) else {
+	for id in 0..unsafe { runtime_tables::proc_count() } {
+		let Some(proc) = auxtools::internals::procs::from_id(byond, ProcId::new(id)) else {
 			continue;
 		};
-		let code = Code::read(&original_code(&proc), &mut crate::DisassembleEnv);
+		let code = Code::read(&original_code(&proc), &mut crate::DisassembleEnv { byond });
 		for (file, line) in code.lines_with_code() {
 			if file == HELPER_FILE {
 				continue;

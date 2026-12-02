@@ -12,6 +12,44 @@ pub mod debug {
 	pub use crate::debug::*;
 }
 
+pub mod procs {
+	use crate::{raw_types::procs::ProcEntry, Byond, Proc, ProcId};
+
+	pub const APART: u32 = crate::proc::APART;
+
+	pub trait ProcInternals {
+		fn entry(&self) -> *mut ProcEntry;
+		unsafe fn bytecode_mut_ptr(&self) -> (*mut u32, u16);
+		fn set_apart(&self);
+	}
+
+	impl ProcInternals for Proc {
+		fn entry(&self) -> *mut ProcEntry {
+			Proc::entry(self)
+		}
+
+		unsafe fn bytecode_mut_ptr(&self) -> (*mut u32, u16) {
+			Proc::bytecode_mut_ptr(self)
+		}
+
+		fn set_apart(&self) {
+			crate::proc::set_apart(self)
+		}
+	}
+
+	pub fn set_overrides(byond: Byond, path: &str, procs: Vec<Proc>) {
+		crate::proc::set_overrides(byond, path, procs)
+	}
+
+	pub fn add_to_table(byond: Byond, first: ProcId) {
+		crate::proc::add_to_table(byond, first)
+	}
+
+	pub fn from_id(byond: Byond, id: ProcId) -> Option<Proc> {
+		Proc::from_id(byond, id)
+	}
+}
+
 pub mod instruction_hook {
 	pub use crate::instruction_hook::*;
 }
@@ -56,4 +94,16 @@ pub mod runtime_tables {
 
 pub mod version {
 	pub use crate::version::*;
+}
+
+pub mod dm_index {
+	use crate::{DMResult, IntoValue, List, Value};
+
+	pub fn get(list: &List, index: &Value) -> DMResult {
+		list.read(index)
+	}
+
+	pub fn set(list: &List, index: &Value, value: impl IntoValue) -> DMResult<()> {
+		list.write(index, value)
+	}
 }

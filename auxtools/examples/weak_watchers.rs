@@ -60,7 +60,7 @@ fn watch(datum: Value) {
 	// can store an ID there.
 	let watcher = datum.downgrade()?;
 	WATCHERS.lock().unwrap().push(watcher);
-	Ok(Value::NULL)
+	Ok(byond.null())
 }
 
 #[hook("/proc/notify_watchers")]
@@ -72,18 +72,18 @@ fn notify_watchers(message: Value) {
 	let mut alive = Vec::new();
 	for watcher in watchers {
 		// Returns `None` once the datum is deleted, dropping it from `alive`.
-		if let Some(datum) = watcher.upgrade() {
-			let _ = datum.call("on_notify", &[&message]);
+		if let Some(datum) = watcher.upgrade(byond) {
+			let _ = datum.call("on_notify", (&message,));
 			alive.push(watcher);
 		}
 	}
 	let notified = alive.len();
 	WATCHERS.lock().unwrap().extend(alive);
-	Ok(Value::from(notified as f32))
+	Ok(byond.number(notified as f32))
 }
 
 // Clear registered watchers on shutdown, since they belong to the ending world.
-#[shutdown]
-fn forget_watchers() {
+#[shutdown(world)]
+fn forget_watchers(_: Byond) {
 	WATCHERS.lock().unwrap().clear();
 }

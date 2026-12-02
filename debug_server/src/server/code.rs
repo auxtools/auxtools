@@ -55,18 +55,18 @@ impl Codes {
 	}
 
 	pub(super) fn disassemble(&self, code: CodeRef) -> Result<Disassembly, String> {
-		let proc = Proc::from_id(raw_types::procs::ProcId::new(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
+		let proc = crate::proc_by_id(raw_types::procs::ProcId::new(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
 		let bytecode = if code.old == 0 {
 			original_code(&proc)
 		} else {
 			let running = self.old_code(proc.path(), code.old)?;
-			match auxtools::internals::bytecode::bytecode_at(running as *const u32) {
+			match auxtools::internals::bytecode::bytecode_at(crate::byond(), running as *const u32) {
 				Some(old) => Cow::Owned(crate::instruction_hooking::unpatched(running as *const u32, old)),
 				None => return Err(format!("{} has no old code version {}", proc.path(), code.old))
 			}
 		};
 
-		let mut env = disassemble_env::DisassembleEnv;
+		let mut env = disassemble_env::DisassembleEnv { byond: crate::byond() };
 		let (nodes, error) = dmasm::disassembler::disassemble(&bytecode, &mut env);
 		let first_line = nodes.iter().find_map(|node| match node {
 			dmasm::Node::Instruction(dmasm::Instruction::DbgLine(line), _) => Some(*line),
@@ -112,7 +112,7 @@ impl Codes {
 			Some(proc) => {
 				let bytecode = original_code(&proc);
 
-				let mut env = crate::DisassembleEnv;
+				let mut env = crate::DisassembleEnv { byond: crate::byond() };
 				let (nodes, error) = dmasm::disassembler::disassemble(&bytecode, &mut env);
 				let dism = dmasm::format_disassembly(&nodes, None);
 
@@ -206,7 +206,7 @@ impl Codes {
 		let files: Vec<String> = named.iter().map(|name| file_names::normalized(name)).collect();
 		let procs = ids
 			.into_iter()
-			.filter_map(|id| Proc::from_id(raw_types::procs::ProcId::new(id)))
+			.filter_map(|id| crate::proc_by_id(raw_types::procs::ProcId::new(id)))
 			.map(|proc| {
 				let lines = code_index::of(&proc).lines_in(|file| files.contains(&file_names::normalized(file)));
 				let proc = unnamed::proc_ref(&proc);

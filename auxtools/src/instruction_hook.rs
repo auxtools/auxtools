@@ -19,7 +19,7 @@ extern "C" {
 	fn execute_instruction_hook_edi();
 }
 
-type Handler = fn(*mut raw_types::procs::ExecutionContext);
+type Handler = fn(crate::Byond, *mut raw_types::procs::ExecutionContext);
 
 static mut HANDLER: Option<Handler> = None;
 static mut TIMED: bool = false;
@@ -48,7 +48,7 @@ static mut DETOURED: bool = false;
 ///
 /// Returns an error if BYOND's `execute_instruction` function cannot be found
 /// or hooked on the running build.
-pub fn set_handler(handler: Handler) -> Result<(), String> {
+pub fn set_handler(_: crate::Byond, handler: Handler) -> Result<(), String> {
 	detour()?;
 	unsafe {
 		HANDLER = Some(handler);
@@ -443,9 +443,8 @@ unsafe fn take_table(execute_instruction: usize) -> Result<(), &'static str> {
 ///
 /// Disabled by default. When enabled, the library reads the CPU's time-stamp
 /// counter before and after each handler invocation so [`ticks_since_last`] can
-/// report the interval spent inside BYOND. Must be called on BYOND's thread
-/// because the flag is unsynchronized.
-pub fn time_instructions(timed: bool) {
+/// report the interval spent inside BYOND.
+pub fn time_instructions(_: crate::Byond, timed: bool) {
 	unsafe {
 		TIMED = timed;
 	}
@@ -464,7 +463,7 @@ pub fn timestamp() -> u64 {
 ///
 /// Returns `None` if nested DM execution inside the handler overwrote the
 /// recorded timestamps.
-pub fn ticks_since_last() -> Option<u64> {
+pub fn ticks_since_last(_: crate::Byond) -> Option<u64> {
 	unsafe { ENTERED.checked_sub(LEFT) }
 }
 
@@ -521,11 +520,13 @@ extern "C" fn handle_instruction(ctx: *mut raw_types::procs::ExecutionContext) -
 		if TIMED {
 			ENTERED = timestamp();
 		}
-		if CALLS_BYPASS_DETOUR && (*(ctx as *const FrameStart)).offset == 0 {
-			crate::hooks::proc_starting(ctx);
-		}
-		if let Some(handler) = HANDLER {
-			handler(ctx);
+		if let Some(byond) = crate::Byond::entered_by_byond() {
+			if CALLS_BYPASS_DETOUR && (*(ctx as *const FrameStart)).offset == 0 {
+				crate::hooks::proc_starting(ctx);
+			}
+			if let Some(handler) = HANDLER {
+				handler(byond, ctx);
+			}
 		}
 		if TIMED {
 			LEFT = timestamp();

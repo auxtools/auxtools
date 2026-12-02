@@ -1,15 +1,19 @@
 # auxtools
 
-The `auxtools` crate lets native Rust libraries for BYOND hook DM procs, read and mutate BYOND
-values, lists, and strings, call DM procs, and subscribe to runtime errors. See the
-[API documentation](https://docs.rs/auxtools) for the Rust API and the
+The `auxtools` crate lets you write native Rust extensions for BYOND. You can hook DM procs, expose
+native functions, read and modify BYOND values, lists, and strings, call DM procs, and handle
+lifecycle events and runtime errors. The safe API is built around a `Byond` token. Library code
+without `unsafe` cannot cause undefined behavior through auxtools or make auxtools panic, and
+fallible operations return `Err`.
+
+See the [API documentation](https://docs.rs/auxtools) for the Rust API reference and the
 [user guide](https://github.com/auxtools/auxtools/blob/master/docs/rust-library.md) for lifecycle,
 error handling, and thread-safety rules.
 
 ## Setup
 
 BYOND is 32-bit, so build your crate as a `cdylib` targeting `i686-unknown-linux-gnu` or
-`i686-pc-windows-msvc` (minimum supported Rust version: `1.88`):
+`i686-pc-windows-msvc`. The minimum supported Rust version is 1.88.
 
 ```toml
 [lib]
@@ -22,8 +26,8 @@ auxtools = "4"
 opt-level = 3
 ```
 
-Set `opt-level = 3` under `[profile.dev.package.byond-scan]`. Without it, dev builds compile
-`byond-scan` unoptimized and the first `auxtools_init` call takes minutes instead of seconds.
+Keep `[profile.dev.package.byond-scan]` at `opt-level = 3` so the first `auxtools_init` call in dev
+builds finishes in seconds instead of minutes.
 
 ## Example
 
@@ -34,7 +38,7 @@ use auxtools::*;
 
 #[hook("/proc/add_one")]
 fn add_one(x: Value) {
-	Ok(Value::from(x.as_number()? + 1.0))
+	Ok(byond.number(x.as_number()? + 1.0))
 }
 ```
 
@@ -66,21 +70,47 @@ on startup, and call `auxtools_shutdown` before rebooting or exiting:
 	. = ..()
 ```
 
+## Core API
+
+**The `Byond` token and `ByondCell<T>`.** Calls into BYOND start from a `Byond` token, which
+auxtools passes to hooks, lifecycle and runtime-handler callbacks, `run_on_byond_thread` closures,
+and `byond_ffi_fn!` functions that ask for one. Store BYOND-thread state in a `static`
+`ByondCell<T>` without `thread_local!` and access it with `cell.get(byond)`.
+
+**Hooks and FFI functions.** Use `#[hook]` to replace a DM proc when `auxtools_init` runs, or
+`Byond::hook`, `Byond::unhook`, and `Byond::clear_hooks` to add and remove hooks dynamically. Use
+`byond_ffi_fn!` to expose a native function directly.
+
+**Values, lists, strings, and procs.** Create `Value`, `List`, `StringRef`, and `Proc` handles
+through `Byond`, then call methods on them directly without passing the token again. Read and write
+variables by string or `byond_string!`, work with lists by 1-based `ListIndex` or key, look up
+turfs, and call DM procs with Rust arguments.
+
+**Lifecycle and runtime errors.** Register callbacks with `#[init(library)]`, `#[init(world)]`,
+`#[shutdown(world)]`, `#[shutdown(library)]`, and `#[runtime_handler]`. Fallible operations return
+`DMResult<T>`, using `Error` and `ErrorKind` to classify failures and `runtime!` to create custom
+errors.
+
+**Background threads.** Call `run_on_byond_thread` from any thread to schedule a closure that runs
+on BYOND's thread with a `Byond` token, repeating until it returns `ControlFlow::Break(())`.
+
+## More examples
+
 More complete examples are in
 [`auxtools/examples`](https://github.com/auxtools/auxtools/tree/master/auxtools/examples). Build
-any of them with `cargo build --release --example NAME --target i686-unknown-linux-gnu`, and check
-the top comment of each file for the DM side:
+any example with `cargo build --release --example NAME --target i686-unknown-linux-gnu` and check
+the top comment of each file for the matching DM code:
 
 - [`text_distance.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/text_distance.rs):
-  a native function exposed with `byond_ffi_fn!` and with `#[hook]`
+  exposing a native function with `byond_ffi_fn!` and `#[hook]`
 - [`list_queries.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/list_queries.rs):
   reading and building lists
 - [`weak_watchers.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/weak_watchers.rs):
   keeping `WeakValue`s across calls
 - [`world_state.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/world_state.rs):
-  state for one world with `#[init]` and `#[shutdown]`
+  storing per-world state in `ByondCell` with `#[init]` and `#[shutdown]`
 - [`error_handling.rs`](https://github.com/auxtools/auxtools/blob/master/auxtools/examples/error_handling.rs):
-  runtime errors, `catch_panic`, and `#[runtime_handler]`
+  working with runtime errors, `catch_panic`, and `#[runtime_handler]`
 
 ## License
 

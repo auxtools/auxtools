@@ -52,9 +52,11 @@ fn levenshtein(a: &str, b: &str) -> usize {
 // arrive as `&str` (lossily converted from UTF-8, or `""` when DM passes
 // fewer arguments), and the return value is always text ("3", not a number).
 // Simplest way to expose a fast native function that takes and returns text.
-byond_ffi_fn! { text_distance(a, b) {
-	Some(levenshtein(a, b).to_string())
-} }
+byond_ffi_fn! {
+	fn text_distance(a: &str, b: &str) -> String {
+		levenshtein(a, b).to_string()
+	}
+}
 
 // Replaces the DM proc body after `auxtools_init` succeeds, so DM calls it
 // like any proc and gets a real DM number back. Parameters are `Value`s in
@@ -62,6 +64,6 @@ byond_ffi_fn! { text_distance(a, b) {
 // body returns a `DMResult` with no return type written.
 #[hook("/proc/text_distance")]
 fn text_distance_hook(a: Value, b: Value) {
-	let distance = levenshtein(&a.as_string()?, &b.as_string()?);
-	Ok(Value::from(distance as f32))
+	let distance = levenshtein(&a.to_string_lossy()?, &b.to_string_lossy()?);
+	Ok(byond.number(distance as f32))
 }

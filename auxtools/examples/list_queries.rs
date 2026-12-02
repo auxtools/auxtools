@@ -52,12 +52,12 @@ fn sum_numbers(list: Value) {
 	let list = list.as_list()?;
 	let mut total = 0.0;
 	// DM list indices are 1-based.
-	for index in 1..=list.len() {
-		if let Ok(number) = list.get(index)?.as_number() {
+	for item in list.iter() {
+		if let Ok(number) = item.as_number() {
 			total += number;
 		}
 	}
-	Ok(Value::from(total))
+	Ok(byond.number(total))
 }
 
 #[hook("/proc/filter_by_var")]
@@ -65,18 +65,17 @@ fn filter_by_var(things: Value, var_name: Value, wanted: Value) {
 	let things = things.as_list()?;
 	// Prefer `byond_string!("name")` for compile-time variable names, since it
 	// is cached. A name arriving at runtime needs `StringRef::new`.
-	let var_name = StringRef::new(&var_name.as_string()?)?;
-	let found = List::new();
-	for index in 1..=things.len() {
-		let thing = things.get(index)?;
+	let var_name = byond.string_ref(var_name.to_string_lossy()?)?;
+	let found = byond.new_list()?;
+	for thing in things.iter() {
 		// Reading a variable on an item that lacks it (such as a number) fails,
 		// so `is_ok_and` treats that as no match instead of failing the call.
 		// `==` compares `Value` identity (same datum, number, or string, since
 		// BYOND keeps one copy of each string), not full DM `==`, so two
 		// distinct lists with the same contents are not equal.
 		if thing.get(&var_name).is_ok_and(|value| value == wanted) {
-			found.append(&thing);
+			found.append(&thing)?;
 		}
 	}
-	Ok(Value::from(found))
+	Ok(found.into())
 }

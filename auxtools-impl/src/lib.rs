@@ -1,13 +1,13 @@
 //! Procedural macros for [`auxtools`](https://docs.rs/auxtools).
 //!
-//! Provides the attribute macros (`hook`, `init`, `shutdown`, `full_shutdown`,
-//! and `runtime_handler`) and `pin_dll!`. Do not depend on this crate
-//! directly. Depend on `auxtools` instead, which re-exports and documents
-//! all of these macros.
+//! Provides the attribute macros (`hook`, `init`, `shutdown`, and
+//! `runtime_handler`), `byond_ffi_fn!`, and `pin_dll!`. Do not depend on this
+//! crate directly. Depend on `auxtools` instead, which re-exports and
+//! documents all of these macros.
 //!
-//! The generated expansions reference `auxtools::...` paths directly, so
-//! these macros work only in crates that depend on `auxtools` under that
-//! unrenamed crate name.
+//! The generated expansions reference `auxtools::...` paths directly, so these
+//! macros work only in crates that depend on `auxtools` under its unrenamed
+//! crate name.
 
 mod versioned_struct;
 
@@ -20,8 +20,9 @@ use syn::{spanned::Spanned, Lit};
 ///
 /// Generates a concrete struct for each build layout along with accessor
 /// methods that dispatch to the running build's layout. Intended solely for
-/// internal use within the `auxtools` crate, because its expansion refers to
-/// `crate::init` and the `inventory` crate.
+/// internal use within the `auxtools` crate, because its expansion registers
+/// each struct's layout setup through `crate::version::VersionedInit` and the
+/// `inventory` crate.
 #[doc(hidden)]
 #[proc_macro_attribute]
 pub fn versioned(attr: TokenStream, item: TokenStream) -> TokenStream {
@@ -35,87 +36,80 @@ fn extract_args(a: &syn::FnArg) -> &syn::PatType {
 	}
 }
 
-#[proc_macro_attribute]
-pub fn init(attr: TokenStream, item: TokenStream) -> TokenStream {
-	let init_type = syn::parse_macro_input!(attr as syn::Ident);
+fn registered(attr: TokenStream, item: TokenStream, kinds: [(&str, proc_macro2::TokenStream); 2], usage: &str) -> TokenStream {
 	let func = syn::parse_macro_input!(item as syn::ItemFn);
 	let func_name = &func.sig.ident;
-
-	let func_type = match init_type.to_string().as_str() {
-		"full" => quote! { auxtools::__macro_support::FullInitFunc },
-		"partial" => quote! { auxtools::__macro_support::PartialInitFunc },
-		_ => return syn::Error::new(init_type.span(), "invalid init type").to_compile_error().into()
+	let kind = match syn::parse::<syn::Ident>(attr) {
+		Ok(kind) => kind,
+		Err(e) => return syn::Error::new(e.span(), usage).to_compile_error().into()
+	};
+	let Some((_, func_type)) = kinds.iter().find(|(name, _)| kind == name) else {
+		return syn::Error::new(kind.span(), usage).to_compile_error().into();
 	};
 
-	let inventory_define = quote! {
+	let cfgs = cfg_attrs(&func.attrs);
+	quote! {
+		#func
+		#(#cfgs)*
 		auxtools::__macro_support::inventory::submit!(
 			#func_type(#func_name)
 		);
-	};
+	}
+	.into()
+}
 
-	let code = quote! {
-		#func
-		#inventory_define
-	};
-
-	code.into()
+fn cfg_attrs(attrs: &[syn::Attribute]) -> Vec<&syn::Attribute> {
+	attrs
+		.iter()
+		.filter(|attr| attr.path().is_ident("cfg") || attr.path().is_ident("cfg_attr"))
+		.collect()
 }
 
 #[proc_macro_attribute]
-pub fn runtime_handler(_attr: TokenStream, item: TokenStream) -> TokenStream {
+pub fn init(attr: TokenStream, item: TokenStream) -> TokenStream {
+	registered(
+		attr,
+		item,
+		[
+			("library", quote! { auxtools::__macro_support::LibraryInitFunc }),
+			("world", quote! { auxtools::__macro_support::WorldInitFunc })
+		],
+		"expected `#[init(library)]` or `#[init(world)]`"
+	)
+}
+
+#[proc_macro_attribute]
+pub fn shutdown(attr: TokenStream, item: TokenStream) -> TokenStream {
+	registered(
+		attr,
+		item,
+		[
+			("world", quote! { auxtools::__macro_support::WorldShutdownFunc }),
+			("library", quote! { auxtools::__macro_support::LibraryShutdownFunc })
+		],
+		"expected `#[shutdown(world)]` or `#[shutdown(library)]`"
+	)
+}
+
+#[proc_macro_attribute]
+pub fn runtime_handler(attr: TokenStream, item: TokenStream) -> TokenStream {
+	if let Some(extra) = proc_macro2::TokenStream::from(attr).into_iter().next() {
+		return syn::Error::new(extra.span(), "`#[runtime_handler]` takes no arguments")
+			.to_compile_error()
+			.into();
+	}
 	let func = syn::parse_macro_input!(item as syn::ItemFn);
 	let func_name = &func.sig.ident;
+	let cfgs = cfg_attrs(&func.attrs);
 
-	let inventory_define = quote! {
+	quote! {
+		#func
+		#(#cfgs)*
 		auxtools::__macro_support::inventory::submit!(
 			auxtools::__macro_support::RuntimeErrorHook(#func_name)
 		);
-	};
-
-	let code = quote! {
-		#func
-		#inventory_define
-	};
-
-	code.into()
-}
-
-#[proc_macro_attribute]
-pub fn shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
-	let func = syn::parse_macro_input!(item as syn::ItemFn);
-	let func_name = &func.sig.ident;
-
-	let inventory_define = quote! {
-		auxtools::__macro_support::inventory::submit!(
-			auxtools::__macro_support::PartialShutdownFunc(#func_name)
-		);
-	};
-
-	let code = quote! {
-		#func
-		#inventory_define
-	};
-
-	code.into()
-}
-
-#[proc_macro_attribute]
-pub fn full_shutdown(_: TokenStream, item: TokenStream) -> TokenStream {
-	let func = syn::parse_macro_input!(item as syn::ItemFn);
-	let func_name = &func.sig.ident;
-
-	let inventory_define = quote! {
-		auxtools::__macro_support::inventory::submit!(
-			auxtools::__macro_support::FullShutdownFunc(#func_name)
-		);
-	};
-
-	let code = quote! {
-		#func
-		#inventory_define
-	};
-
-	code.into()
+	}
+	.into()
 }
 
 #[proc_macro]
@@ -137,6 +131,18 @@ pub fn pin_dll(attr: TokenStream) -> TokenStream {
 	}
 }
 
+fn last_segment<'a>(ty: &'a syn::Type, name: &str) -> Option<&'a syn::PathArguments> {
+	let syn::Type::Path(path) = ty else {
+		return None;
+	};
+	let last = path.path.segments.last()?;
+	(path.qself.is_none() && last.ident == name).then_some(&last.arguments)
+}
+
+fn is_named(ty: &syn::Type, name: &str) -> bool {
+	last_segment(ty, name).is_some_and(syn::PathArguments::is_none)
+}
+
 fn is_value(path: &syn::TypePath) -> bool {
 	path.qself.is_none()
 		&& path
@@ -144,6 +150,94 @@ fn is_value(path: &syn::TypePath) -> bool {
 			.segments
 			.last()
 			.is_some_and(|last| last.ident == "Value" && last.arguments.is_none())
+}
+
+fn is_option_of(ty: &syn::Type, name: &str) -> bool {
+	let Some(syn::PathArguments::AngleBracketed(arguments)) = last_segment(ty, "Option") else {
+		return false;
+	};
+	matches!(arguments.args.first(), Some(syn::GenericArgument::Type(inner)) if arguments.args.len() == 1 && is_named(inner, name))
+}
+
+fn is_str_ref(ty: &syn::Type) -> bool {
+	matches!(ty, syn::Type::Reference(reference) if reference.mutability.is_none() && is_named(&reference.elem, "str"))
+}
+
+fn is_str_slice(ty: &syn::Type) -> bool {
+	let syn::Type::Reference(reference) = ty else {
+		return false;
+	};
+	matches!(&*reference.elem, syn::Type::Slice(slice) if is_str_ref(&slice.elem)) && reference.mutability.is_none()
+}
+
+#[proc_macro]
+pub fn byond_ffi_fn(item: TokenStream) -> TokenStream {
+	let func = syn::parse_macro_input!(item as syn::ItemFn);
+	let name = &func.sig.ident;
+	let body = &func.block;
+	let output = match &func.sig.output {
+		syn::ReturnType::Default => quote! { () },
+		syn::ReturnType::Type(_, ty) => quote! { #ty }
+	};
+
+	let mut bindings = vec![];
+	let mut needs_byond = false;
+	let mut position = 0usize;
+	let count = func.sig.inputs.len();
+	for (index, input) in func.sig.inputs.iter().enumerate() {
+		let syn::FnArg::Typed(arg) = input else {
+			return syn::Error::new(input.span(), "a byond_ffi_fn cannot take `self`")
+				.to_compile_error()
+				.into();
+		};
+		let pat = &arg.pat;
+		let ty = &arg.ty;
+		if is_named(ty, "Byond") {
+			needs_byond = true;
+			bindings.push(quote! {
+				let #pat = __byond?;
+			});
+		} else if is_option_of(ty, "Byond") {
+			needs_byond = true;
+			bindings.push(quote! { let #pat: #ty = __byond; });
+		} else if is_str_ref(ty) {
+			bindings.push(quote! { let #pat: &str = __args.get(#position).map_or("", ::std::string::String::as_str); });
+			position += 1;
+		} else if is_str_slice(ty) && index + 1 == count {
+			bindings.push(quote! {
+				let __rest: Vec<&str> = __args.get(#position..).unwrap_or(&[]).iter().map(::std::string::String::as_str).collect();
+				let #pat: &[&str] = &__rest;
+			});
+		} else {
+			return syn::Error::new(
+				ty.span(),
+				"a byond_ffi_fn parameter must be `&str`, `Byond`, `Option<Byond>`, or a last `&[&str]` for the remaining arguments"
+			)
+			.to_compile_error()
+			.into();
+		}
+	}
+	let byond = needs_byond.then(|| quote! { let __byond = auxtools::Byond::try_new().ok(); });
+
+	let attrs = &func.attrs;
+	quote! {
+		#(#attrs)*
+		#[unsafe(no_mangle)]
+		unsafe extern "C" fn #name(
+			__argc: ::std::os::raw::c_int,
+			__argv: *const *const ::std::os::raw::c_char
+		) -> *const ::std::os::raw::c_char {
+			fn __call(__args: &[::std::string::String]) -> ::std::option::Option<::std::vec::Vec<u8>> {
+				#byond
+				#(#bindings)*
+				let __run = || -> #output #body;
+				auxtools::catch_panic(__run).ok().and_then(auxtools::__macro_support::FfiOutput::into_bytes)
+			}
+			let __returned = __call(&unsafe { auxtools::__macro_support::parse_args(__argc, __argv) });
+			unsafe { auxtools::__macro_support::byond_return(__returned) }
+		}
+	}
+	.into()
 }
 
 #[proc_macro_attribute]
@@ -179,13 +273,6 @@ pub fn hook(attr: TokenStream, item: TokenStream) -> TokenStream {
 		}
 		None => quote! {}
 	};
-	let signature = quote! {
-		fn #func_name(
-			src: &auxtools::Value,
-			usr: &auxtools::Value,
-			mut args: Vec<auxtools::Value>,
-		) -> auxtools::DMResult
-	};
 
 	let body = &input.block;
 	let (mut names, mut types, mut values) = (vec![], vec![], vec![]);
@@ -220,11 +307,13 @@ pub fn hook(attr: TokenStream, item: TokenStream) -> TokenStream {
 	}
 	let result = quote! {
 		#cthook_prelude
-		#signature {
-			if #args_len > args.len() {
-				for i in 0..#args_len - args.len() {
-					args.push(auxtools::Value::NULL)
-				}
+		#[allow(unused_variables, unused_mut)]
+		fn #func_name(byond: auxtools::Byond, __call: &auxtools::HookCall) -> auxtools::DMResult<auxtools::Value> {
+			let src: &auxtools::Value = __call.src();
+			let usr: &auxtools::Value = __call.usr();
+			let mut args: Vec<auxtools::Value> = __call.args().to_vec();
+			while args.len() < #args_len {
+				args.push(byond.null());
 			}
 			let (#(#names,)*): (#(#types,)*) = (#(#values,)*);
 			#body

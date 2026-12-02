@@ -35,8 +35,3 @@ pub(crate) fn recorded() -> bool {
 pub(crate) fn on_it() -> bool {
 	current() == BYOND_THREAD.load(Ordering::Relaxed)
 }
-
-#[track_caller]
-pub(crate) fn assert_on_it(entry_point: &str) {
-	assert!(on_it(), "{} called off BYOND's thread or before auxtools is initialized", entry_point);
-}

@@ -3,6 +3,7 @@ use std::{collections::HashMap, time::Instant};
 use auxtools::{
 	internals::{
 		instruction_hook::{ticks_since_last, time_instructions, timestamp},
+		procs::ProcInternals,
 		raw_types
 	},
 	*
@@ -127,19 +128,19 @@ pub struct Profiler {
 static mut PROFILER: Option<Box<Profiler>> = None;
 static mut RUNNING: bool = false;
 
-pub fn start(only: Option<Vec<u32>>) {
+pub fn start(byond: Byond, only: Option<Vec<u32>>) {
 	unsafe {
 		PROFILER = Some(Box::new(Profiler::new(only)));
 		RUNNING = true;
 	}
-	time_instructions(true);
+	time_instructions(byond, true);
 }
 
-pub fn stop() {
+pub fn stop(byond: Byond) {
 	unsafe {
 		if RUNNING {
 			RUNNING = false;
-			time_instructions(false);
+			time_instructions(byond, false);
 			if let Some(profiler) = PROFILER.as_mut() {
 				profiler.stopped = Some((Instant::now(), timestamp(), profiler.floor()));
 			}
@@ -147,32 +148,32 @@ pub fn stop() {
 	}
 }
 
-pub fn discard() {
-	stop();
+pub fn discard(byond: Byond) {
+	stop(byond);
 	unsafe {
 		PROFILER = None;
 	}
 }
 
-pub fn exists() -> bool {
+pub fn exists(_: Byond) -> bool {
 	unsafe { PROFILER.is_some() }
 }
 
-pub fn running() -> bool {
+pub fn running(_: Byond) -> bool {
 	unsafe { RUNNING }
 }
 
-#[shutdown]
-fn profiler_shutdown() {
-	discard();
+#[shutdown(world)]
+fn profiler_shutdown(byond: Byond) {
+	discard(byond);
 }
 
 #[inline]
-pub fn enter(ctx: *mut raw_types::procs::ExecutionContext, evaluating: bool) {
+pub fn enter(byond: Byond, ctx: *mut raw_types::procs::ExecutionContext, evaluating: bool) {
 	unsafe {
 		if RUNNING {
 			if let Some(profiler) = PROFILER.as_mut() {
-				profiler.enter(ctx, evaluating);
+				profiler.enter(byond, ctx, evaluating);
 			}
 		}
 	}
@@ -231,7 +232,7 @@ impl Profiler {
 		}
 	}
 
-	unsafe fn enter(&mut self, ctx: *mut raw_types::procs::ExecutionContext, evaluating: bool) {
+	unsafe fn enter(&mut self, byond: Byond, ctx: *mut raw_types::procs::ExecutionContext, evaluating: bool) {
 		if evaluating != self.evaluating {
 			self.evaluating = evaluating;
 			let left = std::mem::replace(&mut self.trail, std::mem::take(&mut self.interrupted));
@@ -239,7 +240,7 @@ impl Profiler {
 				self.interrupted = left;
 			}
 		}
-		let spent = ticks_since_last();
+		let spent = ticks_since_last(byond);
 		let (frame, parent, bytecode, offset) = unsafe {
 			(
 				Frame::of(ctx),
@@ -348,7 +349,7 @@ impl Profiler {
 		if only.is_some_and(|only| !only.contains(&proc.index())) {
 			return None;
 		}
-		let proc = Proc::from_id(proc)?;
+		let proc = crate::proc_by_id(proc)?;
 		if crate::launched::is_helper(&proc) {
 			return None;
 		}
@@ -356,7 +357,7 @@ impl Profiler {
 		let len = if current == bytecode {
 			len as usize
 		} else {
-			auxtools::internals::bytecode::bytecode_at(bytecode)?.len()
+			auxtools::internals::bytecode::bytecode_at(crate::byond(), bytecode)?.len()
 		};
 		Some(Box::new(Code {
 			proc: proc.id().index(),
@@ -425,7 +426,7 @@ pub struct Totals {
 	pub codes: Vec<(u32, usize, ProfiledTotal)>
 }
 
-pub fn totals() -> Option<Totals> {
+pub fn totals(byond: Byond) -> Option<Totals> {
 	let profiler = unsafe { PROFILER.as_ref() }?;
 	let (ns, seconds) = profiler.clock();
 	let floor = profiler.floor();
@@ -449,13 +450,13 @@ pub fn totals() -> Option<Totals> {
 	}
 	Some(Totals {
 		seconds,
-		running: running(),
+		running: running(byond),
 		overhead: floor * ns,
 		codes
 	})
 }
 
-pub fn instructions(proc: u32, bytecode: usize) -> Option<Vec<ProfiledInstruction>> {
+pub fn instructions(_: Byond, proc: u32, bytecode: usize) -> Option<Vec<ProfiledInstruction>> {
 	let profiler = unsafe { PROFILER.as_ref() }?;
 	let code = profiler.codes.get(&(proc, bytecode))?.as_ref()?;
 	let (ns, _) = profiler.clock();

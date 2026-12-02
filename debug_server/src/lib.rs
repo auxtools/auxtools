@@ -35,7 +35,7 @@ use std::{
 };
 
 pub(crate) use ::instruction_hooking::disassemble_env::DisassembleEnv;
-use ::instruction_hooking::{InstructionHook, INSTRUCTION_HOOKS};
+use ::instruction_hooking::InstructionHook;
 use auxtools::{internals::raw_types, *};
 
 static mut DEBUG_SERVER: UnsafeCell<Option<server::Server>> = UnsafeCell::new(None);
@@ -47,6 +47,25 @@ static SERVER_LENT: AtomicPtr<server::Server> = AtomicPtr::new(std::ptr::null_mu
 pub static WORLD_ENDS: AtomicU32 = AtomicU32::new(0);
 
 pub struct WorldEnded;
+
+pub(crate) fn byond() -> Byond {
+	match Byond::try_new() {
+		Ok(byond) => byond,
+		Err(e) => panic!("the debug server reached BYOND {}", e)
+	}
+}
+
+pub(crate) fn proc_by_id(id: ProcId) -> Option<Proc> {
+	auxtools::internals::procs::from_id(byond(), id)
+}
+
+pub(crate) fn entry(list: &List, index: impl IntoValue) -> DMResult {
+	auxtools::internals::dm_index::get(list, &index.into_value(list.byond())?)
+}
+
+pub(crate) fn set_entry(list: &List, index: impl IntoValue, value: impl IntoValue) -> DMResult<()> {
+	auxtools::internals::dm_index::set(list, &index.into_value(list.byond())?, value)
+}
 
 pub(crate) fn world_byond() -> dmasm::ByondVersion {
 	let (major, build) = auxtools::internals::version::get();
@@ -105,6 +124,7 @@ pub(crate) fn guard_server<R>(server: &mut server::Server, work: impl FnOnce(&mu
 }
 
 pub(crate) fn on_server<R>(work: impl FnOnce(&mut server::Server) -> R) -> Option<R> {
+	Byond::try_new().ok()?;
 	if let Some(server) = free_server() {
 		return guard_server(server, work).ok();
 	}
@@ -172,8 +192,8 @@ fn give_up(server: &mut server::Server, reason: String) {
 	let _ = auxtools::catch_panic(|| server.give_up(reason));
 }
 
-#[shutdown]
-fn debugger_shutdown() {
+#[shutdown(world)]
+fn debugger_shutdown(_: Byond) {
 	WORLD_ENDS.fetch_add(1, Ordering::Relaxed);
 	SERVER_HELD.store(false, Ordering::Relaxed);
 	SERVER_LENT.store(std::ptr::null_mut(), Ordering::Relaxed);
@@ -187,53 +207,53 @@ struct DebugServerInstructionHook;
 
 impl InstructionHook for DebugServerInstructionHook {
 	#[inline]
-	fn handle_instruction(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {
+	fn handle_instruction(&mut self, byond: Byond, ctx: *mut raw_types::procs::ExecutionContext) {
 		if server_held() {
-			coverage::enter(ctx);
-			overhear(ctx);
+			coverage::enter(byond, ctx);
+			overhear(byond, ctx);
 			return;
 		}
 		let Some(debug_server) = (unsafe { (*DEBUG_SERVER.get()).as_mut() }) else {
 			return;
 		};
-		coverage::enter(ctx);
-		if instruction_hooking::passes(debug_server, ctx) {
-			if unsafe { (*INSTRUCTION_HOOKS.get()).len() } == 1 {
-				instruction_hooking::rest(debug_server);
+		coverage::enter(byond, ctx);
+		if instruction_hooking::passes(byond, debug_server, ctx) {
+			if ::instruction_hooking::hook_count(byond) == 1 {
+				instruction_hooking::rest(byond, debug_server);
 			}
 			return;
 		}
-		attend(debug_server, ctx);
+		attend(byond, debug_server, ctx);
 	}
 }
 
 #[inline(never)]
-fn attend(debug_server: &mut server::Server, ctx: *mut raw_types::procs::ExecutionContext) {
+fn attend(byond: Byond, debug_server: &mut server::Server, ctx: *mut raw_types::procs::ExecutionContext) {
 	auxtools::internals::instruction_hook::hear_all();
 	let attended = guard_server(debug_server, |debug_server| {
-		profiler::enter(ctx, false);
+		profiler::enter(byond, ctx, false);
 		debug_server.handle_instruction(ctx);
 	});
-	if attended.is_err() && lost() && unsafe { (*INSTRUCTION_HOOKS.get()).len() } == 1 {
+	if attended.is_err() && lost() && ::instruction_hooking::hook_count(byond) == 1 {
 		auxtools::internals::instruction_hook::hear_only(&[]);
 	}
 }
 
 #[inline(never)]
-fn overhear(ctx: *mut raw_types::procs::ExecutionContext) {
+fn overhear(byond: Byond, ctx: *mut raw_types::procs::ExecutionContext) {
 	auxtools::internals::instruction_hook::hear_all();
 	let _ = guard(|| {
-		profiler::enter(ctx, true);
+		profiler::enter(byond, ctx, true);
 		instruction_hooking::runs_while_held(ctx);
 	});
 }
 
-fn install_server(server: server::Server) {
+fn install_server(byond: Byond, server: server::Server) {
 	unsafe {
 		*DEBUG_SERVER.get() = Some(server);
-		auxtools::internals::instruction_hook::hear_all();
-		INSTRUCTION_HOOKS.get_mut().push(Box::new(DebugServerInstructionHook));
 	}
+	auxtools::internals::instruction_hook::hear_all();
+	::instruction_hooking::add_hook(byond, Box::new(DebugServerInstructionHook));
 }
 
 #[cfg(test)]

@@ -4,8 +4,8 @@
 //! `ValueData` union. Raw values hold no BYOND reference. Use `crate::Value`
 //! for reference-counted access.
 
-use super::{funcs, strings};
-use std::{ffi::CStr, fmt};
+use super::strings;
+use std::fmt;
 
 macro_rules! value_tags {
 	(
@@ -139,36 +139,19 @@ value_tags! {
 
 impl fmt::Display for Value {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		unsafe {
-			match self.tag {
-				ValueTag::Null => write!(f, "null"),
-				ValueTag::Number => write!(f, "{}", self.data.number),
-				ValueTag::String => {
-					let id = self.data.string;
-					let mut entry: *mut strings::StringEntry = std::ptr::null_mut();
-					assert_eq!(funcs::get_string_table_entry(&mut entry, id), 1);
-					write!(f, "{:?}", crate::string::text_of(CStr::from_ptr((*entry).data).to_bytes()))
-				}
-				_ => write!(f, "Value({}, {})", self.tag.0, self.data.id)
-			}
+		match self.tag {
+			ValueTag::Null => write!(f, "null"),
+			ValueTag::Number => write!(f, "{}", unsafe { self.data.number }),
+			_ => write!(f, "Value({}, {})", self.tag.0, unsafe { self.data.id })
 		}
 	}
 }
 
 impl fmt::Debug for Value {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		unsafe {
-			match self.tag {
-				ValueTag::Null => write!(f, "null"),
-				ValueTag::Number => write!(f, "{:?}", self.data.number),
-				ValueTag::String => {
-					let id = self.data.string;
-					let mut entry: *mut strings::StringEntry = std::ptr::null_mut();
-					assert_eq!(funcs::get_string_table_entry(&mut entry, id), 1);
-					write!(f, "{:?}", crate::string::text_of(CStr::from_ptr((*entry).data).to_bytes()))
-				}
-				_ => write!(f, "Value({}, {})", self.tag.0, self.data.id)
-			}
+		match self.tag {
+			ValueTag::Number => write!(f, "{:?}", unsafe { self.data.number }),
+			_ => fmt::Display::fmt(self, f)
 		}
 	}
 }
@@ -203,11 +186,11 @@ pub struct ListId(pub u32);
 ///
 /// Which field is meaningful depends on the accompanying `ValueTag`:
 ///
-/// - `number` (`f32`) for `ValueTag::Number` (and `0.0` for `Value::NULL`)
+/// - `number` (`f32`) for `ValueTag::Number` (and `0.0` for `null`)
 /// - `string` (`StringId`) for `ValueTag::String`
 /// - `list` for `ValueTag::List`
 /// - `id` (`u32`) for all other value kinds, giving the index in BYOND's table
-///   for that kind, or reading any value's raw payload bits as an integer
+///   for that kind or reading any value's raw payload bits as an integer
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub union ValueData {
@@ -223,11 +206,8 @@ pub union ValueData {
 /// a raw value can outlive the object it names. Use [`crate::Value`] for
 /// reference-counted access.
 ///
-/// `Display` and `Debug` format `null`, numbers, and strings readably, and
-/// format all other kinds as numeric `Value(TAG, DATA)`. Formatting a string
-/// value reads BYOND's string table, must run on BYOND's thread while the
-/// library is initialized, and panics if the string ID is not present in the
-/// table.
+/// `Display` and `Debug` format `null` and numbers directly and every other
+/// value (including strings) as `Value(TAG, DATA)`, without calling BYOND.
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub struct Value {

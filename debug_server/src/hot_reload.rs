@@ -1,12 +1,15 @@
 use std::{
 	collections::{btree_map::Entry, BTreeMap, BTreeSet, HashMap, HashSet},
+	ops::ControlFlow,
 	rc::Rc,
 	sync::Mutex
 };
 
 use auxtools::{
 	internals::{
-		debug, raw_types,
+		debug,
+		procs::ProcInternals,
+		raw_types,
 		runtime_tables::{self, type_fields, ProcEntryWords, NONE}
 	},
 	shutdown, Proc, StringRef
@@ -91,11 +94,11 @@ impl StagedInstances {
 	fn find_or_add(&mut self, path: &str, (tag, data): (u8, u32), init: &[u32]) -> Result<u32, String> {
 		let existing = match &mut self.existing {
 			Some(existing) => existing,
-			none => none.insert(runtime_tables::instances()?)
+			none => none.insert(unsafe { runtime_tables::instances() }?)
 		};
 		let runs_init = |proc: u32| {
-			runtime_tables::proc_entry(raw_types::procs::ProcId::new(proc))
-				.and_then(|entry| runtime_tables::misc_words(entry.0[ProcEntryWords::BYTECODE]))
+			unsafe { runtime_tables::proc_entry(raw_types::procs::ProcId::new(proc)) }
+				.and_then(|entry| unsafe { runtime_tables::misc_words(entry.0[ProcEntryWords::BYTECODE]) })
 				.is_some_and(|code| code == init)
 		};
 		if let Some(id) = existing
@@ -114,7 +117,7 @@ impl StagedInstances {
 		let entry = NewEntry {
 			path: path.id().index(),
 			basename: NONE,
-			bytecode: runtime_tables::intern_misc(init)?,
+			bytecode: unsafe { runtime_tables::intern_misc(init) }?,
 			locals: empty,
 			parameters: empty
 		}
@@ -162,7 +165,7 @@ impl StagedProcs {
 	fn named_procs(&self, type_id: u32, key: u32) -> Result<Vec<u32>, String> {
 		match self.maps.get(&(type_id, key)) {
 			Some(procs) => Ok(procs.clone()),
-			None => runtime_tables::named_procs(type_id, key)
+			None => unsafe { runtime_tables::named_procs(type_id, key) }
 		}
 	}
 
@@ -170,7 +173,7 @@ impl StagedProcs {
 		if let Some(entry) = self.entries.get(&proc) {
 			return Some(*entry);
 		}
-		let mut entry = runtime_tables::proc_entry(raw_types::procs::ProcId::new(proc))?;
+		let mut entry = unsafe { runtime_tables::proc_entry(raw_types::procs::ProcId::new(proc)) }?;
 		if let Some(&next) = self.next_override.get(&proc) {
 			entry.0[ProcEntryWords::NEXT_OVERRIDE] = next;
 		}
@@ -180,11 +183,11 @@ impl StagedProcs {
 	fn world_definitions(&mut self, path: &str) -> &mut Vec<u32> {
 		self.world
 			.entry(path.to_owned())
-			.or_insert_with(|| Proc::overrides(path).iter().map(|p| p.id().index()).collect())
+			.or_insert_with(|| crate::byond().proc_overrides(path).iter().map(|p| p.id().index()).collect())
 	}
 
 	fn own(&self, type_id: u32, field: usize) -> Result<Vec<u32>, String> {
-		let mut procs = runtime_tables::misc_words(runtime_tables::type_field(type_id, field)?).unwrap_or_default();
+		let mut procs = unsafe { runtime_tables::misc_words(runtime_tables::type_field(type_id, field)?) }.unwrap_or_default();
 		procs.retain(|proc| !self.removed.contains(proc));
 		for &proc in self.own.get(&(type_id, field)).into_iter().flatten() {
 			match self.listed_after.get(&proc).and_then(|after| procs.iter().position(|p| p == after)) {
@@ -223,7 +226,8 @@ impl Pending {
 			return Named::Unchanged;
 		}
 		added.sort_by_key(|new| new.override_id);
-		let mut order: Vec<(String, u32)> = Proc::overrides(path)
+		let mut order: Vec<(String, u32)> = crate::byond()
+			.proc_overrides(path)
 			.iter()
 			.enumerate()
 			.filter(|(at, _)| !self.removed.contains(&(stripped.clone(), *at as u32)))
@@ -273,8 +277,8 @@ impl TypeVars {
 		Ok(match tables.entry(type_id) {
 			Entry::Occupied(entry) => entry.into_mut(),
 			Entry::Vacant(entry) => {
-				let id = runtime_tables::type_field(type_id, field)?;
-				entry.insert(runtime_tables::misc_words(id).ok_or_else(|| format!("could not read variables of type {}", type_id))?)
+				let id = unsafe { runtime_tables::type_field(type_id, field) }?;
+				entry.insert(unsafe { runtime_tables::misc_words(id) }.ok_or_else(|| format!("could not read variables of type {}", type_id))?)
 			}
 		})
 	}
@@ -291,13 +295,13 @@ impl TypeVars {
 		self.new_names
 			.get(&var_id)
 			.copied()
-			.or_else(|| runtime_tables::variable_name(var_id))
+			.or_else(|| unsafe { runtime_tables::variable_name(var_id) })
 			.unwrap_or(u32::MAX)
 	}
 
 	fn subtree(&mut self, type_id: u32) -> Result<Vec<u32>, String> {
 		if self.parents.is_none() {
-			let count = runtime_tables::type_count()?;
+			let count = unsafe { runtime_tables::type_count() }?;
 			self.parents = Some((0..count).map(|t| reparent::parent_of(t).unwrap_or(NONE)).collect());
 		}
 		let parents = self.parents.as_ref().unwrap();
@@ -322,7 +326,11 @@ impl TypeVars {
 		let mut out = vec![];
 		for (field, tables) in [(type_fields::VAR_TABLE, self.tables), (type_fields::DECLARED_VARS, self.declared)] {
 			for (type_id, words) in tables {
-				let id = if words.is_empty() { NONE } else { runtime_tables::intern_misc(&words)? };
+				let id = if words.is_empty() {
+					NONE
+				} else {
+					unsafe { runtime_tables::intern_misc(&words) }?
+				};
 				out.push((type_id, field, id));
 			}
 		}
@@ -419,7 +427,9 @@ fn describe(proc: &ProcKey) -> String {
 }
 
 fn find(proc: &ProcKey) -> Result<Proc, String> {
-	Proc::find_override(&proc.path, proc.override_id).ok_or_else(|| format!("{}: proc not found in the running world", describe(proc)))
+	crate::byond()
+		.proc_override(&proc.path, proc.override_id)
+		.ok_or_else(|| format!("{}: proc not found in the running world", describe(proc)))
 }
 
 fn strip_path(path: &str) -> String {
@@ -488,7 +498,7 @@ pub fn prepare(
 	}
 
 	let mut pending = Pending::default();
-	let first_id = runtime_tables::proc_count();
+	let first_id = unsafe { runtime_tables::proc_count() };
 	let ids: Vec<u32> = (first_id..).take(new_procs.len()).collect();
 	pending.procs = new_procs
 		.iter()
@@ -508,11 +518,11 @@ pub fn prepare(
 	let _staged_parents = reparent::prepare(reparented, &mut type_vars, &mut staged, &mut prepared, &mut errors);
 
 	let mut added = AddedVars {
-		first: runtime_tables::variable_count(),
+		first: unsafe { runtime_tables::variable_count() },
 		vars: vec![],
 		param_names: HashMap::new(),
 		run_once: vec![],
-		in_lists_before: runtime_tables::in_list_count().unwrap_or(0),
+		in_lists_before: unsafe { runtime_tables::in_list_count() }.unwrap_or(0),
 		in_lists: vec![],
 		instances: StagedInstances::default(),
 		statics: HashMap::new(),
@@ -540,7 +550,7 @@ pub fn prepare(
 	}
 
 	for removed in removed_procs {
-		if Proc::overrides(removed.proc.path.as_str()).is_empty() {
+		if crate::byond().proc_overrides(removed.proc.path.as_str()).is_empty() {
 			warnings.push(format!(
 				"{}: not found in the running world, so there is nothing to remove",
 				removed.proc.path
@@ -614,7 +624,8 @@ pub fn prepare(
 	for change in settings {
 		let proc_ref = &change.proc;
 		let words = find(proc_ref).and_then(|proc| {
-			let entry = runtime_tables::proc_entry(proc.id()).ok_or_else(|| format!("{}: could not read proc table entry", describe(proc_ref)))?;
+			let entry =
+				unsafe { runtime_tables::proc_entry(proc.id()) }.ok_or_else(|| format!("{}: could not read proc table entry", describe(proc_ref)))?;
 			let words = settings_words(&entry, &change.settings, &proc_ref.path)?;
 			prepared.renames.extend(renamed(&proc, &entry, &words));
 			Ok(words.into_iter().map(move |setting| (proc.id().index(), setting)))
@@ -635,7 +646,7 @@ pub fn prepare(
 		};
 
 		if let Some(bytecode) = remap_lines(&original_code(&proc), &moved.lines) {
-			match runtime_tables::intern_misc(&bytecode) {
+			match unsafe { runtime_tables::intern_misc(&bytecode) } {
 				Ok(bytecode_id) if bytecode.len() >= u16::MAX as usize && moved_names_need_copy(&proc, bytecode_id) => errors.push(format!(
 					"{}: cannot update a {}-word proc whose local or parameter names differ. Rebuild to apply the change",
 					describe(&moved.proc),
@@ -741,7 +752,7 @@ pub fn prepare(
 			));
 		}
 	}
-	let stub = Proc::find("/proc/auxtools_expr_stub").is_some() || matches!(pending.proc_named("/proc/auxtools_expr_stub"), Named::Proc(_));
+	let stub = crate::byond().proc("/proc/auxtools_expr_stub").is_some() || matches!(pending.proc_named("/proc/auxtools_expr_stub"), Named::Proc(_));
 	if (prepared.global_init_now.is_some() || !prepared.run_once.is_empty()) && !stub {
 		errors.push("cannot evaluate initial values: /proc/auxtools_expr_stub is missing from the world".to_owned());
 	}
@@ -850,8 +861,8 @@ fn prepared_code(
 	world_globals: &mut WorldGlobals,
 	added: &mut AddedVars
 ) -> Result<PreparedCode, String> {
-	let entry = runtime_tables::proc_entry(proc.id()).ok_or_else(|| format!("{}: could not read proc table entry", name))?;
-	let bytecode_id = runtime_tables::intern_misc(&bytecode).map_err(|e| format!("{}: {}", name, e))?;
+	let entry = unsafe { runtime_tables::proc_entry(proc.id()) }.ok_or_else(|| format!("{}: could not read proc table entry", name))?;
+	let bytecode_id = unsafe { runtime_tables::intern_misc(&bytecode) }.map_err(|e| format!("{}: {}", name, e))?;
 
 	let locals = if reload.locals.len() == proc.locals_count() {
 		None
@@ -907,7 +918,7 @@ fn names_need_copy(proc: &Proc, current: u32, bytecode_id: u32, locals: &[String
 }
 
 fn moved_names_need_copy(proc: &Proc, bytecode_id: u32) -> bool {
-	let current = runtime_tables::proc_entry(proc.id()).map_or(NONE, |entry| entry.0[ProcEntryWords::BYTECODE]);
+	let current = unsafe { runtime_tables::proc_entry(proc.id()) }.map_or(NONE, |entry| entry.0[ProcEntryWords::BYTECODE]);
 	let locals = debug::local_names_for(proc, unsafe { proc.bytecode_mut_ptr() }.0);
 	let params: Vec<String> = proc.parameter_names().into_iter().map(String::from).collect();
 	names_need_copy(proc, current, bytecode_id, &locals, &params)
@@ -942,7 +953,7 @@ fn prepare_global_init(
 			NAME
 		)
 	};
-	let Some(start) = auxtools::starting_call().filter(|_| !crate::world_resources::is_loaded()) else {
+	let Some(start) = crate::launched::starting_call(crate::byond()).filter(|_| !crate::world_resources::is_loaded()) else {
 		warnings.push(ran());
 		return Ok(None);
 	};
@@ -959,7 +970,7 @@ fn prepare_global_init(
 		let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
 		return Ok(Some(StartingInit::Now(bytecode)));
 	};
-	if proc.id() != start && debug::CallStacks::active().iter().any(|frame| frame.proc.id() == proc.id()) {
+	if proc.id() != start && debug::CallStacks::active(crate::byond()).iter().any(|frame| frame.proc.id() == proc.id()) {
 		warnings.push(ran());
 		return Ok(None);
 	}
@@ -985,7 +996,7 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 		)
 		.collect();
 	let added = AddedVars {
-		first: runtime_tables::variable_count(),
+		first: unsafe { runtime_tables::variable_count() },
 		vars: vec![],
 		param_names: HashMap::new(),
 		run_once: vec![],
@@ -1145,8 +1156,8 @@ fn owned_slot(owner: &dmasm::reload::StaticOwner, nth: u32, name: &[u8], world_g
 
 fn global_init_proc() -> Option<Proc> {
 	let proc = crate::unnamed::find(auxtools_protocol::GLOBAL_INIT, 0)?;
-	let types = runtime_tables::type_count().ok()?;
-	let a_types = (0..types).any(|type_id| runtime_tables::type_field(type_id, type_fields::INIT_PROC).ok() == Some(proc.id().index()));
+	let types = unsafe { runtime_tables::type_count() }.ok()?;
+	let a_types = (0..types).any(|type_id| unsafe { runtime_tables::type_field(type_id, type_fields::INIT_PROC) }.ok() == Some(proc.id().index()));
 	(!a_types).then_some(proc)
 }
 
@@ -1208,7 +1219,7 @@ fn hold_setting(proc: u32, setting: SettingWord) {
 }
 
 fn set_setting(proc: u32, setting: SettingWord) {
-	runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), setting.word, setting.value);
+	unsafe { runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), setting.word, setting.value) };
 	hold_setting(proc, setting);
 }
 
@@ -1234,8 +1245,8 @@ fn renamed(proc: &Proc, entry: &ProcEntryWords, words: &[SettingWord]) -> Option
 		_ => Some(find_type(type_path).ok()?)
 	};
 	let named = match type_id {
-		Some(type_id) => runtime_tables::named_procs(type_id, from),
-		None => runtime_tables::world_named_procs(from)
+		Some(type_id) => unsafe { runtime_tables::named_procs(type_id, from) },
+		None => unsafe { runtime_tables::world_named_procs(from) }
 	};
 	named.is_ok_and(|procs| procs.contains(&proc.id().index())).then_some(Rename {
 		proc: proc.id().index(),
@@ -1251,7 +1262,7 @@ fn rename(r: Rename) -> Result<(), String> {
 		return rename_world_proc(r);
 	};
 	let depth = |id: u32| {
-		Proc::from_id(raw_types::procs::ProcId::new(id))
+		crate::proc_by_id(raw_types::procs::ProcId::new(id))
 			.and_then(|p| {
 				let path = strip_path(p.path());
 				let (type_path, _) = path.rsplit_once('/')?;
@@ -1260,22 +1271,22 @@ fn rename(r: Rename) -> Result<(), String> {
 			.map_or(0, |t| type_and_ancestors(t).len())
 	};
 	let own_depth = depth(r.proc);
-	for sub in 0..runtime_tables::type_count()? {
+	for sub in 0..unsafe { runtime_tables::type_count() }? {
 		if !type_and_ancestors(sub).contains(&type_id) {
 			continue;
 		}
 		if r.from != r.basename {
-			let mut old = runtime_tables::named_procs(sub, r.from)?;
+			let mut old = unsafe { runtime_tables::named_procs(sub, r.from) }?;
 			if let Some(at) = old.iter().position(|&p| p == r.proc) {
 				old.remove(at);
-				runtime_tables::set_named_procs(sub, r.from, &old)?;
+				unsafe { runtime_tables::set_named_procs(sub, r.from, &old) }?;
 			}
 		}
-		let mut new = runtime_tables::named_procs(sub, r.to)?;
+		let mut new = unsafe { runtime_tables::named_procs(sub, r.to) }?;
 		if !new.contains(&r.proc) {
 			let at = new.iter().position(|&p| depth(p) < own_depth).unwrap_or(new.len());
 			new.insert(at, r.proc);
-			runtime_tables::set_named_procs(sub, r.to, &new)?;
+			unsafe { runtime_tables::set_named_procs(sub, r.to, &new) }?;
 		}
 	}
 	Ok(())
@@ -1283,20 +1294,20 @@ fn rename(r: Rename) -> Result<(), String> {
 
 fn rename_world_proc(r: Rename) -> Result<(), String> {
 	if r.from != r.basename {
-		let mut old = runtime_tables::world_named_procs(r.from)?;
+		let mut old = unsafe { runtime_tables::world_named_procs(r.from) }?;
 		old.retain(|&p| p != r.proc);
-		runtime_tables::set_world_named_procs(r.from, &old)?;
+		unsafe { runtime_tables::set_world_named_procs(r.from, &old) }?;
 	}
-	let mut new = runtime_tables::world_named_procs(r.to)?;
+	let mut new = unsafe { runtime_tables::world_named_procs(r.to) }?;
 	if !new.contains(&r.proc) {
 		let pinned = PINNED_WORLD_PROCS.lock().unwrap().clone();
-		let definitions = Proc::from_id(raw_types::procs::ProcId::new(r.proc))
-			.map(|p| Proc::overrides(p.path()))
+		let definitions = crate::proc_by_id(raw_types::procs::ProcId::new(r.proc))
+			.map(|p| crate::byond().proc_overrides(p.path()))
 			.unwrap_or_default();
 		let later: Vec<u32> = definitions.iter().map(|p| p.id().index()).skip_while(|&p| p != r.proc).skip(1).collect();
 		let at = new.iter().position(|p| !pinned.contains(p) && !later.contains(p)).unwrap_or(new.len());
 		new.insert(at, r.proc);
-		runtime_tables::set_world_named_procs(r.to, &new)?;
+		unsafe { runtime_tables::set_world_named_procs(r.to, &new) }?;
 	}
 	Ok(())
 }
@@ -1305,7 +1316,7 @@ pub(crate) fn locals_table(names: &[String], empty: u32) -> Result<u32, String> 
 	if names.is_empty() {
 		return Ok(empty);
 	}
-	let null_slot = |id: &u32| runtime_tables::global_value(*id).is_ok_and(|v| v.tag == raw_types::values::ValueTag::Null);
+	let null_slot = |id: &u32| unsafe { runtime_tables::global_value(*id) }.is_ok_and(|v| v.tag == raw_types::values::ValueTag::Null);
 	let mut words = vec![];
 	for name in names {
 		let id = match variable_ids(name.as_bytes()).into_iter().find(null_slot) {
@@ -1319,22 +1330,22 @@ pub(crate) fn locals_table(names: &[String], empty: u32) -> Result<u32, String> 
 		};
 		words.push(id);
 	}
-	runtime_tables::intern_misc(&words)
+	unsafe { runtime_tables::intern_misc(&words) }
 }
 
 fn empty_table() -> Result<u32, String> {
 	(0..)
-		.map_while(|id| runtime_tables::proc_entry(raw_types::procs::ProcId::new(id)))
+		.map_while(|id| unsafe { runtime_tables::proc_entry(raw_types::procs::ProcId::new(id)) })
 		.map(|entry| entry.0[ProcEntryWords::LOCALS])
-		.find(|&id| id != NONE && runtime_tables::misc_words(id).is_some_and(|names| names.is_empty()))
+		.find(|&id| id != NONE && unsafe { runtime_tables::misc_words(id) }.is_some_and(|names| names.is_empty()))
 		.ok_or_else(|| "no proc in the running world has an empty locals table to share".to_owned())
 }
 
 fn reference_empty_tables(entry: &ProcEntryWords) {
 	for word in [ProcEntryWords::LOCALS, ProcEntryWords::PARAMETERS] {
 		let table = entry.0[word];
-		if runtime_tables::misc_words(table).is_some_and(|ids| ids.is_empty()) {
-			raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(table));
+		if unsafe { runtime_tables::misc_words(table) }.is_some_and(|ids| ids.is_empty()) {
+			unsafe { raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(table)) };
 		}
 	}
 }
@@ -1397,7 +1408,7 @@ fn in_list_proc(param: &str, code: &ProcReload, pending: &Pending, world_globals
 	let entry = NewEntry {
 		path: NONE,
 		basename: NONE,
-		bytecode: runtime_tables::intern_misc(&bytecode)?,
+		bytecode: unsafe { runtime_tables::intern_misc(&bytecode) }?,
 		locals: new_locals(&code.locals)?,
 		parameters: empty_table()?
 	}
@@ -1415,11 +1426,11 @@ fn params_table(
 	world_globals: &mut WorldGlobals,
 	added: &mut AddedVars
 ) -> Result<Option<u32>, String> {
-	let current_words = runtime_tables::misc_words(current).unwrap_or_default();
+	let current_words = unsafe { runtime_tables::misc_words(current) }.unwrap_or_default();
 	let name_of = |words: &[u32]| {
-		unsafe { StringRef::from_variable_id(raw_types::strings::VariableId(words[2])) }
-			.as_bytes()
-			.to_vec()
+		raw_types::strings::variable_name(crate::byond(), raw_types::strings::VariableId(words[2]))
+			.map(|name| name.to_bytes())
+			.unwrap_or_default()
 	};
 	let current_in_list = |name: &str| -> Option<u32> {
 		current_words
@@ -1458,14 +1469,14 @@ fn params_table(
 		let id = added.param_name(&param.name).map_err(|e| format!("parameter {}: {}", param.name, e))?;
 		words.extend([param.input, in_list, id, param.input_extra]);
 	}
-	runtime_tables::intern_misc(&words).map(Some)
+	unsafe { runtime_tables::intern_misc(&words) }.map(Some)
 }
 
 fn world_lacks(var: &RemovedVar) -> bool {
 	let Ok(type_id) = find_type(&var.type_path) else {
 		return true;
 	};
-	let Ok(name) = StringRef::new(&var.var) else {
+	let Ok(name) = crate::byond().string_ref(&var.var) else {
 		return false;
 	};
 	let name = name.id().index();
@@ -1477,12 +1488,13 @@ fn world_lacks(var: &RemovedVar) -> bool {
 }
 
 fn find_type(path: &str) -> Result<u32, String> {
-	let id = StringRef::new(path)
+	let id = crate::byond()
+		.string_ref(path)
 		.map_err(|_| format!("could not create string {}", path))?
 		.id()
 		.index();
-	(0..runtime_tables::type_count()?)
-		.find(|&t| runtime_tables::type_field(t, type_fields::PATH) == Ok(id))
+	(0..unsafe { runtime_tables::type_count() }?)
+		.find(|&t| unsafe { runtime_tables::type_field(t, type_fields::PATH) } == Ok(id))
 		.ok_or_else(|| format!("type {} not found in the running world", path))
 }
 
@@ -1502,7 +1514,7 @@ pub(crate) fn ancestry(path: &str) -> Option<Vec<String>> {
 }
 
 fn type_path(type_id: u32) -> String {
-	runtime_tables::type_field(type_id, type_fields::PATH)
+	unsafe { runtime_tables::type_field(type_id, type_fields::PATH) }
 		.ok()
 		.map(|id| String::from(unsafe { StringRef::from_id(raw_types::strings::StringId::new(id)) }))
 		.unwrap_or_else(|| format!("type {}", type_id))
@@ -1534,14 +1546,16 @@ fn prepare_init_proc(
 		return Ok(PreparedInitProc { type_id, proc: None });
 	};
 
-	let current = runtime_tables::type_field(type_id, type_fields::INIT_PROC).map_err(fail)?;
-	let current = (current != NONE).then(|| Proc::from_id(raw_types::procs::ProcId::new(current))).flatten();
+	let current = unsafe { runtime_tables::type_field(type_id, type_fields::INIT_PROC) }.map_err(fail)?;
+	let current = (current != NONE)
+		.then(|| crate::proc_by_id(raw_types::procs::ProcId::new(current)))
+		.flatten();
 	let bytecode = assemble(&shown, code, current.as_ref(), pending, world_globals, added)?;
 	let path = new_string(&format!("{}/proc/(init)", init.type_path)).map_err(fail)?;
 	let entry = NewEntry {
 		path: path.id().index(),
 		basename: NONE,
-		bytecode: runtime_tables::intern_misc(&bytecode).map_err(fail)?,
+		bytecode: unsafe { runtime_tables::intern_misc(&bytecode) }.map_err(fail)?,
 		locals: new_locals(&code.locals).map_err(fail)?,
 		parameters: empty_table().map_err(fail)?
 	}
@@ -1595,7 +1609,7 @@ fn prepare_removal(removed: &RemovedProc, staged: &mut StagedProcs) -> Result<Pr
 
 	let mut map_entries = vec![];
 	let mut relinked = vec![];
-	for sub in 0..runtime_tables::type_count().map_err(fail)? {
+	for sub in 0..unsafe { runtime_tables::type_count() }.map_err(fail)? {
 		if !type_and_ancestors(sub).contains(&type_id) {
 			continue;
 		}
@@ -1651,7 +1665,11 @@ fn prepare_new_proc(
 
 	let bytecode = assemble(&shown, &new.code, None, pending, world_globals, added)?;
 
-	let string = |text: &str| StringRef::new(text).map_err(|_| fail(format!("could not create string {}", text)));
+	let string = |text: &str| {
+		crate::byond()
+			.string_ref(text)
+			.map_err(|_| fail(format!("could not create string {}", text)))
+	};
 
 	let path = new_proc_path(new);
 
@@ -1666,7 +1684,7 @@ fn prepare_new_proc(
 	let mut entry = NewEntry {
 		path: path.id().index(),
 		basename: basename.id().index(),
-		bytecode: runtime_tables::intern_misc(&bytecode).map_err(fail)?,
+		bytecode: unsafe { runtime_tables::intern_misc(&bytecode) }.map_err(fail)?,
 		locals: new_locals(&new.code.locals).map_err(fail)?,
 		parameters
 	}
@@ -1715,7 +1733,7 @@ fn prepare_new_proc(
 
 		let mut map_entries = vec![];
 		let mut relinked = vec![];
-		for sub in 0..runtime_tables::type_count().map_err(fail)? {
+		for sub in 0..unsafe { runtime_tables::type_count() }.map_err(fail)? {
 			let line = type_and_ancestors(sub);
 			if !line.contains(&type_id) {
 				continue;
@@ -1830,7 +1848,7 @@ fn new_verb_on_type(type_path: &str, id: u32, at: usize, entry: &mut ProcEntryWo
 	match after {
 		Some(above) => relinked.push(above),
 		None => {
-			for sub in 0..runtime_tables::type_count()? {
+			for sub in 0..unsafe { runtime_tables::type_count() }? {
 				if sub == type_id || !type_and_ancestors(sub).contains(&type_id) {
 					continue;
 				}
@@ -1975,7 +1993,7 @@ pub fn add_types(new_types: &[NewType]) -> Result<AddedTypes, Vec<String>> {
 static UNSETTLED_TYPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
 fn is_mob_type(type_id: u32) -> bool {
-	runtime_tables::set_mob_type(type_id, |_| ()).is_ok()
+	unsafe { runtime_tables::set_mob_type(type_id, |_| ()) }.is_ok()
 }
 
 fn mob_writes_fit(type_id: u32, writes: &[BuiltinWrite]) -> Result<(), String> {
@@ -2002,8 +2020,8 @@ fn add_type(new: &NewType) -> Result<(), String> {
 	let parent = find_type(&new.parent)?;
 	let writes = new_type_writes(new)?;
 	mob_writes_fit(parent, &writes)?;
-	let id = runtime_tables::add_type(parent, leaked_string(&new.path)?)?;
-	let table = runtime_tables::misc_words(runtime_tables::type_field(id, type_fields::VAR_TABLE)?).unwrap_or_default();
+	let id = unsafe { runtime_tables::add_type(parent, leaked_string(&new.path)?) }?;
+	let table = unsafe { runtime_tables::misc_words(runtime_tables::type_field(id, type_fields::VAR_TABLE)?) }.unwrap_or_default();
 	hold_table_strings(&[(id, table)], &[]);
 	for place in TEXT_PLACES {
 		if let Ok(TypeString::Made(text)) = type_string(parent, place) {
@@ -2023,17 +2041,17 @@ fn add_type_again(new: &NewType) -> Result<u32, String> {
 	mob_writes_fit(type_id, &writes)?;
 	reparent::inherit_all_builtins(type_id, parent)?;
 	for field in [type_fields::VAR_TABLE, type_fields::DECLARED_VARS] {
-		let shared = type_field(parent, field)?;
+		let shared = unsafe { type_field(parent, field) }?;
 		if shared != NONE {
-			raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(shared));
+			unsafe { raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(shared)) };
 		}
-		set_type_field(type_id, field, shared)?;
+		unsafe { set_type_field(type_id, field, shared) }?;
 	}
-	set_type_field(type_id, type_fields::INIT_PROC, type_field(parent, type_fields::INIT_PROC)?)?;
-	let table = runtime_tables::misc_words(type_field(type_id, type_fields::VAR_TABLE)?).unwrap_or_default();
+	unsafe { set_type_field(type_id, type_fields::INIT_PROC, type_field(parent, type_fields::INIT_PROC)?) }?;
+	let table = unsafe { runtime_tables::misc_words(type_field(type_id, type_fields::VAR_TABLE)?) }.unwrap_or_default();
 	hold_table_strings(&[(type_id, table)], &[]);
 	write_builtins(type_id, writes)?;
-	runtime_tables::forget_type_appearance(type_id)?;
+	unsafe { runtime_tables::forget_type_appearance(type_id) }?;
 	Ok(type_id)
 }
 
@@ -2123,17 +2141,18 @@ enum TypeString {
 }
 
 fn made_string(text: &str) -> Result<TypeString, String> {
-	StringRef::new(text)
+	crate::byond()
+		.string_ref(text)
 		.map(TypeString::Made)
 		.map_err(|_| format!("could not create string {}", text))
 }
 
 fn type_string(type_id: u32, place: TextPlace) -> Result<TypeString, String> {
 	let id = match place {
-		TextPlace::Field(offset) => runtime_tables::type_field(type_id, offset)?,
+		TextPlace::Field(offset) => unsafe { runtime_tables::type_field(type_id, offset) }?,
 		TextPlace::MobKey => {
 			let mut key = NONE;
-			runtime_tables::set_mob_type(type_id, |mob| key = mob.key)?;
+			unsafe { runtime_tables::set_mob_type(type_id, |mob| key = mob.key) }?;
 			key
 		}
 	};
@@ -2150,8 +2169,8 @@ fn set_type_string(type_id: u32, place: TextPlace, string: TypeString) -> Result
 		TypeString::Made(text) => text.id().index()
 	};
 	match place {
-		TextPlace::Field(offset) => runtime_tables::set_type_field(type_id, offset, id)?,
-		TextPlace::MobKey => runtime_tables::set_mob_type(type_id, |mob| mob.key = id)?
+		TextPlace::Field(offset) => unsafe { runtime_tables::set_type_field(type_id, offset, id) }?,
+		TextPlace::MobKey => unsafe { runtime_tables::set_mob_type(type_id, |mob| mob.key = id) }?
 	}
 	let mut held = TYPE_STRINGS.lock().unwrap();
 	let released = match string {
@@ -2282,7 +2301,7 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 		| "edge_limit"
 		| "mouse_pointer_icon" => {
 			let text = match value {
-				ConstValue::String(text) => Some(StringRef::new(text).map_err(|_| format!("could not create string {}", text))?),
+				ConstValue::String(text) => Some(crate::byond().string_ref(text).map_err(|_| format!("could not create string {}", text))?),
 				_ => None
 			};
 			let (tag, data) = match &text {
@@ -2294,7 +2313,7 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 			} else {
 				vec![tag | ((data & 0xFF_0000) >> 8), data & 0xFFFF]
 			};
-			let name = StringRef::new(var).map_err(|_| format!("could not create string {}", var))?;
+			let name = crate::byond().string_ref(var).map_err(|_| format!("could not create string {}", var))?;
 			vec![Listed(name, words, text)]
 		}
 		"key" => vec![Text(TextPlace::MobKey, string()?)],
@@ -2309,17 +2328,17 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 	use runtime_tables::{set_type_byte, set_type_field, set_type_half, type_field};
 	for write in writes {
 		match write {
-			BuiltinWrite::Word(offset, word) => set_type_field(type_id, offset, word)?,
+			BuiltinWrite::Word(offset, word) => unsafe { set_type_field(type_id, offset, word) }?,
 			BuiltinWrite::Text(place, text) => set_type_string(type_id, place, text)?,
-			BuiltinWrite::Half(offset, half) => set_type_half(type_id, offset, half)?,
-			BuiltinWrite::Byte(offset, byte) => set_type_byte(type_id, offset, byte)?,
+			BuiltinWrite::Half(offset, half) => unsafe { set_type_half(type_id, offset, half) }?,
+			BuiltinWrite::Byte(offset, byte) => unsafe { set_type_byte(type_id, offset, byte) }?,
 			BuiltinWrite::Bits(offset, mask, bits) => {
-				let word = type_field(type_id, offset)?;
-				set_type_field(type_id, offset, (word & !mask) | bits)?;
+				let word = unsafe { type_field(type_id, offset) }?;
+				unsafe { set_type_field(type_id, offset, (word & !mask) | bits) }?;
 			}
 			BuiltinWrite::Listed(name, value, text) => {
 				let name_id = name.id().index();
-				let list = runtime_tables::misc_words(type_field(type_id, type_fields::BUILTIN_VALUES)?).unwrap_or_default();
+				let list = unsafe { runtime_tables::misc_words(type_field(type_id, type_fields::BUILTIN_VALUES)?) }.unwrap_or_default();
 				let mut words = vec![];
 				let mut at = 0;
 				while at < list.len() {
@@ -2332,17 +2351,19 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 				}
 				words.push(name_id);
 				words.extend_from_slice(&value);
-				set_type_field(type_id, type_fields::BUILTIN_VALUES, runtime_tables::intern_misc(&words)?)?;
+				unsafe { set_type_field(type_id, type_fields::BUILTIN_VALUES, runtime_tables::intern_misc(&words)?) }?;
 				let text_id = text.as_ref().map(|text| text.id().index());
 				std::mem::forget(name);
 				std::mem::forget(text);
 				hold_listed(type_id, name_id, Some(text_id));
 			}
-			BuiltinWrite::Mob(var, value) => runtime_tables::set_mob_type(type_id, |mob| match var {
-				"sight" => mob.sight = value,
-				"see_in_dark" => mob.see_in_dark = value as u8,
-				_ => mob.see_invisible = value as u8
-			})?
+			BuiltinWrite::Mob(var, value) => unsafe {
+				runtime_tables::set_mob_type(type_id, |mob| match var {
+					"sight" => mob.sight = value,
+					"see_in_dark" => mob.see_in_dark = value as u8,
+					_ => mob.see_invisible = value as u8
+				})
+			}?
 		}
 	}
 	Ok(())
@@ -2392,7 +2413,7 @@ fn release_string(id: u32) {
 
 #[cfg(feature = "test-commands")]
 pub fn string_references(text: &str) -> Result<u32, String> {
-	let string = StringRef::new(text).map_err(|e| e.message().to_owned())?;
+	let string = crate::byond().string_ref(text).map_err(|e| e.message().to_owned())?;
 	let mut entry = std::ptr::null_mut();
 	unsafe {
 		if raw_types::funcs::get_string_table_entry(&mut entry, string.id()) != 1 || entry.is_null() {
@@ -2404,8 +2425,8 @@ pub fn string_references(text: &str) -> Result<u32, String> {
 
 #[cfg(feature = "test-commands")]
 pub fn locals_references(path: &str) -> Result<(u32, u16, u32), String> {
-	let proc = Proc::find(path).ok_or_else(|| format!("proc not found: {}", path))?;
-	let id = runtime_tables::proc_entry(proc.id())
+	let proc = crate::byond().proc(path).ok_or_else(|| format!("proc not found: {}", path))?;
+	let id = unsafe { runtime_tables::proc_entry(proc.id()) }
 		.ok_or_else(|| format!("could not read proc table entry for {}", path))?
 		.0[ProcEntryWords::LOCALS];
 	let (count, references) = misc_references(id).ok_or_else(|| format!("{} has no locals table", path))?;
@@ -2414,8 +2435,8 @@ pub fn locals_references(path: &str) -> Result<(u32, u16, u32), String> {
 
 #[cfg(feature = "test-commands")]
 pub fn proc_entry_words(path: &str) -> Result<String, String> {
-	let proc = Proc::find(path).ok_or_else(|| format!("proc not found: {}", path))?;
-	let words = runtime_tables::proc_entry(proc.id())
+	let proc = crate::byond().proc(path).ok_or_else(|| format!("proc not found: {}", path))?;
+	let words = unsafe { runtime_tables::proc_entry(proc.id()) }
 		.ok_or_else(|| format!("could not read proc table entry for {}", path))?
 		.0;
 	let text = |word: usize| match words[word] {
@@ -2438,25 +2459,27 @@ pub fn proc_entry_words(path: &str) -> Result<String, String> {
 
 #[cfg(feature = "test-commands")]
 pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
-	let proc = Proc::find(path).ok_or_else(|| format!("proc not found: {}", path))?;
-	let entry = runtime_tables::proc_entry(proc.id()).ok_or_else(|| format!("could not read proc table entry for {}", path))?;
-	let words = runtime_tables::misc_words(entry.0[ProcEntryWords::PARAMETERS]).ok_or_else(|| format!("{} has no parameters", path))?;
+	let proc = crate::byond().proc(path).ok_or_else(|| format!("proc not found: {}", path))?;
+	let entry = unsafe { runtime_tables::proc_entry(proc.id()) }.ok_or_else(|| format!("could not read proc table entry for {}", path))?;
+	let words = unsafe { runtime_tables::misc_words(entry.0[ProcEntryWords::PARAMETERS]) }.ok_or_else(|| format!("{} has no parameters", path))?;
 	let in_list = words
 		.chunks(4)
 		.find(|words| {
-			words.len() == 4 && unsafe { StringRef::from_variable_id(raw_types::strings::VariableId(words[2])) }.as_bytes() == param.as_bytes()
+			words.len() == 4
+				&& raw_types::strings::variable_name(crate::byond(), raw_types::strings::VariableId(words[2]))
+					.is_some_and(|name| unsafe { name.as_bytes() } == param.as_bytes())
 		})
 		.map(|words| words[1])
 		.ok_or_else(|| format!("{} has no parameter {}", path, param))?;
 	if in_list & 0xFF != ChoiceSource::List.word() {
 		return Err(format!("parameter {}'s `in` list is built-in", param));
 	}
-	let id = *runtime_tables::in_list_procs()?
+	let id = *unsafe { runtime_tables::in_list_procs() }?
 		.get((in_list >> 8) as usize)
 		.ok_or_else(|| format!("parameter {}'s `in` list is not in the table", param))?;
-	let mut returned = auxtools::Value::NULL.raw();
+	let mut returned = crate::byond().null().raw();
 	let value = unsafe {
-		let null = auxtools::Value::NULL.raw();
+		let null = crate::byond().null().raw();
 		if raw_types::funcs::call_proc_by_id(
 			&mut returned,
 			null,
@@ -2475,14 +2498,14 @@ pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 		auxtools::Value::from_raw_owned(returned)
 	};
 	let list = auxtools::List::from_value(&value).map_err(|e| e.message().to_owned())?;
-	(1..=list.len())
-		.map(|i| list.get(i).and_then(|item| item.as_string()).map_err(|e| e.message().to_owned()))
+	list.iter()
+		.map(|item| item.to_string_lossy().map_err(|e| e.message().to_owned()))
 		.collect()
 }
 
 #[cfg(feature = "test-commands")]
 pub fn declared_references(path: &str) -> Result<(u32, u32), String> {
-	let id = runtime_tables::type_field(find_type(path)?, type_fields::DECLARED_VARS)?;
+	let id = unsafe { runtime_tables::type_field(find_type(path)?, type_fields::DECLARED_VARS) }?;
 	let (_, references) = misc_references(id).ok_or_else(|| format!("{} has no declared variables", path))?;
 	Ok((id, references))
 }
@@ -2499,7 +2522,7 @@ fn misc_references(id: u32) -> Option<(u16, u32)> {
 }
 
 fn new_string(text: &str) -> Result<StringRef, String> {
-	StringRef::new(text).map_err(|_| format!("could not create string {}", text))
+	crate::byond().string_ref(text).map_err(|_| format!("could not create string {}", text))
 }
 
 fn leaked_string(text: &str) -> Result<u32, String> {
@@ -2704,14 +2727,17 @@ fn prepare_var_default(
 
 	let value = match &default.value {
 		ConstValue::String(text) => {
-			let string = StringRef::new(text).map_err(|_| fail(format!("could not create string {}", text)))?;
+			let string = crate::byond()
+				.string_ref(text)
+				.map_err(|_| fail(format!("could not create string {}", text)))?;
 			let id = string.id().index();
 			strings.push(string);
 			(raw_types::values::ValueTag::String.0 as u32, id)
 		}
 		value => const_value(value, pending).map_err(fail)?
 	};
-	let key = StringRef::new(&default.var)
+	let key = crate::byond()
+		.string_ref(&default.var)
 		.map_err(|_| fail("could not create name string".to_owned()))?
 		.id()
 		.index();
@@ -2803,9 +2829,9 @@ fn failing(at: FailAt) -> Result<(), String> {
 
 pub fn append(mut prepared: Prepared) -> Result<Appended, Vec<String>> {
 	let mut added = Added::default();
-	let procs_before = runtime_tables::proc_count();
+	let procs_before = unsafe { runtime_tables::proc_count() };
 	let appended = append_entries(&prepared, &mut added);
-	added.procs = (runtime_tables::proc_count() - procs_before) as usize;
+	added.procs = (unsafe { runtime_tables::proc_count() } - procs_before) as usize;
 	if appended.is_ok() || added.procs > 0 {
 		std::mem::take(&mut prepared.code_strings).keep_for_world();
 	}
@@ -2822,7 +2848,7 @@ pub fn append(mut prepared: Prepared) -> Result<Appended, Vec<String>> {
 
 fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, String> {
 	for new in &prepared.new_vars {
-		let id = runtime_tables::add_variable(new.name.id().index(), new.value.0 as u8, new.value.1)
+		let id = unsafe { runtime_tables::add_variable(new.name.id().index(), new.value.0 as u8, new.value.1) }
 			.map_err(|e| format!("could not add variable: {}", e))?;
 		std::mem::forget(new.name.clone());
 		std::mem::forget(new.text.clone());
@@ -2833,7 +2859,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	}
 	for new in &prepared.new_procs {
 		let id = failing(FailAt::Append)
-			.and_then(|()| runtime_tables::append_proc(&new.entry))
+			.and_then(|()| unsafe { runtime_tables::append_proc(&new.entry) })
 			.map_err(|e| format!("could not add proc: {}", e))?;
 		reference_empty_tables(&new.entry);
 		let mut held = PROC_STRINGS.lock().unwrap();
@@ -2849,13 +2875,15 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	}
 	for (expected, instance, entry, path) in &prepared.instances {
 		let fail = |e: String| format!("could not add prefab: {}", e);
-		let init = runtime_tables::add_proc(entry).map_err(fail)?;
+		let init = unsafe { runtime_tables::add_proc(entry) }.map_err(fail)?;
 		reference_empty_tables(entry);
 		std::mem::forget(path.clone());
-		let id = runtime_tables::add_instance(runtime_tables::Instance {
-			init: init.index(),
-			..*instance
-		})
+		let id = unsafe {
+			runtime_tables::add_instance(runtime_tables::Instance {
+				init: init.index(),
+				..*instance
+			})
+		}
 		.map_err(fail)?;
 		added.prefabs += 1;
 		if id != *expected {
@@ -2863,9 +2891,9 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 		}
 	}
 	for (expected, entry) in &prepared.in_lists {
-		let index = runtime_tables::add_proc(entry)
+		let index = unsafe { runtime_tables::add_proc(entry) }
 			.inspect(|_| reference_empty_tables(entry))
-			.and_then(runtime_tables::add_in_list)
+			.and_then(|id| unsafe { runtime_tables::add_in_list(id) })
 			.map_err(|e| format!("could not add `in` list: {}", e))?;
 		added.in_lists += 1;
 		if index != *expected {
@@ -2877,7 +2905,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 		init_procs.push(match &init.proc {
 			None => NONE,
 			Some(init) => {
-				let id = runtime_tables::add_proc(&init.entry).map_err(|e| format!("could not add init proc: {}", e))?;
+				let id = unsafe { runtime_tables::add_proc(&init.entry) }.map_err(|e| format!("could not add init proc: {}", e))?;
 				reference_empty_tables(&init.entry);
 				std::mem::forget(init.path.clone());
 				id.index()
@@ -2886,7 +2914,7 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 	}
 	if !prepared.new_globals.is_empty() {
 		let pairs: Vec<(u32, u32)> = prepared.new_globals.iter().map(|&(_, id, flags)| (id, flags)).collect();
-		runtime_tables::add_global_vars(&pairs).map_err(|e| format!("could not add new global variables to global.vars: {}", e))?;
+		unsafe { runtime_tables::add_global_vars(&pairs) }.map_err(|e| format!("could not add new global variables to global.vars: {}", e))?;
 	}
 	Ok(init_procs)
 }
@@ -2926,23 +2954,27 @@ pub fn apply<K: Claimant, T>(
 		if removal.type_id == NONE {
 			continue;
 		}
-		let procs = runtime_tables::type_field(removal.type_id, removal.field).unwrap_or(NONE);
-		let mut list = runtime_tables::misc_words(procs).unwrap_or_default();
+		let procs = unsafe { runtime_tables::type_field(removal.type_id, removal.field) }.unwrap_or(NONE);
+		let mut list = unsafe { runtime_tables::misc_words(procs) }.unwrap_or_default();
 		list.retain(|&proc| proc != removal.id);
-		let list = if list.is_empty() { Ok(NONE) } else { runtime_tables::intern_misc(&list) };
+		let list = if list.is_empty() {
+			Ok(NONE)
+		} else {
+			unsafe { runtime_tables::intern_misc(&list) }
+		};
 		match list {
 			Ok(list) => {
-				let _ = runtime_tables::set_type_field(removal.type_id, removal.field, list);
+				let _ = unsafe { runtime_tables::set_type_field(removal.type_id, removal.field, list) };
 			}
 			Err(e) => failures.push(format!("could not unlink proc from type list: {}", e))
 		}
 		for (sub, key, procs) in &removal.map_entries {
-			if let Err(e) = runtime_tables::set_named_procs(*sub, *key, procs) {
+			if let Err(e) = unsafe { runtime_tables::set_named_procs(*sub, *key, procs) } {
 				failures.push(format!("could not unlink proc from type name map: {}", e));
 			}
 		}
 		for &proc in &removal.relinked {
-			runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), ProcEntryWords::NEXT_OVERRIDE, removal.next);
+			unsafe { runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), ProcEntryWords::NEXT_OVERRIDE, removal.next) };
 		}
 	}
 
@@ -2950,27 +2982,27 @@ pub fn apply<K: Claimant, T>(
 		let id = new.id;
 		mark_reloaded(id, Reloaded::Added);
 		if let Some(on_type) = &new.on_type {
-			let procs = runtime_tables::type_field(on_type.type_id, on_type.field).unwrap_or(NONE);
-			let mut list = runtime_tables::misc_words(procs).unwrap_or_default();
+			let procs = unsafe { runtime_tables::type_field(on_type.type_id, on_type.field) }.unwrap_or(NONE);
+			let mut list = unsafe { runtime_tables::misc_words(procs) }.unwrap_or_default();
 			match on_type.after.and_then(|after| list.iter().position(|&p| p == after)) {
 				Some(at) if !list.contains(&id) => list.insert(at + 1, id),
 				_ => add_to_list(&mut list, on_type.field, id)
 			}
-			match runtime_tables::intern_misc(&list) {
+			match unsafe { runtime_tables::intern_misc(&list) } {
 				Ok(list) => {
-					let _ = runtime_tables::set_type_field(on_type.type_id, on_type.field, list);
+					let _ = unsafe { runtime_tables::set_type_field(on_type.type_id, on_type.field, list) };
 				}
 				Err(e) => failures.push(format!("could not add proc to type list: {}", e))
 			}
 
 			for (sub, key, procs) in &on_type.map_entries {
-				if let Err(e) = runtime_tables::set_named_procs(*sub, *key, procs) {
+				if let Err(e) = unsafe { runtime_tables::set_named_procs(*sub, *key, procs) } {
 					failures.push(format!("could not add proc to type name map: {}", e));
 				}
 			}
 
 			for &proc in &on_type.relinked {
-				runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), ProcEntryWords::NEXT_OVERRIDE, id);
+				unsafe { runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), ProcEntryWords::NEXT_OVERRIDE, id) };
 			}
 			for (proc, path) in &on_type.paths {
 				set_setting(*proc, SettingWord {
@@ -2987,23 +3019,23 @@ pub fn apply<K: Claimant, T>(
 			}
 		}
 
-		if let Some(proc) = Proc::from_id(raw_types::procs::ProcId::new(id)) {
+		if let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(id)) {
 			let (ptr, _) = unsafe { proc.bytecode_mut_ptr() };
 			auxtools::internals::debug::set_local_names(&proc, ptr, new.local_names.clone());
 		}
 	}
 	for (init, id) in prepared.init_procs.iter().zip(init_procs) {
 		if let Some(InitProcEntry { local_names, .. }) = &init.proc {
-			if let Some(proc) = Proc::from_id(raw_types::procs::ProcId::new(id)) {
+			if let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(id)) {
 				let (ptr, _) = unsafe { proc.bytecode_mut_ptr() };
 				auxtools::internals::debug::set_local_names(&proc, ptr, local_names.clone());
 			}
 		}
-		let _ = runtime_tables::set_type_field(init.type_id, type_fields::INIT_PROC, id);
+		let _ = unsafe { runtime_tables::set_type_field(init.type_id, type_fields::INIT_PROC, id) };
 	}
 
-	if runtime_tables::proc_count() > procs_before {
-		Proc::add_to_table(raw_types::procs::ProcId::new(procs_before));
+	if unsafe { runtime_tables::proc_count() } > procs_before {
+		auxtools::internals::procs::add_to_table(crate::byond(), raw_types::procs::ProcId::new(procs_before));
 	}
 	renumber(&prepared.removed_procs, &prepared.new_procs);
 
@@ -3033,9 +3065,9 @@ pub fn apply<K: Claimant, T>(
 	}
 	let mut var_tables = vec![];
 	for (type_id, field, words) in prepared.type_fields {
-		let _ = runtime_tables::set_type_field(type_id, field, words);
+		let _ = unsafe { runtime_tables::set_type_field(type_id, field, words) };
 		if field == type_fields::VAR_TABLE {
-			var_tables.push((type_id, runtime_tables::misc_words(words).unwrap_or_default()));
+			var_tables.push((type_id, unsafe { runtime_tables::misc_words(words) }.unwrap_or_default()));
 		}
 	}
 	hold_table_strings(&var_tables, &prepared.table_strings);
@@ -3047,24 +3079,24 @@ pub fn apply<K: Claimant, T>(
 	}
 	inherit::apply(&prepared.builtin_inherits, failures);
 	for &type_id in &prepared.appearances {
-		let _ = runtime_tables::forget_type_appearance(type_id);
+		let _ = unsafe { runtime_tables::forget_type_appearance(type_id) };
 	}
 
 	for (id, (tag, data), text) in prepared.global_values {
-		match runtime_tables::set_global_words(id, tag as u8, data) {
+		match unsafe { runtime_tables::set_global_words(id, tag as u8, data) } {
 			Ok(()) => std::mem::forget(text),
 			Err(e) => failures.push(format!("could not set static variable value: {}", e))
 		}
 	}
 
 	if let Some(proc) = prepared.global_init_at_start {
-		auxtools::start_runs_new_code(proc);
+		crate::launched::start_runs_new_code(crate::byond(), proc);
 	}
 	if let Some(bytecode) = prepared.global_init_now {
-		match Proc::find("/proc/auxtools_expr_stub") {
+		match crate::byond().proc("/proc/auxtools_expr_stub") {
 			Some(stub) => match unsafe { stub.set_bytecode(bytecode) } {
 				Ok(()) => {
-					if let Err(e) = stub.call(&[]) {
+					if let Err(e) = stub.call(()) {
 						warnings.push(format!("(global init): {}", e.message()));
 					}
 				}
@@ -3074,7 +3106,7 @@ pub fn apply<K: Claimant, T>(
 		}
 	}
 	for (id, name, bytecode) in prepared.run_once {
-		let Some(stub) = Proc::find("/proc/auxtools_expr_stub") else {
+		let Some(stub) = crate::byond().proc("/proc/auxtools_expr_stub") else {
 			failures.push(format!("{}: missing /proc/auxtools_expr_stub for initializer evaluation", name));
 			continue;
 		};
@@ -3084,13 +3116,13 @@ pub fn apply<K: Claimant, T>(
 		}
 		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
 		let tries = crate::server::Evaluation::hide_tries();
-		let result = stub.call(&[]);
+		let result = stub.call(());
 		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) == ends {
 			crate::server::Evaluation::show_tries(tries);
 		}
 		match result {
 			Ok(value) => {
-				if let Err(e) = runtime_tables::set_global_value(id, value) {
+				if let Err(e) = unsafe { runtime_tables::set_global_value(id, value) } {
 					failures.push(format!("{}: {}", name, e));
 				}
 			}
@@ -3116,6 +3148,11 @@ fn apply_code<K: Claimant, T>(
 	failures: &mut Vec<String>
 ) -> Option<UnhookedCode<K, T>> {
 	let (old_ptr, _) = unsafe { p.proc.bytecode_mut_ptr() };
+	let old_bytecode = original_code(&p.proc).into_owned();
+	if let Err(e) = auxtools::internals::bytecode::remember_bytecode(p.proc.byond(), old_ptr, &old_bytecode) {
+		failures.push(format!("{}: {}", p.proc.path(), e));
+		return None;
+	}
 	mark_reloaded(p.proc.id().index(), if p.lines.is_some() { Reloaded::Lines } else { Reloaded::Code });
 
 	if !auxtools::internals::debug::has_local_names(&p.proc, old_ptr) {
@@ -3144,8 +3181,6 @@ fn apply_code<K: Claimant, T>(
 		.local_names
 		.clone()
 		.unwrap_or_else(|| auxtools::internals::debug::local_names_for(&p.proc, old_ptr));
-	let old_bytecode = original_code(&p.proc).into_owned();
-	auxtools::internals::bytecode::remember_bytecode(old_ptr, &old_bytecode);
 	PLACES_AT_INIT.lock().unwrap().record(p.proc.id().index(), &old_bytecode);
 	let old_file = debug_file(&old_bytecode);
 	let old_locals = auxtools::internals::debug::local_names_for(&p.proc, old_ptr);
@@ -3155,17 +3190,17 @@ fn apply_code<K: Claimant, T>(
 		None => None
 	};
 
-	runtime_tables::set_proc_entry_word(p.proc.id(), ProcEntryWords::BYTECODE, p.bytecode_id);
+	unsafe { runtime_tables::set_proc_entry_word(p.proc.id(), ProcEntryWords::BYTECODE, p.bytecode_id) };
 	match p.locals {
-		Some(LocalsTable::Made(locals)) => runtime_tables::set_proc_entry_word(p.proc.id(), ProcEntryWords::LOCALS, locals),
+		Some(LocalsTable::Made(locals)) => unsafe { runtime_tables::set_proc_entry_word(p.proc.id(), ProcEntryWords::LOCALS, locals) },
 		Some(LocalsTable::Shared(locals)) => {
-			raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(locals));
-			runtime_tables::set_proc_entry_word(p.proc.id(), ProcEntryWords::LOCALS, locals);
+			unsafe { raw_types::misc::add_ref(&raw_types::misc::MiscId::from_raw(locals)) };
+			unsafe { runtime_tables::set_proc_entry_word(p.proc.id(), ProcEntryWords::LOCALS, locals) };
 		}
 		None => {}
 	}
 	if let Some(params) = p.params_id {
-		runtime_tables::set_proc_entry_word(p.proc.id(), ProcEntryWords::PARAMETERS, params);
+		unsafe { runtime_tables::set_proc_entry_word(p.proc.id(), ProcEntryWords::PARAMETERS, params) };
 	}
 	for setting in std::mem::take(&mut p.settings) {
 		set_setting(p.proc.id().index(), setting);
@@ -3177,7 +3212,7 @@ fn apply_code<K: Claimant, T>(
 		&& (auxtools::internals::debug::local_names_for(&p.proc, new_ptr) != local_names
 			|| auxtools::internals::debug::parameter_names_for(&p.proc, new_ptr) != params)
 	{
-		auxtools::internals::bytecode::copy_code(&p.proc).map(|()| unsafe { p.proc.bytecode_mut_ptr() }.0)
+		unsafe { auxtools::internals::bytecode::copy_code(&p.proc) }.map(|()| unsafe { p.proc.bytecode_mut_ptr() }.0)
 	} else {
 		Ok(new_ptr)
 	};
@@ -3410,9 +3445,7 @@ fn adapt_debug_info(nodes: &[Node], original: &[u32]) -> Vec<Node> {
 		return nodes.iter().filter(|node| !is_debug_info(node)).cloned().collect();
 	}
 
-	let old_name = unsafe { StringRef::from_id(raw_types::strings::StringId::new(original[1])) }
-		.as_bytes()
-		.to_vec();
+	let old_name = unsafe { StringRef::from_id(raw_types::strings::StringId::new(original[1])) }.to_bytes();
 	let mut suffix = b"/".to_vec();
 	suffix.extend_from_slice(&old_name);
 
@@ -3504,7 +3537,7 @@ pub enum ListedGlobal {
 }
 
 pub fn listed_globals() -> Vec<(String, ListedGlobal)> {
-	let Ok(listed) = runtime_tables::global_var_ids() else {
+	let Ok(listed) = (unsafe { runtime_tables::global_var_ids() }) else {
 		return vec![];
 	};
 	let mut world_globals = WorldGlobals::of_running_source();
@@ -3512,7 +3545,7 @@ pub fn listed_globals() -> Vec<(String, ListedGlobal)> {
 	let proc_locals = PROC_LOCALS.lock().unwrap().clone();
 	let mut by_name: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
 	for id in listed {
-		if let Some(name) = runtime_tables::variable_name(id) {
+		if let Some(name) = unsafe { runtime_tables::variable_name(id) } {
 			by_name.entry(name).or_default().push(id);
 		}
 	}
@@ -3560,10 +3593,10 @@ pub fn listed_global_slot(row: &str) -> Result<u32, String> {
 
 fn type_static_owners() -> HashMap<u32, u32> {
 	let mut declaring: HashMap<u32, BTreeSet<u32>> = HashMap::new();
-	for type_id in 0..runtime_tables::type_count().unwrap_or(0) {
-		let Some(declared) = runtime_tables::type_field(type_id, type_fields::DECLARED_VARS)
+	for type_id in 0..unsafe { runtime_tables::type_count() }.unwrap_or(0) {
+		let Some(declared) = unsafe { runtime_tables::type_field(type_id, type_fields::DECLARED_VARS) }
 			.ok()
-			.and_then(runtime_tables::misc_words)
+			.and_then(|id| unsafe { runtime_tables::misc_words(id) })
 		else {
 			continue;
 		};
@@ -3574,7 +3607,7 @@ fn type_static_owners() -> HashMap<u32, u32> {
 			declaring.entry(pair[0]).or_default().insert(type_id);
 		}
 	}
-	let parent = |type_id: u32| runtime_tables::type_field(type_id, type_fields::PARENT).ok();
+	let parent = |type_id: u32| unsafe { runtime_tables::type_field(type_id, type_fields::PARENT) }.ok();
 	(declaring.into_iter())
 		.filter_map(|(slot, types)| {
 			let owner = types
@@ -3622,16 +3655,22 @@ pub fn pin_world_proc(id: u32) {
 }
 
 fn edit_world_names(edit: WorldEdit) -> Result<(), String> {
-	if runtime_tables::world_names_built()? {
+	if unsafe { runtime_tables::world_names_built() }? {
 		return edit_built_world_names(&edit);
 	}
 	WAITING_WORLD_EDITS.lock().unwrap().push(edit);
-	auxtools::at_proc_calls(make_waiting_world_edits);
+	auxtools::run_on_byond_thread(|_| {
+		if make_waiting_world_edits() {
+			ControlFlow::Break(())
+		} else {
+			ControlFlow::Continue(())
+		}
+	});
 	Ok(())
 }
 
 fn make_waiting_world_edits() -> bool {
-	if !runtime_tables::world_names_built().unwrap_or(false) {
+	if !unsafe { runtime_tables::world_names_built() }.unwrap_or(false) {
 		return false;
 	}
 	for edit in std::mem::take(&mut *WAITING_WORLD_EDITS.lock().unwrap()) {
@@ -3643,15 +3682,17 @@ fn make_waiting_world_edits() -> bool {
 }
 
 fn edit_built_world_names(edit: &WorldEdit) -> Result<(), String> {
-	let set_next =
-		|proc: u32, next: u32| runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), ProcEntryWords::NEXT_OVERRIDE, next);
-	let next_of = |proc: u32| runtime_tables::proc_entry(raw_types::procs::ProcId::new(proc)).map_or(NONE, |e| e.0[ProcEntryWords::NEXT_OVERRIDE]);
+	let set_next = |proc: u32, next: u32| unsafe {
+		runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), ProcEntryWords::NEXT_OVERRIDE, next)
+	};
+	let next_of =
+		|proc: u32| unsafe { runtime_tables::proc_entry(raw_types::procs::ProcId::new(proc)) }.map_or(NONE, |e| e.0[ProcEntryWords::NEXT_OVERRIDE]);
 	match edit {
 		WorldEdit::Add { id, keys, below, above } => {
 			let pinned = PINNED_WORLD_PROCS.lock().unwrap().clone();
 			set_next(*id, *below);
 			for (k, &key) in keys.iter().enumerate() {
-				let mut procs = runtime_tables::world_named_procs(key)?;
+				let mut procs = unsafe { runtime_tables::world_named_procs(key) }?;
 				procs.retain(|proc| proc != id);
 				let at = match above.and_then(|above| procs.iter().position(|&p| p == above)) {
 					Some(at) => at + 1,
@@ -3663,20 +3704,20 @@ fn edit_built_world_names(edit: &WorldEdit) -> Result<(), String> {
 					}
 				}
 				procs.insert(at, *id);
-				runtime_tables::set_world_named_procs(key, &procs)?;
+				unsafe { runtime_tables::set_world_named_procs(key, &procs) }?;
 			}
 		}
 		WorldEdit::Remove { id, keys } => {
 			let next = next_of(*id);
 			for &key in keys {
-				let mut procs = runtime_tables::world_named_procs(key)?;
+				let mut procs = unsafe { runtime_tables::world_named_procs(key) }?;
 				for &proc in &procs {
 					if proc != *id && next_of(proc) == *id {
 						set_next(proc, next);
 					}
 				}
 				procs.retain(|proc| proc != id);
-				runtime_tables::set_world_named_procs(key, &procs)?;
+				unsafe { runtime_tables::set_world_named_procs(key, &procs) }?;
 			}
 		}
 	}
@@ -3708,26 +3749,27 @@ fn renumber(removed: &[PreparedRemoval], added: &[PreparedNewProc]) {
 	let removed_ids: HashSet<u32> = removed.iter().map(|r| r.id).collect();
 	let added_ids: HashSet<u32> = added.iter().map(|a| a.id).collect();
 	for id in removed.iter().map(|r| r.id).chain(added_ids.iter().copied()) {
-		if let Some(proc) = Proc::from_id(raw_types::procs::ProcId::new(id)) {
+		if let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(id)) {
 			if !paths.iter().any(|path| path == proc.path()) {
 				paths.push(proc.path().to_owned());
 			}
 		}
 	}
 	for path in paths {
-		let mut procs: Vec<Proc> = Proc::overrides(path.as_str())
+		let mut procs: Vec<Proc> = crate::byond()
+			.proc_overrides(path.as_str())
 			.into_iter()
 			.filter(|p| !removed_ids.contains(&p.id().index()) && !added_ids.contains(&p.id().index()))
 			.collect();
 		let mut new: Vec<&PreparedNewProc> = added.iter().filter(|a| strip_path(&a.place.path) == path).collect();
 		new.sort_by_key(|a| a.place.override_id);
 		for a in new {
-			if let Some(proc) = Proc::from_id(raw_types::procs::ProcId::new(a.id)) {
+			if let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(a.id)) {
 				let at = (a.place.override_id as usize).min(procs.len());
 				procs.insert(at, proc);
 			}
 		}
-		Proc::set_overrides(path.as_str(), procs);
+		auxtools::internals::procs::set_overrides(crate::byond(), path.as_str(), procs);
 	}
 }
 
@@ -3737,13 +3779,13 @@ pub(crate) fn world_has_debug_info() -> bool {
 	let mut known = WORLD_HAS_DEBUG_INFO.lock().unwrap();
 	*known.get_or_insert_with(|| {
 		(0..)
-			.map_while(|id| Proc::from_id(raw_types::procs::ProcId::new(id)))
+			.map_while(|id| crate::proc_by_id(raw_types::procs::ProcId::new(id)))
 			.any(|proc| original_code(&proc).first() == Some(&Opcode::DbgFile.word()))
 	})
 }
 
-#[shutdown]
-fn forget_world() {
+#[shutdown(world)]
+fn forget_world(_: auxtools::Byond) {
 	ADDED_GLOBALS.lock().unwrap().clear();
 	PROC_LOCALS.lock().unwrap().clear();
 	*SOURCE_GLOBALS.lock().unwrap() = SourceGlobals::default();
@@ -3950,7 +3992,7 @@ fn describe_assemble_error(e: &dmasm::assembler::AssembleError) -> String {
 }
 
 fn variable_ids(name: &[u8]) -> Vec<u32> {
-	let Ok(string) = StringRef::from_bytes(name) else {
+	let Ok(string) = crate::byond().string_ref_bytes(name) else {
 		return vec![];
 	};
 	let id = string.id();
@@ -4257,7 +4299,7 @@ impl WorldGlobals {
 		if let Some(id) = added_global(&String::from_utf8_lossy(name)) {
 			return GlobalSlot::Found(id);
 		}
-		let listed = runtime_tables::global_var_ids().ok();
+		let listed = unsafe { runtime_tables::global_var_ids() }.ok();
 		let is_listed = |id: &u32| listed.as_ref().is_none_or(|listed| listed.contains(id));
 		let mut slots = variable_ids(name);
 		if name == b"vars" {
@@ -4372,7 +4414,7 @@ impl WorldGlobals {
 		let map = self.users.get_or_insert_with(|| {
 			let mut map: HashMap<Vec<u8>, Vec<(u32, String)>> = HashMap::new();
 			let mut id = 0;
-			while let Some(proc) = Proc::from_id(raw_types::procs::ProcId::new(id)) {
+			while let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(id)) {
 				for (name, ids) in GlobalUses::read(&original_code(&proc)).by_name() {
 					map.entry(name)
 						.or_default()
@@ -4590,11 +4632,13 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 
 fn declared_global(path: &str, name: &str) -> Option<u32> {
 	let type_id = find_type(path).ok()?;
-	let name = StringRef::new(name).ok()?.id().index();
-	let declared = runtime_tables::misc_words(runtime_tables::type_field(type_id, type_fields::DECLARED_VARS).ok()?)?;
+	let name = crate::byond().string_ref(name).ok()?.id().index();
+	let declared = unsafe { runtime_tables::misc_words(runtime_tables::type_field(type_id, type_fields::DECLARED_VARS).ok()?) }?;
 	let found: Vec<u32> = declared
 		.chunks(2)
-		.filter(|c| c.len() == 2 && c[1] & (var_flags::STATIC | var_flags::CONST) != 0 && runtime_tables::variable_name(c[0]) == Some(name))
+		.filter(|c| {
+			c.len() == 2 && c[1] & (var_flags::STATIC | var_flags::CONST) != 0 && unsafe { runtime_tables::variable_name(c[0]) } == Some(name)
+		})
 		.map(|c| c[0])
 		.collect();
 	match found[..] {
@@ -4607,19 +4651,21 @@ struct LenientDisassembleEnv;
 
 impl dmasm::disassembler::DisassembleEnv for LenientDisassembleEnv {
 	fn get_string_data(&mut self, index: u32) -> Option<Vec<u8>> {
-		crate::DisassembleEnv.get_string_data(index)
+		crate::DisassembleEnv { byond: crate::byond() }.get_string_data(index)
 	}
 
 	fn get_variable_name(&mut self, index: u32) -> Option<Vec<u8>> {
-		crate::DisassembleEnv.get_variable_name(index)
+		crate::DisassembleEnv { byond: crate::byond() }.get_variable_name(index)
 	}
 
 	fn get_proc_name(&mut self, index: u32) -> Option<String> {
-		crate::DisassembleEnv.get_proc_name(index).or_else(|| Some(format!("<proc {}>", index)))
+		crate::DisassembleEnv { byond: crate::byond() }
+			.get_proc_name(index)
+			.or_else(|| Some(format!("<proc {}>", index)))
 	}
 
 	fn value_to_string_data(&mut self, tag: u32, data: u32) -> Option<Vec<u8>> {
-		crate::DisassembleEnv
+		crate::DisassembleEnv { byond: crate::byond() }
 			.value_to_string_data(tag, data)
 			.or_else(|| Some(format!("<value {:#x} {}>", tag, data).into_bytes()))
 	}

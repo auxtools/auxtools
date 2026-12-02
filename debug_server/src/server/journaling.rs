@@ -1,4 +1,5 @@
 use super::*;
+use auxtools::internals::procs::ProcInternals;
 
 const JOURNAL_FRAMES: usize = 64;
 
@@ -43,7 +44,7 @@ impl Server {
 		let mut ctx = unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT };
 		while !ctx.is_null() {
 			let (id, offset, running) = unsafe { ((**(*ctx).proc_instance()).proc, *(*ctx).bytecode_offset(), *(*ctx).bytecode()) };
-			let Some(proc) = Proc::from_id(id) else {
+			let Some(proc) = crate::proc_by_id(id) else {
 				break;
 			};
 			let helper = crate::launched::runs_spawns(&proc);

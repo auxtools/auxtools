@@ -56,17 +56,23 @@ unsafe fn report(info: *mut EXCEPTION_POINTERS) {
 		_ => String::new()
 	};
 	eprintln!("auxtools: native exception {:#010x} at {}{}", record.ExceptionCode, place, access);
+	let Ok(byond) = Byond::try_new() else {
+		return;
+	};
 	let ctx = *raw_types::funcs::CURRENT_EXECUTION_CONTEXT;
 	if let Some(ctx) = ctx.as_ref() {
 		let instance = *ctx.proc_instance();
-		if let Some(proc) = instance.as_ref().and_then(|instance| Proc::from_id(instance.proc)) {
+		if let Some(proc) = instance
+			.as_ref()
+			.and_then(|instance| auxtools::internals::procs::from_id(byond, instance.proc))
+		{
 			eprintln!("auxtools: running {} at line {}", proc.path(), ctx.line());
 		}
 	}
 }
 
-#[init(full)]
-fn crash_handler_init() -> Result<(), String> {
+#[init(library)]
+fn crash_handler_init(_: auxtools::Byond) -> Result<(), String> {
 	unsafe {
 		SetUnhandledExceptionFilter(Some(exception_filter));
 	}

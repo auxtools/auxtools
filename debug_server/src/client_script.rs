@@ -5,7 +5,7 @@ use auxtools::{
 		raw_types::values::{ValueData, ValueTag},
 		registry
 	},
-	shutdown, StringRef, Value
+	shutdown, Value
 };
 
 use auxtools_protocol::{ScriptReloaded, ScriptRequest};
@@ -80,8 +80,8 @@ impl Fields {
 
 static OUR_TEXT: Mutex<Option<Option<u32>>> = Mutex::new(None);
 
-#[shutdown]
-fn forget_world() {
+#[shutdown(world)]
+fn forget_world(_: auxtools::Byond) {
 	*OUR_TEXT.lock().unwrap() = None;
 }
 
@@ -90,7 +90,7 @@ fn check_built(fields: &Fields, built: Option<&str>) -> Result<(), String> {
 		return Ok(());
 	}
 	let expected = match built {
-		Some(text) => Some(StringRef::new(text).map_err(|e| e.message().to_owned())?),
+		Some(text) => Some(crate::byond().string_ref(text).map_err(|e| e.message().to_owned())?),
 		None => None
 	};
 	let found = unsafe { *fields.text };
@@ -127,12 +127,12 @@ fn full(fields: &Fields) -> Result<String, String> {
 	for id in fields.files() {
 		let file = unsafe { Value::new(ValueTag::Resource, ValueData { id }) };
 		let text = crate::skin::run("file2text(file)", &[("file", &file)])?;
-		script += &text.as_string().map_err(|e| e.message().to_owned())?;
+		script += &text.to_string_lossy().map_err(|e| e.message().to_owned())?;
 		script.push('\n');
 	}
 	if let Some(id) = fields.text() {
 		let text = unsafe { Value::new(ValueTag::String, ValueData { id }) };
-		script += &text.as_string().map_err(|e| e.message().to_owned())?;
+		script += &text.to_string_lossy().map_err(|e| e.message().to_owned())?;
 	}
 	Ok(script)
 }
@@ -141,7 +141,7 @@ pub fn set(request: &ScriptRequest) -> Result<ScriptReloaded, String> {
 	let fields = fields()?;
 	check_built(&fields, request.built.as_deref())?;
 	let text = match &request.text {
-		Some(text) => Some(Value::from_string(text).map_err(|e| e.message().to_owned())?),
+		Some(text) => Some(crate::byond().string(text).map_err(|e| e.message().to_owned())?),
 		None => None
 	};
 	let clients = crate::skin::clients()?;

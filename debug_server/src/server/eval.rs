@@ -40,11 +40,11 @@ impl ExprReturn {
 	}
 
 	pub(crate) fn result(&self) -> Value {
-		self.0.get(1).unwrap_or(Value::NULL)
+		crate::entry(&self.0, 1u32).unwrap_or(crate::byond().null())
 	}
 
 	pub(crate) fn params(&self) -> impl Iterator<Item = Value> + '_ {
-		(2..=self.0.len()).map(|i| self.0.get(i).unwrap_or(Value::NULL))
+		(2..=self.0.len()).map(|i| crate::entry(&self.0, i).unwrap_or(crate::byond().null()))
 	}
 }
 
@@ -172,13 +172,13 @@ impl Evaluation {
 		Self::errors().error.take()
 	}
 
-	pub(crate) fn runtime(message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
-		let in_callee = Self::called_by_expression(ctx);
+	pub(crate) fn runtime(byond: Byond, message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
+		let in_callee = Self::called_by_expression(byond, ctx);
 		if in_callee && Self::errors().callee_errors.len() >= MAX_CALLEE_ERRORS {
 			Self::errors().callee_more += 1;
 			return;
 		}
-		let error = Self::error_with_stack(message, ctx);
+		let error = Self::error_with_stack(byond, message, ctx);
 		let mut errors = Self::errors();
 		match in_callee {
 			true => errors.callee_errors.push(error),
@@ -186,13 +186,13 @@ impl Evaluation {
 		}
 	}
 
-	pub(super) fn called_by_expression(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
-		if ctx.is_null() || is_expression_frame(ctx) {
+	pub(super) fn called_by_expression(byond: Byond, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
+		if ctx.is_null() || is_expression_frame(byond, ctx) {
 			return false;
 		}
 		let mut at = unsafe { *(*ctx).parent_context() };
 		while !at.is_null() {
-			if is_expression_frame(at) {
+			if is_expression_frame(byond, at) {
 				return true;
 			}
 			at = unsafe { *(*at).parent_context() };
@@ -200,11 +200,11 @@ impl Evaluation {
 		false
 	}
 
-	pub(super) fn error_with_stack(message: &str, ctx: *mut raw_types::procs::ExecutionContext) -> String {
+	pub(super) fn error_with_stack(byond: Byond, message: &str, ctx: *mut raw_types::procs::ExecutionContext) -> String {
 		let mut error = message.to_owned();
 		let mut frames = vec![];
 		let mut at = ctx;
-		while !at.is_null() && !is_expression_frame(at) {
+		while !at.is_null() && !is_expression_frame(byond, at) {
 			frames.push(Self::context_place(at));
 			at = unsafe { *(*at).parent_context() };
 		}
@@ -220,7 +220,7 @@ impl Evaluation {
 	}
 
 	pub(super) fn context_place(ctx: *mut raw_types::procs::ExecutionContext) -> String {
-		let proc = Proc::from_id(unsafe { (**(*ctx).proc_instance()).proc });
+		let proc = crate::proc_by_id(unsafe { (**(*ctx).proc_instance()).proc });
 		let mut place = match &proc {
 			Some(proc) => unnamed::proc_name(proc),
 			None => "(unknown proc)".to_owned()
@@ -300,11 +300,11 @@ impl Evaluation {
 		let none = match locals.is_empty() {
 			true => None,
 			false => {
-				let none = runtime_tables::proc_entry(proc.id())
+				let none = unsafe { runtime_tables::proc_entry(proc.id()) }
 					.ok_or("could not read proc entry for /proc/auxtools_expr_stub")?
 					.0[ProcEntryWords::LOCALS];
 				let table = hot_reload::locals_table(locals, none)?;
-				runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::LOCALS, table);
+				unsafe { runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::LOCALS, table) };
 				Some(none)
 			}
 		};
@@ -313,7 +313,7 @@ impl Evaluation {
 		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) == ends {
 			Self::show_tries(tries);
 			if let Some(none) = none {
-				runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::LOCALS, none);
+				unsafe { runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::LOCALS, none) };
 			}
 		}
 		Ok(result)
@@ -364,7 +364,7 @@ impl Evaluation {
 			}
 			Some((stub, background))
 		};
-		debug::CallStacks::suspended_instances()
+		debug::CallStacks::suspended_instances(crate::byond())
 			.into_iter()
 			.filter_map(|instance| stub_frame(unsafe { (*instance).context }))
 			.collect()
@@ -401,7 +401,7 @@ impl Evaluation {
 			false
 		};
 		on(unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT })
-			|| debug::CallStacks::suspended_instances()
+			|| debug::CallStacks::suspended_instances(crate::byond())
 				.into_iter()
 				.any(|instance| on(unsafe { (*instance).context }))
 	}
@@ -501,7 +501,7 @@ impl Server {
 		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::begin();
 		let mut outcome = EvalOutcome {
-			value: Ok(Value::NULL),
+			value: Ok(crate::byond().null()),
 			still_running: false,
 			notes: EvalNotes::default(),
 			unknown: None
@@ -565,11 +565,11 @@ impl Server {
 					return Err(format!("frame {} does not exist", frame_id));
 				};
 
-				let frame_args = List::new();
+				let frame_args = crate::byond().new_list().map_err(|e| e.to_string())?;
 				for (_, value) in &frame.args {
-					frame_args.append(value);
+					frame_args.append(value).map_err(|e| e.to_string())?;
 				}
-				if frame.src != Value::NULL {
+				if frame.src != crate::byond().null() {
 					src = Some(frame.src.clone());
 				}
 				proc = Some(frame.proc.clone());
@@ -604,7 +604,7 @@ impl Server {
 		let arg_names: Vec<&str> = args.iter().map(|(name, ..)| name.as_str()).collect();
 		let arg_values: Vec<&Value> = args.iter().map(|(_, value, _)| value).collect();
 
-		let has_var = |object: &Value, name: &str| StringRef::new(name).is_ok_and(|name| object.get(name).is_ok());
+		let has_var = |object: &Value, name: &str| crate::byond().string_ref(name).is_ok_and(|name| object.get(name).is_ok());
 		let scope = dmasm::compiler::ExprScope {
 			static_local: &|name| match proc.as_ref().map(|proc| hot_reload::frame_static(proc, name)) {
 				Some(Ok(Some(id))) => Some(dmasm::compiler::ExprGlobal::Id(id)),
@@ -658,11 +658,16 @@ impl Server {
 				args: arg_values.into_iter().cloned().collect()
 			});
 			if let Some(inbox) = self.spawns.spawn_inbox.as_ref().and_then(|inbox| List::from_value(inbox).ok()) {
-				inbox.append(Value::from(number as f32));
+				if let Err(e) = inbox.append(number as f32) {
+					self.spawns.queued.pop_back();
+					return Err(format!("could not queue spawned code: {}", e));
+				}
 			}
-			return Ok(Value::NULL);
+			return Ok(crate::byond().null());
 		}
-		let proc = Proc::find("/proc/auxtools_expr_stub").ok_or("this world has no /proc/auxtools_expr_stub for evaluating expressions")?;
+		let proc = crate::byond()
+			.proc("/proc/auxtools_expr_stub")
+			.ok_or("this world has no /proc/auxtools_expr_stub for evaluating expressions")?;
 
 		match Evaluation::run_stub(&proc, assembly, &locals, &arg_values, |call| self.lend(call))? {
 			StubRun::WorldEnded => {
@@ -818,7 +823,7 @@ impl Server {
 			.ok_or_else(|| format!("invalid object reference {}: expected a ref() value such as [0x2000001]", reference))?;
 		let reference = format!("[0x{:x}]", id);
 		let found = self.eval_expr(EvalRequest::new(None, &format!("locate(\"\\{}\")", reference))).value?;
-		if found == Value::NULL {
+		if found == crate::byond().null() {
 			return Err(format!("object not found: {}", reference));
 		}
 		Ok(found)
@@ -841,11 +846,11 @@ fn background_known() -> bool {
 
 const MAX_CALLEE_ERRORS: usize = 5;
 
-pub(crate) fn is_expression_frame(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
+pub(crate) fn is_expression_frame(byond: Byond, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	let id = unsafe { (**(*ctx).proc_instance()).proc };
 	["/proc/auxtools_expr_stub", "/proc/auxtools_spawn_stub"]
 		.into_iter()
-		.any(|path| Proc::find(path).is_some_and(|stub| stub.id() == id))
+		.any(|path| byond.proc(path).is_some_and(|stub| stub.id() == id))
 }
 
 fn texts(diagnostics: &[dmasm::diagnostic::Diagnostic]) -> Vec<String> {

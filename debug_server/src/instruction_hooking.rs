@@ -7,8 +7,10 @@ use std::{
 	}
 };
 
-use auxtools::{internals::raw_types, *};
-use instruction_hooking::InstructionHook;
+use auxtools::{
+	internals::{procs::ProcInternals, raw_types},
+	*
+};
 
 use auxtools_protocol::{BreakpointReason, ContinueKind};
 
@@ -20,8 +22,8 @@ const OPCODE_THROW: u32 = 0x12D;
 const OPCODE_DEBUG_BREAK: u32 = 0x1337;
 const OPCODE_DEBUG_OPERAND: u32 = 0x1338;
 
-#[shutdown]
-fn instruction_hooking_shutdown() {
+#[shutdown(world)]
+fn instruction_hooking_shutdown(_: auxtools::Byond) {
 	unhook_all();
 }
 
@@ -152,6 +154,13 @@ fn rearm(stepped_over: impl Iterator<Item = *mut u32>) {
 
 const PAUSE_PATIENCE: std::time::Duration = std::time::Duration::from_secs(1);
 
+const unsafe fn words_mut<'a>(ptr: *mut u32, count: usize) -> &'a mut [u32] {
+	if ptr.is_null() || count == 0 {
+		return &mut [];
+	}
+	unsafe { std::slice::from_raw_parts_mut(ptr, count) }
+}
+
 const unsafe fn unarm(opcode_ptr: *mut u32, original: &[u32]) {
 	unsafe { std::ptr::copy_nonoverlapping(original.as_ptr(), opcode_ptr, original.len()) };
 }
@@ -207,14 +216,14 @@ pub(crate) fn runs_while_held(ctx: *mut raw_types::procs::ExecutionContext) {
 fn runs_another_procs_code(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	unsafe {
 		let instance = *(*ctx).proc_instance();
-		Proc::from_id((*instance).proc).is_some_and(|proc| !std::ptr::eq(proc.bytecode_mut_ptr().0, *(*ctx).bytecode()))
+		crate::proc_by_id((*instance).proc).is_some_and(|proc| !std::ptr::eq(proc.bytecode_mut_ptr().0, *(*ctx).bytecode()))
 	}
 }
 
 fn is_generated_proc(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	unsafe {
 		let instance = *(*ctx).proc_instance();
-		if let Some(proc) = Proc::from_id((*instance).proc) {
+		if let Some(proc) = crate::proc_by_id((*instance).proc) {
 			return proc.path().ends_with("(init)");
 		}
 	}
@@ -252,7 +261,7 @@ fn get_proc_ctx(stack_id: u32) -> (*mut raw_types::procs::ExecutionContext, *mut
 }
 
 unsafe fn mark_caller(ctx: *mut raw_types::procs::ExecutionContext) -> Option<ProcInstanceRef> {
-	if ctx.is_null() || Proc::from_id(unsafe { (**(*ctx).proc_instance()).proc }).is_some_and(|proc| crate::launched::runs_spawns(&proc)) {
+	if ctx.is_null() || crate::proc_by_id(unsafe { (**(*ctx).proc_instance()).proc }).is_some_and(|proc| crate::launched::runs_spawns(&proc)) {
 		return None;
 	}
 	Some(ProcInstanceRef::new(unsafe { *(*ctx).proc_instance() }))
@@ -339,16 +348,16 @@ fn proc_instance_is_suspended(proc_ref: ProcInstanceRef) -> bool {
 }
 
 #[runtime_handler]
-fn handle_runtime(error: &str) {
+fn handle_runtime(byond: Byond, error: &str) {
 	let ctx = unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT };
 	if crate::server_held() {
-		if !unsafe { in_try_above_expression(ctx) } {
-			let _ = crate::guard(|| Evaluation::runtime(error, ctx));
+		if !unsafe { in_try_above_expression(byond, ctx) } {
+			let _ = crate::guard(|| Evaluation::runtime(byond, error, ctx));
 		}
 		return;
 	}
 	crate::on_server(|server| unsafe {
-		server.spawn_runtime(error, ctx);
+		server.spawn_runtime(byond, error, ctx);
 		server.note_unwinding(ctx);
 
 		let reason = BreakpointReason::Runtime {
@@ -374,13 +383,13 @@ unsafe fn in_try(mut ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	false
 }
 
-unsafe fn in_try_above_expression(mut ctx: *mut raw_types::procs::ExecutionContext) -> bool {
+unsafe fn in_try_above_expression(byond: Byond, mut ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	unsafe {
 		while !ctx.is_null() {
 			if *(*ctx).throw_handler() != 0 {
 				return true;
 			}
-			if crate::server::is_expression_frame(ctx) {
+			if crate::server::is_expression_frame(byond, ctx) {
 				return false;
 			}
 			ctx = *(*ctx).parent_context();
@@ -396,16 +405,16 @@ unsafe fn thrown(ctx: *mut raw_types::procs::ExecutionContext) -> String {
 	}
 	let value = unsafe { Value::from_raw_borrowed(*(*(*ctx).stack()).add(size - 1)) };
 	if let Ok(name) = value.get(byond_string!("name")) {
-		if let Ok(text) = name.as_string() {
+		if let Ok(text) = name.to_string_lossy() {
 			return text;
 		}
-		if name != Value::NULL {
+		if name != crate::byond().null() {
 			if let Ok(text) = name.format() {
 				return text;
 			}
 		}
 	}
-	match value.as_string() {
+	match value.to_string_lossy() {
 		Ok(text) => text,
 		Err(_) => value.format().unwrap_or_else(|_| "unnamed exception".to_owned())
 	}
@@ -421,11 +430,11 @@ pub(crate) fn is_breakpoint(ctx: *mut raw_types::procs::ExecutionContext) -> boo
 
 unsafe fn in_helper(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	let id = unsafe { (**(*ctx).proc_instance()).proc };
-	Proc::from_id(id).is_some_and(|proc| crate::launched::is_helper(&proc))
+	crate::proc_by_id(id).is_some_and(|proc| crate::launched::is_helper(&proc))
 }
 
 #[inline(always)]
-pub(crate) fn passes(server: &mut Server, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
+pub(crate) fn passes(byond: Byond, server: &mut Server, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 	unsafe {
 		let opcode = *(*(*ctx).bytecode()).add(*(*ctx).bytecode_offset() as usize);
 		if opcode == OPCODE_DEBUG_BREAK
@@ -433,7 +442,7 @@ pub(crate) fn passes(server: &mut Server, ctx: *mut raw_types::procs::ExecutionC
 			|| !matches!(server.stepping.action, DebuggerAction::None)
 			|| !server.stepping.stepped_over.is_empty()
 			|| server.has_watches()
-			|| crate::profiler::running()
+			|| crate::profiler::running(byond)
 			|| crate::waker::wants_world()
 		{
 			return false;
@@ -445,11 +454,11 @@ pub(crate) fn passes(server: &mut Server, ctx: *mut raw_types::procs::ExecutionC
 	}
 }
 
-pub(crate) fn rest(server: &mut Server) {
+pub(crate) fn rest(byond: Byond, server: &mut Server) {
 	if !auxtools::internals::instruction_hook::hears_all() {
 		return;
 	}
-	let heard: &[u32] = match crate::coverage::running() {
+	let heard: &[u32] = match crate::coverage::running(byond) {
 		true => &[OPCODE_THROW, crate::coverage::DBG_LINE],
 		false => &[OPCODE_THROW]
 	};
@@ -462,8 +471,8 @@ pub(crate) fn rest(server: &mut Server) {
 	}
 }
 
-impl InstructionHook for Server {
-	fn handle_instruction(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {
+impl Server {
+	pub(crate) fn handle_instruction(&mut self, ctx: *mut raw_types::procs::ExecutionContext) {
 		let server = self;
 		server.stepping.rearm_stepped_over();
 
@@ -667,7 +676,7 @@ pub fn hook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionHookE
 	unsafe {
 		bytecode = {
 			let (ptr, count) = proc.bytecode_mut_ptr();
-			std::slice::from_raw_parts_mut(ptr, count as usize)
+			words_mut(ptr, count as usize)
 		};
 
 		opcode_ptr = bytecode.as_mut_ptr().add(offset as usize);
@@ -700,7 +709,7 @@ pub fn unhook_instruction(proc: &Proc, offset: u32) -> Result<(), InstructionUnh
 	let opcode_ptr = unsafe {
 		let bytecode = {
 			let (ptr, count) = proc.bytecode_mut_ptr();
-			std::slice::from_raw_parts_mut(ptr, count as usize)
+			words_mut(ptr, count as usize)
 		};
 
 		bytecode.as_mut_ptr().add(offset as usize)
@@ -757,7 +766,7 @@ pub fn hooked_offsets(proc: &Proc) -> Vec<u32> {
 }
 
 pub fn original_code(proc: &Proc) -> Cow<'_, [u32]> {
-	let mut code = Cow::Borrowed(unsafe { proc.bytecode() });
+	let mut code = Cow::Borrowed(unsafe { proc.bytecode_ref() });
 	let start = code.as_ptr() as usize;
 	unhook_copy(start, &mut code);
 	code
@@ -783,7 +792,7 @@ fn unhook_copy(start: usize, code: &mut Cow<'_, [u32]>) {
 }
 
 pub fn hooked_at(proc: &Proc, offset: usize) -> bool {
-	let code = unsafe { proc.bytecode() };
+	let code = unsafe { proc.bytecode_ref() };
 	let Some(&word) = code.get(offset) else {
 		return false;
 	};

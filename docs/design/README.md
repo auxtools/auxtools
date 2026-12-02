@@ -37,6 +37,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md)
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md)
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md)
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md)
 
 ## Debug server
 

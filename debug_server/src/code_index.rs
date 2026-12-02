@@ -3,7 +3,10 @@ use std::{
 	sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError}
 };
 
-use auxtools::{internals::raw_types::procs::ProcId, *};
+use auxtools::{
+	internals::{procs::ProcInternals, raw_types::procs::ProcId},
+	*
+};
 use dmasm::disassembler::DisassembleEnv;
 
 use crate::instruction_hooking::{is_breakpoint_word, original_code};
@@ -367,7 +370,7 @@ pub fn of(proc: &Proc) -> Arc<Code> {
 	if let Some(code) = index().and_then(|index| index.get(proc.id().index(), at, len)) {
 		return code;
 	}
-	let code = Arc::new(Code::read(&original_code(proc), &mut crate::DisassembleEnv));
+	let code = Arc::new(Code::read(&original_code(proc), &mut crate::DisassembleEnv { byond: crate::byond() }));
 	if let Some(mut index) = index() {
 		index.keep(proc.id().index(), at, len, code.clone());
 	}
@@ -392,9 +395,9 @@ pub fn running(proc: &Proc, running: *const u32) -> Option<Arc<Code>> {
 		}
 	}
 
-	let old = auxtools::internals::bytecode::bytecode_at(running)?;
-	let alike = alike_but_lines(&old, &original_code(proc), &mut crate::DisassembleEnv);
-	let code = (!alike).then(|| Arc::new(Code::read(&old, &mut crate::DisassembleEnv)));
+	let old = auxtools::internals::bytecode::bytecode_at(crate::byond(), running)?;
+	let alike = alike_but_lines(&old, &original_code(proc), &mut crate::DisassembleEnv { byond: crate::byond() });
+	let code = (!alike).then(|| Arc::new(Code::read(&old, &mut crate::DisassembleEnv { byond: crate::byond() })));
 	if !old.iter().any(|&word| is_breakpoint_word(word)) {
 		if let Some(mut index) = index() {
 			index.alike.insert(key, alike);
@@ -410,7 +413,7 @@ pub fn start_file(bytecode: &[u32]) -> Option<String> {
 	match bytecode {
 		[op, id, ..] if *op == dmasm::Opcode::DbgFile.word() => {
 			let name = unsafe { StringRef::from_id(StringId::new(*id)) };
-			Some(String::from_utf8_lossy(name.as_bytes()).into_owned())
+			Some(String::from_utf8_lossy(&name.to_bytes()).into_owned())
 		}
 		_ => None
 	}
@@ -421,7 +424,7 @@ pub fn file_of(proc: &Proc) -> Option<String> {
 }
 
 fn files_named(id: u32) -> Vec<String> {
-	let Some(proc) = Proc::from_id(ProcId::new(id)) else {
+	let Some(proc) = crate::proc_by_id(ProcId::new(id)) else {
 		return vec![];
 	};
 	let bytecode = original_code(&proc);
@@ -430,7 +433,9 @@ fn files_named(id: u32) -> Vec<String> {
 	};
 	let dbg_file = dmasm::Opcode::DbgFile.word();
 	let mut files = match bytecode.iter().skip(2).any(|&word| word == dbg_file) {
-		true => Code::read(&bytecode, &mut crate::DisassembleEnv).files.into_vec(),
+		true => Code::read(&bytecode, &mut crate::DisassembleEnv { byond: crate::byond() })
+			.files
+			.into_vec(),
 		false => vec![]
 	};
 	if !files.contains(&file) {
@@ -440,7 +445,7 @@ fn files_named(id: u32) -> Vec<String> {
 }
 
 pub fn by_file() -> Arc<FileProcs> {
-	let count = auxtools::internals::runtime_tables::proc_count();
+	let count = unsafe { auxtools::internals::runtime_tables::proc_count() };
 	let (counted, changed) = {
 		let mut index = index_for_sure();
 		let files = index.files.get_or_insert_default();
@@ -468,13 +473,13 @@ fn forget_everything() {
 	*index_for_sure() = Index::default();
 }
 
-#[shutdown]
-fn world_ended() {
+#[shutdown(world)]
+fn world_ended(_: auxtools::Byond) {
 	forget_everything();
 }
 
-#[init(partial)]
-fn world_loaded() -> Result<(), String> {
+#[init(world)]
+fn world_loaded(_: auxtools::Byond) -> Result<(), String> {
 	forget_everything();
 	Ok(())
 }

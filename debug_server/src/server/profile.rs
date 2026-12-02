@@ -1,4 +1,7 @@
-use auxtools::{internals::raw_types, *};
+use auxtools::{
+	internals::{procs::ProcInternals, raw_types},
+	*
+};
 
 use super::{Codes, Server};
 use auxtools_protocol::*;
@@ -13,16 +16,16 @@ impl Server {
 					.iter()
 					.map(|proc| Codes::proc_info(proc).map(|info| info.code.proc))
 					.collect::<Result<_, _>>()?;
-				if profiler::running() {
+				if profiler::running(crate::byond()) {
 					return Err("another profile is already running".to_owned());
 				}
-				profiler::start((!only.is_empty()).then_some(only));
+				profiler::start(crate::byond(), (!only.is_empty()).then_some(only));
 				self.sessions.profiling = self.sessions.requester();
 				Ok(ProfileReply::Started)
 			}
 			ProfileRequest::Stop => {
 				self.own_profile()?;
-				profiler::stop();
+				profiler::stop(crate::byond());
 				self.profile_totals()
 			}
 			ProfileRequest::Totals => {
@@ -32,15 +35,15 @@ impl Server {
 			ProfileRequest::Code { code } => {
 				self.own_profile()?;
 				let proc =
-					Proc::from_id(raw_types::procs::ProcId::new(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
+					crate::proc_by_id(raw_types::procs::ProcId::new(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
 				let bytecode = match code.old {
 					0 => unsafe { proc.bytecode_mut_ptr() }.0 as usize,
 					old => self.codes.old_code(proc.path(), old)?
 				};
-				if !profiler::exists() {
+				if !profiler::exists(crate::byond()) {
 					return Err(NO_PROFILE.to_owned());
 				}
-				profiler::instructions(proc.id().index(), bytecode)
+				profiler::instructions(crate::byond(), proc.id().index(), bytecode)
 					.map(ProfileReply::Code)
 					.ok_or_else(|| format!("{} was not profiled", proc.path()))
 			}
@@ -48,19 +51,19 @@ impl Server {
 	}
 
 	fn own_profile(&self) -> Result<(), String> {
-		if profiler::exists() && self.sessions.profiling != self.sessions.requester() {
+		if profiler::exists(crate::byond()) && self.sessions.profiling != self.sessions.requester() {
 			return Err("the profile belongs to another client".to_owned());
 		}
 		Ok(())
 	}
 
 	fn profile_totals(&self) -> Result<ProfileReply, String> {
-		let totals = profiler::totals().ok_or(NO_PROFILE)?;
+		let totals = profiler::totals(crate::byond()).ok_or(NO_PROFILE)?;
 		let codes = totals
 			.codes
 			.into_iter()
 			.filter_map(|(proc, bytecode, total)| {
-				let proc = Proc::from_id(raw_types::procs::ProcId::new(proc))?;
+				let proc = crate::proc_by_id(raw_types::procs::ProcId::new(proc))?;
 				let current = unsafe { proc.bytecode_mut_ptr() }.0 as usize;
 				let old = if bytecode == current { 0 } else { self.codes.old_code_number(bytecode) };
 				let (file, line) = start_of(bytecode, &proc);
@@ -90,10 +93,10 @@ const NO_PROFILE: &str = "no profile has been started";
 fn start_of(bytecode: usize, proc: &Proc) -> (Option<String>, Option<u32>) {
 	let (dbg_file, dbg_line) = (dmasm::Opcode::DbgFile.word(), dmasm::Opcode::DbgLine.word());
 	let (current, len) = unsafe { proc.bytecode_mut_ptr() };
-	let hooked = if current as usize == bytecode {
+	let hooked = if current as usize == bytecode && !current.is_null() {
 		unsafe { std::slice::from_raw_parts(current, len as usize) }.to_vec()
 	} else {
-		auxtools::internals::bytecode::bytecode_at(bytecode as *const u32).unwrap_or_default()
+		auxtools::internals::bytecode::bytecode_at(crate::byond(), bytecode as *const u32).unwrap_or_default()
 	};
 	let words = crate::instruction_hooking::original_words(bytecode as *const u32, hooked);
 	match words.as_slice() {
@@ -103,7 +106,7 @@ fn start_of(bytecode: usize, proc: &Proc) -> (Option<String>, Option<u32>) {
 				[line_op, line, ..] if *line_op == dbg_line => Some(*line),
 				_ => None
 			};
-			(Some(String::from_utf8_lossy(name.as_bytes()).into_owned()), line)
+			(Some(String::from_utf8_lossy(&name.to_bytes()).into_owned()), line)
 		}
 		_ => (None, None)
 	}

@@ -11,7 +11,7 @@ the frame returns `.` without running its own bytecode. Because the redirected f
 offset zero and looks like it is starting, `proc_starting` must return immediately if the frame
 already points at `RETURN_DOT`, or the hook would run twice.
 
-Only hooks installed with `#[hook]`, `hooks::hook`, or `Proc::hook` run here. Raw hooks are
+Only hooks installed with `#[hook]`, `Byond::hook`, or `Proc::hook` run here. Raw hooks are
 refused on these builds, for the reason in [raw proc hooks](0026-raw-proc-hooks.md).
 
 For reference ownership in this path, see

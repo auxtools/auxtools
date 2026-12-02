@@ -1,6 +1,9 @@
 /datum
 	var/__auxtools_weakref_id
 
+/proc/auxtest_nested_lifecycle(entry_point)
+	return call_ext(auxtools_test_dll(), entry_point)()
+
 /proc/auxtools_test_dll()
 	. = world.GetConfig("env", "AUXTEST_DLL")
 
@@ -27,6 +30,7 @@
 
 	ASSERT(auxtest_raw_after_failed_init() == "dm")
 	ASSERT(call_ext(auxtest_dll, "auxtest_raw_cleared_by_failed_init")() == "SUCCESS")
+	ASSERT(call_ext(auxtest_dll, "auxtest_names_cleared_by_failed_init")() == "SUCCESS")
 
 /proc/concat_strings(a, b)
 	return addtext(a, b)
@@ -268,6 +272,10 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 
 /proc/do_tests()
 	var/auxtest_dll = auxtools_test_dll()
+	var/needs_byond = call_ext(auxtest_dll, "auxtest_ffi_needs_byond")()
+	var/before_init = call_ext(auxtest_dll, "auxtest_ffi_before_init")(needs_byond)
+	if (before_init != "SUCCESS")
+		auxtest_out("FAILED: [before_init]")
 	var/init_result = call_ext(auxtest_dll, "auxtools_init")()
 	world.log << "init_result = [init_result]"
 	ASSERT(init_result == "SUCCESS")
@@ -307,6 +315,12 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 		var/shut_down = call_ext(auxtest_dll, "auxtools_shutdown")()
 		if (shut_down != "SUCCESS")
 			auxtest_out("FAILED: auxtools_shutdown after a failed init gave [shut_down ? shut_down : "an empty string"], expected SUCCESS")
+		var/full_shut_down = call_ext(auxtest_dll, "auxtools_full_shutdown")()
+		if (full_shut_down != "SUCCESS")
+			auxtest_out("FAILED: auxtools_full_shutdown gave [full_shut_down ? full_shut_down : "an empty string"], expected SUCCESS")
+		var/library_shut_down = call_ext(auxtest_dll, "auxtest_library_shutdown")()
+		if (library_shut_down != "SUCCESS")
+			auxtest_out("FAILED: [library_shut_down ? library_shut_down : "the library shutdown check gave an empty string"]")
 
 		auxtest_out("SUCCESS: Finished")
 		shutdown()
@@ -318,6 +332,9 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	var/shut_down = call_ext(auxtest_dll, "auxtools_shutdown")()
 	if (shut_down != "SUCCESS")
 		auxtest_out("FAILED: auxtools_shutdown gave [shut_down ? shut_down : "an empty string"], expected SUCCESS")
+	var/between = call_ext(auxtest_dll, "auxtest_between_worlds")()
+	if (between != "SUCCESS")
+		auxtest_out("FAILED: [between ? between : "the check between worlds gave an empty string"]")
 	var/init_again = call_ext(auxtest_dll, "auxtools_init")()
 	if (init_again != "SUCCESS")
 		auxtest_out("FAILED: auxtools_init after a shutdown gave [init_again ? init_again : "an empty string"], expected SUCCESS")

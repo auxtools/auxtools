@@ -18,3 +18,17 @@ pub(crate) mod procs;
 #[cfg_attr(not(feature = "internals"), allow(dead_code))]
 pub(crate) mod strings;
 pub mod values;
+
+pub(crate) const unsafe fn slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
+	if ptr.is_null() || len == 0 {
+		return &[];
+	}
+	unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+pub(crate) const unsafe fn slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
+	if ptr.is_null() || len == 0 {
+		return &mut [];
+	}
+	unsafe { std::slice::from_raw_parts_mut(ptr, len) }
+}

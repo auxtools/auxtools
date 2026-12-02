@@ -83,7 +83,7 @@ impl ProcInstance {
 }
 
 #[versioned(
-	Pre516 if crate::version::BYOND_VERSION_MAJOR < 516,
+	Pre516 if crate::version::get().0 < 516,
 	Post516,
 )]
 #[repr(C)]
@@ -109,13 +109,10 @@ struct ProcInstanceInner {
 /// `field()` and `field_mut()` accessor methods rather than direct field
 /// access.
 ///
-/// Those accessors default to the newest layout until the library's first
-/// initialization has completed its init functions, so calling them during
-/// `WorldLoad::prepare` or inside `#[init(full)]` callbacks on the first
-/// initialization may read incorrect offsets. Pointers to an `ExecutionContext`
+/// Pointers to an `ExecutionContext`
 /// are valid only on BYOND's thread while the frame is alive.
 #[versioned(
-	Pre1668 if cfg!(unix) || crate::version::BYOND_VERSION_MAJOR <= 515 || (crate::version::BYOND_VERSION_MAJOR == 516 && crate::version::BYOND_VERSION_MINOR <= 1667),
+	Pre1668 if cfg!(unix) || crate::version::get() <= (516, 1667),
 	Post1668,
 )]
 #[doc(hidden)]

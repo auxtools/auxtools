@@ -82,7 +82,7 @@ impl Breakpoints {
 			return (true, skipped);
 		}
 		self.claims.remove(&key);
-		let unhooked = Proc::from_id(key.0).is_some_and(|proc| unhook_instruction(&proc, key.1.into()).is_ok());
+		let unhooked = crate::proc_by_id(key.0).is_some_and(|proc| unhook_instruction(&proc, key.1.into()).is_ok());
 		(unhooked, skipped)
 	}
 
@@ -96,7 +96,7 @@ impl Breakpoints {
 		}
 		for (proc, offset) in unclaimed {
 			self.claims.remove(&(proc, offset));
-			if let Some(proc) = Proc::from_id(proc) {
+			if let Some(proc) = crate::proc_by_id(proc) {
 				let _ = unhook_instruction(&proc, offset as u32);
 			}
 		}
@@ -185,7 +185,7 @@ impl Server {
 			});
 			return;
 		};
-		let Some(proc) = Proc::from_id(proc_id) else {
+		let Some(proc) = crate::proc_by_id(proc_id) else {
 			self.answer(Response::BreakpointSet {
 				result: BreakpointSetResult::Failed
 			});
@@ -230,7 +230,7 @@ impl Server {
 		let client = self.sessions.requester();
 		let mut placed = vec![];
 		for (&(proc, offset), claims) in &self.breakpoints.claims {
-			let Some(proc) = Proc::from_id(proc) else {
+			let Some(proc) = crate::proc_by_id(proc) else {
 				continue;
 			};
 			let named = unnamed::proc_ref(&proc);
@@ -260,7 +260,7 @@ impl Server {
 				LogPart::Text(text) => message.push_str(text),
 				LogPart::Expr(expression) => {
 					match self.eval_expr_plain(EvalRequest::new(Some(0), expression)).value {
-						Ok(value) => message.push_str(&value.as_string().unwrap_or_else(|_| values::stringify(&value))),
+						Ok(value) => message.push_str(&value.to_string_lossy().unwrap_or_else(|_| values::stringify(&value))),
 						Err(error) => message.push_str(&format!("{{{}: {}}}", expression, error))
 					}
 					self.pause.state.as_mut().unwrap().invalidate_stacks();
@@ -333,7 +333,7 @@ impl Server {
 				.as_ref()
 				.and_then(|state| state.active().get(1))
 				.map(|frame| self.codes.frame_info(frame, 1, false));
-			let logged = Proc::from_id(proc).map(|proc| {
+			let logged = crate::proc_by_id(proc).map(|proc| {
 				let place = unnamed::proc_ref(&proc);
 				let (file, line) = Codes::place_of(&proc, offset as u32);
 				Response::Log {
@@ -361,7 +361,7 @@ impl Server {
 		if std::mem::replace(&mut claim.told, true) {
 			return;
 		}
-		let place = match Proc::from_id(key.0) {
+		let place = match crate::proc_by_id(key.0) {
 			Some(proc) => match Codes::place_of(&proc, key.1 as u32) {
 				(Some(file), Some(line)) => format!(" at {}:{}", file, line),
 				_ => format!(" in {}", unnamed::proc_name(&proc))

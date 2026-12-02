@@ -61,8 +61,8 @@ thread_local! {
 }
 
 // Runs on every `auxtools_init` call (once per world).
-#[init(partial)]
-fn start_world() -> Result<(), String> {
+#[init(world)]
+fn start_world(_: Byond) -> Result<(), String> {
 	WORLDS_SEEN.with(|seen| seen.set(seen.get() + 1));
 	Ok(())
 }
@@ -71,8 +71,8 @@ fn start_world() -> Result<(), String> {
 // the world shuts down, because kept values are not released automatically and
 // dropping one later still calls into BYOND. Clear per-world Rust state here
 // too so the next world starts with an empty tag map.
-#[shutdown]
-fn end_world() {
+#[shutdown(world)]
+fn end_world(_: Byond) {
 	SETTINGS.with(|settings| settings.borrow_mut().take());
 	TAG_IDS.with(|ids| ids.borrow_mut().clear());
 }
@@ -80,12 +80,12 @@ fn end_world() {
 #[hook("/proc/remember_settings")]
 fn remember_settings(settings: Value) {
 	SETTINGS.with(|stored| *stored.borrow_mut() = Some(settings));
-	Ok(Value::NULL)
+	Ok(byond.null())
 }
 
 #[hook("/proc/setting")]
 fn setting(name: Value) {
-	let name = StringRef::new(&name.as_string()?)?;
+	let name = byond.string_ref(name.to_string_lossy()?)?;
 	let settings = SETTINGS.with(|stored| stored.borrow().clone());
 	match settings {
 		Some(settings) => settings.get(&name),
@@ -97,16 +97,16 @@ fn setting(name: Value) {
 
 #[hook("/proc/tag_id")]
 fn tag_id(tag: Value) {
-	let tag = tag.as_string()?;
+	let tag = tag.to_string_lossy()?;
 	let id = TAG_IDS.with(|ids| {
 		let mut ids = ids.borrow_mut();
 		let next = ids.len() as u32 + 1;
 		*ids.entry(tag).or_insert(next)
 	});
-	Ok(Value::from(id))
+	byond.value(id)
 }
 
 #[hook("/proc/worlds_seen")]
 fn worlds_seen() {
-	Ok(Value::from(WORLDS_SEEN.with(Cell::get)))
+	byond.value(WORLDS_SEEN.with(Cell::get))
 }

@@ -14,8 +14,8 @@ const STDDEF_FN_SYMBOL: &CStr = c"_ZN11DungBuilder8StdDefDMEv";
 
 static mut STDDEF: Option<&'static str> = None;
 
-#[init(full)]
-fn stddef_init() -> Result<(), String> {
+#[init(library)]
+fn stddef_init(_: Byond) -> Result<(), String> {
 	let symbol = find_export(STDDEF_FN_SYMBOL);
 	if symbol.is_null() {
 		return Err("could not find built-in definitions export in BYOND's core library".into());
@@ -37,6 +37,6 @@ fn stddef_init() -> Result<(), String> {
 	Ok(())
 }
 
-pub fn get_stddef() -> Option<&'static str> {
+pub fn get_stddef(_: Byond) -> Option<&'static str> {
 	unsafe { STDDEF }
 }

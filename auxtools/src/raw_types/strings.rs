@@ -43,10 +43,27 @@ impl StringId {
 /// An index identifying a variable name in BYOND's variable-name table.
 ///
 /// This indexes a separate table from BYOND's string table (`StringId`). Use
-/// [`crate::StringRef::from_variable_id`] to resolve the ID to a `StringRef`.
+/// [`variable_name`] to resolve the ID to a `StringRef`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct VariableId(pub u32);
+
+/// Returns the name of the variable `id` in the current world's variable-name
+/// table.
+///
+/// Returns `None` when no world is initialized or `id` is past the table's end.
+pub fn variable_name(_: crate::Byond, id: VariableId) -> Option<crate::StringRef> {
+	unsafe {
+		if super::funcs::VARIABLE_NAME_ENTRIES.is_null() || super::funcs::VARIABLE_NAME_COUNT.is_null() {
+			return None;
+		}
+		if id.0 >= *super::funcs::VARIABLE_NAME_COUNT {
+			return None;
+		}
+		let string_id = *(*super::funcs::VARIABLE_NAME_ENTRIES).add(id.0 as usize);
+		Some(crate::StringRef::from_id(string_id))
+	}
+}
 
 #[doc(hidden)]
 #[repr(C)]

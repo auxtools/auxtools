@@ -277,7 +277,7 @@ impl Server {
 			return;
 		}
 		let unwound = std::mem::take(&mut self.watches.unwinding);
-		let asleep: Vec<_> = (debug::CallStacks::suspended_instances().into_iter())
+		let asleep: Vec<_> = (debug::CallStacks::suspended_instances(crate::byond()).into_iter())
 			.flat_map(|instance| unsafe { frames_from((*instance).context) })
 			.collect();
 		let ended: Vec<u32> = (self.watches.watched.iter())
@@ -421,9 +421,9 @@ impl Server {
 								.ok_or("the list has changed")?;
 							Some(key)
 						} else {
-							let key = entries.get(number).map_err(runtime)?;
-							let has_value =
-								key.raw().tag != ValueTag::Number && entries.get(&key).is_ok_and(|of_key| of_key.raw().tag != ValueTag::Null);
+							let key = crate::entry(&entries, number).map_err(runtime)?;
+							let has_value = key.raw().tag != ValueTag::Number
+								&& crate::entry(&entries, &key).is_ok_and(|of_key| of_key.raw().tag != ValueTag::Null);
 							has_value.then_some(key)
 						};
 						let pointer = match key {

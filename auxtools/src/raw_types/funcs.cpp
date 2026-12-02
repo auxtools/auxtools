@@ -107,6 +107,8 @@ extern "C" uint8_t call_proc_by_id(
 	uint32_t callback,
 	uint32_t callback_value)
 {
+	if (!runtime_detour_enabled)
+		return 0;
 	RuntimeContext ctx(false);
 
 	BYOND_TRY

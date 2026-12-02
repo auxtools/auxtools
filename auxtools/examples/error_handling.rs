@@ -50,7 +50,7 @@ use auxtools::*;
 
 #[hook("/proc/turf_at")]
 fn turf_at(coordinates: Value) {
-	let text = coordinates.as_string()?;
+	let text = coordinates.to_string_lossy()?;
 	let parts: Vec<&str> = text.split(',').map(str::trim).collect();
 	let [x, y, z] = parts.as_slice() else {
 		// `runtime!` formats like `format!` with two or more arguments, and
@@ -64,7 +64,7 @@ fn turf_at(coordinates: Value) {
 	// `Value::turf` also returns an error if a coordinate is outside the map
 	// (including `0`).
 	let parse = |part: &str| part.parse::<u32>().map_err(|error| runtime!("bad coordinate {:?}: {}", part, error));
-	Value::turf(parse(x)?, parse(y)?, parse(z)?)
+	byond.turf(parse(x)?, parse(y)?, parse(z)?)
 }
 
 // Stands in for a library function you do not control that panics on bad input.
@@ -76,33 +76,34 @@ fn ratio(numerator: f32, denominator: f32) -> f32 {
 #[hook("/proc/ratios")]
 fn ratios(pairs: Value) {
 	let pairs = pairs.as_list()?;
-	let results = List::new();
+	let results = byond.new_list()?;
 	let mut failures = Vec::new();
-	for index in 1..=pairs.len() {
-		let pair = pairs.get(index)?.as_list()?;
-		let numerator = pair.get(1)?.as_number()?;
-		let denominator = pair.get(2)?.as_number()?;
+	let (first, second) = (ListIndex::new(1).unwrap(), ListIndex::new(2).unwrap());
+	for (index, pair) in pairs.iter().enumerate() {
+		let pair = pair.as_list()?;
+		let numerator = pair.get(first)?.as_number()?;
+		let denominator = pair.get(second)?.as_number()?;
 		// `catch_panic` isolates one pair's panic so the remaining pairs still
 		// run, and `panic_message` gets the text for the log. Without it, the
 		// hook's own panic handler would fail the whole call. Rust's panic hook
 		// still prints the panic to standard error.
 		match catch_panic(|| ratio(numerator, denominator)) {
-			Ok(result) => results.append(result),
+			Ok(result) => results.append(result)?,
 			Err(payload) => {
-				results.append(Value::NULL);
-				failures.push(format!("pair {index}: {}", panic_message(&*payload)));
+				results.append(())?;
+				failures.push(format!("pair {}: {}", index + 1, panic_message(&*payload)));
 			}
 		}
 	}
 	if !failures.is_empty() {
 		eprintln!("ratios: {}", failures.join("; "));
 	}
-	Ok(Value::from(results))
+	Ok(results.into())
 }
 
 // Receives every BYOND runtime error message before BYOND handles it. A real
 // server can send the message to its own log instead of standard error.
 #[runtime_handler]
-fn log_runtime(message: &str) {
+fn log_runtime(_: Byond, message: &str) {
 	eprintln!("BYOND runtime: {message}");
 }
