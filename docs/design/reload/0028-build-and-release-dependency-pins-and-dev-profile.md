@@ -1,15 +1,23 @@
-# Git dependencies and the dev build profile
+# Dependencies and the dev build profile
 
-`dreammaker` and `dap-types` come from auxtools' fork of SpacemanDMM, because dmasm's proc compiler
-relies on parser fixes that are in the fork and not upstream. `byond-scan` is copied into `auxtools`
-rather than declared as a pinned Git dependency (see
-[Publishing `auxtools` and `auxtools-impl` to crates.io](0031-build-and-release-publishing-the-crates.md)).
+`dreammaker` and `dap-types` come from the auxtools fork of SpacemanDMM because dmasm's proc
+compiler relies on parser fixes that are in the fork and not upstream.
 
-`[profile.dev.package.auxtools]` builds `auxtools` at `opt-level = 3` in dev builds because
-`auxtools` carries the `byond-scan` scanner and finds BYOND's functions by scanning BYOND's code
-once per pattern. Unoptimized, resolving every pattern takes minutes (3 minutes 36 seconds on BYOND
-516.1689, compared with 3.7 seconds at `opt-level = 3`).
+`auxtools` does not re-export `byond-scan`. `debug_server` depends on `byond-scan` directly, and
+the `check_recipes` example names `byond_scan` directly. Re-exporting a 0.x crate would make it
+part of `auxtools`'s public API, turning future `byond-scan` 0.x releases into breaking changes for
+`auxtools`.
+
+`[profile.dev.package.byond-scan]` compiles `byond-scan` at `opt-level = 3` in dev builds because
+unoptimized scanning takes minutes instead of seconds. Resolving every recipe for BYOND 516.1689 on
+Linux with `check_recipes` in a dev build takes 3 minutes 54 seconds with only `auxtools`
+optimized, 4.7 seconds with only `byond-scan` optimized, and 4.2 seconds with both. Optimizing
+`auxtools` itself saves little, so neither the workspace nor the user instructions ask for it.
+Because Cargo ignores a dependency's own profile settings, downstream crates must set this override
+in their own `Cargo.toml`.
 
 ## Applies to
 
-- `Cargo.toml`: `[workspace.dependencies]`, `[profile.dev.package.auxtools]`
+- `Cargo.toml`: `[workspace.dependencies]`, `[profile.dev.package.byond-scan]`
+- `auxtools/Cargo.toml`: `byond-scan`
+- `debug_server/Cargo.toml`: `byond-scan`

@@ -3,7 +3,8 @@ use std::{
 	os::raw::c_char
 };
 
-use auxtools::{byond_scan::find_export, *};
+use auxtools::*;
+use byond_scan::find_export;
 
 #[cfg(windows)]
 const STDDEF_FN_SYMBOL: &CStr = c"?StdDefDM@DungBuilder@@QAEPADXZ";

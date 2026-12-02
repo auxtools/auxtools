@@ -9,7 +9,7 @@ pub mod builds;
 mod linux;
 mod windows;
 
-use crate::byond_scan::{resolve_recipe, Module, Recipe};
+use byond_scan::{resolve_recipe, Module, Recipe};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -96,7 +96,7 @@ fn resolve_checked(module: &Module, (version, build): (u32, u32), recipe: &Recip
 
 fn module_and_build() -> Result<(Module, (u32, u32)), String> {
 	let module = Module::current().map_err(|err| format!("could not locate BYOND core ({err})"))?;
-	let build = crate::byond_scan::version().map_err(|err| format!("could not read the BYOND version ({err})"))?;
+	let build = byond_scan::version().map_err(|err| format!("could not read the BYOND version ({err})"))?;
 	Ok((module, build))
 }
 
@@ -117,7 +117,7 @@ pub fn address(name: &str) -> Result<usize, String> {
 }
 
 pub const fn defines(name: &str) -> bool {
-	crate::byond_scan::defines(Platform::RUNNING.recipes(), name)
+	byond_scan::defines(Platform::RUNNING.recipes(), name)
 }
 
 /// Resolves a BYOND symbol by string literal name, returning

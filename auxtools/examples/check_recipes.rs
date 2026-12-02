@@ -3,10 +3,8 @@ use std::{
 	process::ExitCode
 };
 
-use auxtools::{
-	byond_scan::{resolve_recipe_with_trace, AddressRange, Module, Recipe},
-	registry::{self, Platform}
-};
+use auxtools::registry::{self, Platform};
+use byond_scan::{resolve_recipe_with_trace, AddressRange, Module, Recipe};
 
 fn main() -> ExitCode {
 	let arguments: Vec<String> = std::env::args().skip(1).collect();

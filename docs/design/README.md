@@ -176,7 +176,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md)
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md)
 - [Running Windows tests under Wine](reload/0026-build-and-release-running-the-windows-tests-under-wine.md)
-- [Git dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md)
+- [Dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md)
 - [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md)
 - [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md)
 - [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md)

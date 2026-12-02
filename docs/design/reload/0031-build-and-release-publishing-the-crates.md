@@ -5,27 +5,6 @@ Only `auxtools` and `auxtools-impl` are published to crates.io. Every other work
 workspace version and are published together from the release workflow using crates.io trusted
 publishing.
 
-## Temporary copy of `byond-scan`
-
-`auxtools` locates BYOND's internal functions with `byond-scan`
-(https://github.com/Absolucy/byond-scan, licensed MPL-2.0). Because crates.io refuses Git
-dependencies and `byond-scan` is not published there, its source lives temporarily in
-`auxtools/src/byond_scan`, copied from revision `362cbe051c27aaa6d9a06f0aaa245db8c35ebd00`. Once
-`byond-scan` is published on crates.io, `auxtools` will depend on it again and
-`auxtools/src/byond_scan` will be deleted.
-
-The copied module stays under MPL-2.0: `auxtools/src/byond_scan/LICENSE.md` holds its license, every
-file in the module must start with the MPL-2.0 Exhibit A notice, and `auxtools/Cargo.toml` keeps
-`license = "MIT AND MPL-2.0"` for as long as the copy remains. The copy follows the workspace's
-formatting and lints and drops unused upstream code. It is marked `#[doc(hidden)]` so `debug_server`
-and the `check_recipes` example can reach it without exposing it in the public API of `auxtools`.
-
-The user instructions (`README.md`, `docs/rust-library.md`, `auxtools/README.md`, and the crate's
-front page on docs.rs) tell users to set `[profile.dev.package.auxtools]` `opt-level = 3`, which
-covers the scanner only while it is part of the `auxtools` crate. When `auxtools` depends on
-`byond-scan` again, those instructions must change (or the scanner must be kept optimized some other
-way), or a user's first initialization goes back to taking minutes.
-
 ## Versions, package contents, and docs.rs
 
 Users do not depend on `auxtools-impl` directly: its procedural macros are re-exported by
@@ -78,8 +57,7 @@ newer `MAJOR.MINOR.PATCH` version.
 
 ## Applies to
 
-- `auxtools/src/byond_scan`
-- `auxtools/Cargo.toml`: `include`, `license`, `[package.metadata.docs.rs]`, `auxtools-impl` requirement
+- `auxtools/Cargo.toml`: `include`, `[package.metadata.docs.rs]`, `auxtools-impl` requirement
 - `auxtools-impl/Cargo.toml`: `include`, `version`
 - `auxtools/build.rs`: `DOCS_RS`
 - `ci/set-version.py`: `AUXTOOLS_TOML`
