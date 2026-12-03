@@ -56,10 +56,9 @@ There the frame already exists and owns the arguments, so a raw hook releasing t
 them twice. `Proc::hook_raw` refuses those builds with `HookFailure::CallsBypassDetour`, and
 `proc_starting` runs managed hooks only.
 
-On Linux `516.1687`, an interpreted `..()` into a parent proc does not pass through the detour, so a
-raw hook on the parent does not run for that call and the parent's DM code runs instead. A
-`#[hook]` on the parent is skipped the same way. On Windows `516.1687` both run. Other Linux builds
-were not checked.
+On Linux builds from `516.1664`, an interpreted `..()` reaches raw hooks through a second detour, on
+BYOND's `..()` handler (see
+[detouring the Linux `..()` handler](0029-detouring-the-linux-parent-call-handler.md)).
 
 ## Applies to
 

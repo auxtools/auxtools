@@ -48,6 +48,10 @@ extern "C" {
 	pub static mut get_misc_by_id_byond: *const c_void;
 	pub static mut to_string_byond: *const c_void;
 	pub static mut runtime_byond: *const c_void;
+	#[cfg(unix)]
+	pub static mut call_parent_handler_byond: *const c_void;
+	#[cfg(unix)]
+	pub static mut resolve_proc_by_name_byond: *const c_void;
 }
 
 extern "C" {

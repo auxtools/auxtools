@@ -41,16 +41,26 @@ extern "C" {
 	) -> raw_types::values::Value;
 }
 
+#[cfg(unix)]
+extern "C" {
+	static mut call_parent_handler_original: *const c_void;
+	fn call_parent_handler_hook();
+}
+
 struct Detours {
 	pub runtime_detour: Option<RawDetour>,
-	pub call_proc_detour: Option<RawDetour>
+	pub call_proc_detour: Option<RawDetour>,
+	#[cfg(unix)]
+	pub call_parent_detour: Option<RawDetour>
 }
 
 impl Detours {
 	pub const fn new() -> Self {
 		Self {
 			runtime_detour: None,
-			call_proc_detour: None
+			call_proc_detour: None,
+			#[cfg(unix)]
+			call_parent_detour: None
 		}
 	}
 }
@@ -119,10 +129,27 @@ pub(crate) fn init() -> Result<(), retour::Error> {
 		call_hook.enable()?;
 		call_proc_by_id_original = call_hook.trampoline() as *const () as *const c_void;
 
+		#[cfg(unix)]
+		let parent_hook = if calls_bypass_detour() {
+			None
+		} else {
+			let parent_hook = RawDetour::new(
+				raw_types::funcs::call_parent_handler_byond as *const (),
+				call_parent_handler_hook as *const ()
+			)?;
+			call_parent_handler_original = parent_hook.trampoline() as *const () as *const c_void;
+			parent_hook.enable()?;
+			Some(parent_hook)
+		};
+
 		DETOURS.with(|detours_cell| {
 			let mut detours = detours_cell.borrow_mut();
 			detours.runtime_detour = Some(runtime_hook);
 			detours.call_proc_detour = Some(call_hook);
+			#[cfg(unix)]
+			{
+				detours.call_parent_detour = parent_hook;
+			}
 		});
 	}
 	Ok(())
@@ -141,8 +168,13 @@ pub(crate) fn shutdown() -> Result<(), String> {
 		unsafe {
 			runtime_hook.disable().map_err(|e| e.to_string())?;
 			runtime_detour_enabled = false;
-			call_proc_hook.disable().map_err(|e| e.to_string())
+			call_proc_hook.disable().map_err(|e| e.to_string())?;
+			#[cfg(unix)]
+			if let Some(parent_hook) = &detours.call_parent_detour {
+				parent_hook.disable().map_err(|e| e.to_string())?;
+			}
 		}
+		Ok(())
 	})
 }
 
@@ -414,10 +446,7 @@ impl Proc {
 	/// Installs a raw hook on this single definition of the proc.
 	///
 	/// Every call to this proc that reaches BYOND's `call_proc_by_id` runs
-	/// `hook` with BYOND's raw values unless the hook declines the call. On
-	/// Linux `516.1687`, an interpreted `..()` call into a parent proc bypasses
-	/// `call_proc_by_id`, so a raw hook on the parent does not run for that
-	/// call.
+	/// `hook` with BYOND's raw values unless the hook declines the call.
 	///
 	/// The hook remains active until removed by [`Proc::unhook`],
 	/// [`Byond::unhook`], [`Byond::clear_hooks`], or world shutdown.
@@ -498,7 +527,7 @@ fn run_managed(byond: Byond, hook: ProcHook, call: HookCall) -> raw_types::value
 }
 
 pub(crate) fn calls_bypass_detour() -> bool {
-	cfg!(unix) && crate::version::get().1 < 1664
+	cfg!(unix) && crate::version::get().1 < crate::registry::builds::LINUX_CALLS_REACH_DETOUR
 }
 
 static RETURN_DOT: [u32; 1] = [0x00];

@@ -266,13 +266,14 @@ fn test_raw_hooks(byond: Byond) {
 	reset_counters();
 	let unhooks_itself_proc = find(byond, "/proc/auxtest_raw_unhooks_itself")?;
 	let left_over_proc = find(byond, "/proc/auxtest_raw_left_over")?;
-	let raw_hooks: [(&Proc, RawProcHook); 6] = [
+	let raw_hooks: [(&Proc, RawProcHook); 7] = [
 		(&handled_proc, handled),
 		(&find(byond, "/proc/auxtest_raw_declined")?, declined),
 		(&find(byond, "/proc/auxtest_raw_stray")?, stray),
 		(&find(byond, "/datum/auxtest_raw_new/New")?, discarded),
 		(&unhooks_itself_proc, unhooks_itself),
-		(&left_over_proc, constant)
+		(&left_over_proc, constant),
+		(&find(byond, "/datum/auxtest_raw_parent/proc/f")?, constant)
 	];
 	for (proc, hook) in raw_hooks {
 		unsafe { proc.hook_raw(hook) }.map_err(|e| runtime!("test_raw_hooks: hooking {} failed: {}", proc.path(), e))?;
@@ -318,6 +319,17 @@ fn test_raw_hooks(byond: Byond) {
 		crate::ref_count(&argument) == before,
 		format!(
 			"a declined call left {} references to its argument, expected {}",
+			crate::ref_count(&argument),
+			before
+		)
+	)?;
+
+	let result = call(byond, "/proc/auxtest_raw_call_parent", (&argument_value,))?;
+	ensure(is_native(&result), "a raw hook on a parent did not run for ..()")?;
+	ensure(
+		crate::ref_count(&argument) == before,
+		format!(
+			"a raw hook reached through ..() left {} references to its argument, expected {}",
 			crate::ref_count(&argument),
 			before
 		)

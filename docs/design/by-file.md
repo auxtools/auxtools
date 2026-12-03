@@ -327,9 +327,10 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/hooks.cpp`
 
-- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `runtime_hook`, `call_proc_by_id_hook_trampoline`, `PROC_TYPE_DISCARD_RESULT`
+- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `runtime_hook`, `call_proc_by_id_hook_trampoline`, `PROC_TYPE_DISCARD_RESULT`, `call_parent_handler_hook`
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_keeping_registers`, `call_original`, `CallProcById_Ptr`
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md): `call_proc_by_id_hook_trampoline`
+- [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `call_parent_handler_hook`, `ParentCallFrame`, `ParentCallEntry`, `NO_PARENT`, `PROC_TYPE_BY_NAME`, `PARENT_PROC_TYPE_MASK`, `call_parent_handler_byond`, `resolve_proc_by_name_byond`, `call_parent_handler_original`
 
 ### `auxtools/src/hooks.h`
 
@@ -347,6 +348,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md): `Hook`, `PROC_HOOKS`, `HOOKED_LOW_WORDS`, `mark_low_word`, `unmark_low_word`, `hook_by_id`, `unhook_by_id`, `Proc::hook_raw`, `clear_hooks`, `calls_bypass_detour`, `call_proc_by_id_hook`, `hook_failed`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `init`, `shutdown`
 - [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `Proc::hook`, `hook_path`, `HookFailure`
+- [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `init`, `shutdown`, `Detours`
 
 ### `auxtools/src/instruction_hook`
 
@@ -424,12 +426,14 @@ file after adding a note or changing an `## Applies to` list.
 
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `LINUX_FRAMELESS`, `LINUX_REMOVE_FROM_LIST_ON_STACK`
 - [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `TYPEPATHS`
+- [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `LINUX_CALLS_REACH_DETOUR`
 
 ### `auxtools/src/registry/linux.rs`
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `APPEARANCE_RELEASE`, `APPEARANCE_RELEASE_EARLY`, `appearance_tree_unlink`, `appearance_tree_rebalance` recipes
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `value_is_list` recipes
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `SKIN`, `SKIN_EARLY`, `SCRIPT`, `SCRIPT_EARLY`, and the `world_skin`, `world_skin_data`, `world_skin_field`, `client_script_send`, `client_script_data`, and `client_script_count` recipes
+- [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): the `call_parent_handler` and `resolve_proc_by_name` recipes
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): the `guest_key_formatter_call` recipes
 
 ### `auxtools/src/registry/windows.rs`
@@ -452,6 +456,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `remove_from_list_in_registers`, `get_length_returns_count`
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `resolve_partial`
+- [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `resolve_full`
 
 ### `auxtools/src/value.rs`
 

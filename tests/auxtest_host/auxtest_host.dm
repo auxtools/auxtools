@@ -107,6 +107,71 @@ var/savefile/auxtest_savefile
 /proc/auxtest_new_hooked()
 	return new /datum/auxtest_hooked
 
+/datum/auxtest_parent/proc/implicit(x)
+	return "dm"
+
+/datum/auxtest_parent/proc/explicit(x)
+	return "dm"
+
+/datum/auxtest_parent/proc/unhooked(x)
+	return x
+
+/datum/auxtest_parent/child/implicit(x)
+	return ..()
+
+/datum/auxtest_parent/child/explicit(x)
+	return ..(x)
+
+/datum/auxtest_parent/child/unhooked(x)
+	return ..()
+
+/datum/auxtest_parent/child/grandchild/implicit(x)
+	return ..()
+
+/datum/auxtest_parent/proc/orphan(x)
+	return ..(x)
+
+/datum/auxtest_parent_new
+	var/got
+
+/datum/auxtest_parent_new/New(x)
+	CRASH()
+
+/datum/auxtest_parent_new/child/New(x)
+	got = ..()
+
+/proc/auxtest_parent_implicit(x)
+	var/datum/auxtest_parent/child/C = new
+	return C.implicit(x)
+
+/proc/auxtest_parent_explicit(x)
+	var/datum/auxtest_parent/child/C = new
+	return C.explicit(x)
+
+/proc/auxtest_parent_by_name(x)
+	var/datum/auxtest_parent/child/C = new
+	return call(C, "implicit")(x)
+
+/proc/auxtest_parent_unhooked(x)
+	var/datum/auxtest_parent/child/C = new
+	return C.unhooked(x)
+
+/proc/auxtest_parent_two_levels(x)
+	var/datum/auxtest_parent/child/grandchild/G = new
+	return G.implicit(x)
+
+/proc/auxtest_parent_two_levels_by_name(x)
+	var/datum/auxtest_parent/child/grandchild/G = new
+	return call(G, "implicit")(x)
+
+/proc/auxtest_parent_new(x)
+	var/datum/auxtest_parent_new/child/C = new(x)
+	return C.got
+
+/proc/auxtest_parent_orphan(x)
+	var/datum/auxtest_parent/P = new
+	return P.orphan(x)
+
 /proc/auxtest_grow_proc_table()
 	var/mob/M = new
 	for (var/i in 1 to 4096)
@@ -181,6 +246,16 @@ var/savefile/auxtest_savefile
 
 /proc/auxtest_raw_new()
 	new /datum/auxtest_raw_new
+
+/datum/auxtest_raw_parent/proc/f(x)
+	return "dm"
+
+/datum/auxtest_raw_parent/child/f(x)
+	return ..()
+
+/proc/auxtest_raw_call_parent(x)
+	var/datum/auxtest_raw_parent/child/C = new
+	return C.f(x)
 
 /proc/auxtest_raw_hooks()
 	CRASH()
