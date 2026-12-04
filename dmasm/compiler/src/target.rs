@@ -71,6 +71,18 @@ impl ByondVersion {
         self.at_least(1668)
     }
 
+    pub(crate) const fn derefs_computed_place_value(self) -> bool {
+        self.at_least(1668)
+    }
+
+    pub(crate) const fn derefs_safe_chain_before_restoring_cache(self) -> bool {
+        self.at_least(1668)
+    }
+
+    pub(crate) const fn keeps_operators_under_deref(self) -> bool {
+        self.at_least(1668)
+    }
+
     pub(crate) const fn keeps_safe_logical_null_tests(self) -> bool {
         self.at_least(1673)
     }

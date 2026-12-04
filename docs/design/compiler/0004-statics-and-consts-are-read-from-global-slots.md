@@ -21,6 +21,11 @@ expressions.
   dmasm matches both.
 - A static variable of `src`'s type named alone, followed by a field or call, is reached through
   `src`: `cache = src; cache = global(x); ...`.
+- Unlike a plain read, `initial()` and `issaved()` on a non-safe `::` static (such as
+  `initial(a.o::n)` or `issaved(a::n)`) first evaluate the expression before `::` into the cache.
+  When a call precedes `::` (`initial(mk()::n)`, `issaved(mk()::n)`), the static is resolved
+  through the call's declared return type (`global("n")`). For `::` statics inside safe chains, see
+  [cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md).
 
 ## Changing statics
 
@@ -30,7 +35,9 @@ any assignment operator other than `=`), DreamMaker first evaluates the expressi
 expression therefore runs, and DreamMaker performs this evaluation even when the expression is a
 plain variable or a type path. After a `?.`, the evaluated expression is the part between the `?.`
 and the `::`, starting from the object that `?.` tested. Plain `=` and `del` skip the expression the
-same way a read does.
+same way a read does. Before BYOND build 516.1668, dereferencing a `::` static with `*` evaluates
+the expression before `::` the same way (see [compiling `&` and `*` pointers](0028-pointers.md) for
+the 516.1668 change).
 
 ## Unfolded const reads and defaults
 
@@ -66,9 +73,12 @@ not declare them const, so dmasm still compiles those writes.
 
 ## Applies to
 
+- `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_static_field` and the `initial()` and
+  `issaved()` arms of `emit_code`
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
   `unfold_unsupported_proc_references`, `is_const_global`, `is_builtin_const_var`
-- `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain, `rewrites_scoped_static`
+- `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain, `rewrites_scoped_static`,
+  `scoped_static_receiver`
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
   `Compiler::is_writable`, `Compiler::is_writable_field`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`

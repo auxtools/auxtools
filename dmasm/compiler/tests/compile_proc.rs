@@ -4564,3 +4564,110 @@ fn an_increment_of_a_parenthesised_place_compiles_when_its_value_is_used() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn dereferencing_a_field_marks_only_the_last_field() {
+    let types = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n";
+    for (body, want) in [
+        (
+            "\treturn *a.o.v\n",
+            "GetVar cache = arg(0); cache = cache[\"o\"]; *cache[\"v\"];Ret;End",
+        ),
+        (
+            "\t*a.v = 2\n",
+            "PushInt 2;SetVar cache = arg(0); *cache[\"v\"];End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}
+
+#[test]
+fn dereferencing_a_scoped_static_follows_the_target_build() {
+    let src = "/datum/t\n\tvar/static/s\n/proc/f(datum/t/a)\n\treturn *a::s\n";
+    let on = |build| compile_on(src, "", "f", dmasm_compiler::ByondVersion::new(516, build));
+    assert_eq!(
+        on(1668).replace('\n', ";"),
+        "GetVar global(\"s\");SetVar cache_key;GetVar *cache_key;Ret;End"
+    );
+    assert_eq!(
+        on(1667).replace('\n', ";"),
+        "GetVar arg(0);SetVar cache;GetVar *global(\"s\");Ret;End"
+    );
+}
+
+#[test]
+fn dereferencing_an_increment_reads_the_place_where_dreammaker_does() {
+    let src = "/datum/t\n\tvar/v\n/proc/f(datum/t/a, list/l, p)\n\treturn *p++\n\
+               /proc/g(datum/t/a, list/l, p)\n\treturn *a.v--\n\
+               /proc/h(datum/t/a, list/l, p)\n\treturn *l[1]++\n";
+    let on = |name, build| {
+        compile_on(src, "", name, dmasm_compiler::ByondVersion::new(516, build)).replace('\n', ";")
+    };
+    assert_eq!(on("f", 1689), "GetVar *arg(2);Ret;End");
+    assert_eq!(
+        on("g", 1689),
+        "GetVar cache = arg(0); *cache[\"v\"];Ret;End"
+    );
+    assert_eq!(
+        on("h", 1689),
+        "GetVar arg(1);PushInt 1;SetVar cache_key;SetVar cache;PostInc cache[cache_key];SetVar cache_key;GetVar *cache_key;Ret;End"
+    );
+    assert_eq!(
+        on("h", 1667),
+        "GetVar arg(1);PushInt 1;SetVar cache_key;SetVar cache;GetVar *cache[cache_key];Ret;End"
+    );
+    let bugs: Vec<_> = compiled_of(src, "", "f", dmasm_compiler::ByondVersion::LATEST)
+        .byond_bugs
+        .into_iter()
+        .map(|bug| bug.id)
+        .collect();
+    assert_eq!(
+        bugs,
+        [dmasm_compiler::diagnostic::Id::ByondDerefDropsOperator]
+    );
+}
+
+#[test]
+fn dereferencing_through_a_safe_chain_skips_the_dereference_on_null() {
+    let src =
+        "/datum/t\n\tvar/v\n/proc/f(datum/t/a)\n\treturn *a?.v\n/proc/g(datum/t/a)\n\t*a?.v += 1\n";
+    let on = |name, build| {
+        compile_on(src, "", name, dmasm_compiler::ByondVersion::new(516, build)).replace('\n', ";")
+    };
+    assert_eq!(on("f", 1668), "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;GetVar *cache[\"v\"];PopCache;LAB_0001:;Ret;End");
+    assert_eq!(on("f", 1667), "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;PopCache;GetVar *cache[\"v\"];LAB_0001:;Ret;End");
+    assert_eq!(on("g", 1668), "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;AugAdd *cache[\"v\"];PopCache;LAB_0001:;End");
+    assert_eq!(on("g", 1667), "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;PopCache;AugAdd *cache[\"v\"];LAB_0001:;End");
+}
+
+#[test]
+fn deleting_a_field_after_a_call_clears_it_by_evaluating_the_chain_again() {
+    let src = "/datum/t\n\tvar/datum/t/d\n/datum/t/proc/g()\n\treturn src\n/proc/f(datum/t/a)\n\tdel a.g().d\n";
+    assert_eq!(
+        compile(src, "", "f").replace('\n', ";"),
+        "Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;GetVar cache[\"d\"];PushVal null;Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;SetVar cache[\"d\"];Del;End"
+    );
+}
+
+#[test]
+fn issaved_and_initial_read_safe_chains_without_null_tests() {
+    let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\
+               /proc/f(datum/t/a)\n\treturn issaved(a?.x)\n\
+               /proc/g(datum/t/a)\n\treturn initial(a?.o::s.x)\n";
+    assert_eq!(
+        compile(src, "", "f").replace('\n', ";"),
+        "GetVar arg(0);SetVar cache;GetVar issaved(cache[\"x\"]);Ret;End"
+    );
+    assert_eq!(compile(src, "", "g").replace('\n', ";"), "GetVar arg(0);SetVar cache;PushCache;GetVar global(\"s\");SetVar cache;PopCache;GetVar initial(cache[\"x\"]);Ret;End");
+    let bugs: Vec<_> = compiled_of(src, "", "g", dmasm_compiler::ByondVersion::LATEST)
+        .byond_bugs
+        .into_iter()
+        .map(|bug| bug.id)
+        .collect();
+    assert_eq!(
+        bugs,
+        [dmasm_compiler::diagnostic::Id::ByondSafeInitialReceiver]
+    );
+}

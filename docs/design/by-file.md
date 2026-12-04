@@ -894,7 +894,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Emitting `PowSquare` for `x ** 2` and `x * x`](compiler/0017-multiplication-and-powsquare.md): `mul_lhs` field of `Compiler`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, `ExprGlobal`, `emit_global_by_name`, exit rewriting in `compile_statements`, `safe_place` field
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `Compiler::emit_place`, `cached_values` field
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `EvalKind::ListRef` and the parenthesis case in `Compiler::emit_expr`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `EvalKind::ListRef`, `is_variable`, and the parenthesis case in `Compiler::emit_expr`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `chain_targets_in_proc`
 
 ### `dmasm/compiler/src/compiler/args.rs`
@@ -903,7 +903,9 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/assignment.rs`
 
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_value_assignment`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `emit_value_assignment`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_value_assignment`
 
 ### `dmasm/compiler/src/compiler/binary_ops.rs`
 
@@ -915,7 +917,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/builtin_procs.rs`
 
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `initial_safe` and the `initial()` arm of `emit_code`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `initial_safe`, `safe_initial_place`, and the `initial()` and `issaved()` arms of `emit_code`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `initial_static_field` and the `initial()` and `issaved()` arms of `emit_code`
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `emit_tests` (for the `isnan()` and `isinf()` cases)
 - [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `rgb2num_space`, `rgb2num_const`
 - [Compiling built-in proc calls to match DreamMaker's arguments](compiler/0021-builtin-proc-calls.md): `browse`, `gradient`, and `animate` arms of `emit_code`
@@ -943,11 +946,12 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/follow.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): the method call arms of the chain
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_safe_inner`, `emit_from_cache`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `Field` arm of the chain, `rewrites_scoped_static`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_safe`, `emit_safe_inner`, `emit_from_cache`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `Field` arm of the chain, `rewrites_scoped_static`, `scoped_static_receiver`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): the `Field` arm of the chain
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `Global` arm
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the method call arms of the chain
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `rewrites_scoped_static`, `scoped_static_receiver`, `receiver_in_cache`
 
 ### `dmasm/compiler/src/compiler/known_bugs.rs`
 
@@ -965,18 +969,19 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `vars` check in `const_lookup`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `clear_new_vars` in `ProcCtx` (set in `Compiler::emit_ins` and `emit_statement`)
 - [Proc names, references, and definition order](compiler/0027-proc-names-references-and-definition-order.md): `call_var`, `compile_proc_as`, `STDDEF_PROC_BLOCKS`, `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`, `unfold_unsupported_proc_references`, proc path lookup
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `track_cache_inner`
 
 ### `dmasm/compiler/src/compiler/statements.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, and the `ForList` arm
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): the `untyped` field of the safe write segments, `emit_safe_clear`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `safe_chain` (the `deref` field of `SafeChain`), `emit_safe_chain_write`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_expr_statement`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
-- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch`, `TryCatch` and `Del` arms, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch`, `TryCatch` and `Del` arms, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
 
@@ -996,7 +1001,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/unary.rs`
 
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `emit_single`, `reference`, `warn_made_pointer`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_single`, `at_last_field`, `is_dereference`, `as_dreammaker_dereferences`, `has_postfix_under_deref`, `warn_made_pointer`
 
 ### `dmasm/compiler/src/compiler/versions.rs`
 
@@ -1014,13 +1019,13 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/target.rs`
 
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `restores_cache_for_safe_element`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `keeps_safe_logical_null_tests`
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`, `derefs_computed_place_value`, `keeps_operators_under_deref`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`

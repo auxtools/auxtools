@@ -342,11 +342,18 @@ fn emit_value_assignment(
                     (builder.get_field(field), true)
                 }
                 EvalKind::Var(var) if compiler.is_writable(&var) => {
-                    (var, super::follow::holds_scoped_static(compiler, lhs))
+                    let held = super::follow::holds_scoped_static(compiler, lhs)
+                        || matches!(var, Variable::SetCache(..))
+                            && super::unary::is_dereference(&var);
+                    (var, held)
                 }
                 _ => return Err(CompileError::ExpectedLValue),
             };
+            let before = compiler.cache.clone();
             compiler.emit_ins(Instruction::GetVar(var.clone()));
+            if super::unary::is_dereference(&var) {
+                compiler.cache = before;
+            }
             compiler.emit_ins(if op == AssignOp::OrAssign {
                 Instruction::JmpOr(Label::Named(end.clone()))
             } else {

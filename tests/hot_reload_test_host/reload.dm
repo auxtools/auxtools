@@ -73,6 +73,55 @@ var/catch_global = "start"
 	catch(var/static/kept)
 	return kept
 
+/datum/deref_box
+	var/v
+	var/static/sv
+
+/proc/deref_fields()
+	return 0
+
+/proc/deref_scoped_static()
+	return 0
+
+/proc/deref_postfix()
+	return 0
+
+/proc/deref_safe_chain()
+	return 0
+
+/datum/del_holder
+	var/datum/del_victim/d
+	var/list/l
+	var/calls = 0
+
+/datum/del_holder/proc/g()
+	calls++
+	return src
+
+var/del_seen = ""
+
+/datum/del_victim
+	var/datum/del_holder/owner
+
+/datum/del_victim/Del()
+	del_seen += "[owner.d == src ? "held" : "cleared"] "
+	..()
+
+/proc/del_computed()
+	return 0
+
+/datum/init_box
+	var/static/n = 4
+	var/static/datum/init_box/s
+	var/datum/init_box/o
+	var/x = 0
+
+/datum/init_box/sub
+	x = 9
+
+/proc/initial_chains()
+	return 0
+
 /proc/arm_runtime()
 	runtime_armed = TRUE
 

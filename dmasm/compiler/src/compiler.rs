@@ -56,7 +56,7 @@ fn is_variable(var: &Variable) -> bool {
             | Variable::Local { .. }
             | Variable::Global { .. }
             | Variable::PtrDeref(_)
-    )
+    ) || matches!(var, Variable::SetCache(..) if unary::is_dereference(var))
 }
 
 fn dynamic_name(ident: &str) -> DMString {
@@ -818,6 +818,7 @@ struct Compiler<'a> {
     regroup_root: bool,
     regroup_chain: bool,
     global_field: bool,
+    parenthesized_postfix: bool,
     call_sites: Vec<CallSite>,
     cached_values: u32,
     value_discarded: bool,
@@ -859,6 +860,7 @@ impl<'a> Compiler<'a> {
             regroup_root: false,
             regroup_chain: false,
             global_field: false,
+            parenthesized_postfix: false,
             call_sites: vec![],
             cached_values: 0,
             value_discarded: false,
@@ -1258,6 +1260,13 @@ impl<'a> Compiler<'a> {
         if self.emit_folded(folded) {
             return Ok(EvalKind::Stack);
         }
+        let expr = match expr {
+            Expression::Base { term, follow } => {
+                let (term, follow) = unary::as_dreammaker_dereferences(self, term, follow);
+                Expression::Base { term, follow }
+            }
+            expr => expr,
+        };
         match expr {
             Expression::TernaryOp { cond, if_, else_ } if fold::value(self, &cond).is_some() => {
                 let chosen = if fold::value(self, &cond).unwrap().truthy() {
@@ -1332,7 +1341,8 @@ impl<'a> Compiler<'a> {
                         &term.elem,
                         dreammaker::ast::Term::Expr(inner) if matches!(&**inner,
                             Expression::Base { follow, .. }
-                                if !follow.iter().any(|f| matches!(f.elem, Follow::Unary(_))))
+                                if !follow.iter().any(|f| matches!(f.elem, Follow::Unary(_)))
+                                    || unary::is_safe_change(follow))
                     ),
                     _ => false,
                 } && matches!(&term.elem, dreammaker::ast::Term::Expr(inner)
@@ -1348,7 +1358,8 @@ impl<'a> Compiler<'a> {
                 else {
                     unreachable!()
                 };
-                let follow = inner_follow.iter().chain(follow.iter()).cloned().collect();
+                let follow: Box<[_]> = inner_follow.iter().chain(follow.iter()).cloned().collect();
+                self.parenthesized_postfix = unary::has_postfix_under_deref(&follow);
                 self.value_discarded = value_discarded;
                 self.emit_expr_or_flag(Expression::Base {
                     term: inner_term,
@@ -1383,7 +1394,7 @@ impl<'a> Compiler<'a> {
                         )));
                         let ty = procs::declared_type(self, &decl.get().var_type);
                         let rest = unspanned_follows[at + 1..].to_vec();
-                        if follow::rewrites_scoped_static(place, &rest) {
+                        if follow::rewrites_scoped_static(self, place, &rest) {
                             let holder = Expression::Base {
                                 term,
                                 follow: follow[..at].to_vec().into_boxed_slice(),
@@ -1634,7 +1645,7 @@ impl<'a> Compiler<'a> {
         let cached_values = self.cached_values;
         let kind = self.emit_expr(expr)?;
         let computed = self.cached_values != cached_values
-            || matches!(kind, EvalKind::Var(Variable::PtrDeref(_)));
+            || matches!(&kind, EvalKind::Var(var) if unary::is_dereference(var));
         Ok(Place { kind, computed })
     }
 

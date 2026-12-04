@@ -478,6 +478,147 @@ fn procs(built: Built) {
 	assert_eq!(eval(&mut client, "catch_into_static(0)"), "70", "the static reloaded code caught into");
 	println!("ok: catch into a static declaration stores the exception in the static");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/deref_fields()\n\treturn 0",
+		&[
+			"/proc/deref_fields()",
+			"var/x = 5",
+			"var/datum/deref_box/a = new",
+			"a.v = &x",
+			"*a.v = *a.v + 1",
+			"return x"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(eval(&mut client, "deref_fields()"), "6", "x after reloaded code adds 1 through *a.v");
+	println!("ok: writing through *a.v updates the referenced variable");
+
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/deref_scoped_static()\n\treturn 0",
+		&[
+			"/proc/deref_scoped_static()",
+			"var/x = 5",
+			"var/datum/deref_box/a = new",
+			"/datum/deref_box::sv = &x",
+			"*a::sv = *a::sv + 2",
+			"return x"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "deref_scoped_static()"),
+		"7",
+		"x after reloaded code adds 2 through *a::sv"
+	);
+	println!("ok: writing through a dereferenced :: static updates the referenced variable");
+
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/deref_postfix()\n\treturn 0",
+		&[
+			"/proc/deref_postfix()",
+			"var/x = 5",
+			"var/p = &x",
+			"var/datum/deref_box/a = new",
+			"a.v = &x",
+			"var/r = *p++",
+			"r += *a.v--",
+			"return \"[r] [*p] [*a.v]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "deref_postfix()"),
+		"\"10 5 5\"",
+		"sum of *p++ and *a.v-- followed by *p and *a.v afterward"
+	);
+	println!("ok: reloaded *p++ and *a.v-- read through the pointers without modifying them, matching DreamMaker");
+
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/deref_safe_chain()\n\treturn 0",
+		&[
+			"/proc/deref_safe_chain()",
+			"var/x = 5",
+			"var/datum/deref_box/none",
+			"var/datum/deref_box/a = new",
+			"a.v = &x",
+			"*none?.v = 1",
+			"*none?.v += 1",
+			"(*none?.v)++",
+			"*none?.v ||= 1",
+			"var/r = *none?.v",
+			"*a?.v += 2",
+			"return \"[isnull(r)] [x] [*a?.v]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "deref_safe_chain()"),
+		"\"1 7 7\"",
+		"null check on *none?.v followed by x and *a?.v"
+	);
+	println!("ok: dereferencing through a null safe chain skips reads and writes without error");
+
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/del_computed()\n\treturn 0",
+		&[
+			"/proc/del_computed()",
+			"del_seen = \"\"",
+			"var/datum/del_holder/a = new",
+			"a.d = new /datum/del_victim",
+			"a.d.owner = a",
+			"del a.g().d",
+			"var/datum/del_holder/b = new",
+			"b.d = new /datum/del_victim",
+			"b.d.owner = b",
+			"a.l = list(b)",
+			"del a.l[1].d",
+			"return \"[del_seen][a.calls]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "del_computed()"),
+		"\"cleared cleared 2\"",
+		"field state seen in each Del() followed by the g() call count"
+	);
+	println!("ok: del through a call or list element clears the field before Del() by re-evaluating the chain");
+
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/initial_chains()\n\treturn 0",
+		&[
+			"/proc/initial_chains()",
+			"var/datum/init_box/a = new /datum/init_box/sub",
+			"a.o = new /datum/init_box",
+			"/datum/init_box::s = new /datum/init_box",
+			"var/r = \"[initial(a?.o::s.x)] [initial(a.o::s.x)] [issaved(a?.x)] [initial(a?.o::n)]\"",
+			"var/datum/init_box/none",
+			"try",
+			"\tr += \" [initial(none?.o::n)]\"",
+			"catch",
+			"\tr += \" caught\"",
+			"return r"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "initial_chains()"),
+		"\"9 0 1 4 caught\"",
+		"four initial() and issaved() results followed by whether initial(none?.o::n) raised a runtime error"
+	);
+	println!("ok: initial() and issaved() through ?. and :: statics match DreamMaker, including the receiver quirk and null error");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");
