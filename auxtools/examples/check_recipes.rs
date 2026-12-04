@@ -73,7 +73,7 @@ fn check(module: &Module, platform: Platform, (major, build): (u32, u32), only: 
 	let mut matched = 0;
 	for recipe in platform.recipes().iter().filter(|recipe| wanted(recipe.name)) {
 		let within = recipe.versions.contains(build);
-		let result = resolve_recipe_with_trace(module, recipe, |_| None);
+		let result = resolve_recipe_with_trace(module, recipe, |name| registry::resolve(module, platform, (major, build), name).ok());
 		let (status, detail) = match (&result, within) {
 			(Ok(found), true) => ("found", format!("0x{:08X} (at 0x{:08X})", found.value, found.extraction_address)),
 			(Ok(found), false) => ("found outside its range", format!("0x{:08X}", found.value)),

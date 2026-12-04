@@ -165,3 +165,53 @@ extern "C" Value call_proc_by_id_hook_trampoline(
 	}
 	return ret;
 }
+
+#ifndef _WIN32
+struct ParentCallFrame {
+	uint32_t proc_id;
+	uint8_t flags;
+	uint8_t override_depth;
+	uint16_t unused;
+	Value usr;
+	Value src;
+};
+
+struct ParentCallEntry {
+	uint32_t path;
+	uint32_t name;
+	uint32_t unused[8];
+	uint32_t next_override;
+};
+
+using CallParentHandler_Ptr = Value(LINUX_REGPARM3 *)(const ParentCallFrame*, uint32_t, Value*, uint32_t);
+using ResolveProcByName_Ptr = uint32_t(LINUX_REGPARM3 *)(uint32_t, uint32_t, uint32_t, Value, uint8_t*, uint32_t);
+
+static const uint32_t NO_PARENT = 0xFFFF;
+static const uint32_t PROC_TYPE_BY_NAME = 0x01;
+static const uint32_t PARENT_PROC_TYPE_MASK = 0xEB;
+
+extern "C" {
+	CallParentHandler_Ptr call_parent_handler_byond = nullptr;
+	ResolveProcByName_Ptr resolve_proc_by_name_byond = nullptr;
+	CallParentHandler_Ptr call_parent_handler_original = nullptr;
+
+	extern void* (*get_proc_array_entry_byond)(uint32_t);
+	extern Value (*call_proc_by_id_byond)(Value, uint32_t, uint32_t, uint32_t, Value, const Value*, uint32_t, uint32_t, uint32_t);
+}
+
+extern "C" Value LINUX_REGPARM3 call_parent_handler_hook(const ParentCallFrame* frame, uint32_t proc_type, Value* args, uint32_t args_count) {
+	const ParentCallEntry* entry = static_cast<const ParentCallEntry*>(get_proc_array_entry_byond(frame->proc_id));
+	uint32_t depth = static_cast<uint8_t>(frame->override_depth + 1);
+	uint32_t parent;
+	if (proc_type & PROC_TYPE_BY_NAME) {
+		uint8_t cannot_execute = 0;
+		parent = resolve_proc_by_name_byond(proc_type & 0xFF, entry->name, depth, frame->src, &cannot_execute, 1);
+	} else {
+		parent = entry->next_override;
+	}
+	if (parent == NO_PARENT) {
+		return call_parent_handler_original(frame, proc_type, args, args_count);
+	}
+	return call_proc_by_id_byond(frame->usr, proc_type & PARENT_PROC_TYPE_MASK, parent, depth, frame->src, args, args_count, 0, 0);
+}
+#endif

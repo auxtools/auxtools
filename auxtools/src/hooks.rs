@@ -41,16 +41,28 @@ extern "C" {
 	) -> raw_types::values::Value;
 }
 
+#[cfg(unix)]
+extern "C" {
+	pub(crate) static mut call_parent_handler_byond: *const c_void;
+	pub(crate) static mut resolve_proc_by_name_byond: *const c_void;
+	static mut call_parent_handler_original: *const c_void;
+	fn call_parent_handler_hook();
+}
+
 struct Detours {
 	pub runtime_detour: Option<RawDetour>,
-	pub call_proc_detour: Option<RawDetour>
+	pub call_proc_detour: Option<RawDetour>,
+	#[cfg(unix)]
+	pub call_parent_detour: Option<RawDetour>
 }
 
 impl Detours {
 	pub const fn new() -> Self {
 		Self {
 			runtime_detour: None,
-			call_proc_detour: None
+			call_proc_detour: None,
+			#[cfg(unix)]
+			call_parent_detour: None
 		}
 	}
 }
@@ -106,26 +118,78 @@ impl std::fmt::Display for HookFailure {
 
 impl std::error::Error for HookFailure {}
 
-pub(crate) fn init() -> Result<(), retour::Error> {
+pub(crate) fn init() -> Result<(), String> {
 	unsafe {
-		let runtime_hook = RawDetour::new(raw_types::funcs::runtime_byond as *const (), runtime_hook as *const ())?;
+		let runtime = detour("runtime", raw_types::funcs::runtime_byond, runtime_hook as *const ())?;
+		runtime_original = runtime.trampoline() as *const () as *const c_void;
 
-		runtime_hook.enable()?;
-		runtime_original = runtime_hook.trampoline() as *const () as *const c_void;
-		runtime_detour_enabled = true;
+		let call_proc = detour(
+			"call_proc_by_id",
+			raw_types::funcs::call_proc_by_id_byond,
+			call_proc_by_id_entry as *const ()
+		)?;
+		call_proc_by_id_original = call_proc.trampoline() as *const () as *const c_void;
 
-		let call_hook = RawDetour::new(raw_types::funcs::call_proc_by_id_byond as *const (), call_proc_by_id_entry as *const ())?;
-
-		call_hook.enable()?;
-		call_proc_by_id_original = call_hook.trampoline() as *const () as *const c_void;
+		#[cfg(unix)]
+		let call_parent = if calls_bypass_detour() {
+			None
+		} else {
+			let call_parent = detour("call_parent_handler", call_parent_handler_byond, call_parent_handler_hook as *const ())?;
+			call_parent_handler_original = call_parent.trampoline() as *const () as *const c_void;
+			Some(call_parent)
+		};
 
 		DETOURS.with(|detours_cell| {
-			let mut detours = detours_cell.borrow_mut();
-			detours.runtime_detour = Some(runtime_hook);
-			detours.call_proc_detour = Some(call_hook);
-		});
+			let mut detours = detours_cell.try_borrow_mut().map_err(|_| "the detours are busy".to_owned())?;
+			detours.runtime_detour = Some(runtime);
+			detours.call_proc_detour = Some(call_proc);
+			#[cfg(unix)]
+			{
+				detours.call_parent_detour = call_parent;
+			}
+			let installed = detours.installed();
+			if let Err(e) = enable_all(&installed) {
+				drop(installed);
+				leak_if_still_enabled(&mut detours);
+				return Err(e);
+			}
+			runtime_detour_enabled = true;
+			Ok(())
+		})
+	}
+}
+
+unsafe fn detour(name: &str, target: *const c_void, hook: *const ()) -> Result<RawDetour, String> {
+	RawDetour::new(target as *const (), hook).map_err(|e| format!("could not detour {name}: {e}"))
+}
+
+unsafe fn enable_all(detours: &[&RawDetour]) -> Result<(), String> {
+	for (enabled, detour) in detours.iter().enumerate() {
+		if let Err(e) = detour.enable() {
+			for earlier in &detours[..enabled] {
+				let _ = earlier.disable();
+			}
+			return Err(format!("could not enable auxtools' detours: {e}"));
+		}
 	}
 	Ok(())
+}
+
+fn leak_if_still_enabled(detours: &mut Detours) {
+	if detours.installed().iter().any(|detour| detour.is_enabled()) {
+		std::mem::forget(std::mem::replace(detours, Detours::new()));
+	} else {
+		*detours = Detours::new();
+	}
+}
+
+impl Detours {
+	fn installed(&self) -> Vec<&RawDetour> {
+		let detours = [&self.runtime_detour, &self.call_proc_detour];
+		#[cfg(unix)]
+		let detours = [detours[0], detours[1], &self.call_parent_detour];
+		detours.into_iter().flatten().collect()
+	}
 }
 
 pub(crate) fn intercepts_runtimes() -> bool {
@@ -135,14 +199,20 @@ pub(crate) fn intercepts_runtimes() -> bool {
 pub(crate) fn shutdown() -> Result<(), String> {
 	DETOURS.with(|detours_cell| {
 		let detours = detours_cell.try_borrow().map_err(|_| "the detours are busy".to_owned())?;
-		let (Some(runtime_hook), Some(call_proc_hook)) = (&detours.runtime_detour, &detours.call_proc_detour) else {
+		let installed = detours.installed();
+		if installed.is_empty() {
 			return Err("auxtools' detours were installed on another thread".to_owned());
-		};
-		unsafe {
-			runtime_hook.disable().map_err(|e| e.to_string())?;
-			runtime_detour_enabled = false;
-			call_proc_hook.disable().map_err(|e| e.to_string())
 		}
+		unsafe {
+			if let Some(runtime) = &detours.runtime_detour {
+				runtime.disable().map_err(|e| e.to_string())?;
+				runtime_detour_enabled = false;
+			}
+			for detour in installed {
+				detour.disable().map_err(|e| e.to_string())?;
+			}
+		}
+		Ok(())
 	})
 }
 
@@ -414,10 +484,7 @@ impl Proc {
 	/// Installs a raw hook on this single definition of the proc.
 	///
 	/// Every call to this proc that reaches BYOND's `call_proc_by_id` runs
-	/// `hook` with BYOND's raw values unless the hook declines the call. On
-	/// Linux `516.1687`, an interpreted `..()` call into a parent proc bypasses
-	/// `call_proc_by_id`, so a raw hook on the parent does not run for that
-	/// call.
+	/// `hook` with BYOND's raw values unless the hook declines the call.
 	///
 	/// The hook remains active until removed by [`Proc::unhook`],
 	/// [`Byond::unhook`], [`Byond::clear_hooks`], or world shutdown.
@@ -498,7 +565,7 @@ fn run_managed(byond: Byond, hook: ProcHook, call: HookCall) -> raw_types::value
 }
 
 pub(crate) fn calls_bypass_detour() -> bool {
-	cfg!(unix) && crate::version::get().1 < 1664
+	cfg!(unix) && crate::version::get().1 < crate::registry::builds::LINUX_CALLS_REACH_DETOUR
 }
 
 static RETURN_DOT: [u32; 1] = [0x00];

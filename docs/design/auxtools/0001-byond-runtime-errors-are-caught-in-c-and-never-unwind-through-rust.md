@@ -27,10 +27,14 @@ so without that release every hooked `New()` would leak one reference. This resu
 C++ because the callback can raise a BYOND runtime error as a C++ exception, which must not unwind
 through Rust.
 
+For the same reason, the Linux `..()` detour (`call_parent_handler_hook`) is C++, so a runtime
+error raised by `resolve_proc_by_name` unwinds through it back into BYOND's interpreter (see
+[detouring the Linux `..()` handler](0029-detouring-the-linux-parent-call-handler.md)).
+
 ## Applies to
 
 - `auxtools/src/hooks.cpp`: `runtime_hook`, `call_proc_by_id_hook_trampoline`,
-  `PROC_TYPE_DISCARD_RESULT`
+  `PROC_TYPE_DISCARD_RESULT`, `call_parent_handler_hook`
 - `auxtools/src/hooks.h`: `RuntimeContext`, `runtime_intercepted`, `clean`
 - `auxtools/src/raw_types/funcs.cpp`: `BYOND_TRY`, `BYOND_CATCH`, and the BYOND wrappers (in
   particular `call_proc_by_id`, `call_datum_proc_by_name`, and `read_pointer`)

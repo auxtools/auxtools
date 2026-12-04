@@ -77,10 +77,10 @@ pub fn needed(platform: Platform, name: &str, build: u32) -> bool {
 
 pub fn resolve(module: &Module, platform: Platform, (version, build): (u32, u32), name: &str) -> Result<usize, String> {
 	let recipe = recipe_for(platform, name, build).ok_or_else(|| format!("could not find {name} (no such pattern)"))?;
-	resolve_checked(module, (version, build), recipe)
+	resolve_checked(module, platform, (version, build), recipe)
 }
 
-fn resolve_checked(module: &Module, (version, build): (u32, u32), recipe: &Recipe) -> Result<usize, String> {
+fn resolve_checked(module: &Module, platform: Platform, (version, build): (u32, u32), recipe: &Recipe) -> Result<usize, String> {
 	let name = recipe.name;
 
 	if !accepts(version, build) || build < recipe.versions.min {
@@ -91,7 +91,8 @@ fn resolve_checked(module: &Module, (version, build): (u32, u32), recipe: &Recip
 		));
 	}
 
-	resolve_recipe(module, recipe, |_| None).map_err(|err| format!("could not find {name} ({err})"))
+	let earlier = |name: &str| resolve(module, platform, (version, build), name).ok();
+	resolve_recipe(module, recipe, earlier).map_err(|err| format!("could not find {name} ({err})"))
 }
 
 fn module_and_build() -> Result<(Module, (u32, u32)), String> {

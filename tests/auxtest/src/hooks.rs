@@ -98,6 +98,61 @@ fn hooked_method(byond: Byond, x: Value) {
 	Ok(byond.number(x.as_number()? * 2.0))
 }
 
+#[hook("/datum/auxtest_parent/proc/implicit")]
+fn parent_implicit(x: Value) {
+	Ok(x)
+}
+
+#[hook("/datum/auxtest_parent/proc/explicit")]
+fn parent_explicit(x: Value) {
+	Ok(x)
+}
+
+#[hook("/datum/auxtest_parent_new/New")]
+fn parent_new(x: Value) {
+	Ok(x)
+}
+
+fn parent_calls(byond: Byond) -> DMResult<()> {
+	let argument = byond.string_ref("an argument a hooked parent hands back")?;
+	let argument_value = Value::from(&argument);
+	let null = byond.null();
+
+	let mut missed = vec![];
+	for (path, shape, expected) in [
+		("/proc/auxtest_parent_implicit", "..()", &argument_value),
+		("/proc/auxtest_parent_explicit", "..(x)", &argument_value),
+		("/proc/auxtest_parent_by_name", "..() in a proc called by name", &argument_value),
+		("/proc/auxtest_parent_unhooked", "..() into an unhooked parent", &argument_value),
+		("/proc/auxtest_parent_two_levels", "..() two levels up", &argument_value),
+		(
+			"/proc/auxtest_parent_two_levels_by_name",
+			"..() two levels up in a proc called by name",
+			&argument_value
+		),
+		("/proc/auxtest_parent_new", "..() in a New() called by new", &argument_value),
+		("/proc/auxtest_parent_orphan", "..(x) with no DM parent", &null)
+	] {
+		let before = crate::ref_count(&argument);
+		let parent_call = byond.proc(path).ok_or_else(|| runtime!("test_hooks: {} not found", path))?;
+		let result = parent_call.call((&argument_value,))?;
+		if result != *expected {
+			missed.push(format!("{shape} returned {result:?}"));
+		}
+		drop(result);
+		if crate::ref_count(&argument) != before {
+			missed.push(format!(
+				"{shape} left {} references to its argument, expected {before}",
+				crate::ref_count(&argument)
+			));
+		}
+	}
+	if !missed.is_empty() {
+		return Err(runtime!("test_hooks: parent calls missed: {}", missed.join("; ")));
+	}
+	Ok(())
+}
+
 #[hook("/proc/auxtest_skips_an_arg")]
 fn skips_an_arg(byond: Byond, _: Value, second: &Value, third: Value) {
 	Ok(byond.number(second.as_number()? + third.as_number()? * 10.0))
@@ -266,6 +321,8 @@ fn test_hooks(byond: Byond) {
 	if by_name.as_number()? != 42.0 {
 		return Err(runtime!("test_hooks: calling a hooked datum proc from Rust did not reach the hook"));
 	}
+
+	parent_calls(byond)?;
 
 	let skipped = byond.proc("/proc/auxtest_skips_an_arg").unwrap().call((1.0, 2.0, 3.0))?;
 	if skipped.as_number()? != 32.0 {

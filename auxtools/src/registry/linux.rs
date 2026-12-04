@@ -1,8 +1,9 @@
 use byond_scan::{Anchor, Extract, OperandSelect, Recipe, RegMemDispSelect, Register, SignatureTreatment, VersionRange};
 
-use super::builds::{since, until, FIRST_515, FIRST_516, LINUX_FRAMELESS, TYPEPATHS, TYPEPATH_NONE_CHECK};
+use super::builds::{since, until, FIRST_515, FIRST_516, LINUX_CALLS_REACH_DETOUR, LINUX_FRAMELESS, TYPEPATHS, TYPEPATH_NONE_CHECK};
 
 const SINCE_516: VersionRange = since(FIRST_516);
+const CALLS_REACH_DETOUR: VersionRange = since(LINUX_CALLS_REACH_DETOUR);
 const SINCE_515_1644: VersionRange = since(LINUX_FRAMELESS);
 const LATE_515: VersionRange = until(LINUX_FRAMELESS, FIRST_516);
 const EARLY_515: VersionRange = until(FIRST_515, LINUX_FRAMELESS);
@@ -142,6 +143,23 @@ pub(super) const RECIPES: &[Recipe] = &[
 			SignatureTreatment::NoOffset,
 			"55 31 C9 89 E5 57 56 8D 45 ?? 53 83 EC ?? F3 0F 7E 45 0C 8B 5D 14 C6 45 ?? 00 8B 55 18 8B 75 08 6A 00 66 0F D6 45 ?? 0F B6 FB 66 0F 7E \
 			 45 ??"
+		),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "resolve_proc_by_name",
+		versions: CALLS_REACH_DETOUR,
+		anchor: Anchor::From("call_datum_proc_by_name"),
+		hops: &[0],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "call_parent_handler",
+		versions: CALLS_REACH_DETOUR,
+		anchor: Anchor::Signature(
+			SignatureTreatment::NoOffset,
+			"55 57 89 C7 56 89 D6 53 89 CB 81 EC ?? ?? 00 00 C6 44 24 ?? 00 FF 32 E8"
 		),
 		hops: &[],
 		extract: Extract::Entry
