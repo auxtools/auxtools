@@ -146,7 +146,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md)
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md)
 - [Proc names, references, and definition order](compiler/0027-proc-names-references-and-definition-order.md)
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md)
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md)
 - [Compiling `null` literals as variable reads](compiler/0029-null-is-a-var.md)
 - [The comparison tool's `.dmb` reader](compiler/0030-dmb-and-rsc-layout.md)
 - [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md)

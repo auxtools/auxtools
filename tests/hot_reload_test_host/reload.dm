@@ -75,8 +75,12 @@ var/catch_global = "start"
 
 /datum/deref_box
 	var/v
+	var/static/sv
 
 /proc/deref_fields()
+	return 0
+
+/proc/deref_scoped_static()
 	return 0
 
 /proc/arm_runtime()

@@ -463,10 +463,11 @@ pub(super) fn holds_scoped_static(
     super::procs::last_scoped_static(compiler, place).is_some_and(|(at, _)| at + 1 == follow.len())
 }
 
-pub(super) fn rewrites_scoped_static(place: bool, rest: &[Follow]) -> bool {
-    use UnaryOp::{PostDecr, PostIncr, PreDecr, PreIncr, Reference};
+pub(super) fn rewrites_scoped_static(compiler: &Compiler, place: bool, rest: &[Follow]) -> bool {
+    use UnaryOp::{Dereference, PostDecr, PostIncr, PreDecr, PreIncr, Reference};
     match rest.first() {
         None => place,
+        Some(Follow::Unary(Dereference)) => !compiler.byond.derefs_computed_place_value(),
         Some(Follow::Unary(op)) => {
             matches!(op, PreIncr | PostIncr | PreDecr | PostDecr | Reference)
         }
@@ -482,6 +483,11 @@ pub(super) fn scoped_static_receiver(
     use PropertyAccessKind::{Colon, Dot};
     match rest.first() {
         Some(Follow::Field(Dot | Colon, _) | Follow::Call(Dot | Colon, ..)) => {
+            compiler.emit_move_to_stack(kind)
+        }
+        Some(Follow::Unary(UnaryOp::Dereference))
+            if compiler.byond.derefs_computed_place_value() =>
+        {
             compiler.emit_move_to_stack(kind)
         }
         _ => Ok(kind),
@@ -832,7 +838,7 @@ fn emit_safe_inner<'a>(
     Ok(EvalKind::Stack)
 }
 
-fn receiver_in_cache(var: &Variable) -> bool {
+pub(super) fn receiver_in_cache(var: &Variable) -> bool {
     match var {
         Variable::SetCache(base, _) => matches!(
             **base,

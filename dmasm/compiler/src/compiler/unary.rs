@@ -58,7 +58,17 @@ fn emit_single(
                 }
 
                 EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
-                    builder.get_field(field)
+                    let var = builder.get_field(field);
+                    if op == UnaryOp::Dereference
+                        && compiler.byond.derefs_computed_place_value()
+                        && super::follow::receiver_in_cache(&var)
+                    {
+                        compiler.emit_ins(Instruction::GetVar(var));
+                        compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
+                        Variable::CacheKey
+                    } else {
+                        var
+                    }
                 }
 
                 EvalKind::ListRef => {

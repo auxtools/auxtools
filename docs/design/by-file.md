@@ -894,7 +894,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Emitting `PowSquare` for `x ** 2` and `x * x`](compiler/0017-multiplication-and-powsquare.md): `mul_lhs` field of `Compiler`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, `ExprGlobal`, `emit_global_by_name`, exit rewriting in `compile_statements`, `safe_place` field
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `Compiler::emit_place`, `cached_values` field
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `EvalKind::ListRef`, `is_variable`, and the parenthesis case in `Compiler::emit_expr`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `EvalKind::ListRef`, `is_variable`, and the parenthesis case in `Compiler::emit_expr`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `chain_targets_in_proc`
 
 ### `dmasm/compiler/src/compiler/args.rs`
@@ -944,10 +944,11 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): the method call arms of the chain
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_safe_inner`, `emit_from_cache`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `Field` arm of the chain, `rewrites_scoped_static`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `Field` arm of the chain, `rewrites_scoped_static`, `scoped_static_receiver`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): the `Field` arm of the chain
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `Global` arm
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the method call arms of the chain
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `rewrites_scoped_static`, `scoped_static_receiver`
 
 ### `dmasm/compiler/src/compiler/known_bugs.rs`
 
@@ -996,7 +997,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/unary.rs`
 
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `emit_single`, `at_last_field`, `is_dereference`, `warn_made_pointer`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_single`, `at_last_field`, `is_dereference`, `warn_made_pointer`
 
 ### `dmasm/compiler/src/compiler/versions.rs`
 
@@ -1020,7 +1021,7 @@ file after adding a note or changing an `## Applies to` list.
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
-- [Compiling `&` and `*` pointers like DreamMaker 516.1668](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`, `derefs_scoped_static_value`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`

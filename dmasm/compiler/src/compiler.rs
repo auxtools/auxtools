@@ -1383,7 +1383,7 @@ impl<'a> Compiler<'a> {
                         )));
                         let ty = procs::declared_type(self, &decl.get().var_type);
                         let rest = unspanned_follows[at + 1..].to_vec();
-                        if follow::rewrites_scoped_static(place, &rest) {
+                        if follow::rewrites_scoped_static(self, place, &rest) {
                             let holder = Expression::Base {
                                 term,
                                 follow: follow[..at].to_vec().into_boxed_slice(),

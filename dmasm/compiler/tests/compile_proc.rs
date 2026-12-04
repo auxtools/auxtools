@@ -4582,3 +4582,17 @@ fn dereferencing_a_field_marks_only_the_last_field() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn dereferencing_a_scoped_static_follows_the_target_build() {
+    let src = "/datum/t\n\tvar/static/s\n/proc/f(datum/t/a)\n\treturn *a::s\n";
+    let on = |build| compile_on(src, "", "f", dmasm_compiler::ByondVersion::new(516, build));
+    assert_eq!(
+        on(1668).replace('\n', ";"),
+        "GetVar global(\"s\");SetVar cache_key;GetVar *cache_key;Ret;End"
+    );
+    assert_eq!(
+        on(1667).replace('\n', ";"),
+        "GetVar arg(0);SetVar cache;GetVar *global(\"s\");Ret;End"
+    );
+}

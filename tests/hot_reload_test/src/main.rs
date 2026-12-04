@@ -495,6 +495,27 @@ fn procs(built: Built) {
 	assert_eq!(eval(&mut client, "deref_fields()"), "6", "x after reloaded code adds 1 through *a.v");
 	println!("ok: writing through *a.v updates the referenced variable");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/deref_scoped_static()\n\treturn 0",
+		&[
+			"/proc/deref_scoped_static()",
+			"var/x = 5",
+			"var/datum/deref_box/a = new",
+			"/datum/deref_box::sv = &x",
+			"*a::sv = *a::sv + 2",
+			"return x"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "deref_scoped_static()"),
+		"7",
+		"x after reloaded code adds 2 through *a::sv"
+	);
+	println!("ok: writing through a dereferenced :: static updates the referenced variable");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");
