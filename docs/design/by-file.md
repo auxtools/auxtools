@@ -1226,6 +1226,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `/last_in_file` breakpoint check
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): "var-table built-ins and bounds" checks
 - [Evaluation cache entries hold references to the strings they name](tests/0049-an-evaluation-holds-references-to-its-names.md): reparenting checks in `declarations`
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `in_finds_vars`, `WINDOWS_BUILD_WHERE_IN_MISSES_VARS`
 
 ### `tests/hot_reload_test_host/hot_reload_test_host.dme`
 
@@ -1236,6 +1237,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Rebooting test worlds from their own loop](tests/0002-test-worlds-reboot-from-their-own-loop.md): `request_reboot`, `main_loop`
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): `/sound/hr_sa`, `/sound/hr_sb`, `/sound/hr_st`
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `tallies`, `tally_listed_by_in`
 
 ### `tests/hot_reload_test_host/reload.dm`
 

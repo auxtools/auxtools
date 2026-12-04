@@ -195,6 +195,12 @@ fn reload(client: &mut Client, changes: &Edit) -> HotReloadResult {
 	result
 }
 
+const WINDOWS_BUILD_WHERE_IN_MISSES_VARS: &str = "1660";
+
+fn in_finds_vars(client: &mut Client) -> bool {
+	!(cfg!(windows) && eval(client, "world.byond_build") == WINDOWS_BUILD_WHERE_IN_MISSES_VARS)
+}
+
 fn eval(client: &mut Client, command: &str) -> String {
 	match client.request(Request::Eval {
 		frame_id: None,
@@ -1204,7 +1210,13 @@ fn debugger(built: Built) {
 		"new entries remain allocated but unused: 1 variable"
 	]);
 	assert_eq!(eval(&mut client, "answer()"), "4");
-	assert_eq!(eval(&mut client, "(\"unadded_var\" in global.vars)"), "0");
+	assert_eq!(
+		eval(&mut client, "var/list/globals = global.vars\nreturn globals.Find(\"unadded_var\") > 0"),
+		"0"
+	);
+	if in_finds_vars(&mut client) {
+		assert_eq!(eval(&mut client, "(\"unadded_var\" in global.vars)"), "0");
+	}
 	reload(&mut client, &changes);
 	assert_eq!(eval(&mut client, "answer()"), "6");
 	assert_eq!(eval(&mut client, "global.vars[\"unadded_var\"]"), "6");
@@ -2027,16 +2039,31 @@ fn definitions(built: Built) {
 	assert_eq!(eval(&mut client, "old_puppy.join_herd()"), "\"2 calm 1 12\"");
 	assert_eq!(eval(&mut client, "old_dog.herd"), "2");
 	assert_eq!(eval(&mut client, "flock_size"), "12");
-	assert_eq!(eval(&mut client, "(\"tail\" in old_dog.vars)"), "1");
+	assert_eq!(eval(&mut client, "(old_dog.vars.Find(\"tail\") > 0)"), "1");
+	if in_finds_vars(&mut client) {
+		assert_eq!(eval(&mut client, "(\"tail\" in old_dog.vars)"), "1");
+	}
 	println!("ok: new variables");
 
-	assert_eq!(eval(&mut client, "(\"flock_size\" in global.vars)"), "1");
+	assert_eq!(
+		eval(&mut client, "var/list/globals = global.vars\nreturn globals.Find(\"flock_size\") > 0"),
+		"1"
+	);
+	if in_finds_vars(&mut client) {
+		assert_eq!(eval(&mut client, "(\"flock_size\" in global.vars)"), "1");
+	}
 	assert_eq!(eval(&mut client, "global.vars[\"flock_size\"]"), "12");
 	assert_eq!(eval(&mut client, "global.vars[\"flock_size\"] = 13"), "13");
 	assert_eq!(eval(&mut client, "flock_size"), "13");
 	assert_eq!(eval(&mut client, "flock_size = old_dog ? flock_size + 1 : 0"), "14");
 	assert_eq!(eval(&mut client, "global.flock_size + 1"), "15");
-	assert_eq!(eval(&mut client, "(\"herd\" in global.vars)"), "0");
+	assert_eq!(
+		eval(&mut client, "var/list/globals = global.vars\nreturn globals.Find(\"herd\") > 0"),
+		"0"
+	);
+	if in_finds_vars(&mut client) {
+		assert_eq!(eval(&mut client, "(\"herd\" in global.vars)"), "0");
+	}
 	println!("ok: new global in global.vars");
 
 	let changes = source.edit("reload.dm", "\tvar/tail = 1\n", "\tvar/tail = 2\n");
@@ -2384,9 +2411,15 @@ fn definitions(built: Built) {
 	println!("ok: code dmasm can't compile that names a declaration left in place stays");
 
 	assert_eq!(eval(&mut client, "tallies()"), "\"none 101\"");
+	if in_finds_vars(&mut client) {
+		assert_eq!(eval(&mut client, "tally_listed_by_in()"), "0");
+	}
 	let changes = source.edit("reload.dm", "/datum/tallied\n", "/datum/tallied\n\tvar/hr_tally = 0\n");
 	reload(&mut watcher, &changes);
 	assert_eq!(eval(&mut client, "tallies()"), "\"1 101\"");
+	if in_finds_vars(&mut client) {
+		assert_eq!(eval(&mut client, "tally_listed_by_in()"), "1");
+	}
 	println!("ok: a new member var takes an unchanged proc's use of a global's name");
 
 	assert_eq!(eval(&mut client, "(new /datum/asking/child).ask()"), "\"global\"");
