@@ -463,6 +463,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `resolve_partial`
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `resolve_full`
 
+### `auxtools/src/text_macros.rs`
+
+- [Encoding text macros with BYOND's sentence, color, and embed rules](compiler/0019-text-macros.md): `dm_source`, `Renderer`
+
 ### `auxtools/src/value.rs`
 
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Value::call`, `Value::from_raw_borrowed`, `Value::from_raw_owned`

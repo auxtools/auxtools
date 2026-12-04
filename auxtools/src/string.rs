@@ -14,12 +14,15 @@ pub(crate) fn text_of(bytes: &[u8]) -> String {
 		return String::from_utf8_lossy(bytes).into_owned();
 	}
 	let mut text = Vec::with_capacity(bytes.len());
-	let mut iter = bytes.iter();
-	while let Some(&byte) = iter.next() {
-		if byte == 0xFF {
-			iter.next();
-		} else {
-			text.push(byte);
+	let mut at = 0;
+	while let Some(&byte) = bytes.get(at) {
+		match (byte, bytes.get(at + 1)) {
+			(crate::text_macros::MACRO, Some(&crate::text_macros::MACRO)) => at += 1,
+			(crate::text_macros::MACRO, _) => at += 2,
+			_ => {
+				text.push(byte);
+				at += 1;
+			}
 		}
 	}
 	String::from_utf8_lossy(&text).into_owned()
@@ -31,10 +34,14 @@ pub(crate) fn text_of(bytes: &[u8]) -> String {
 /// `Send` nor `Sync`. Create one with [`Byond::string_ref`].
 ///
 /// `String::from` strips BYOND's text macros and replaces invalid UTF-8 bytes.
-/// `Display` and `Debug` format the string as a quoted DM string literal with
-/// escapes and text macros spelled out. [`StringRef::to_bytes`] returns a copy
-/// of the raw bytes, while the unsafe [`StringRef::as_bytes`] borrows them
-/// from BYOND's string table.
+/// `Display` and `Debug` format the string as a quoted DM string literal. Text
+/// macros that DreamMaker produces from DM source compile back to the same
+/// bytes, except that embedded expressions are not stored in the string and
+/// appear as `[]`. Macro code 26 renders as `\strike` (which DreamMaker
+/// 515.1637 and 516.1689 reject), and other codes that DreamMaker does not
+/// produce from DM source appear as `{macro N}`. [`StringRef::to_bytes`]
+/// returns a copy of the raw bytes, while the unsafe [`StringRef::as_bytes`]
+/// borrows them from BYOND's string table.
 ///
 /// # Examples
 ///
@@ -131,79 +138,7 @@ impl fmt::Display for StringRef {
 
 impl fmt::Debug for StringRef {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		let mut format = vec![];
-
-		let mut iter = unsafe { self.as_bytes() }.iter();
-
-		while let Some(&byte) = iter.next() {
-			if byte == 0xFF {
-				format.extend_from_slice(match iter.next() {
-					None => break,
-					Some(1) | Some(2) | Some(3) | Some(4) => b"[]",
-					Some(5) => b"[]\\th",
-					Some(6) => b"\\a",
-					Some(7) => b"\\A",
-					Some(8) => b"\\the",
-					Some(9) => b"\\The",
-					Some(10) => b"\\he",
-					Some(11) => b"\\He",
-					Some(12) => b"\\his",
-					Some(13) => b"\\His",
-					Some(14) => b"\\hers",
-					Some(15) => b"\\Hers",
-					Some(16) => b"\\him ",
-					Some(17) => b"\\himself",
-					Some(18) => b"\\... ",
-					Some(19) => b"\\n",
-					Some(20) => b"\\s ",
-					Some(21) => b"\\proper ",
-					Some(22) => b"\\improper ",
-					Some(23) => b"\\bold ",
-					Some(24) => b"\\italic ",
-					Some(25) => b"\\underline ",
-					Some(26) => b"\\strike ",
-					Some(27) => b"\\font",
-					Some(28) => b"\\color",
-					Some(29) => b"\\font",
-					Some(30) => b"\\color",
-					Some(31) => b"\\red ",
-					Some(32) => b"\\green ",
-					Some(33) => b"\\blue ",
-					Some(34) => b"\\black ",
-					Some(35) => b"\\white ",
-					Some(36) => b"\\yellow ",
-					Some(37) => b"\\cyan ",
-					Some(38) => b"\\magenta ",
-					Some(39) => b"\\beep ",
-					Some(40) => b"\\link",
-					Some(41) => b" \\link",
-					Some(42) => b"\\ref[]",
-					Some(43) => b"\\icon[]",
-					Some(44) => b"\\roman[]",
-					Some(45) => b"\\Roman[]",
-					Some(_) => b"[UNKNOWN FORMAT SPECIFIER]"
-				});
-				continue;
-			}
-
-			if byte == b'\n' {
-				format.extend_from_slice(b"\\n");
-				continue;
-			}
-
-			if byte == b'\r' {
-				format.extend_from_slice(b"\\r");
-				continue;
-			}
-
-			if byte == b'\\' || byte == b'[' || byte == b']' || byte == b'"' {
-				format.push(b'\\');
-			}
-
-			format.push(byte);
-		}
-
-		write!(f, "\"{}\"", String::from_utf8_lossy(&format))
+		write!(f, "\"{}\"", crate::text_macros::dm_source(unsafe { self.as_bytes() }))
 	}
 }
 
@@ -228,5 +163,17 @@ impl From<StringRef> for Value {
 impl From<&StringRef> for Value {
 	fn from(string: &StringRef) -> Self {
 		string.value.clone()
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::text_of;
+
+	#[test]
+	fn text_of_drops_every_macro() {
+		assert_eq!(text_of(b"a \xFF\x08\xFF\x03 b"), "a  b");
+		assert_eq!(text_of(b"\xFF\xFF\x1F["), "[");
+		assert_eq!(text_of(b"a\xFF"), "a");
 	}
 }

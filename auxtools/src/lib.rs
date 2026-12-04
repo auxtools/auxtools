@@ -193,6 +193,7 @@ mod registry;
 mod runtime_tables;
 mod string;
 mod symbols;
+mod text_macros;
 mod value;
 mod var_name;
 #[cfg_attr(not(feature = "internals"), allow(dead_code))]

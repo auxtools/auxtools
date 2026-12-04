@@ -18,15 +18,24 @@ runtime text.
 - A new color ends the previous color, repeating a style ends that style, and repeating the current
   color resets all colors with code `30`. A macro that ends a color or style removes the space
   before it instead of the space after it.
+- In DreamMaker (515.1637 and 516.1689), a closing style or color macro deletes the preceding byte
+  whenever that byte is `0x20`, even when it is the code byte of `\green` (code `32`, `0x20`). So
+  `"\green \red["` compiles to `FF FF 1F 5B`, dropping `\green`'s code byte and leaving `0xFF`
+  followed directly by `0xFF`. dmasm's encoder keeps the code byte and differs from DreamMaker
+  there, while auxtools' renderer reads `0xFF` followed by `0xFF` as `\green` followed by the next
+  macro.
 - In `\ref [x]`, the space goes before the macro, and the macro consumes the value right after it.
 - `\th` immediately after an embedded value turns it into an ordinal, replacing the value's embed
   code.
 - Only the first reference macro applies to the next embedded value, unless an earlier article
   already consumed that value.
 - `\ ` produces nothing and marks the end of a line continuation's indentation.
+- A macro name ends before a character that is neither an ASCII letter nor a non-ASCII byte:
+  DreamMaker (515.1637 and 516.1689) reads `"[x]\thé"` as an embed, `\t`, `h`, and `é`.
 - DreamMaker encodes a byte escape `\xNN` as the UTF-8 of U+00NN rather than the raw byte, so
   `"\xff\x41"` becomes `C3 BF 41`. dmasm does the same.
 
 ## Applies to
 
 - `dmasm/compiler/src/compiler/strings.rs`: `text_byte`, `push`, and macro handling
+- `auxtools/src/text_macros.rs`: `dm_source`, `Renderer`
