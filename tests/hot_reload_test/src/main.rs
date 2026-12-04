@@ -566,6 +566,33 @@ fn procs(built: Built) {
 	);
 	println!("ok: dereferencing through a null safe chain skips reads and writes without error");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/del_computed()\n\treturn 0",
+		&[
+			"/proc/del_computed()",
+			"del_seen = \"\"",
+			"var/datum/del_holder/a = new",
+			"a.d = new /datum/del_victim",
+			"a.d.owner = a",
+			"del a.g().d",
+			"var/datum/del_holder/b = new",
+			"b.d = new /datum/del_victim",
+			"b.d.owner = b",
+			"a.l = list(b)",
+			"del a.l[1].d",
+			"return \"[del_seen][a.calls]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "del_computed()"),
+		"\"cleared cleared 2\"",
+		"field state seen in each Del() followed by the g() call count"
+	);
+	println!("ok: del through a call or list element clears the field before Del() by re-evaluating the chain");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");

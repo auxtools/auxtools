@@ -89,6 +89,27 @@ var/catch_global = "start"
 /proc/deref_safe_chain()
 	return 0
 
+/datum/del_holder
+	var/datum/del_victim/d
+	var/list/l
+	var/calls = 0
+
+/datum/del_holder/proc/g()
+	calls++
+	return src
+
+var/del_seen = ""
+
+/datum/del_victim
+	var/datum/del_holder/owner
+
+/datum/del_victim/Del()
+	del_seen += "[owner.d == src ? "held" : "cleared"] "
+	..()
+
+/proc/del_computed()
+	return 0
+
 /proc/arm_runtime()
 	runtime_armed = TRUE
 

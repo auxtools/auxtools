@@ -4641,3 +4641,12 @@ fn dereferencing_through_a_safe_chain_skips_the_dereference_on_null() {
     assert_eq!(on("g", 1668), "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;AugAdd *cache[\"v\"];PopCache;LAB_0001:;End");
     assert_eq!(on("g", 1667), "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;PopCache;AugAdd *cache[\"v\"];LAB_0001:;End");
 }
+
+#[test]
+fn deleting_a_field_after_a_call_clears_it_by_evaluating_the_chain_again() {
+    let src = "/datum/t\n\tvar/datum/t/d\n/datum/t/proc/g()\n\treturn src\n/proc/f(datum/t/a)\n\tdel a.g().d\n";
+    assert_eq!(
+        compile(src, "", "f").replace('\n', ";"),
+        "Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;GetVar cache[\"d\"];PushVal null;Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;SetVar cache[\"d\"];Del;End"
+    );
+}

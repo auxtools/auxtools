@@ -1016,8 +1016,28 @@ fn emit_statement_inner(
         Statement::Del(expr) => {
             emit_value(compiler, expr)?;
             let target = strip_parens(expr);
-            if let Some(split) = safe_place(target) {
+            if let Some((_, chain)) = safe_place(target).filter(|(_, chain)| chain.deref) {
+                let clear = |var: Variable| vec![Instruction::SetVar(var)];
+                if chain.writable(&SafeWrite::Change(&clear)) {
+                    compiler.emit_ins(Instruction::PushVal(Value::Null));
+                    emit_safe_write(compiler, target, None, SafeWrite::Change(&clear), false)?;
+                }
+            } else if let Some(split) = safe_place(target) {
                 emit_safe_clear(compiler, target, split)?;
+            } else if let Some(pointer) = pointer_without_operators(target)
+                .filter(is_deletable_place)
+                .map(
+                    |pointer| match compiler.byond.keeps_operators_under_deref() {
+                        true => target.clone(),
+                        false => pointer,
+                    },
+                )
+                .filter(|pointer| clears_place(compiler, pointer))
+            {
+                compiler.emit_ins(Instruction::PushVal(Value::Null));
+                let kind = compiler.emit_inner_expr(pointer)?;
+                let var = lvalue_var(compiler, kind)?;
+                compiler.emit_ins(Instruction::SetVar(var));
             } else if is_deletable_place(target) && clears_place(compiler, target) {
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
                 let kind = compiler.emit_inner_expr(target.clone())?;
@@ -1491,12 +1511,58 @@ fn clears_place(compiler: &mut Compiler, place: &Expression) -> bool {
     )
 }
 
+fn pointer_without_operators(expr: &Expression) -> Option<Expression> {
+    let Expression::Base { term, follow } = expr else {
+        return None;
+    };
+    let (deref, operand) = follow.split_last()?;
+    if !matches!(deref.elem, Follow::Unary(UnaryOp::Dereference)) {
+        return None;
+    }
+    let mut term = term.clone();
+    let mut operand = operand.to_vec();
+    let mut stripped = false;
+    loop {
+        while matches!(operand.last().map(|f| &f.elem), Some(Follow::Unary(_))) {
+            operand.pop();
+            stripped = true;
+        }
+        match (&term.elem, operand.is_empty()) {
+            (Term::Expr(inner), true) => {
+                let Expression::Base {
+                    term: inner_term,
+                    follow: inner_follow,
+                } = &**inner
+                else {
+                    return None;
+                };
+                stripped = true;
+                operand = inner_follow.to_vec();
+                term = inner_term.clone();
+            }
+            _ => break,
+        }
+    }
+    if !stripped {
+        return None;
+    }
+    operand.push(deref.clone());
+    Some(Expression::Base {
+        term,
+        follow: operand.into_boxed_slice(),
+    })
+}
+
 fn is_deletable_place(expr: &Expression) -> bool {
     let Expression::Base { term, follow } = expr else {
         return false;
     };
     let last = follow.len().saturating_sub(1);
     match follow.last().map(|f| &f.elem) {
+        Some(Follow::Unary(UnaryOp::Dereference)) => is_deletable_place(&Expression::Base {
+            term: term.clone(),
+            follow: follow[..last].to_vec().into_boxed_slice(),
+        }),
         None => match &term.elem {
             Term::Ident(name) => name.as_str() != "world",
             Term::GlobalIdent(_) => true,
@@ -1507,9 +1573,15 @@ fn is_deletable_place(expr: &Expression) -> bool {
             name,
         )) => {
             !matches!(name.as_str(), "type" | "parent_type")
-                && follow[..last]
-                    .iter()
-                    .all(|f| matches!(f.elem, Follow::Field(..) | Follow::StaticField(_)))
+                && follow[..last].iter().all(|f| {
+                    matches!(
+                        f.elem,
+                        Follow::Field(..)
+                            | Follow::StaticField(_)
+                            | Follow::Call(..)
+                            | Follow::Index(dreammaker::ast::ListAccessKind::Normal, _)
+                    )
+                })
         }
         Some(Follow::StaticField(_)) => true,
         Some(Follow::Index(dreammaker::ast::ListAccessKind::Normal, _)) => true,
@@ -2317,15 +2389,14 @@ fn emit_safe_clear(
     let writable = static_var
         .as_ref()
         .is_none_or(|var| compiler.is_writable(var));
-    let clears = !chain.deref
-        && (chain.index.is_some()
-            || match chain.last.last() {
-                Some(Follow::Field(_, name)) => {
-                    writable && !BUILTIN_CONSTS.contains(&name.as_str().as_bytes())
-                }
-                Some(Follow::StaticField(_)) => writable && static_var.is_some(),
-                _ => false,
-            });
+    let clears = chain.index.is_some()
+        || match chain.last.last() {
+            Some(Follow::Field(_, name)) => {
+                writable && !BUILTIN_CONSTS.contains(&name.as_str().as_bytes())
+            }
+            Some(Follow::StaticField(_)) => writable && static_var.is_some(),
+            _ => false,
+        };
     if !clears {
         return Ok(());
     }
