@@ -2,10 +2,10 @@
 
 Because a [`Byond`](0027-the-byond-token.md) token does not guarantee a live world, world shutdown
 releases all per-world state auxtools holds: the `byond_string!` names, the bytecode records, the
-local names, the hooks, the proc lookup, and the variable-name table (for `variable_names`, see
-[two-stage initialization](0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md)).
-Code that reads this state checks that it is present and returns `ErrorKind::NoWorld`,
-`HookFailure::NoWorld`, `None`, or an empty `Vec` otherwise.
+local names, the hooks, the proc lookup, the variable-name table (for `variable_names`, see
+[two-stage initialization](0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md)),
+and any held value releases. Code that reads this state checks that it is present and returns
+`ErrorKind::NoWorld`, `HookFailure::NoWorld`, `None`, or an empty `Vec` otherwise.
 
 - **Names.** A `byond_string!` name holds no BYOND data of its own, only a per-world ID that world
   shutdown clears, so a name kept across shutdown cannot dangle and returns `ErrorKind::NoWorld`
@@ -14,6 +14,25 @@ Code that reads this state checks that it is present and returns `ErrorKind::NoW
   it (`tables_live`), which prevents a `Proc` kept from an earlier world from hooking whatever proc
   takes its ID while no world is initialized. `Proc::call` and the other operations on `Proc` check
   only that the proc's entry exists.
+- **Held releases.** `auxtools::internals::held_releases` (an internal module not covered by semver)
+  lets a caller defer `Value` releases (see
+  [holding and lending the debug server](../debug-server/0053-holding-and-lending-the-debug-server.md)
+  for why the debug server does this). While any `HeldReleases` returned by `hold` is live,
+  `Value`'s `Drop` records non-string raw values instead of calling BYOND's `dec_ref_count`.
+  Strings (`ValueTag::String`) are still released immediately because releasing a string cannot run
+  DM (strings have no `Del()`), and code that counts a string's references right after a release
+  depends on it. Calling `release_held` when no `HeldReleases` is live releases the recorded values
+  in order, stopping and forgetting the remaining ones if a release runs a `Del()` that ends the
+  world. At a world end (`forget_world` via `world_ended`), all recorded values are forgotten rather
+  than released because they name the ended world's objects. Once the world has ended while a
+  `HeldReleases` is live (`WORLD_ENDED_WHILE_HELD`), all dropped values (including strings) are
+  recorded rather than released because they were taken in the ended world, and they are forgotten
+  instead of released. That state ends at whichever comes first: `release_held` running with no
+  `HeldReleases` live (which forgets what was recorded), or the next `hold` starting with no
+  `HeldReleases` live (which forgets anything still recorded from the ended world first, so the next
+  world's first batch is not forgotten if `release_held` is never called, for example when BYOND is
+  no longer available after a full shutdown). When no `HeldReleases` is live, `Value`'s `Drop`
+  releases immediately, so a library that never calls `hold` sees no change.
 
 A failed initialization (a failed `auxtools_init` or a failed world-load initialization) releases
 the same per-world state as world shutdown (the `byond_string!` names, the bytecode records, the
@@ -34,4 +53,6 @@ values made without BYOND never call into it.
 - `auxtools/src/byond.rs`: `Byond::proc_by_id`
 - `auxtools/src/raw_types/strings.rs`: `variable_name`
 - `auxtools/src/value.rs`: `counts_references`, `Value`
+- `auxtools/src/held_releases.rs`: `hold`, `release_held`, `HeldReleases`, `world_ended`,
+  `WORLD_ENDED_WHILE_HELD`
 - `auxtools/src/lib.rs`: `shutdown_partial`, `forget_world`

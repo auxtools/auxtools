@@ -325,6 +325,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `CallStacks::from_context`, `LOCAL_NAMES`, `set_local_names`, `local_names_for`, `parameter_names_for`
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `CallStacks::from_context`
 
+### `auxtools/src/held_releases.rs`
+
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `hold`, `release_held`, `HeldReleases`, `world_ended`, `WORLD_ENDED_WHILE_HELD`
+
 ### `auxtools/src/hooks.cpp`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `runtime_hook`, `call_proc_by_id_hook_trampoline`, `PROC_TYPE_DISCARD_RESULT`, `call_parent_handler_hook`
@@ -583,6 +587,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `adapt_debug_info`, `remap_lines`, `map_line`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `apply`
 - [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `code_changed`, `add_types`
+- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `apply`, `in_list_values`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `pin_world_proc`
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `add_types`, `add_type_again`, `append`, `apply`, `UNSETTLED_TYPES`, `mob_writes_fit`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): ID reservation in `prepare`, `AddedVars`, `append`, `append_entries`
@@ -637,9 +642,9 @@ file after adding a note or changing an `## Applies to` list.
 
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `settle`, `give_up`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `server_held`
-- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`
+- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `WorldWatch`, `LOST`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `SERVER_FRAMES`, `ENDED_WHILE_HELD`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `abandon_ended_server`, `release_held`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
 - [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md): `DebugServerInstructionHook`, `install_server`
 
 ### `debug_server/src/profiler.rs`
@@ -755,6 +760,7 @@ file after adding a note or changing an `## Applies to` list.
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `remove_client`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`, `world_shutting_down`, `wait_until_sent`, `COVERAGE_PATIENCE`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::abandon`, `Server::stop_accepting`
 
 ### `debug_server/src/server/spawn.rs`
 
@@ -768,6 +774,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `complete`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
 - [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader
+- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `set_variable`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `listed_globals`, `Server::globals_to_variables`, `Server::set_variable`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `each_proc`
 
@@ -781,6 +788,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/skin.rs`
 
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `field`
+- [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `run`
 - [Keeping a sleeping world awake with an idle TCP connection](debug-server/0020-the-idle-world-waker.md): `clients`, `reconnect`
 - [A skin reload reaches only later logins](debug-server/0045-skin-reload-reaches-only-later-logins.md): `set`, `clients`, `reconnect`, `hosted`
 

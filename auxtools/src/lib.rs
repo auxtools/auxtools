@@ -168,6 +168,8 @@ mod convert;
 #[cfg_attr(not(feature = "internals"), allow(dead_code))]
 mod debug;
 mod error;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod held_releases;
 mod hooks;
 mod init;
 #[cfg_attr(not(feature = "internals"), allow(dead_code))]
@@ -852,6 +854,7 @@ fn drop_queued_work() {
 }
 
 fn forget_world(byond: Byond) {
+	held_releases::world_ended();
 	var_name::forget_all(byond);
 	bytecode_manager::shutdown(byond);
 	debug::clear_local_names(byond);

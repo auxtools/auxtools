@@ -54,6 +54,88 @@ fn told_after_reboot() {
 	world.end();
 }
 
+fn ended_by_the_debuggers_dm() {
+	let dir = super::reloading::copy_of_the_world("ended_by_dm");
+	let mut world = World::launch_in(dir.to_path_buf(), json!({ "hotReload": true }));
+	world.catch_runtimes(false);
+	world.configure();
+	world.wait_output("Hot reload active");
+	let deleted = |world: &World| world.count("dap: rebooting from Del");
+
+	world.break_on(&["hold_rebooter"]);
+	world.run("hold_rebooter");
+	world.stop_on("breakpoint", "/sc_hold_rebooter", "hold_rebooter");
+	assert_eq!(world.local("held"), "/datum/reboots_when_deleted");
+	let frame = world.frame_id();
+	let locals = world.scope(&frame, "Locals");
+	let set = world.request("setVariable", json!({ "variablesReference": locals, "name": "held", "value": "null" }));
+	assert_eq!(set["value"], "null", "{}", set);
+	let frame = world.frame_id();
+	assert_eq!(world.evaluate(&frame, "say_still_paused()"), "null");
+	world.wait_output("dap: still paused");
+	assert_eq!(deleted(&world), 0, "the datum was deleted while paused");
+	world.resume();
+	rebooted(&mut world, 2);
+	assert_eq!(deleted(&world), 1);
+	ok("reboot from a variable write once paused code resumes");
+
+	world.run("hold_rebooter");
+	world.stop_on("breakpoint", "/sc_hold_rebooter", "hold_rebooter");
+	let frame = world.frame_id();
+	let made = world.evaluate(&frame, "new /datum/reboots_when_deleted");
+	assert_eq!(made, "/datum/reboots_when_deleted");
+	world.break_on(&[]);
+	world.resume();
+	rebooted(&mut world, 3);
+	assert_eq!(deleted(&world), 3);
+	ok("reboot from values the debugger drops when a pause ends");
+
+	assert_eq!(world.eval_global("new /datum/reboots_when_deleted"), "/datum/reboots_when_deleted");
+	rebooted(&mut world, 4);
+	assert_eq!(deleted(&world), 4);
+	ok("reboot from an evaluated value the debugger drops");
+
+	let why = world.refused(
+		"evaluate",
+		json!({ "expression": "#in-list /mob/rebooting_chooser/verb/choose choice", "context": "repl" })
+	);
+	assert_eq!(why, "the world disconnected");
+	rebooted(&mut world, 5);
+	assert_eq!(world.count("dap: rebooting from an in list"), 1);
+	ok("reboot from an `in` list the debugger reads");
+
+	world.marks.edit(
+		"main.dm",
+		"var/scenario\n",
+		"var/scenario\nvar/rebooted_by_reload = reboot_once()\nvar/after_the_reboot = second_initializer()\n"
+	);
+	rebooted(&mut world, 6);
+	world.wait_until("the reload after the reboot", |output| {
+		output
+			.rsplit("Reconnected to the world")
+			.next()
+			.is_some_and(|after| after.contains("Hot reload: "))
+	});
+	assert_eq!(world.count("dap: rebooting from an initializer"), 1);
+	assert_eq!(world.eval_global("rebooted_by_reload"), "1");
+	assert_eq!(world.eval_global("after_the_reboot"), "2");
+	assert_eq!(
+		world.count("dap: second initializer"),
+		1,
+		"an initializer ran in the world that had ended"
+	);
+	ok("reboot from a hot reload initializer");
+
+	world.break_on(&["leaf_1"]);
+	world.run("middle");
+	world.stop_on("breakpoint", "/leaf", "leaf_1");
+	world.break_on(&[]);
+	world.resume_through("middle");
+	assert_eq!(world.count("bad instruction"), 0, "a breakpoint was left in an old world's code");
+	ok("debug after reboots from the debugger's DM");
+	world.end();
+}
+
 pub fn run() {
 	let mut a = World::start();
 	let pid = cli::listed_world("dap_test_host.dmb");
@@ -149,4 +231,5 @@ pub fn run() {
 	b.end();
 
 	told_after_reboot();
+	ended_by_the_debuggers_dm();
 }
