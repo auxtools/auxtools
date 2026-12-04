@@ -109,9 +109,17 @@
 //! Linking `auxtools` exports `auxtools_init`, `auxtools_shutdown`, and
 //! `auxtools_full_shutdown` for DM to call with `call_ext`. Proc hooks work
 //! only after `auxtools_init` succeeds. `auxtools_init` returns `SUCCESS`
-//! (including when already initialized) or `FAILED (reason)`. A failed
-//! `auxtools_init` is final for the process: every later call returns the same
-//! text without retrying.
+//! (including when already initialized) or `FAILED (reason)`. Calling
+//! `auxtools_init` from a thread other than BYOND's fails without changing
+//! state. If initialization fails, `auxtools_init` cleans up what the attempt
+//! set up and leaves `auxtools_shutdown` to return
+//! `FAILED (already shut down)`. When the failure occurs in an `#[init]`
+//! callback, it also drops queued `run_on_byond_thread` work and runs
+//! `#[shutdown(world)]` callbacks. A later `auxtools_init` tries again and
+//! returns `SUCCESS` or a fresh `FAILED (reason)`, unless a failed attempt
+//! could not remove the detours it installed. In that case, every later attempt
+//! in the process fails without retrying (`FAILED (an earlier failed
+//! initialization could not remove auxtools' detours)`).
 //!
 //! `auxtools_shutdown` ends the library's work with the current world, running
 //! [`#[shutdown(world)]`](macro@shutdown) callbacks and removing hooks. Call it
@@ -185,6 +193,7 @@ mod registry;
 mod runtime_tables;
 mod string;
 mod symbols;
+mod text_macros;
 mod value;
 mod var_name;
 #[cfg_attr(not(feature = "internals"), allow(dead_code))]
@@ -345,10 +354,18 @@ pub use auxtools_impl::hook;
 /// unspecified order.
 ///
 /// Returning `Err` or panicking (reported as `panicked: MESSAGE`) fails
-/// initialization: `auxtools_init` returns `FAILED (MESSAGE)` to DM, and every
-/// later call returns the same text without retrying. With
-/// [`init_on_world_load`], the failure is passed to [`WorldLoad`]'s `failed`
-/// callback instead.
+/// initialization. When a callback fails, auxtools drops work queued with
+/// `run_on_byond_thread`, runs `#[shutdown(world)]` callbacks (so an earlier
+/// callback can release anything it stored), and releases per-world state,
+/// leaving `auxtools_shutdown` to return `FAILED (already shut down)`.
+/// `auxtools_init` returns `FAILED (MESSAGE)` to DM, and a later
+/// `auxtools_init` tries again. On retry, every `#[init(library)]` callback
+/// runs again (including any that already returned `Ok`) until an attempt
+/// completes all of them without error. Once all `#[init(library)]` callbacks
+/// have succeeded, a failure in an `#[init(world)]` callback does not cause
+/// them to run again on the next attempt. With [`init_on_world_load`], the
+/// failure is passed to [`WorldLoad`]'s `failed` callback instead, and
+/// world-load initialization is not retried automatically.
 ///
 /// # Examples
 ///
@@ -463,6 +480,34 @@ const fn pin_dll() -> Result<(), ()> {
 	Ok(())
 }
 
+#[cfg(windows)]
+fn unpin_dll() -> bool {
+	if !FREE_AT_FULL_SHUTDOWN.swap(false, Ordering::Relaxed) {
+		return true;
+	}
+	unsafe {
+		use winapi::um::libloaderapi::{
+			FreeLibrary, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT
+		};
+		let mut module = std::ptr::null_mut();
+		let found = GetModuleHandleExW(
+			GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+			pin_dll as *const _,
+			&mut module
+		);
+		if found == 0 {
+			return false;
+		}
+		FreeLibrary(module);
+	}
+	true
+}
+
+#[cfg(unix)]
+const fn unpin_dll() -> bool {
+	true
+}
+
 /// Runs `work` and catches any unwinding panic.
 ///
 /// Returns `Ok` with the return value of `work`, or `Err` with the panic
@@ -499,8 +544,6 @@ pub fn panic_message(payload: &(dyn Any + Send)) -> String {
 	message.unwrap_or("no message").to_owned()
 }
 
-static INIT_FAILURE: OnceLock<String> = OnceLock::new();
-
 static IN_TRANSITION: AtomicBool = AtomicBool::new(false);
 const IN_TRANSITION_MESSAGE: &str = "auxtools is already initializing or shutting down";
 
@@ -523,27 +566,35 @@ impl Drop for Transition {
 
 byond_ffi_fn! {
 	fn auxtools_init() -> String {
-		if let Some(failure) = INIT_FAILURE.get() {
-			return failure.clone();
-		}
 		let Some(_transition) = Transition::begin() else {
 			return format!("FAILED ({})", IN_TRANSITION_MESSAGE);
 		};
 
 		match try_init_with(None) {
 			Ok(()) => "SUCCESS".to_owned(),
-			Err(e) => {
-				if let Ok(byond) = Byond::try_new() {
-					forget_world(byond);
-				}
-				INIT_FAILURE.get_or_init(|| format!("FAILED ({})", e)).clone()
-			}
+			Err(e) => format!("FAILED ({})", e)
 		}
 	}
 }
 
 fn try_init_with(prepare: Option<fn(Byond) -> Result<(), String>>) -> Result<(), String> {
-	catch_panic(|| init_with(prepare)).unwrap_or_else(|panic| Err(format!("panicked: {}", panic_message(&*panic))))
+	let started = get_init_level();
+	let result = catch_panic(|| init_with(prepare)).unwrap_or_else(|panic| Err(format!("panicked: {}", panic_message(&*panic))));
+	if result.is_err() && started != InitLevel::None {
+		roll_back_world(get_init_level());
+	}
+	result
+}
+
+fn roll_back_world(reached: InitLevel) {
+	let Ok(byond) = Byond::try_new() else {
+		return;
+	};
+	if reached == InitLevel::None {
+		shutdown_partial(byond);
+	} else {
+		forget_world(byond);
+	}
 }
 
 fn init_with(prepare: Option<fn(Byond) -> Result<(), String>>) -> Result<(), String> {
@@ -552,12 +603,11 @@ fn init_with(prepare: Option<fn(Byond) -> Result<(), String>>) -> Result<(), Str
 		return Ok(());
 	}
 
-	let mut did_library = false;
 	let mut did_world = false;
 
 	if get_init_level() == InitLevel::Full {
-		did_library = true;
 		init_full()?;
+		LIBRARY_INIT_FUNCS_PENDING.store(true, Ordering::Relaxed);
 	}
 	version::select_layouts();
 
@@ -582,8 +632,9 @@ fn init_with(prepare: Option<fn(Byond) -> Result<(), String>>) -> Result<(), Str
 		set_init_level(InitLevel::None);
 	}
 
-	if did_library || LIBRARY_INIT_FUNCS_PENDING.swap(false, Ordering::Relaxed) {
+	if LIBRARY_INIT_FUNCS_PENDING.load(Ordering::Relaxed) {
 		init::run_library_init(byond)?;
+		LIBRARY_INIT_FUNCS_PENDING.store(false, Ordering::Relaxed);
 	}
 
 	if did_world {
@@ -594,11 +645,30 @@ fn init_with(prepare: Option<fn(Byond) -> Result<(), String>>) -> Result<(), Str
 }
 
 fn init_full() -> Result<(), String> {
+	if hooks::detours_stuck() {
+		return Err("an earlier failed initialization could not remove auxtools' detours".to_owned());
+	}
+	let result = catch_panic(init_full_stages).unwrap_or_else(|panic| Err(format!("panicked: {}", panic_message(&*panic))));
+	if result.is_err() {
+		hooks::remove_failed_detours();
+		if !hooks::detours_stuck() {
+			unpin_dll();
+		}
+	}
+	result
+}
+
+pub(crate) static FAIL_NEXT_PROCESS_INIT: AtomicBool = AtomicBool::new(false);
+
+fn init_full_stages() -> Result<(), String> {
 	version::init()?;
 	symbols::resolve_full()?;
 	pin_dll().map_err(|()| "could not pin the library in memory".to_owned())?;
 	hooks::init()?;
 	instruction_hook::init()?;
+	if FAIL_NEXT_PROCESS_INIT.swap(false, Ordering::Relaxed) {
+		return Err("asked to fail by internals::testing::fail_next_process_init".to_owned());
+	}
 
 	set_init_level(InitLevel::Partial);
 	Ok(())
@@ -679,7 +749,10 @@ static ENDING_WORLD: Mutex<Option<(ProcId, runtime_tables::ProcEntryWords)>> = M
 /// unoptimized build (see the crate documentation). The rest of initialization
 /// runs on BYOND's thread at the first proc call, before global initialization
 /// (calls BYOND makes while loading the world are skipped). If it fails,
-/// [`WorldLoad`]'s `failed` callback runs and initialization is not retried.
+/// [`WorldLoad`]'s `failed` callback runs and world-load initialization is not
+/// retried automatically. Afterward, `Byond::shut_down_until_next_world_load`
+/// and `Byond::shut_down_with_world` do nothing, and an `auxtools_init` call
+/// from DM runs the per-world stage again without `prepare`.
 ///
 /// The detours are stored in thread-local storage on the calling thread. If
 /// `auxtools_full_shutdown` later runs on another thread, it returns
@@ -805,9 +878,6 @@ pub(crate) fn on_proc_call(byond: Byond, proc: ProcId, src: raw_types::values::V
 	};
 
 	let initialized = try_init_with(Some(on_load.prepare));
-	if initialized.is_err() {
-		forget_world(byond);
-	}
 	drop(transition);
 	match initialized {
 		Ok(()) => {
@@ -889,28 +959,9 @@ byond_ffi_fn! {
 		init::run_library_shutdown(byond);
 		drop_queued_work();
 
-		#[cfg(windows)]
-		if FREE_AT_FULL_SHUTDOWN.swap(false, Ordering::Relaxed) {
-			unsafe {
-				use winapi::um::libloaderapi::{
-					FreeLibrary, GetModuleHandleExW, GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-					GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-				};
-				let mut module = std::ptr::null_mut();
-
-				let get_handle_res = GetModuleHandleExW(
-					GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-					auxtools_full_shutdown as *const _,
-					&mut module,
-				);
-
-				if get_handle_res == 0 {
-					return "FAILED (could not unpin the library from memory)".to_owned();
-				}
-
-				FreeLibrary(module);
-			}
-		};
+		if !unpin_dll() {
+			return "FAILED (could not unpin the library from memory)".to_owned();
+		}
 		"SUCCESS".to_owned()
 	}
 }

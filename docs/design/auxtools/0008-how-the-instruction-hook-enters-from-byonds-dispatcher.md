@@ -10,11 +10,17 @@ and `ESI`/`EBX` on Linux from `515.1644`.
 
 ## Jump-table stubs and page permissions
 
-Every original table entry must lie within `0x100000` bytes of the dispatcher (BYOND's own entries
-are within `0x1A000` on every supported build) so stubs are never chained and one instruction cannot
-be dispatched forever. If another library has already patched the table, its entries lie outside
-BYOND's interpreter, so `take_table` refuses the table and that library's copy of auxtools falls
-back to the whole-function detour.
+`take_table` requires every original table entry to lie inside BYOND's own executable code (the
+executable segments of `libbyond.so` or executable sections of `byondcore.dll`, checked through
+`byond-scan`'s `Module::current` and `is_executable`). An entry outside BYOND's code means another
+library (such as a second library built on auxtools) has already patched the table, and chaining
+stubs could dispatch one instruction forever. Checking BYOND's executable ranges rather than a fixed
+distance from the dispatcher catches foreign stubs mapped nearby and tolerates future BYOND builds
+whose opcode handlers sit further away. `take_table` also checks that no entry matches auxtools' own
+stubs as a direct statement of the rule, though that check cannot fire in practice because auxtools'
+stubs never lie inside BYOND's executable code and each loaded auxtools library takes the table at
+most once. When `take_table` refuses the table, auxtools falls back to detouring the whole
+dispatcher.
 
 To avoid a call per instruction, the stubs and `about_to_run` read the bytecode pointer at frame
 offset `0x10` and the bytecode offset at `0x14` directly. Before installing, `take_table` checks

@@ -18,17 +18,27 @@ with a partial shutdown.
   After `shut_down_until_next_world_load` with an added proc, deferred initialization also waits
   until that proc's entry is gone or has changed so it does not run in the world that is still
   ending.
-- **Finality of failed initialization.** A failed `auxtools_init` is final for the process: it
-  releases all per-world state (see
-  [state that ends with a world](0028-state-that-ends-with-a-world.md)), stores its `FAILED (...)`
-  text in `INIT_FAILURE`, and every later `auxtools_init` returns that text without retrying because
-  a retry would build on whatever the failed attempt left behind. If the failure came from an
-  `#[init]` function, `auxtools_shutdown` afterwards still returns `SUCCESS`, whereas after an
-  earlier failure the initialization stage never reaches initialized and `auxtools_shutdown` returns
-  `FAILED (already shut down)`.
-  Because nothing can initialize auxtools again in that process, `auxtest`'s failed-initialization
-  check (`auxtest_failed_init`, in the last run of `do_tests`) must remain the last thing that needs
-  auxtools.
+- **Retrying failed initialization.** A failed `auxtools_init` does not lock out retries, with one
+  exception: if a failed attempt cannot disable the detours it installed (or undo a partial detour
+  install), every later attempt in the process fails with
+  `FAILED (an earlier failed initialization could not remove auxtools' detours)`. Retrying over
+  BYOND functions whose first instructions are still patched would make the first proc call loop
+  forever. Where the failure occurs determines which stage repeats: a failure in the process-wide
+  stage disables the detours that attempt installed, releases the extra Windows library reference
+  for a library unpinned with `pin_dll!(unsafe false)`, and leaves the stage at full. A failure in
+  the per-world stage or an `#[init]` callback rolls back per-world state (see
+  [state that ends with a world](0028-state-that-ends-with-a-world.md)) and returns the stage to
+  partial. Calling `auxtools_init` from a thread other than BYOND's fails without changing state, so
+  an already initialized world stays initialized. `#[init(library)]` callbacks run on the first
+  initialization after the library loads and the first after `auxtools_full_shutdown`, and retries
+  re-run all of them (including any that already returned `Ok`) until one attempt completes them
+  all. Once they have succeeded, a later failure (for example in `#[init(world)]`) does not re-run
+  them. Once installed, the instruction hook is never removed (neither by shutdowns nor by a failed
+  initialization), and later attempts reuse it. With `init_on_world_load`, a failure goes to
+  `WorldLoad`'s `failed` callback and nothing retries world-load initialization automatically.
+  Because the stage is back at partial, `Byond::shut_down_until_next_world_load` and
+  `Byond::shut_down_with_world` do nothing afterward, and a DM `auxtools_init` call runs the
+  per-world stage again without `prepare`.
 - **Versioned struct layouts.** Some BYOND structs that auxtools reads (`ProcInstance`'s inner part
   and `ExecutionContext`, the frame) change layout by BYOND version and build: `ExecutionContext`
   uses the older layout on all Linux builds and on Windows builds before 516.1668, while
@@ -67,10 +77,14 @@ with a partial shutdown.
 - `auxtools/src/version.rs`: `select_layouts`, `VersionedInit`
 - `auxtools-impl/src/versioned_struct.rs`: `generate_init_fn`
 - `auxtools/src/bytecode_manager.rs`: `shutdown`
-- `auxtools/src/lib.rs`: `init_with`, `init_on_world_load`, `shut_down_until_next_world_load`,
+- `auxtools/src/lib.rs`: `init_with`, `try_init_with`, `init_full`, `FAIL_NEXT_PROCESS_INIT`,
+  `unpin_dll`, `init_on_world_load`, `shut_down_until_next_world_load`,
   `LIBRARY_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`,
-  `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`, `Transition`, `IN_TRANSITION`,
+  `shutdown_partial`, `roll_back_world`, `auxtools_init`, `Transition`, `IN_TRANSITION`,
   `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
+- `auxtools/src/hooks.rs`: `remove_failed_detours`, `detours_stuck`
 - `auxtools/src/byond.rs`: `Byond::entered_by_byond`
-- `tests/auxtest_host/auxtest_host.dm`: `do_tests`, `auxtest_failed_init`
-- `tests/auxtest/src/lib.rs`: `auxtest_fail_next_init`
+- `tests/auxtest_host/auxtest_host.dm`: `do_tests`, `auxtest_failed_init`,
+  `auxtest_failed_library_init`
+- `tests/auxtest/src/lib.rs`: `auxtest_fail_next_init`, `auxtest_fail_next_library_init`,
+  `count_library_init`

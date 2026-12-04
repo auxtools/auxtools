@@ -294,7 +294,7 @@ impl Value {
 			if funcs::call_datum_proc_by_name(
 				&mut ret,
 				byond.null().raw,
-				2,
+				funcs::PROC_TYPE_DIRECT_CALL,
 				name.id(),
 				self.raw,
 				raw_args.as_mut_ptr(),

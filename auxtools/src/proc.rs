@@ -266,7 +266,19 @@ impl Proc {
 		};
 		let null = byond.null().raw;
 		unsafe {
-			if raw_types::funcs::call_proc_by_id(&mut ret, null, 2, self.id, 0, null, raw_args.as_ptr(), raw_args.len(), 0, 0) == 1 {
+			if raw_types::funcs::call_proc_by_id(
+				&mut ret,
+				null,
+				raw_types::funcs::PROC_TYPE_DIRECT_CALL,
+				self.id,
+				0,
+				null,
+				raw_args.as_ptr(),
+				raw_args.len(),
+				0,
+				0
+			) == 1
+			{
 				return Ok(Value::from_raw_owned(ret));
 			}
 		}

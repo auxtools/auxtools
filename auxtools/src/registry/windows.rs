@@ -69,6 +69,42 @@ const SCRIPT: &str = "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 81 EC ?
                       00 00 00 00 68 8D 00 00 00 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 33 C0 33 DB C7 45 FC 00 00 00 00 33 FF 8B 4A 0C \
                       66 3B 41 ?? 0F 83";
 
+const MOV_EDX_FROM_ADDRESS: &str = "8B 15";
+
+const fn operand_offset(pattern: &str, instruction: &str) -> isize {
+	let (pattern, instruction) = (pattern.as_bytes(), instruction.as_bytes());
+	let mut found = None;
+	let mut at = 0;
+	while at + instruction.len() <= pattern.len() {
+		let mut length = 0;
+		while length < instruction.len() && pattern[at + length] == instruction[length] {
+			length += 1;
+		}
+		if length == instruction.len() && (at == 0 || pattern[at - 1] == b' ') {
+			assert!(found.is_none(), "the instruction occurs more than once in the pattern");
+			found = Some(at);
+		}
+		at += 1;
+	}
+	let Some(start) = found else {
+		panic!("the instruction does not occur in the pattern");
+	};
+	(token_count(pattern, start) + token_count(instruction, instruction.len())) as isize
+}
+
+const fn token_count(text: &[u8], end: usize) -> usize {
+	let (mut count, mut at, mut in_token) = (0, 0, false);
+	while at < end {
+		let starts_token = text[at] != b' ' && !in_token;
+		if starts_token {
+			count += 1;
+		}
+		in_token = text[at] != b' ';
+		at += 1;
+	}
+	count
+}
+
 pub(super) const RECIPES: &[Recipe] = &[
 	Recipe {
 		name: "get_proc_array_entry",
@@ -690,7 +726,7 @@ pub(super) const RECIPES: &[Recipe] = &[
 	Recipe {
 		name: "client_script_send",
 		versions: EVERY_BUILD,
-		anchor: Anchor::Signature(SignatureTreatment::OffsetByInt(64), SCRIPT),
+		anchor: Anchor::Signature(SignatureTreatment::OffsetByInt(operand_offset(SCRIPT, MOV_EDX_FROM_ADDRESS)), SCRIPT),
 		hops: &[],
 		extract: Extract::Entry
 	},
@@ -709,3 +745,14 @@ pub(super) const RECIPES: &[Recipe] = &[
 		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ECX })
 	}
 ];
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn the_script_send_operand_follows_mov_edx() {
+		assert_eq!(operand_offset(SCRIPT, MOV_EDX_FROM_ADDRESS), 64);
+		assert_eq!(operand_offset("A1 ?? 8B 15 ?? ??", MOV_EDX_FROM_ADDRESS), 4);
+	}
+}

@@ -73,15 +73,19 @@ extern "C"
 #else
 	DEFINE_byond(get_length, Value, (Value));
 #endif
-	DEFINE_byond(value_is_list, bool, (Value, uint8_t));
+	DEFINE_byond(value_is_list, bool, (Value, uint8_t pointer_to_list_is_list));
 	DEFINE_byond(get_misc_by_id, void *, (uint32_t));
 	DEFINE_byond(to_string, uint32_t, (Value));
 }
 
+static constexpr uint8_t VALUE_TAG_NUMBER = 0x2A;
+static constexpr uint8_t STRING_ENCODING_UTF8 = 2;
+static constexpr uint8_t POINTER_TO_LIST_IS_NOT_LIST = 0;
+
 #ifndef _WIN32
 static uint32_t length_value_to_count(Value length)
 {
-	if ((length.type & 0xFF) != 0x2A)
+	if ((length.type & 0xFF) != VALUE_TAG_NUMBER)
 	{
 		return 0;
 	}
@@ -173,7 +177,7 @@ extern "C" uint8_t get_string_id(uint32_t *out, const char *data)
 
 	BYOND_TRY
 	{
-		*out = get_string_id_byond(data, 2, 0, 1);
+		*out = get_string_id_byond(data, STRING_ENCODING_UTF8, 0, 1);
 		return 1;
 	}
 	BYOND_CATCH
@@ -401,7 +405,7 @@ extern "C" uint8_t value_is_list(uint8_t *out, Value value)
 	BYOND_TRY
 	{
 		clean(value);
-		*out = value_is_list_byond(value, 0);
+		*out = value_is_list_byond(value, POINTER_TO_LIST_IS_NOT_LIST);
 		return 1;
 	}
 	BYOND_CATCH

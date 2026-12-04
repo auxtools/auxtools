@@ -2484,7 +2484,7 @@ pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 		if raw_types::funcs::call_proc_by_id(
 			&mut returned,
 			null,
-			2,
+			raw_types::funcs::PROC_TYPE_DIRECT_CALL,
 			raw_types::procs::ProcId::new(id),
 			0,
 			null,

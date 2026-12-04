@@ -16,10 +16,18 @@
 /proc/auxtest_inc_counter()
 	CRASH()
 
+/proc/auxtest_jump_table()
+	CRASH()
+
+/proc/auxtest_init_off_thread()
+	CRASH()
+
 /proc/auxtest_failed_init(auxtest_dll)
+	var/shutdowns = text2num(call_ext(auxtest_dll, "auxtest_world_shutdowns")())
 	var/first = call_ext(auxtest_dll, "auxtools_init")()
 	ASSERT(findtext(first, "FAILED") == 1)
-	ASSERT(call_ext(auxtest_dll, "auxtools_init")() == first)
+	ASSERT(text2num(call_ext(auxtest_dll, "auxtest_world_shutdowns")()) == shutdowns + 1)
+	ASSERT(call_ext(auxtest_dll, "auxtools_shutdown")() == "FAILED (already shut down)")
 
 	var/reached_hook = TRUE
 	try
@@ -31,6 +39,34 @@
 	ASSERT(auxtest_raw_after_failed_init() == "dm")
 	ASSERT(call_ext(auxtest_dll, "auxtest_raw_cleared_by_failed_init")() == "SUCCESS")
 	ASSERT(call_ext(auxtest_dll, "auxtest_names_cleared_by_failed_init")() == "SUCCESS")
+
+	ASSERT(call_ext(auxtest_dll, "auxtools_init")() == "SUCCESS")
+	var/datum/auxtest_hooked/hooked = new
+	ASSERT(hooked.hooked_method(2) == 4)
+
+/proc/auxtest_failed_library_init(auxtest_dll)
+	var/failing = text2num(call_ext(auxtest_dll, "auxtest_failing_library_inits")())
+	call_ext(auxtest_dll, "auxtest_fail_next_library_init")()
+	ASSERT(findtext(call_ext(auxtest_dll, "auxtools_init")(), "FAILED") == 1)
+	ASSERT(text2num(call_ext(auxtest_dll, "auxtest_failing_library_inits")()) == failing)
+	var/counted = text2num(call_ext(auxtest_dll, "auxtest_library_inits")())
+	ASSERT(call_ext(auxtest_dll, "auxtools_init")() == "SUCCESS")
+	ASSERT(text2num(call_ext(auxtest_dll, "auxtest_failing_library_inits")()) == failing + 1)
+	ASSERT(text2num(call_ext(auxtest_dll, "auxtest_library_inits")()) == counted + 1)
+	var/datum/auxtest_hooked/hooked = new
+	ASSERT(hooked.hooked_method(3) == 6)
+	ASSERT(call_ext(auxtest_dll, "auxtools_shutdown")() == "SUCCESS")
+	ASSERT(call_ext(auxtest_dll, "auxtools_full_shutdown")() == "SUCCESS")
+
+/proc/auxtest_failed_process_init(auxtest_dll)
+	call_ext(auxtest_dll, "auxtest_fail_next_process_init")()
+	ASSERT(findtext(call_ext(auxtest_dll, "auxtools_init")(), "FAILED") == 1)
+	ASSERT(call_ext(auxtest_dll, "auxtools_shutdown")() == "FAILED (already shut down)")
+	ASSERT(call_ext(auxtest_dll, "auxtools_init")() == "SUCCESS")
+	var/datum/auxtest_hooked/hooked = new
+	ASSERT(hooked.hooked_method(4) == 8)
+	ASSERT(call_ext(auxtest_dll, "auxtools_shutdown")() == "SUCCESS")
+	ASSERT(call_ext(auxtest_dll, "auxtools_full_shutdown")() == "SUCCESS")
 
 /proc/concat_strings(a, b)
 	return addtext(a, b)
@@ -388,6 +424,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	world.log << "init_result = [init_result]"
 	ASSERT(init_result == "SUCCESS")
 
+	ASSERT(findtext(auxtest_init_off_thread(), "FAILED") == 1)
 	ASSERT(auxtest_hooks() == TRUE)
 	ASSERT(auxtest_raw_hooks() == TRUE)
 	auxtest_panic_is_caught(auxtest_dll)
@@ -405,6 +442,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	ASSERT(auxtest_code_before_shutdown() == TRUE)
 	ASSERT(auxtest_shared_code() == TRUE)
 	ASSERT(auxtest_entry_users() == TRUE)
+	ASSERT(auxtest_jump_table() == TRUE)
 
 	var/datum/weak_test = new
 	ASSERT(auxtest_weak_remember(weak_test) == TRUE)
@@ -423,13 +461,15 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 		auxtest_failed_init(auxtest_dll)
 		var/shut_down = call_ext(auxtest_dll, "auxtools_shutdown")()
 		if (shut_down != "SUCCESS")
-			auxtest_out("FAILED: auxtools_shutdown after a failed init gave [shut_down ? shut_down : "an empty string"], expected SUCCESS")
+			auxtest_out("FAILED: auxtools_shutdown after a retried init gave [shut_down ? shut_down : "an empty string"], expected SUCCESS")
 		var/full_shut_down = call_ext(auxtest_dll, "auxtools_full_shutdown")()
 		if (full_shut_down != "SUCCESS")
 			auxtest_out("FAILED: auxtools_full_shutdown gave [full_shut_down ? full_shut_down : "an empty string"], expected SUCCESS")
 		var/library_shut_down = call_ext(auxtest_dll, "auxtest_library_shutdown")()
 		if (library_shut_down != "SUCCESS")
 			auxtest_out("FAILED: [library_shut_down ? library_shut_down : "the library shutdown check gave an empty string"]")
+		auxtest_failed_library_init(auxtest_dll)
+		auxtest_failed_process_init(auxtest_dll)
 
 		auxtest_out("SUCCESS: Finished")
 		shutdown()
