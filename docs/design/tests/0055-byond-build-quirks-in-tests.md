@@ -28,8 +28,20 @@ type, so calling `Find` on `global.vars` requires binding it to a local declared
 `Find`), while keeping the `in` checks (including `tally_listed_by_in()`) everywhere except Windows
 516.1660.
 
+## Setting `maxx` in `world/New()` crashes Linux 516.1678
+
+On Linux 516.1678, a world with a global initialized to an associative list (such as
+`var/list/pairs = list("one" = 1, "two" = 2)`) crashes plain DreamDaemon with
+`BUG: Crashing due to an illegal operation!` when `world/New()` assigns `maxx = 3` at run time.
+Globals initialized to numbers or a plain list do not trigger the crash, and Windows 516.1678,
+Linux 516.1677, and Linux 516.1679 are unaffected.
+
+Declaring `maxx`, `maxy`, and `maxz` directly in the `/world` definition avoids the crash, so
+`tests/dap_test_host/main.dm` keeps them there instead of assigning them in `world/New()`.
+
 ## Applies to
 
 - `tests/dap_test/src/groups/variables.rs`: `FIRST_BUILD_WITH_FILTERS_AS_LIST`
 - `tests/hot_reload_test/src/main.rs`: `in_finds_vars`, `WINDOWS_BUILD_WHERE_IN_MISSES_VARS`
 - `tests/hot_reload_test_host/main.dm`: `tallies`, `tally_listed_by_in`
+- `tests/dap_test_host/main.dm`: `/world`

@@ -1195,6 +1195,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md): `main_loop`, `idle_from`
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `/world`
 
 ### `tests/dap_test_host/sub/tool.dm`
 
