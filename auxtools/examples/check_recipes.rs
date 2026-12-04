@@ -6,19 +6,26 @@ use std::{
 use auxtools::internals::registry::{self, Platform};
 use byond_scan::{resolve_recipe_with_trace, AddressRange, Module, Recipe};
 
+const EXIT_RECIPE_FAILED: u8 = 1;
+const EXIT_BUILD_REFUSED: u8 = 2;
+const EXIT_USAGE: u8 = 64;
+
 fn main() -> ExitCode {
 	let arguments: Vec<String> = std::env::args().skip(1).collect();
 	match run(&arguments) {
 		Ok(code) => code,
 		Err(why) => {
 			eprintln!("check_recipes: {why}");
-			ExitCode::from(64)
+			ExitCode::from(EXIT_USAGE)
 		}
 	}
 }
 
 fn run(arguments: &[String]) -> Result<ExitCode, String> {
-	const USAGE: &str = "usage: check_recipes linux|windows VERSION FILE [NAME...]\n       check_recipes linux|windows mask FILE 'AA ?? BB' [call]";
+	const USAGE: &str = "usage: check_recipes linux|windows VERSION FILE [NAME...]\n       check_recipes linux|windows mask FILE 'AA ?? BB' \
+	                     [call]\n\nExit codes:\n  0   Every recipe needed for the build was found, or the mask search ran.\n  1   A recipe needed \
+	                     for the build was not found.\n  2   auxtools refuses this BYOND build.\n  64  Invalid arguments (wrong platform, \
+	                     unreadable FILE, VERSION not like\n      516.1689, unknown recipe NAME, or malformed mask).";
 	let [platform, version, file, rest @ ..] = arguments else {
 		return Err(USAGE.to_owned());
 	};
@@ -66,7 +73,7 @@ fn check(module: &Module, platform: Platform, (major, build): (u32, u32), only: 
 	let wanted = |name: &str| only.is_empty() || only.iter().any(|one| one == name);
 	if let Some(unknown) = only.iter().find(|one| !registry::names(platform).contains(&one.as_str())) {
 		eprintln!("check_recipes: the registry has no recipe called {unknown} for this platform");
-		return ExitCode::from(64);
+		return ExitCode::from(EXIT_USAGE);
 	}
 	let label = format!("{major}.{build} {}", if platform == Platform::Linux { "linux" } else { "windows" });
 
@@ -89,7 +96,7 @@ fn check(module: &Module, platform: Platform, (major, build): (u32, u32), only: 
 
 	if !registry::accepts(major, build) {
 		println!("{label}: auxtools refuses this build ({matched} of its recipes matched)");
-		return ExitCode::from(2);
+		return ExitCode::from(EXIT_BUILD_REFUSED);
 	}
 	let (mut found, mut unchecked, mut failed) = (0, 0, 0);
 	let names = registry::names(platform).into_iter().filter(|name| wanted(name));
@@ -128,7 +135,11 @@ fn check(module: &Module, platform: Platform, (major, build): (u32, u32), only: 
 			registry::builds::NEWEST_CHECKED
 		);
 	}
-	ExitCode::from(u8::from(failed > 0))
+	if failed > 0 {
+		ExitCode::from(EXIT_RECIPE_FAILED)
+	} else {
+		ExitCode::SUCCESS
+	}
 }
 
 fn matches(module: &Module, mask: &str, call: bool) -> Result<ExitCode, String> {
@@ -187,7 +198,12 @@ fn map_elf(file: &[u8]) -> Option<Module> {
 	const LOAD: usize = 1;
 	const REL: usize = 9;
 	const DYNSYM: usize = 11;
-	if file.get(..6)? != b"\x7FELF\x01\x01" {
+	const ELF_MAGIC: &[u8] = b"\x7FELF";
+	const ELFCLASS32: u8 = 1;
+	const ELFDATA2LSB: u8 = 1;
+	const R_386_32: usize = 1;
+	const R_386_PC32: usize = 2;
+	if file.get(..4)? != ELF_MAGIC || file.get(4..6)? != [ELFCLASS32, ELFDATA2LSB] {
 		return None;
 	}
 	let (programs, program_count) = (word(file, 0x1C)?, half(file, 0x2C)?);
@@ -234,8 +250,8 @@ fn map_elf(file: &[u8]) -> Option<Module> {
 				continue;
 			};
 			let patched = match info & 0xFF {
-				1 if value != 0 => value.wrapping_add(addend as u32),
-				2 if value != 0 => value.wrapping_add(addend as u32).wrapping_sub(at as u32),
+				R_386_32 if value != 0 => value.wrapping_add(addend as u32),
+				R_386_PC32 if value != 0 => value.wrapping_add(addend as u32).wrapping_sub(at as u32),
 				_ => continue
 			};
 			image[at..at + 4].copy_from_slice(&patched.to_le_bytes());
@@ -261,12 +277,13 @@ fn map_elf(file: &[u8]) -> Option<Module> {
 fn map_pe(file: &[u8]) -> Option<Module> {
 	const EXECUTE: usize = 0x2000_0000;
 	const WRITE: usize = 0x8000_0000;
+	const PE32_MAGIC: usize = 0x10B;
 	if file.get(..2)? != b"MZ" {
 		return None;
 	}
 	let pe = word(file, 0x3C)?;
 	let optional = pe + 24;
-	if file.get(pe..pe + 4)? != b"PE\0\0" || half(file, optional)? != 0x10B {
+	if file.get(pe..pe + 4)? != b"PE\0\0" || half(file, optional)? != PE32_MAGIC {
 		return None;
 	}
 	let (section_count, optional_size) = (half(file, pe + 6)?, half(file, pe + 20)?);
