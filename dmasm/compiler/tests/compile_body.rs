@@ -886,3 +886,19 @@ fn a_discarded_call_to_a_proc_of_src_is_a_call_statement() {
         );
     }
 }
+
+#[test]
+fn a_call_on_the_globals_list_compiles() {
+    let (code, _) = body("return global.vars:Find(\"x\")").unwrap();
+    assert_eq!(
+        code[2..8],
+        [
+            "GetVar arg(3)",
+            "SetVar cache",
+            "PushCache",
+            "PushVal \"x\"",
+            "PopCache",
+            "Call dynamic_proc(\"Find\") 1"
+        ]
+    );
+}

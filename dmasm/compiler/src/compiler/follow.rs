@@ -287,15 +287,20 @@ pub(super) fn emit_after<'a>(
                             || matches!(kind, EvalKind::Var(_) | EvalKind::Field(..)) =>
                     {
                         let callee = callee_var(compiler, receiver_ty, access, &ident);
-                        let parked = matches!(kind, EvalKind::Stack | EvalKind::ListRef);
+                        let mut parked = matches!(kind, EvalKind::Stack | EvalKind::ListRef);
                         kind = commit_field_buffer(compiler, kind, &mut field_buffer)?;
+                        parked |= !matches!(kind, EvalKind::Var(_) | EvalKind::Field(..));
                         let builder = match kind {
                             EvalKind::Var(var) => ChainBuilder::begin(var),
                             EvalKind::Field(mut builder, field) => {
                                 builder.append(field);
                                 builder
                             }
-                            _ => unreachable!(),
+                            other => {
+                                compiler.emit_move_to_stack(other)?;
+                                compiler.emit_ins(Instruction::SetVar(Variable::Cache));
+                                ChainBuilder::begin(Variable::Cache)
+                            }
                         };
                         if parked {
                             compiler.emit_ins(Instruction::PushCache);
