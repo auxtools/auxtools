@@ -110,6 +110,18 @@ var/del_seen = ""
 /proc/del_computed()
 	return 0
 
+/datum/init_box
+	var/static/n = 4
+	var/static/datum/init_box/s
+	var/datum/init_box/o
+	var/x = 0
+
+/datum/init_box/sub
+	x = 9
+
+/proc/initial_chains()
+	return 0
+
 /proc/arm_runtime()
 	runtime_armed = TRUE
 

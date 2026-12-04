@@ -54,6 +54,7 @@ pub enum Id {
     ByondSafeListFromCache,
     ByondSafeLogicalWrite,
     ByondSafeScopeReceiver,
+    ByondSafeInitialReceiver,
     ByondFoldedTestFlag,
     ByondZeroWeightPick,
     ByondDefaultDivisionDropped,

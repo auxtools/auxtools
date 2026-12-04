@@ -4650,3 +4650,24 @@ fn deleting_a_field_after_a_call_clears_it_by_evaluating_the_chain_again() {
         "Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;GetVar cache[\"d\"];PushVal null;Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;SetVar cache[\"d\"];Del;End"
     );
 }
+
+#[test]
+fn issaved_and_initial_read_safe_chains_without_null_tests() {
+    let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\
+               /proc/f(datum/t/a)\n\treturn issaved(a?.x)\n\
+               /proc/g(datum/t/a)\n\treturn initial(a?.o::s.x)\n";
+    assert_eq!(
+        compile(src, "", "f").replace('\n', ";"),
+        "GetVar arg(0);SetVar cache;GetVar issaved(cache[\"x\"]);Ret;End"
+    );
+    assert_eq!(compile(src, "", "g").replace('\n', ";"), "GetVar arg(0);SetVar cache;PushCache;GetVar global(\"s\");SetVar cache;PopCache;GetVar initial(cache[\"x\"]);Ret;End");
+    let bugs: Vec<_> = compiled_of(src, "", "g", dmasm_compiler::ByondVersion::LATEST)
+        .byond_bugs
+        .into_iter()
+        .map(|bug| bug.id)
+        .collect();
+    assert_eq!(
+        bugs,
+        [dmasm_compiler::diagnostic::Id::ByondSafeInitialReceiver]
+    );
+}

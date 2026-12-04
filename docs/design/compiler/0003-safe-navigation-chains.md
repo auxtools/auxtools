@@ -5,9 +5,6 @@ when it is `null`. DreamMaker compiles safe chains with the following cache and 
 dmasm matches:
 
 - Each `?.` starts a new chain from the cache.
-- `initial(a?.b)` reads `a.b` whether or not the `null` check applies. With several `?.` operators
-  inside `initial()`, DreamMaker saves the cache around each `?.` after the first so the variable
-  is read from the object the first `?.` found.
 - DreamMaker ignores the declared type before `?:`. The field or call after `?:`, and every segment
   of a safe write starting with `?:`, is looked up untyped using the `x:name` rules in
   [chain lookup of variables and procs](0006-chain-lookup-of-vars-and-procs.md).
@@ -84,15 +81,51 @@ walking the chain again with `SetCachePopJmpIfNull` at each safe access, and wri
 every safe access found an object (`del a?.g()` and `del a?.type` write nothing). When the final
 segment consists of plain fields, the write omits the `PushCache` and `PopCache` wrapper used by an
 assignment or `++` through the same chain. A segment with a call, a `::` static, or a list element
-still saves the cache around its write. `del` through a dereferenced safe chain does not clear the
-place.
+still saves the cache around its write. `del` through a dereferenced safe chain (`del *a?.v`,
+`del *a?.o?.v`, `del *a?.o.v`, `del *a?.l[1]`) clears the place the same way, writing `null` through
+the dereference inside the skip. DreamMaker refuses `del *a?.l[1]` in 516.1668–516.1672. Still
+different in bytecode: `del *a?.v++`, and `del` through a dereferenced safe chain ending in a call's
+field, a `::` static, or a call (`del *a?.g().v`, `del *a?.o::sv`, `del *a?.g()`, differing in
+cache-restore order).
+
+## `initial()` and `issaved()`
+
+DreamMaker compiles the argument of `initial()` and `issaved()` without the `null` tests of its safe
+accesses. The chain splits into segments at each `?.`:
+
+- Each segment before the last enters with `SetVar cache; PushCache` and evaluates as an ordinary
+  chain. Before the final read, the cache is restored once per saved segment back to the object
+  before the first `?.`.
+- In the last segment, a `::` static followed by more of the chain ends a saved segment
+  (`initial(a?.o::s.x)` emits `PushCache; GetVar global("s"); SetVar cache; PopCache; GetVar
+  initial(cache["x"])`). A `::` static at the very end, or a `::` on a non-static variable, starts
+  the last segment instead (`initial(a?.o::n)`, `initial(a?.o::x)`, `initial(a?.o::type)`).
+- Evaluating a segment starts from its last `::` static and skips everything before it
+  (`initial(a?.o::s.o::s.x)` evaluates only `global("s")`).
+- A static reached with `.` (`initial(a?.s.x)`, `initial(a?.s?.x)`) is read as `global("s")`.
+- A `::` on a non-static variable in the last segment followed by more of the chain is read with
+  `initial()` and stored in the cache (`initial(a?.o::o.x)` emits `GetVar initial(cache["o"]);
+  SetVar cache; GetVar initial(cache["x"])`).
+
+Because the cache is restored before the final read, a multi-segment chain ending in a field or a
+non-static `::` variable (such as `initial(a?.o?.x)`, `initial(a?.o::s.x)`, or `initial(a?.o::x)`)
+reads that variable from the object before the first `?.`. dmasm reproduces this behavior and emits
+the BYOND bug warning `ByondSafeInitialReceiver` whenever the argument of `initial()` or `issaved()`
+has more than one segment and ends in a field or a non-static `::` variable. No warning is emitted
+when the argument ends in a `::` static or a static reached with `.`, whose default is the static's
+own.
+
+Limit: dmasm does not yet support `initial(a?.l[1])`, `initial(a?.g().x)`, `initial(a?[1])`, or the
+same forms with `issaved()`. It refuses them even though DreamMaker compiles them.
 
 ## Applies to
 
-- `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_safe` and the `initial()` arm of
-  `emit_code`
+- `dmasm/compiler/src/compiler/assignment.rs`: `emit_value_assignment`
+- `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_safe`, `safe_initial_place`, and the
+  `initial()` and `issaved()` arms of `emit_code`
 - `dmasm/compiler/src/compiler/follow.rs`: `emit_safe`, `emit_safe_inner`, `emit_from_cache`
 - `dmasm/compiler/src/compiler/statements.rs`: `safe_chain` (the `deref` field of `SafeChain`),
-  `emit_safe_chain_write`, the `untyped` field of the safe write segments, `emit_safe_clear`
+  `emit_safe_chain_write`, `emit_safe_logical_assign`, the `untyped` field of the safe write
+  segments, `emit_safe_clear`, `emit_expr_statement`
 - `dmasm/compiler/src/target.rs`: `derefs_safe_chain_before_restoring_cache`,
   `restores_cache_for_safe_element`

@@ -593,6 +593,32 @@ fn procs(built: Built) {
 	);
 	println!("ok: del through a call or list element clears the field before Del() by re-evaluating the chain");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/initial_chains()\n\treturn 0",
+		&[
+			"/proc/initial_chains()",
+			"var/datum/init_box/a = new /datum/init_box/sub",
+			"a.o = new /datum/init_box",
+			"/datum/init_box::s = new /datum/init_box",
+			"var/r = \"[initial(a?.o::s.x)] [initial(a.o::s.x)] [issaved(a?.x)] [initial(a?.o::n)]\"",
+			"var/datum/init_box/none",
+			"try",
+			"\tr += \" [initial(none?.o::n)]\"",
+			"catch",
+			"\tr += \" caught\"",
+			"return r"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "initial_chains()"),
+		"\"9 0 1 4 caught\"",
+		"four initial() and issaved() results followed by whether initial(none?.o::n) raised a runtime error"
+	);
+	println!("ok: initial() and issaved() through ?. and :: statics match DreamMaker, including the receiver quirk and null error");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");

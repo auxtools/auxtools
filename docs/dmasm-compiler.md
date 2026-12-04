@@ -104,7 +104,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | `/T/name` subtype block where `name` is a proc of `T` | Adds the block to the proc | Parses a subtype |
 | Empty proc at the end of a file | Names the next included file in debug information | Names the proc's own source file |
 | `*p[i] = x` from 516.1668 | Drops the index and writes through the cache | Writes the indexed element |
-| `*(&x)` before 516.1668 | Reads or writes `*x`, dereferencing `x`'s value (a "bad pointer" error unless `x` holds a pointer) | Reads or writes `x` |
+| `*(&x)`, `*&x`, and `*-&x` before 516.1668 | Reads or writes `*x`, dereferencing `x`'s value (a "bad pointer" error unless `x` holds a pointer) | Reads or writes `x` |
 | In-place update of a dereferenced field (such as `*a.v += 1`, `(*a.v)++`, or `*a.v \|\|= 1`) before 516.1668 | Omits loading `a` into the cache and operates on whatever object the cache happens to hold | Loads `a` into the cache first |
 | `isnan()` or `isinf()` of a non-constant value, in 516.1670 | Does not read the test flag, crashing the server | Reads the flag |
 | Out-of-range constants in `&`, `\|`, `^`, `<<`, `>>` | Converts to 24 bits in ways that vary across builds and cases | Uses the low 24 bits of the nearest 32-bit integer |
@@ -126,18 +126,20 @@ DreamMaker quirks that dmasm replicates. Hot reload forwards these diagnostics.
 details and compatibility-only differences. It covers the bugs listed under
 [Bugs affecting both DreamMaker and reloads](#bugs-affecting-both-dreammaker-and-reloads), division
 in parameter defaults, safe-call objects, logical assignment before 516.1673, indexed pointers from
-516.1668, `*(&x)` before 516.1668, the copied quirks below, and `pick()` ending in a zero weight
-before 516.1689. `Snapshot::known_bugs` collects these across a project for `auxtools check`.
+516.1668, `*(&x)` and related `&` forms before 516.1668, the copied quirks below, and `pick()`
+ending in a zero weight before 516.1689. `Snapshot::known_bugs` collects these across a project for
+`auxtools check`.
 
 Every warning is a `diagnostic::Diagnostic` carrying a source line and an ID. Compatibility
 differences each have a distinct ID, while each BYOND bug has a `Byond` ID shared by its warning and
 its `byond_bugs` entry.
 
 Specifically, the compiler warns on division in parameter defaults, safe-call objects, logical
-assignment before 516.1673, indexed pointer assignment from 516.1668, `*(&x)` before 516.1668,
-`*X++` and `*X--` where DreamMaker drops the increment or decrement, out-of-range bit operands, `pick()` ending in
-a zero weight before 516.1689, angles that fold differently on glibc 2.41, colors that fold
-differently on Windows, and the other copied quirks below.
+assignment before 516.1673, indexed pointer assignment from 516.1668, `*(&x)` and related `&` forms
+before 516.1668, unary operators under `*` that DreamMaker omits, multi-segment safe chains ending
+in a field or a non-static `::` variable inside `initial()` or `issaved()`, out-of-range bit
+operands, `pick()` ending in a zero weight before 516.1689, angles that fold differently on glibc
+2.41, colors that fold differently on Windows, and the other copied quirks below.
 
 Differences only in debug locations or encoding do not emit warnings. Across the validation
 codebases, most warnings come from divisions in tgstation's parameter defaults, while older builds
@@ -152,9 +154,27 @@ dmasm replicates and warns on these DreamMaker quirks:
   a test inside another constant expression such as `!isnan(1)` folds with that expression.
 - Before 516.1685, modifying a list element through `?.` when the right-hand value uses the cache
   takes the target list from the cache value left behind by that expression.
-- `*X++` and `*X--` compile as a plain read of `*X` without incrementing or decrementing `X`. This
-  applies on every build for locals, arguments, globals, fields, and statics reached by name or
-  with `.`, and before 516.1668 for list elements and `::` statics.
+- Unary operators under `*` (`ByondDerefDropsOperator`): from 516.1668, `*X++` and `*X--` compile as
+  a plain read of `*X` without incrementing or decrementing `X` when `X` is a variable or a chain of
+  plain fields from a variable (locals, arguments, globals, fields, and statics reached by name or
+  with `.`), while chains involving a call, list element, `::` static, safe access, or parentheses
+  keep the operator. Before 516.1668, DreamMaker omits every unary operator written directly under
+  `*`, including nested runs and parentheses (such as `*++p`, `*-p`, `*(p++)`, `*-(-p)`, `*(-p)++`,
+  `*-*p`, and `*(*p++)`). When `-`, `!`, or `~` is omitted under `*` before 516.1668, DreamMaker
+  also omits the `null` tests of `?.` accesses in the operand (`*-a?.v`, `*!a?.o.v`), while `++` and
+  `--` keep them (`*a?.v++`, `*++a?.v`, `*(a?.v++)`). dmasm reproduces these cases except the `&`
+  forms (`*(&x)`, `*&x`, and `*-&x`) and the pre-516.1668 `-`, `!`, or `~` operands with more than
+  one `?.`, a list element after `?.`, or a safe index (`*-a?.o?.v`, `*-a?.o.o?.v`, `*-a?.l[1]`,
+  `*-a?[1]`, `*-l?[1]`), as well as `*-(a?.v++)`. For those forms, DreamMaker restores the cache to
+  the first object (reading `v` from `a` in `*-a?.o?.v`, and omitting the `null` test inside
+  `*-(a?.v++)`), while dmasm reads the place written in the source (keeping the `null` test in
+  `*-(a?.v++)`) and warns without claiming to reproduce DreamMaker.
+- Safe chains inside `initial()` and `issaved()` (`ByondSafeInitialReceiver`): when the argument has
+  more than one segment and ends in a field or a non-static `::` variable (such as
+  `initial(a?.o?.x)`, `initial(a?.o::s.x)`, or `initial(a?.o::x)`), DreamMaker restores the cache
+  before the final read, reading that variable from the object before the first `?.`. Chains ending
+  in a `::` static or a static reached with `.` do not warn because their default is the static's
+  own.
 
 One quirk is copied without a warning: after `a.b.f()`, DreamMaker keeps `a.b` in the cache, so a
 later `a.b.x` in the same control-flow path uses the old object even if `f()` assigned another
