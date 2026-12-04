@@ -213,13 +213,12 @@ fn generate_init_fn(struct_ident: &Ident, pub_fields: &[&VersionedField], varian
 		.collect();
 
 	quote! {
-		fn #init_fn_name() -> Result<(), String> {
+		fn #init_fn_name() {
 			unsafe {
 				#(#assignments)*
 			}
-			Ok(())
 		}
-		crate::inventory::submit!(crate::init::PartialInitFunc(#init_fn_name));
+		::inventory::submit!(crate::version::VersionedInit(#init_fn_name));
 	}
 }
 

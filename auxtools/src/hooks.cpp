@@ -20,6 +20,7 @@ extern "C" {
 
 extern "C" {
 	bool runtime_intercepted = false;
+	bool runtime_detour_enabled = false;
 }
 
 #if defined(__i386__) && !defined(_WIN32)

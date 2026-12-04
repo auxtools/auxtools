@@ -1,5 +1,5 @@
 use std::{
-	cell::UnsafeCell,
+	cell::RefCell,
 	collections::{HashMap, HashSet},
 	convert::TryFrom,
 	ffi::c_void,
@@ -17,7 +17,7 @@ use crate::{
 	*
 };
 
-static mut BYTECODE_ALLOCATIONS: UnsafeCell<Option<State>> = UnsafeCell::new(None);
+static BYTECODE_ALLOCATIONS: ByondStatic<RefCell<Option<State>>> = ByondStatic::new(RefCell::new(None));
 
 static CHANGES: AtomicU64 = AtomicU64::new(0);
 
@@ -45,20 +45,31 @@ struct State {
 	retired_by_address: HashMap<usize, Vec<u32>>
 }
 
-pub fn init() {
+pub(crate) fn init(byond: Byond) -> Result<(), String> {
 	changed();
-	unsafe {
-		let ptr = BYTECODE_ALLOCATIONS.get();
-		*ptr = Some(State {
-			allocations: HashMap::new(),
-			original: HashMap::new(),
-			made: HashMap::new(),
-			retired_by_address: HashMap::new()
-		});
-	}
+	let mut state = BYTECODE_ALLOCATIONS
+		.get(byond)
+		.try_borrow_mut()
+		.map_err(|_| "the bytecode records are busy".to_owned())?;
+	*state = Some(State {
+		allocations: HashMap::new(),
+		original: HashMap::new(),
+		made: HashMap::new(),
+		retired_by_address: HashMap::new()
+	});
+	Ok(())
 }
 
-fn get_active_bytecode_ptrs() -> HashSet<*mut u32> {
+fn with_state<R>(byond: Byond, work: impl FnOnce(&mut State) -> Result<R, String>) -> Result<R, String> {
+	let mut state = BYTECODE_ALLOCATIONS
+		.get(byond)
+		.try_borrow_mut()
+		.map_err(|_| "the bytecode records are busy".to_owned())?;
+	let state = state.as_mut().ok_or_else(|| "no world is initialized".to_owned())?;
+	work(state)
+}
+
+fn get_active_bytecode_ptrs(byond: Byond) -> HashSet<*mut u32> {
 	fn visit(dst: &mut HashSet<*mut u32>, frames: Vec<debug::StackFrame>) {
 		for frame in frames {
 			let ptr = unsafe { *(*frame.context).bytecode() };
@@ -67,7 +78,7 @@ fn get_active_bytecode_ptrs() -> HashSet<*mut u32> {
 		}
 	}
 
-	let stacks = debug::CallStacks::new();
+	let stacks = debug::CallStacks::new(byond);
 
 	let mut ptrs = HashSet::new();
 	visit(&mut ptrs, stacks.active);
@@ -78,11 +89,15 @@ fn get_active_bytecode_ptrs() -> HashSet<*mut u32> {
 	ptrs
 }
 
-pub fn shutdown() {
+pub(crate) fn shutdown(byond: Byond) {
 	changed();
-	let mut kept = get_active_bytecode_ptrs();
-
-	let state = unsafe { (*BYTECODE_ALLOCATIONS.get()).take().unwrap() };
+	let Some(state) = BYTECODE_ALLOCATIONS.get(byond).try_borrow_mut().ok().and_then(|mut state| state.take()) else {
+		return;
+	};
+	if state.original.is_empty() && state.allocations.is_empty() {
+		return;
+	}
+	let mut kept = get_active_bytecode_ptrs(byond);
 
 	for (entry, original) in state.original {
 		unsafe {
@@ -99,10 +114,6 @@ pub fn shutdown() {
 			std::mem::forget(buffer);
 		}
 	}
-}
-
-fn state() -> &'static mut State {
-	unsafe { (*BYTECODE_ALLOCATIONS.get()).as_mut().unwrap() }
 }
 
 unsafe fn misc_entry(entry: u32) -> Result<*mut Misc_V2, String> {
@@ -132,53 +143,52 @@ unsafe fn references(entry: u32) -> Result<u32, String> {
 /// Records a copy of `bytecode` under the address `ptr` so [`bytecode_at`] can
 /// return the original words after the buffer is modified in place.
 ///
-/// Call on BYOND's thread while the library is initialized. The first record
-/// for a given `ptr` is kept until shutdown, and subsequent calls for the same
-/// address leave the stored copy unchanged while still advancing
-/// [`bytecode_changes`]. `ptr` is used only as a lookup key and is never
-/// dereferenced.
+/// The first record for a given `ptr` is kept until shutdown, and subsequent
+/// calls for the same address leave the stored copy unchanged while still
+/// advancing [`bytecode_changes`]. `ptr` is used only as a lookup key and is
+/// never dereferenced.
 ///
-/// # Panics
+/// # Errors
 ///
-/// Panics if called before the library is initialized or after shutdown.
-pub fn remember_bytecode(ptr: *const u32, bytecode: &[u32]) {
+/// Returns an error if no world is initialized.
+pub fn remember_bytecode(byond: Byond, ptr: *const u32, bytecode: &[u32]) -> Result<(), String> {
 	changed();
-	state().retired_by_address.entry(ptr as usize).or_insert_with(|| bytecode.to_vec());
+	with_state(byond, |state| {
+		state.retired_by_address.entry(ptr as usize).or_insert_with(|| bytecode.to_vec());
+		Ok(())
+	})
 }
 
 /// Returns a copy of the bytecode at `ptr` if this library replaced or recorded
 /// it.
 ///
-/// Call on BYOND's thread while the library is initialized, passing the exact
-/// start address of a bytecode buffer. Checks recorded copies from
-/// [`remember_bytecode`] or moved procs first, then original buffers replaced
-/// by `Proc::set_bytecode`, and finally buffers allocated by
+/// Pass the exact start address of a bytecode buffer. Checks recorded copies
+/// from [`remember_bytecode`] or moved procs first, then original buffers
+/// replaced by `Proc::set_bytecode`, and finally buffers allocated by
 /// `Proc::set_bytecode`. Returns `None` for bytecode this library has not
-/// modified or recorded.
-///
-/// # Panics
-///
-/// Panics if called before the library is initialized or after shutdown.
-pub fn bytecode_at(ptr: *const u32) -> Option<Vec<u32>> {
-	let state = state();
+/// modified or recorded, and when no world is initialized.
+pub fn bytecode_at(byond: Byond, ptr: *const u32) -> Option<Vec<u32>> {
+	with_state(byond, |state| {
+		if let Some(bytecode) = state.retired_by_address.get(&(ptr as usize)) {
+			return Ok(Some(bytecode.clone()));
+		}
 
-	if let Some(bytecode) = state.retired_by_address.get(&(ptr as usize)) {
-		return Some(bytecode.clone());
-	}
+		if let Some(&(original, len)) = state.original.values().find(|(original, _)| std::ptr::eq(*original, ptr)) {
+			return Ok(Some(unsafe { crate::raw_types::slice(original, len as usize) }.to_vec()));
+		}
 
-	if let Some(&(original, len)) = state.original.values().find(|(original, _)| std::ptr::eq(*original, ptr)) {
-		return Some(unsafe { std::slice::from_raw_parts(original, len as usize) }.to_vec());
-	}
-
-	state
-		.allocations
-		.values()
-		.find(|buffer| buffer.as_ptr() == ptr)
-		.map(|buffer| buffer.to_vec())
+		Ok(state
+			.allocations
+			.values()
+			.find(|buffer| buffer.as_ptr() == ptr)
+			.map(|buffer| buffer.to_vec()))
+	})
+	.ok()
+	.flatten()
 }
 
 fn code_entry(proc: &Proc) -> Result<u32, String> {
-	runtime_tables::proc_entry(proc.id())
+	unsafe { runtime_tables::proc_entry(proc.id()) }
 		.map(|entry| entry.0[ProcEntryWords::BYTECODE])
 		.ok_or_else(|| format!("{} has no proc entry", proc.path()))
 }
@@ -201,8 +211,8 @@ unsafe fn new_entry(code: &[u32]) -> Result<u32, String> {
 	Err("BYOND returned only shared bytecode entries after eight attempts".to_owned())
 }
 
-fn keep_frame_names(code: *mut u32, proc: ProcId) {
-	let stacks = debug::CallStacks::new();
+fn keep_frame_names(byond: Byond, code: *mut u32, proc: ProcId) {
+	let stacks = debug::CallStacks::new(byond);
 	for frame in stacks.active.iter().chain(stacks.suspended.iter().flatten()) {
 		let running = unsafe { *(*frame.context).bytecode() };
 		if frame.proc.id() != proc && running == code && !debug::has_local_names(&frame.proc, code) {
@@ -213,24 +223,25 @@ fn keep_frame_names(code: *mut u32, proc: ProcId) {
 }
 
 unsafe fn give_own_entry(state: &mut State, proc: &Proc, keep_address: bool) -> Result<u32, String> {
+	let byond = proc.byond();
 	let old = code_entry(proc)?;
 	let (code, len) = code_at(old)?;
-	let words = std::slice::from_raw_parts(code, len as usize).to_vec();
+	let words = crate::raw_types::slice(code, len as usize).to_vec();
 	let new = new_entry(&words)?;
 	let (copy, _) = code_at(new)?;
 
 	if keep_address {
-		keep_frame_names(code, proc.id());
+		keep_frame_names(byond, code, proc.id());
 		point_at(new, (code, len))?;
 		point_at(old, (copy, len))?;
 		if let Some(original) = state.original.remove(&old) {
 			state.original.insert(new, original);
 		}
-		debug::copy_local_names(code, copy, |id| id != proc.id());
+		debug::copy_local_names(byond, code, copy, |id| id != proc.id());
 		state.retired_by_address.entry(code as usize).or_insert(words);
 	} else {
 		point_at(new, (copy, len))?;
-		debug::copy_local_names(code, copy, |id| id == proc.id());
+		debug::copy_local_names(byond, code, copy, |id| id == proc.id());
 		state.retired_by_address.entry(code as usize).or_insert(words);
 	}
 	runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::BYTECODE, new);
@@ -245,17 +256,13 @@ unsafe fn give_own_entry(state: &mut State, proc: &Proc, keep_address: bool) -> 
 /// If `proc` already has an unshared entry created by this library, does
 /// nothing. Otherwise allocates a new entry that takes ownership of the
 /// existing bytecode buffer in place (so active frames see subsequent patches)
-/// and leaves a copy in the old entry for any other procs sharing it. Call on
-/// BYOND's thread while the library is initialized.
+/// and leaves a copy in the old entry for any other procs sharing it.
 ///
 /// # Errors
 ///
-/// Returns an error if `proc` has no bytecode entry or if BYOND cannot allocate
-/// a new entry (which requires `runtime_tables::available`).
-///
-/// # Panics
-///
-/// Panics if called before the library is initialized or after shutdown.
+/// Returns an error if `proc` has no bytecode entry, if BYOND cannot allocate
+/// a new entry (which requires `runtime_tables::available`), or if no world is
+/// initialized.
 ///
 /// # Safety
 ///
@@ -263,11 +270,12 @@ unsafe fn give_own_entry(state: &mut State, proc: &Proc, keep_address: bool) -> 
 /// takes over the existing buffer, another library freeing that buffer at
 /// shutdown would cause use-after-free.
 pub unsafe fn own_code(proc: &Proc) -> Result<(), String> {
-	let state = state();
-	if owned_entry(state, proc).is_none() {
-		give_own_entry(state, proc, true).map_err(|e| format!("could not allocate dedicated bytecode for {}: {}", proc.path(), e))?;
-	}
-	Ok(())
+	with_state(proc.byond(), |state| {
+		if owned_entry(state, proc).is_none() {
+			give_own_entry(state, proc, true).map_err(|e| format!("could not allocate dedicated bytecode for {}: {}", proc.path(), e))?;
+		}
+		Ok(())
+	})
 }
 
 /// Allocates a new, unshared bytecode entry for `proc` containing a copy of its
@@ -275,24 +283,21 @@ pub unsafe fn own_code(proc: &Proc) -> Result<(), String> {
 ///
 /// Always creates a fresh entry, even if `proc` already owns an unshared one.
 /// Subsequent calls execute the new copy while already-running frames continue
-/// on the previous buffer. Call on BYOND's thread while the library is
-/// initialized.
+/// on the previous buffer.
 ///
 /// # Errors
 ///
-/// Returns an error if `proc` has no bytecode entry or if BYOND cannot allocate
-/// a new entry.
-///
-/// # Panics
-///
-/// Panics if called before the library is initialized or after shutdown.
-pub fn copy_code(proc: &Proc) -> Result<(), String> {
-	unsafe { give_own_entry(state(), proc, false) }
-		.map(|_| ())
-		.map_err(|e| format!("could not copy bytecode for {}: {}", proc.path(), e))
+/// Returns an error if `proc` has no bytecode entry, if BYOND cannot allocate
+/// a new entry, or if no world is initialized.
+pub unsafe fn copy_code(proc: &Proc) -> Result<(), String> {
+	with_state(proc.byond(), |state| {
+		give_own_entry(state, proc, false)
+			.map(|_| ())
+			.map_err(|e| format!("could not copy bytecode for {}: {}", proc.path(), e))
+	})
 }
 
-pub fn set_bytecode(proc: &Proc, bytecode: Vec<u32>) -> Result<(), String> {
+pub(crate) fn set_bytecode(proc: &Proc, bytecode: Vec<u32>) -> Result<(), String> {
 	let len = u16::try_from(bytecode.len()).map_err(|_| {
 		format!(
 			"bytecode length of {} words exceeds the 65535-word limit for {}",
@@ -300,8 +305,7 @@ pub fn set_bytecode(proc: &Proc, bytecode: Vec<u32>) -> Result<(), String> {
 			proc.path()
 		)
 	})?;
-	unsafe {
-		let state = state();
+	with_state(proc.byond(), |state| unsafe {
 		let entry = match owned_entry(state, proc) {
 			Some(entry) => entry,
 			None => give_own_entry(state, proc, false).map_err(|e| format!("could not allocate dedicated bytecode for {}: {}", proc.path(), e))?
@@ -317,5 +321,5 @@ pub fn set_bytecode(proc: &Proc, bytecode: Vec<u32>) -> Result<(), String> {
 		point_at(entry, (ptr, len))?;
 		changed();
 		Ok(())
-	}
+	})
 }

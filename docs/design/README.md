@@ -32,10 +32,12 @@ note conventions, when to add a note, and how to update the indexes.
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md)
 - [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md)
 - [Strings returned to DM are truncated at a NUL](auxtools/0022-strings-returned-to-dm-are-truncated-at-a-nul.md)
-- [Binding `#[hook]` parameters in a single `let`](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md)
+- [The `#[hook]` macro calls the written function from a wrapper](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md)
 - [Applying `libbyond.so` relocations in the recipe checker](auxtools/0024-the-recipe-checker-applies-libbyonds-relocations.md)
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md)
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md)
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md)
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md)
 
 ## Debug server
 
@@ -80,6 +82,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md)
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md)
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md)
+- [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md)
 
 ## Launcher, CLI, debug adapter, and protocol
 

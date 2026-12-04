@@ -52,11 +52,12 @@ impl State {
 	}
 
 	pub(super) fn active(&self) -> &Vec<debug::StackFrame> {
-		self.active.get_or_init(debug::CallStacks::active)
+		self.active.get_or_init(|| debug::CallStacks::active(crate::byond()))
 	}
 
 	pub(super) fn suspended(&self) -> &Vec<Vec<debug::StackFrame>> {
-		self.suspended.get_or_init(|| debug::CallStacks::suspended_first(self.sleeping))
+		self.suspended
+			.get_or_init(|| debug::CallStacks::suspended_first(crate::byond(), self.sleeping))
 	}
 
 	pub(super) fn read_sleeping(&mut self, sleeping: usize) {
@@ -111,7 +112,7 @@ impl Pausing {
 	pub(super) fn only_runs_spawns(instance: *mut raw_types::procs::ProcInstance) -> bool {
 		let mut ctx = unsafe { (*instance).context };
 		while !ctx.is_null() {
-			let proc = Proc::from_id(unsafe { (**(*ctx).proc_instance()).proc });
+			let proc = crate::proc_by_id(unsafe { (**(*ctx).proc_instance()).proc });
 			if !proc.is_some_and(|proc| crate::launched::runs_spawns(&proc)) {
 				return false;
 			}
@@ -171,7 +172,7 @@ impl Server {
 		let sleeping = sleeping.unwrap_or(DEFAULT_SLEEPING_STACKS) as usize;
 		let mut asleep = 0;
 		if let Some(state) = &mut self.pause.state {
-			let helpers: Vec<bool> = debug::CallStacks::suspended_instances()
+			let helpers: Vec<bool> = debug::CallStacks::suspended_instances(crate::byond())
 				.into_iter()
 				.map(Pausing::only_runs_spawns)
 				.collect();
@@ -330,7 +331,7 @@ impl Server {
 		}
 
 		let at = unsafe {
-			let proc = Proc::from_id((*(*(*ctx).proc_instance())).proc);
+			let proc = crate::proc_by_id((*(*(*ctx).proc_instance())).proc);
 			InstructionRef {
 				proc: proc.as_ref().map(unnamed::proc_ref).unwrap_or(ProcRef {
 					path: String::new(),

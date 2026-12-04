@@ -323,11 +323,11 @@ impl Server {
 		self.watches.forget_watches_of(id);
 		if self.sessions.profiling == Some(id) {
 			self.sessions.profiling = None;
-			crate::profiler::discard();
+			crate::profiler::discard(crate::byond());
 		}
 		if self.sessions.covering == Some(id) {
 			self.sessions.covering = None;
-			crate::coverage::discard();
+			crate::coverage::discard(crate::byond());
 		}
 
 		self.breakpoints.forget_client(id);

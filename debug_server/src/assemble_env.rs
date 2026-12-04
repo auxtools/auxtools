@@ -3,7 +3,10 @@ use std::{
 	sync::Mutex
 };
 
-use auxtools::*;
+use auxtools::{
+	internals::{procs::ProcInternals, raw_types},
+	*
+};
 
 #[derive(Default)]
 pub struct AssembleEnv {
@@ -22,8 +25,8 @@ static HELD_BY_INSTALLED: Mutex<BTreeMap<u32, Vec<u32>>> = Mutex::new(BTreeMap::
 
 impl CodeStrings {
 	pub fn intern(&mut self, string: &[u8]) -> Option<u32> {
-		let string = StringRef::from_bytes(string).ok()?;
-		let id = string.id().0;
+		let string = crate::byond().string_ref_bytes(string).ok()?;
+		let id = string.id().index();
 		self.held.entry(id).or_insert(string);
 		Some(id)
 	}
@@ -55,7 +58,7 @@ impl CodeStrings {
 				id
 			})
 			.collect();
-		let replaced = HELD_BY_INSTALLED.lock().unwrap().insert(proc.id().0, held);
+		let replaced = HELD_BY_INSTALLED.lock().unwrap().insert(proc.id().index(), held);
 		for id in replaced.into_iter().flatten() {
 			release_string(id);
 		}
@@ -81,8 +84,8 @@ fn release_string(id: u32) {
 	}
 }
 
-#[shutdown]
-fn forget_kept_strings() {
+#[shutdown(world)]
+fn forget_kept_strings(_: auxtools::Byond) {
 	KEPT_FOR_WORLD.lock().unwrap().clear();
 	HELD_BY_INSTALLED.lock().unwrap().clear();
 }
@@ -95,7 +98,7 @@ pub struct Assembled {
 
 impl Assembled {
 	pub fn install(self, proc: &Proc) -> Result<CodeStrings, String> {
-		unsafe { proc.set_bytecode(self.bytecode) }?;
+		unsafe { proc.set_bytecode(self.bytecode) }.map_err(|e| e.to_string())?;
 		self.strings.hold_while_installed(proc);
 		Ok(self.strings)
 	}
@@ -112,7 +115,7 @@ pub fn assemble(nodes: &[dmasm::Node]) -> Result<Assembled, dmasm::assembler::As
 }
 
 pub fn variable_name_index(name: &[u8]) -> Option<u32> {
-	let id = StringRef::from_bytes(name).ok()?.id();
+	let id = crate::byond().string_ref_bytes(name).ok()?.id();
 	unsafe {
 		let names = *raw_types::funcs::VARIABLE_NAME_ENTRIES;
 		(0..*raw_types::funcs::VARIABLE_NAME_COUNT).find(|&i| *names.add(i as usize) == id)
@@ -138,7 +141,7 @@ impl AssembleEnv {
 	}
 
 	fn eval_with_name(code: &str, arg: &str) -> Option<Value> {
-		let arg = Value::from_string(arg).ok()?;
+		let arg = crate::byond().string(arg).ok()?;
 		Self::eval_with(code, &[("name", &arg)])
 	}
 
@@ -148,14 +151,14 @@ impl AssembleEnv {
 		let expr = dmasm::compiler::compile_expr_for(code, &names, crate::world_byond()).unwrap();
 		let assembled = assemble(&expr).unwrap();
 
-		let proc = Proc::find("/proc/auxtools_expr_stub")?;
+		let proc = crate::byond().proc("/proc/auxtools_expr_stub")?;
 		let crate::server::StubRun::Returned(returned) = crate::server::Evaluation::run_stub(&proc, assembled, &[], &values, |call| call()).ok()?
 		else {
 			return None;
 		};
 		let res = returned.result();
 
-		if res == Value::NULL {
+		if res == crate::byond().null() {
 			return None;
 		}
 
@@ -163,7 +166,7 @@ impl AssembleEnv {
 	}
 
 	pub fn has_proc(object: &Value, name: &str) -> bool {
-		let Ok(name) = Value::from_string(name) else {
+		let Ok(name) = crate::byond().string(name) else {
 			return false;
 		};
 		Self::eval_with("hascall(object, name)", &[("object", object), ("name", &name)]).is_some_and(|has| has.is_truthy())
@@ -173,7 +176,7 @@ impl AssembleEnv {
 fn last_definition(path: &str) -> Option<Proc> {
 	let mut last = None;
 	let mut n = 0;
-	while let Some(proc) = Proc::find_override(path, n) {
+	while let Some(proc) = crate::byond().proc_override(path, n) {
 		last = Some(proc);
 		n += 1;
 	}
@@ -181,7 +184,7 @@ fn last_definition(path: &str) -> Option<Proc> {
 }
 
 fn declaration(path: &str) -> Option<Proc> {
-	let overrides = Proc::overrides(path);
+	let overrides = crate::byond().proc_overrides(path);
 	overrides.iter().find(|proc| declares(proc)).or_else(|| overrides.first()).cloned()
 }
 
@@ -195,7 +198,7 @@ pub fn own_path(proc: &Proc) -> String {
 }
 
 pub fn first_override(path: &str) -> Option<Proc> {
-	Proc::overrides(path).into_iter().find(|proc| own_path(proc) == path)
+	crate::byond().proc_overrides(path).into_iter().find(|proc| own_path(proc) == path)
 }
 
 fn added_type(path: &str) -> Option<(u8, u32)> {
@@ -227,7 +230,7 @@ fn ancestry(ty: &str) -> Vec<String> {
 fn found(proc: Proc, warning: Option<String>) -> dmasm::compiler::FoundProc {
 	dmasm::compiler::FoundProc {
 		tag: raw_types::values::ValueTag::ProcRef.0,
-		data: proc.id().0,
+		data: proc.id().index(),
 		warning
 	}
 }
@@ -269,13 +272,13 @@ impl AssembleEnv {
 		let proc = if path.contains("/proc/") || path.contains("/verb/") {
 			declaration(path)
 		} else {
-			Proc::find(path)
+			crate::byond().proc(path)
 		};
-		proc.map(|p| p.id().0)
+		proc.map(|p| p.id().index())
 	}
 
 	pub fn type_of(path: &str) -> Option<(u8, u32)> {
-		Self::type_value(path).or_else(|| first_override(path).map(|proc| (raw_types::values::ValueTag::ProcRef.0, proc.id().0)))
+		Self::type_value(path).or_else(|| first_override(path).map(|proc| (raw_types::values::ValueTag::ProcRef.0, proc.id().index())))
 	}
 
 	pub fn resource_index(path: &str) -> Option<u32> {

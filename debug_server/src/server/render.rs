@@ -21,10 +21,13 @@ impl Pausing {
 			}
 			Variables::Globals { .. } | Variables::Builtins => {
 				let builtin = matches!(container, Variables::Builtins);
-				let (listed, _) = values::listed_globals(builtin).map_err(|e| e.message)?;
+				let (listed, _) = values::listed_globals(builtin).map_err(|e| e.message().to_owned())?;
 				let mut values = vec![];
 				for (name, value) in listed {
-					values.push((name, value.or_else(|why| Value::from_string(why.as_str()).map_err(|e| e.message))?));
+					values.push((
+						name,
+						value.or_else(|why| crate::byond().string(why.as_str()).map_err(|e| e.message().to_owned()))?
+					));
 				}
 				values.sort_by_key(|(name, _)| name.to_lowercase());
 				Ok(values)
@@ -69,7 +72,7 @@ pub(super) fn object_values(object: &Value) -> Vec<(String, Value)> {
 				return vec![];
 			};
 			let mut names: Vec<String> = (1..=vars.len())
-				.filter_map(|i| vars.get(i).and_then(|name| name.as_string()).ok())
+				.filter_map(|i| crate::entry(&vars, i).and_then(|name| name.to_string_lossy()).ok())
 				.collect();
 			names.sort_by_key(|name| name.to_lowercase());
 			names
@@ -79,7 +82,7 @@ pub(super) fn object_values(object: &Value) -> Vec<(String, Value)> {
 		.into_iter()
 		.filter(|name| name != "vars")
 		.filter_map(|name| {
-			let value = StringRef::new(name.as_str()).and_then(|var| object.get(var)).ok()?;
+			let value = crate::byond().string_ref(name.as_str()).and_then(|var| object.get(var)).ok()?;
 			Some((name, value))
 		})
 		.collect()
@@ -89,7 +92,7 @@ pub(super) fn render(value: &Value, depth: u32) -> Rendered {
 	match value.raw().tag {
 		ValueTag::Null => return Rendered::Null,
 		ValueTag::Number => return Rendered::Number(unsafe { value.raw().data.number }),
-		ValueTag::String => return Rendered::Text(value.as_string().unwrap_or_default()),
+		ValueTag::String => return Rendered::Text(value.to_string_lossy().unwrap_or_default()),
 		_ => {}
 	}
 
@@ -105,7 +108,7 @@ pub(super) fn render(value: &Value, depth: u32) -> Rendered {
 	}
 
 	if values::is_object(value) {
-		let name = value.get(byond_string!("name")).ok().and_then(|name| name.as_string().ok());
+		let name = value.get(byond_string!("name")).ok().and_then(|name| name.to_string_lossy().ok());
 		let vars = (depth > 1).then(|| {
 			object_values(value)
 				.iter()
@@ -137,7 +140,7 @@ pub(super) fn entries_of(list: &List, depth: u32) -> Vec<(Rendered, Option<Rende
 	}
 	let mut entries = vec![];
 	for i in 1..=list.len() {
-		let Ok(key) = list.get(i) else {
+		let Ok(key) = crate::entry(list, i) else {
 			continue;
 		};
 		let value = values::associated(list, &key).map(|value| render(&value, depth));

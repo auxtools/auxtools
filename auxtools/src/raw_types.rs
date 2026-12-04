@@ -1,27 +1,34 @@
-//! Plain `#[repr(C)]` types matching BYOND's internal value and ID layouts.
+//! BYOND's raw value layout.
 //!
-//! This module exposes BYOND's raw value ([`values::Value`],
-//! [`values::ValueTag`], and [`values::ValueData`]) and table index IDs
-//! ([`procs::ProcId`], [`strings::StringId`], and [`strings::VariableId`]).
-//! Every type here is `Copy` and holds no BYOND reference, so a raw value or
-//! ID can outlive the object it names and is meaningful only in the world that
-//! issued it.
-//!
-//! Constructing or inspecting these types does not call into BYOND, except
-//! when formatting a raw string value with `Display` or `Debug`. That reads
-//! BYOND's string table and must run on BYOND's thread while the library is
-//! initialized.
-//!
-//! Most callers need these types only when converting to or from
-//! [`crate::Value`] (with `Value::new`, `Value::from_raw_borrowed`, or
-//! `Value::raw`) or `StringRef::from_id`.
+//! [`values::Value`] pairs a [`values::ValueTag`] with a 4-byte
+//! [`values::ValueData`] payload. Because it is `Copy` and holds no BYOND
+//! reference, a raw value can outlive the object it names and is meaningful
+//! only within the world that produced it. Raw values are passed to the
+//! `unsafe` constructors on [`Value`](crate::Value) and received by
+//! [`RawProcHook`](crate::RawProcHook)s.
 
-#[doc(hidden)]
-pub mod funcs;
-#[doc(hidden)]
-pub mod lists;
-#[doc(hidden)]
-pub mod misc;
-pub mod procs;
-pub mod strings;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+pub(crate) mod funcs;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+pub(crate) mod lists;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+pub(crate) mod misc;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+pub(crate) mod procs;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
+pub(crate) mod strings;
 pub mod values;
+
+pub(crate) const unsafe fn slice<'a, T>(ptr: *const T, len: usize) -> &'a [T] {
+	if ptr.is_null() || len == 0 {
+		return &[];
+	}
+	unsafe { std::slice::from_raw_parts(ptr, len) }
+}
+
+pub(crate) const unsafe fn slice_mut<'a, T>(ptr: *mut T, len: usize) -> &'a mut [T] {
+	if ptr.is_null() || len == 0 {
+		return &mut [];
+	}
+	unsafe { std::slice::from_raw_parts_mut(ptr, len) }
+}

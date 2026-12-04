@@ -1,8 +1,8 @@
 //! Reports bad input from a hook through `/proc/auxtools_stack_trace`, isolates
 //! panics from code you do not control, and logs BYOND runtime errors.
-//! `/proc/turf_at("x,y,z")` parses three coordinates and returns that turf,
-//! `/proc/ratios(pairs)` divides each `list(numerator, denominator)` while
-//! turning per-pair panics into `null`, and `#[runtime_handler]` observes BYOND
+//! `/proc/turf_at("x,y,z")` parses three coordinates and returns that turf.
+//! `/proc/ratios(pairs)` divides each `list(numerator, denominator)` pair and
+//! turns per-pair panics into `null`. A `#[runtime_handler]` observes BYOND
 //! runtime errors before BYOND handles them.
 //!
 //! BYOND is 32-bit, so build with a 32-bit target:
@@ -17,14 +17,15 @@
 //! Windows under `target/<target>/release/examples/`. In a library of your own,
 //! set `[lib] crate-type = ["cdylib"]`.
 //!
+//! When a hook returns `Err`, BYOND does not raise or log a runtime error and
+//! DM's `try`/`catch` catches nothing. The proc returns `null`, and auxtools
+//! passes the error or uncaught-panic message to
+//! `/proc/auxtools_stack_trace(msg)` if the world defines it, appending
+//! ` HookPath: ` and the hook's path.
+//!
 //! On the DM side, use `"error_handling.dll"` on Windows instead of
 //! `"./liberror_handling.so"`, and call `call_ext(lib, "auxtools_shutdown")()`
-//! in `/world/Del()` and before `/world/Reboot()`. When a hook returns `Err`,
-//! BYOND raises no runtime error: the proc returns `null`, nothing appears in
-//! BYOND's runtime log, and DM's `try`/`catch` catches nothing. Instead,
-//! auxtools passes the message (from hook errors and uncaught panics) to
-//! `/proc/auxtools_stack_trace(msg)` if defined, with ` HookPath: ` and the
-//! hook's path appended.
+//! in `/world/Del()` and before `/world/Reboot()`.
 //!
 //! ```dm
 //! /proc/auxtools_stack_trace(msg)
@@ -49,22 +50,20 @@
 use auxtools::*;
 
 #[hook("/proc/turf_at")]
-fn turf_at(coordinates: Value) {
-	let text = coordinates.as_string()?;
-	let parts: Vec<&str> = text.split(',').map(str::trim).collect();
+fn turf_at(byond: Byond, coordinates: String) {
+	let parts: Vec<&str> = coordinates.split(',').map(str::trim).collect();
 	let [x, y, z] = parts.as_slice() else {
-		// `runtime!` formats like `format!` with two or more arguments, and
-		// leaves `{}` literal with one argument. Returning `Err` raises no
-		// BYOND runtime error (nothing is logged by BYOND and `try`/`catch`
-		// catches nothing): the DM proc returns `null`, and the message goes
-		// to `/proc/auxtools_stack_trace(msg)` if the world defines it.
-		return Err(runtime!("expected \"x,y,z\", got {:?}", text));
+		// `runtime!` formats like `format!` with two or more arguments and
+		// leaves `{}` literal with one. Returning `Err` neither raises nor logs
+		// a BYOND runtime error and is not caught by `try`/`catch`. Instead,
+		// the proc returns `null` and auxtools passes the message to
+		// `/proc/auxtools_stack_trace(msg)` if defined.
+		return Err(runtime!("expected \"x,y,z\", got {:?}", coordinates));
 	};
-	// `?` on a `DMResult` passes `Err(runtime!(...))` straight up.
-	// `Value::turf` also returns an error if a coordinate is outside the map
-	// (including `0`).
 	let parse = |part: &str| part.parse::<u32>().map_err(|error| runtime!("bad coordinate {:?}: {}", part, error));
-	Value::turf(parse(x)?, parse(y)?, parse(z)?)
+	// `byond.turf` returns an error for out-of-bounds coordinates, including
+	// `0`.
+	byond.turf(parse(x)?, parse(y)?, parse(z)?)
 }
 
 // Stands in for a library function you do not control that panics on bad input.
@@ -74,35 +73,35 @@ fn ratio(numerator: f32, denominator: f32) -> f32 {
 }
 
 #[hook("/proc/ratios")]
-fn ratios(pairs: Value) {
-	let pairs = pairs.as_list()?;
-	let results = List::new();
+fn ratios(pairs: List) -> DMResult<Vec<Option<f32>>> {
+	let mut results = Vec::new();
 	let mut failures = Vec::new();
-	for index in 1..=pairs.len() {
-		let pair = pairs.get(index)?.as_list()?;
-		let numerator = pair.get(1)?.as_number()?;
-		let denominator = pair.get(2)?.as_number()?;
-		// `catch_panic` isolates one pair's panic so the remaining pairs still
-		// run, and `panic_message` gets the text for the log. Without it, the
-		// hook's own panic handler would fail the whole call. Rust's panic hook
-		// still prints the panic to standard error.
+	for (index, pair) in pairs.iter().enumerate() {
+		let mut pair = pair.as_list()?.iter();
+		let (Some(numerator), Some(denominator)) = (pair.next(), pair.next()) else {
+			return Err(runtime!("pair {} does not have two numbers", index + 1));
+		};
+		let (numerator, denominator) = (numerator.as_number()?, denominator.as_number()?);
+		// Isolate each pair so one panic does not fail the whole call through
+		// the hook's panic handler. Rust's panic hook still prints the panic to
+		// standard error.
 		match catch_panic(|| ratio(numerator, denominator)) {
-			Ok(result) => results.append(result),
+			Ok(result) => results.push(Some(result)),
 			Err(payload) => {
-				results.append(Value::NULL);
-				failures.push(format!("pair {index}: {}", panic_message(&*payload)));
+				results.push(None);
+				failures.push(format!("pair {}: {}", index + 1, panic_message(&*payload)));
 			}
 		}
 	}
 	if !failures.is_empty() {
 		eprintln!("ratios: {}", failures.join("; "));
 	}
-	Ok(Value::from(results))
+	Ok(results)
 }
 
 // Receives every BYOND runtime error message before BYOND handles it. A real
-// server can send the message to its own log instead of standard error.
+// library can write it to its own log instead of standard error.
 #[runtime_handler]
-fn log_runtime(message: &str) {
+fn log_runtime(_: Byond, message: &str) {
 	eprintln!("BYOND runtime: {message}");
 }

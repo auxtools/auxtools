@@ -90,7 +90,7 @@ pub(super) fn stringify(value: &Value) -> String {
 	if List::is_list(value) {
 		match List::from_value(value) {
 			Ok(list) => format!("/{} {{len = {}}}", if list.is_alist() { "alist" } else { "list" }, list.len()),
-			Err(Runtime { message }) => format!("/list (could not read length: {:?})", message)
+			Err(error) => format!("/list (could not read length: {:?})", error.message())
 		}
 	} else {
 		match value.format() {
@@ -102,8 +102,8 @@ pub(super) fn stringify(value: &Value) -> String {
 				_ => value.raw().to_string()
 			},
 			Ok(value) => value,
-			Err(Runtime { message }) => {
-				format!("{} (could not format value: {:?})", value.raw(), message)
+			Err(error) => {
+				format!("{} (could not format value: {:?})", value.raw(), error.message())
 			}
 		}
 	}
@@ -151,7 +151,10 @@ pub(super) fn kind(value: &Value) -> Option<String> {
 pub(super) fn literal(value: &Value) -> Option<String> {
 	use ValueTag as Tag;
 	match value.raw().tag {
-		Tag::String => text_literal(StringRef::from_value(value.clone())?.as_bytes()),
+		Tag::String => {
+			let string = StringRef::from_value(value.clone())?;
+			text_literal(unsafe { string.as_bytes() })
+		}
 		Tag::Number | Tag::MobTypepath | Tag::ObjTypepath | Tag::TurfTypepath | Tag::AreaTypepath | Tag::DatumTypepath => Some(stringify(value)),
 		_ => None
 	}
@@ -180,7 +183,7 @@ pub(super) fn associated(list: &List, key: &Value) -> Option<Value> {
 	if key.raw().tag == ValueTag::Number {
 		return None;
 	}
-	list.get(key).ok().filter(|value| value.raw().tag != ValueTag::Null)
+	crate::entry(list, key).ok().filter(|value| value.raw().tag != ValueTag::Null)
 }
 
 pub(super) fn entry_expr(list: &str, key: &Value, position: Option<u32>) -> Option<String> {
@@ -207,12 +210,12 @@ pub(super) fn entries(value: &Value) -> Option<u32> {
 
 pub(super) type ListedValues = Vec<(String, Result<Value, String>)>;
 
-pub(super) fn listed_globals(builtin: bool) -> Result<(ListedValues, usize), Runtime> {
+pub(super) fn listed_globals(builtin: bool) -> Result<(ListedValues, usize), Error> {
 	let builtins = builtin_constants();
 	let slot_value = |slot: u32| {
-		runtime_tables::global_value(slot)
+		unsafe { runtime_tables::global_value(slot) }
 			.map(|value| unsafe { Value::from_raw_borrowed(value) })
-			.map_err(|message| Runtime { message })
+			.map_err(|message| Error::new(ErrorKind::Other, message))
 	};
 	let mut listed = vec![];
 	let mut constants = 0;
@@ -236,7 +239,7 @@ pub(super) fn listed_globals(builtin: bool) -> Result<(ListedValues, usize), Run
 pub(super) fn builtin_constants() -> std::collections::HashSet<String> {
 	let mut names = std::collections::HashSet::new();
 	let mut in_consts = false;
-	for line in crate::stddef::get_stddef().unwrap_or_default().lines() {
+	for line in crate::stddef::get_stddef(crate::byond()).unwrap_or_default().lines() {
 		if line.trim_end() == "var/const" {
 			in_consts = true;
 		} else if in_consts && line.starts_with([' ', '\t']) {
@@ -309,7 +312,7 @@ pub(super) fn members_of(value: &Value, found: &mut BTreeMap<String, bool>) {
 		found.extend(fields.iter().map(|&name| (name.to_owned(), false)));
 	} else if let Ok(vars) = value.get(byond_string!("vars")).and_then(|vars| List::from_value(&vars)) {
 		for i in 1..=vars.len() {
-			if let Ok(name) = vars.get(i).and_then(|name| name.as_string()) {
+			if let Ok(name) = crate::entry(&vars, i).and_then(|name| name.to_string_lossy()) {
 				found.insert(name, false);
 			}
 		}
@@ -327,8 +330,8 @@ pub(super) fn members_of(value: &Value, found: &mut BTreeMap<String, bool>) {
 }
 
 pub(super) fn each_proc(mut each: impl FnMut(&str, &str)) {
-	for id in 0..auxtools::runtime_tables::proc_count() {
-		let Some(proc) = Proc::from_id(raw_types::procs::ProcId(id)) else {
+	for id in 0..unsafe { auxtools::internals::runtime_tables::proc_count() } {
+		let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(id)) else {
 			continue;
 		};
 		let Some((owner, name)) = proc.path().rsplit_once('/') else {
@@ -337,7 +340,7 @@ pub(super) fn each_proc(mut each: impl FnMut(&str, &str)) {
 		if name.starts_with("auxtools_") || name.ends_with(')') || name.is_empty() {
 			continue;
 		}
-		if !Proc::overrides(proc.path()).iter().any(|linked| linked.id() == proc.id()) {
+		if !crate::byond().proc_overrides(proc.path()).iter().any(|linked| linked.id() == proc.id()) {
 			continue;
 		}
 		each(owner, name);
@@ -355,7 +358,7 @@ fn root_procs(found: &mut BTreeMap<String, bool>) {
 fn global_names(found: &mut BTreeMap<String, bool>) {
 	if let Ok(names) = List::from_value(&unsafe { Value::new(ValueTag::GlobalVars, ValueData { id: 0 }) }) {
 		for i in 1..=names.len() {
-			if let Ok(name) = names.get(i).and_then(|name| name.as_string()) {
+			if let Ok(name) = crate::entry(&names, i).and_then(|name| name.to_string_lossy()) {
 				found.entry(name).or_insert(false);
 			}
 		}
@@ -394,7 +397,7 @@ impl Server {
 		};
 
 		let vars = listed.unwrap_or_else(|e| {
-			self.notify(format!("Could not list variables: {}", e.message));
+			self.notify(format!("Could not list variables: {}", e.message()));
 			vec![]
 		});
 		self.answer(Response::Variables { vars });
@@ -407,7 +410,7 @@ impl Server {
 				let Ok(value) = self.read_expr(frame_id, base) else {
 					return vec![];
 				};
-				if value == Value::GLOBAL {
+				if value == crate::byond().global() {
 					global_names(&mut found);
 					root_procs(&mut found);
 				} else {
@@ -429,7 +432,7 @@ impl Server {
 							.map(|name| (String::from(name), false))
 					);
 					found.extend(visible_locals(frame).into_iter().flatten().map(|name| (name, false)));
-					src = Some(frame.src.clone()).filter(|src| *src != Value::NULL);
+					src = Some(frame.src.clone()).filter(|src| *src != crate::byond().null());
 				}
 				if let Some(src) = &src {
 					members_of(src, &mut found);
@@ -464,7 +467,7 @@ impl Server {
 		self.pause.state.as_mut().unwrap().invalidate_stacks();
 		let value = outcome.value?;
 
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::forget_error();
 		let written = self.pause.write_variable(&container, name, &value);
 		self.refresh_watches();
@@ -482,7 +485,7 @@ impl Server {
 			Variables::ListContents(..) => (entry_number(name).map(|n| n - 1), Some(1)),
 			_ => (None, None)
 		};
-		let listed = self.pause.list_variables(container, start, count).map_err(|e| e.message)?;
+		let listed = self.pause.list_variables(container, start, count).map_err(|e| e.message().to_owned())?;
 		listed
 			.into_iter()
 			.find(|variable| variable.name == name)
@@ -508,7 +511,7 @@ impl Pausing {
 
 			Some(state) if is_object(value) => Some(state.get_ref(Variables::ObjectVars(value.clone(), expr, frame))),
 
-			Some(state) if value.raw().tag == ValueTag::Pointer && auxtools::pointer::read_raw(value).is_some() => {
+			Some(state) if value.raw().tag == ValueTag::Pointer && auxtools::internals::pointer::read_raw(value).is_some() => {
 				Some(state.get_ref(Variables::Pointee(value.clone(), expr, frame)))
 			}
 
@@ -523,7 +526,7 @@ impl Pausing {
 		frame: Option<u32>,
 		start: Option<u32>,
 		count: Option<u32>
-	) -> Result<Vec<Variable>, Runtime> {
+	) -> Result<Vec<Variable>, Error> {
 		let state = self.state.as_ref().unwrap();
 		let list = List::from_value(value)?;
 		let len = list.len();
@@ -562,7 +565,7 @@ impl Pausing {
 		let mut variables = vec![];
 
 		for i in first + 1..=last {
-			let key = list.get(i)?;
+			let key = crate::entry(&list, i)?;
 
 			if let Some(value) = associated(&list, &key) {
 				variables.push(pair(i, key, value));
@@ -575,13 +578,13 @@ impl Pausing {
 		Ok(variables)
 	}
 
-	pub(super) fn object_to_variables(&mut self, value: &Value, expr: Option<&str>, frame: Option<u32>) -> Result<Vec<Variable>, Runtime> {
+	pub(super) fn object_to_variables(&mut self, value: &Value, expr: Option<&str>, frame: Option<u32>) -> Result<Vec<Variable>, Error> {
 		let member = |name: &str| expr.map(|object| format!("{}.{}", object, name));
 
 		if let Some(fields) = primitive_fields(value) {
 			return fields
 				.iter()
-				.map(|&name| Ok(self.value_to_variable(name.to_owned(), &value.get(StringRef::new(name)?)?, member(name), frame)))
+				.map(|&name| Ok(self.value_to_variable(name.to_owned(), &value.get(crate::byond().string_ref(name)?)?, member(name), frame)))
 				.collect();
 		}
 
@@ -591,8 +594,8 @@ impl Pausing {
 		let mut listed_first = vec![];
 
 		for i in 1..=vars.len() {
-			let name = vars.get(i)?.as_string()?;
-			let value = value.get(StringRef::new(name.as_str())?)?;
+			let name = crate::entry(&vars, i)?.to_string_lossy()?;
+			let value = value.get(crate::byond().string_ref(name.as_str())?)?;
 			let expr = member(&name);
 			let variable = self.value_to_variable(name, &value, expr, frame);
 			if variable.name == "type" {
@@ -608,7 +611,7 @@ impl Pausing {
 		Ok(listed_first)
 	}
 
-	pub(super) fn globals_to_variables(&mut self, builtin: bool, frame: Option<u32>) -> Result<Vec<Variable>, Runtime> {
+	pub(super) fn globals_to_variables(&mut self, builtin: bool, frame: Option<u32>) -> Result<Vec<Variable>, Error> {
 		let (listed, constants) = listed_globals(builtin)?;
 		let mut variables = vec![];
 		for (name, value) in listed {
@@ -662,7 +665,7 @@ impl Pausing {
 			.collect()
 	}
 
-	pub(super) fn list_variables(&mut self, container: Variables, start: Option<u32>, count: Option<u32>) -> Result<Vec<Variable>, Runtime> {
+	pub(super) fn list_variables(&mut self, container: Variables, start: Option<u32>, count: Option<u32>) -> Result<Vec<Variable>, Error> {
 		match container {
 			Variables::Arguments { frame } => Ok(self.get_args(frame)),
 			Variables::Locals { frame } => Ok(self.get_locals(frame)),
@@ -671,13 +674,13 @@ impl Pausing {
 			Variables::ObjectVars(value, expr, frame) => self.object_to_variables(&value, expr.as_deref(), frame),
 			Variables::ListContents(value, expr, frame) => self.list_to_variables(&value, expr.as_deref(), frame, start, count),
 			Variables::ListPair { key, of, entry, frame } => {
-				let value = List::from_value(&of)?.get(&key)?;
+				let value = crate::entry(&List::from_value(&of)?, &key)?;
 				Ok(vec![
 					self.value_to_variable("key".to_owned(), &key, None, frame),
 					self.value_to_variable("value".to_owned(), &value, entry, frame),
 				])
 			}
-			Variables::Pointee(pointer, expr, frame) => Ok(match auxtools::pointer::read(&pointer) {
+			Variables::Pointee(pointer, expr, frame) => Ok(match auxtools::internals::pointer::read(&pointer) {
 				Some(named) => vec![self.value_to_variable("*".to_owned(), &named, expr.map(|pointer| format!("*{}", pointer)), frame)],
 				None => vec![]
 			})
@@ -685,7 +688,7 @@ impl Pausing {
 	}
 
 	pub(super) fn write_variable(&mut self, container: &Variables, name: &str, value: &Value) -> Result<(), String> {
-		let runtime = |e: Runtime| format!("runtime error: {}", e.message);
+		let runtime = |e: Error| format!("runtime error: {}", e.message());
 		unsafe fn put(slot: *mut raw_types::values::Value, value: &Value) {
 			unsafe {
 				let _ = Value::from_raw_owned(*slot);
@@ -727,9 +730,9 @@ impl Pausing {
 				Ok(())
 			}
 
-			Variables::Globals { .. } => runtime_tables::set_global_value(hot_reload::listed_global_slot(name)?, value.clone()),
+			Variables::Globals { .. } => unsafe { runtime_tables::set_global_value(hot_reload::listed_global_slot(name)?, value.clone()) },
 			Variables::Builtins => Err("BYOND built-in constants cannot be modified".to_owned()),
-			Variables::ObjectVars(object, ..) => object.set(StringRef::new(name).map_err(runtime)?, value).map_err(runtime),
+			Variables::ObjectVars(object, ..) => object.set(crate::byond().string_ref(name).map_err(runtime)?, value).map_err(runtime),
 
 			Variables::ListContents(list, ..) => {
 				let list = List::from_value(list).map_err(runtime)?;
@@ -743,18 +746,18 @@ impl Pausing {
 						.into_iter()
 						.nth(number as usize - 1)
 						.ok_or("the list has changed")?;
-					return list.set(&key, value).map_err(runtime);
+					return crate::set_entry(&list, &key, value).map_err(runtime);
 				}
-				let key = list.get(number).map_err(runtime)?;
+				let key = crate::entry(&list, number).map_err(runtime)?;
 				if associated(&list, &key).is_some() {
-					list.set(&key, value).map_err(runtime)
+					crate::set_entry(&list, &key, value).map_err(runtime)
 				} else {
-					list.set(number, value).map_err(runtime)
+					crate::set_entry(&list, number, value).map_err(runtime)
 				}
 			}
 
 			Variables::ListPair { key, of, .. } => match name {
-				"value" => List::from_value(of).map_err(runtime)?.set(key, value).map_err(runtime),
+				"value" => crate::set_entry(&List::from_value(of).map_err(runtime)?, key, value).map_err(runtime),
 				_ => Err("list keys cannot be edited. Remove the entry and add a new one".to_owned())
 			},
 

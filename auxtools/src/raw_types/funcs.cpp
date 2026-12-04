@@ -107,6 +107,8 @@ extern "C" uint8_t call_proc_by_id(
 	uint32_t callback,
 	uint32_t callback_value)
 {
+	if (!runtime_detour_enabled)
+		return 0;
 	RuntimeContext ctx(false);
 
 	BYOND_TRY
@@ -131,7 +133,7 @@ extern "C" uint8_t call_datum_proc_by_name(
 	uint32_t callback,
 	uint32_t callback_value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -152,7 +154,7 @@ extern "C" uint8_t call_datum_proc_by_name(
 
 extern "C" uint8_t get_proc_array_entry(void **out, uint32_t id)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -167,7 +169,7 @@ extern "C" uint8_t get_proc_array_entry(void **out, uint32_t id)
 
 extern "C" uint8_t get_string_id(uint32_t *out, const char *data)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -182,7 +184,7 @@ extern "C" uint8_t get_string_id(uint32_t *out, const char *data)
 
 extern "C" uint8_t get_variable(Value *out, Value datum, uint32_t string_id)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -198,7 +200,7 @@ extern "C" uint8_t get_variable(Value *out, Value datum, uint32_t string_id)
 
 extern "C" uint8_t read_pointer(Value *out, const Value *pointer)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -212,7 +214,7 @@ extern "C" uint8_t read_pointer(Value *out, const Value *pointer)
 
 extern "C" uint8_t set_variable(Value datum, uint32_t string_id, Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -229,7 +231,7 @@ extern "C" uint8_t set_variable(Value datum, uint32_t string_id, Value value)
 
 extern "C" uint8_t get_string_table_entry(void **out, uint32_t string_id)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -244,7 +246,7 @@ extern "C" uint8_t get_string_table_entry(void **out, uint32_t string_id)
 
 extern "C" uint8_t inc_ref_count(Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -260,7 +262,7 @@ extern "C" uint8_t inc_ref_count(Value value)
 
 extern "C" uint8_t dec_ref_count(Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -276,7 +278,7 @@ extern "C" uint8_t dec_ref_count(Value value)
 
 extern "C" uint8_t get_assoc_element(Value *out, Value datum, Value index)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -293,7 +295,7 @@ extern "C" uint8_t get_assoc_element(Value *out, Value datum, Value index)
 
 extern "C" uint8_t set_assoc_element(Value datum, Value index, Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -311,7 +313,7 @@ extern "C" uint8_t set_assoc_element(Value datum, Value index, Value value)
 
 extern "C" uint8_t create_list(uint32_t *out, uint32_t reserve_capacity)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -326,7 +328,7 @@ extern "C" uint8_t create_list(uint32_t *out, uint32_t reserve_capacity)
 
 extern "C" uint8_t append_to_list(Value list, Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -343,7 +345,7 @@ extern "C" uint8_t append_to_list(Value list, Value value)
 
 extern "C" uint8_t remove_from_list(Value list, Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -367,7 +369,7 @@ extern "C" uint8_t remove_from_list(Value list, Value value)
 
 extern "C" uint8_t get_length(uint32_t *out, Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -394,7 +396,7 @@ extern "C" uint8_t get_length(uint32_t *out, Value value)
 
 extern "C" uint8_t value_is_list(uint8_t *out, Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -410,7 +412,7 @@ extern "C" uint8_t value_is_list(uint8_t *out, Value value)
 
 extern "C" uint8_t get_misc_by_id(void **out, uint32_t index)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{
@@ -425,7 +427,7 @@ extern "C" uint8_t get_misc_by_id(void **out, uint32_t index)
 
 extern "C" uint8_t to_string(uint32_t *out, Value value)
 {
-	RuntimeContext ctx(true);
+	INTERCEPT_RUNTIMES;
 
 	BYOND_TRY
 	{

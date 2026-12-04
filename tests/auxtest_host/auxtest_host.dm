@@ -1,6 +1,9 @@
 /datum
 	var/__auxtools_weakref_id
 
+/proc/auxtest_nested_lifecycle(entry_point)
+	return call_ext(auxtools_test_dll(), entry_point)()
+
 /proc/auxtools_test_dll()
 	. = world.GetConfig("env", "AUXTEST_DLL")
 
@@ -27,6 +30,7 @@
 
 	ASSERT(auxtest_raw_after_failed_init() == "dm")
 	ASSERT(call_ext(auxtest_dll, "auxtest_raw_cleared_by_failed_init")() == "SUCCESS")
+	ASSERT(call_ext(auxtest_dll, "auxtest_names_cleared_by_failed_init")() == "SUCCESS")
 
 /proc/concat_strings(a, b)
 	return addtext(a, b)
@@ -205,6 +209,39 @@ var/savefile/auxtest_savefile
 /proc/auxtest_turfs(first, last)
 	CRASH()
 
+/proc/auxtest_typed_add(x, y, label)
+	CRASH()
+
+/proc/auxtest_typed_flags(a, b, c, d, count)
+	CRASH()
+
+/datum/auxtest_typed/proc/describe(first)
+	CRASH()
+
+/proc/auxtest_typed_nothing(x)
+	CRASH()
+
+/proc/auxtest_typed_error(x, y)
+	try
+		auxtest_typed_add(x, y)
+	catch(var/exception/e)
+		return e.name
+
+/proc/auxtest_typed()
+	ASSERT(auxtest_typed_add(1.5, 2, "x") == "3.5 x")
+	ASSERT(auxtest_typed_add(1, 2) == "3 ")
+	ASSERT(findtext(auxtest_typed_error("abc", 2), "/proc/auxtest_typed_add: argument 1 (x): expected a number, got \"abc\""))
+	ASSERT(findtext(auxtest_typed_error(1, 2.5), "/proc/auxtest_typed_add: argument 2 (y): expected a whole number that fits an i32, got 2.5"))
+	ASSERT(findtext(auxtest_typed_error(1), "argument 2 (y): expected a whole number that fits an i32, got null"))
+	var/list/flags = auxtest_typed_flags(1, 0, "", "no")
+	ASSERT(flags ~= list(1, 0, 0, 1, 1))
+	var/datum/auxtest_typed/D = new
+	var/list/described = D.describe(D, 7, 8)
+	ASSERT(described ~= list(1, 1, 3, D))
+	described = D.describe()
+	ASSERT(described ~= list(1, 1, 0, null))
+	ASSERT(isnull(auxtest_typed_nothing(1)))
+
 var/auxtest_big = 0
 #define BIG1 auxtest_big += 1;
 #define BIG4 BIG1 BIG1 BIG1 BIG1
@@ -268,6 +305,10 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 
 /proc/do_tests()
 	var/auxtest_dll = auxtools_test_dll()
+	var/needs_byond = call_ext(auxtest_dll, "auxtest_ffi_needs_byond")()
+	var/before_init = call_ext(auxtest_dll, "auxtest_ffi_before_init")(needs_byond)
+	if (before_init != "SUCCESS")
+		auxtest_out("FAILED: [before_init]")
 	var/init_result = call_ext(auxtest_dll, "auxtools_init")()
 	world.log << "init_result = [init_result]"
 	ASSERT(init_result == "SUCCESS")
@@ -285,6 +326,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	world.maxy = 2
 	world.maxz = 2
 	ASSERT(auxtest_turfs(locate(1, 1, 1), locate(world.maxx, world.maxy, world.maxz)) == TRUE)
+	auxtest_typed()
 	ASSERT(auxtest_code_before_shutdown() == TRUE)
 	ASSERT(auxtest_shared_code() == TRUE)
 	ASSERT(auxtest_entry_users() == TRUE)
@@ -307,6 +349,12 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 		var/shut_down = call_ext(auxtest_dll, "auxtools_shutdown")()
 		if (shut_down != "SUCCESS")
 			auxtest_out("FAILED: auxtools_shutdown after a failed init gave [shut_down ? shut_down : "an empty string"], expected SUCCESS")
+		var/full_shut_down = call_ext(auxtest_dll, "auxtools_full_shutdown")()
+		if (full_shut_down != "SUCCESS")
+			auxtest_out("FAILED: auxtools_full_shutdown gave [full_shut_down ? full_shut_down : "an empty string"], expected SUCCESS")
+		var/library_shut_down = call_ext(auxtest_dll, "auxtest_library_shutdown")()
+		if (library_shut_down != "SUCCESS")
+			auxtest_out("FAILED: [library_shut_down ? library_shut_down : "the library shutdown check gave an empty string"]")
 
 		auxtest_out("SUCCESS: Finished")
 		shutdown()
@@ -318,6 +366,9 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	var/shut_down = call_ext(auxtest_dll, "auxtools_shutdown")()
 	if (shut_down != "SUCCESS")
 		auxtest_out("FAILED: auxtools_shutdown gave [shut_down ? shut_down : "an empty string"], expected SUCCESS")
+	var/between = call_ext(auxtest_dll, "auxtest_between_worlds")()
+	if (between != "SUCCESS")
+		auxtest_out("FAILED: [between ? between : "the check between worlds gave an empty string"]")
 	var/init_again = call_ext(auxtest_dll, "auxtools_init")()
 	if (init_again != "SUCCESS")
 		auxtest_out("FAILED: auxtools_init after a shutdown gave [init_again ? init_again : "an empty string"], expected SUCCESS")

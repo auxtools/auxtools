@@ -220,7 +220,12 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-impl/src/lib.rs`
 
-- [Binding `#[hook]` parameters in a single `let`](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md): `hook` attribute macro
+- [The `#[hook]` macro calls the written function from a wrapper](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md): `hook`, `hook_impl`, `take_marker`, `Binding`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `byond_ffi_fn`, `pin_dll`
+
+### `auxtools-impl/src/versioned_struct.rs`
+
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `generate_init_fn`
 
 ## `auxtools-protocol/`
 
@@ -286,21 +291,34 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): offset constants, `UNUSED_ID`, `find`, `Appearances::insert`, `Appearances::check`, `shown_in`, `bounds_order`, `equal_neighbour`, `repoint`
 
+### `auxtools/src/byond.rs`
+
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `Byond::entered_by_byond`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `Byond::entered_by_byond`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `Byond`, `Byond::try_new`, `Byond::new_unchecked`, `ByondUnavailable`, `ByondCell`, `ByondStatic`
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `Byond::proc_by_id`
+
 ### `auxtools/src/byond_ffi.rs`
 
 - [Strings returned to DM are truncated at a NUL](auxtools/0022-strings-returned-to-dm-are-truncated-at-a-nul.md): `byond_return`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `RETURN_STRING`, `byond_return`, `parse_args`
 
 ### `auxtools/src/byond_thread.rs`
 
-- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `record`, `assert_on_it`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `record`, `recorded`, `on_it`
 
 ### `auxtools/src/bytecode_manager.rs`
 
 - [Owning a proc's bytecode entry before modifying it](auxtools/0011-auxtools-writes-a-procs-code-entry-only-when-the-proc-owns-it.md): `State`, `new_entry`, `owned_entry`, `give_own_entry`, `own_code`, `copy_code`, `set_bytecode`, `remember_bytecode`, `bytecode_at`, `shutdown`
 - [BYOND misc entry layout and interning](auxtools/0012-byond-misc-entry-layout-and-how-auxtools-interns-one.md): `misc_entry`, `references`, `code_at`
 - [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `keep_frame_names`, `give_own_entry`, `copy_code`, `new_entry`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `shutdown`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `give_own_entry`
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `set_bytecode`
+
+### `auxtools/src/convert.rs`
+
+- [The `#[hook]` macro calls the written function from a wrapper](auxtools/0023-the-hook-macro-binds-all-parameters-in-one-let.md): `FromValue`, `IntoValue`
 
 ### `auxtools/src/debug.rs`
 
@@ -317,15 +335,18 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `RuntimeContext`, `runtime_intercepted`, `clean`
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `LINUX_REGPARM2`, `LINUX_REGPARM3`, `clean`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `INTERCEPT_RUNTIMES`
 
 ### `auxtools/src/hooks.rs`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `call_proc_by_id_entry`
-- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`, `GameThreadOnly`, `PROC_HOOKS`, `hook`, `unhook`, `Proc::hook`, `Proc::hook_raw`, `Proc::unhook`, `Proc::is_hooked`, `clear_hooks`
+- [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`, `PROC_HOOKS`, `hook_path`, `unhook_path`, `Proc::hook`, `Proc::hook_raw`, `Proc::unhook`, `Proc::is_hooked`, `clear_hooks`, `call_proc_by_id_hook`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `call_proc_by_id_hook`, `proc_starting`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `calls_bypass_detour`, `RETURN_DOT`, `proc_starting`
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `call_proc_by_id_hook`, `proc_starting`
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md): `Hook`, `PROC_HOOKS`, `HOOKED_LOW_WORDS`, `mark_low_word`, `unmark_low_word`, `hook_by_id`, `unhook_by_id`, `Proc::hook_raw`, `clear_hooks`, `calls_bypass_detour`, `call_proc_by_id_hook`, `hook_failed`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `init`, `shutdown`
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `Proc::hook`, `hook_path`, `HookFailure`
 
 ### `auxtools/src/instruction_hook`
 
@@ -347,11 +368,17 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Cross-compiling Windows binaries on Linux](reload/0024-build-and-release-windows-binaries-are-cross-compiled.md)
 
+### `auxtools/src/internals.rs`
+
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `ctor`
+
 ### `auxtools/src/lib.rs`
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
-- [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `shut_down_until_next_world_load`, `FULL_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`
+- [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `run_on_byond_thread`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `shut_down_until_next_world_load`, `LIBRARY_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`, `Transition`, `IN_TRANSITION`, `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `pin_dll`, `FREE_AT_FULL_SHUTDOWN`, `__macro_support`
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `shutdown_partial`, `forget_world`
 
 ### `auxtools/src/list.rs`
 
@@ -362,12 +389,15 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Proc::call`
 - [Passing proc type `2` when calling DM procs from Rust](auxtools/0007-rust-calls-to-dm-procs-pass-proc-type-2.md): `Proc::call`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `Proc::call`
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `TABLES`, `tables_live`, `clear_procs`
 
 ### `auxtools/src/raw_types/funcs.cpp`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `BYOND_TRY`, `BYOND_CATCH`, and the BYOND wrappers (in particular `call_proc_by_id`, `call_datum_proc_by_name`, and `read_pointer`)
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): the `DEFINE_byond*` macros, `remove_from_list`, `get_length`, `length_value_to_count`
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `value_is_list`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `INTERCEPT_RUNTIMES`, `call_proc_by_id`
 
 ### `auxtools/src/raw_types/funcs.rs`
 
@@ -381,6 +411,14 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/raw_types/procs.rs`
 
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `layout_tests`
+
+### `auxtools/src/raw_types/strings.rs`
+
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `variable_name`
+
+### `auxtools/src/raw_types/values.rs`
+
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `Value`
 
 ### `auxtools/src/registry/builds.rs`
 
@@ -419,6 +457,15 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `Value::call`, `Value::from_raw_borrowed`, `Value::from_raw_owned`
 - [Passing proc type `2` when calling DM procs from Rust](auxtools/0007-rust-calls-to-dm-procs-pass-proc-type-2.md): `Value::call`
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `counts_references`, `Value`
+
+### `auxtools/src/var_name.rs`
+
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `VarName`, `IntoVarName`, `forget_all`
+
+### `auxtools/src/version.rs`
+
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `select_layouts`, `VersionedInit`
 
 ### `auxtools/src/weak_value.rs`
 
@@ -588,6 +635,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `LOST`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
+- [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md): `DebugServerInstructionHook`, `install_server`
 
 ### `debug_server/src/profiler.rs`
 
@@ -1037,6 +1085,12 @@ file after adding a note or changing an `## Applies to` list.
 ### `editors/vscode/report.js`
 
 - [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): `confined`
+
+## `instruction_hooking/`
+
+### `instruction_hooking/src/lib.rs`
+
+- [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md): `InstructionHook`, `INSTRUCTION_HOOKS`, `add_hook`, `handle_instruction`, `instruction_hooking_shutdown`
 
 ## `rust-toolchain.toml`
 

@@ -12,7 +12,11 @@ use std::{
 };
 
 use auxtools::{
-	raw_types::values::{ValueData, ValueTag},
+	internals::{
+		debug, raw_types,
+		raw_types::values::{ValueData, ValueTag},
+		runtime_tables
+	},
 	*
 };
 use auxtools_protocol::*;
@@ -85,8 +89,8 @@ impl Server {
 		Sessions::refuse(reason);
 	}
 
-	pub fn spawn_runtime(&mut self, message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
-		self.spawns.spawn_runtime(message, ctx);
+	pub fn spawn_runtime(&mut self, byond: Byond, message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
+		self.spawns.spawn_runtime(byond, message, ctx);
 	}
 
 	pub fn spawn_inbox(&mut self) -> Value {
@@ -98,7 +102,7 @@ impl Server {
 	}
 
 	fn handle_request(&mut self, request: Request) -> bool {
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		match request {
 			Request::Disconnect => unreachable!(),
 			Request::CatchRuntimes { uncaught, caught } => {
@@ -152,7 +156,7 @@ impl Server {
 			}
 
 			Request::ByondVersion => {
-				let (version, build) = auxtools::version::get();
+				let (version, build) = auxtools::internals::version::get();
 				self.answer(Response::ByondVersion { version, build });
 			}
 
@@ -232,12 +236,12 @@ impl Server {
 
 			Request::WorldInfo => {
 				let (args, cwd) = crate::launched::command_line();
-				let port = Value::WORLD.get_number(byond_string!("port")).map_or(0, |port| port as u16);
+				let port = crate::byond().world().get_number(byond_string!("port")).map_or(0, |port| port as u16);
 				self.answer(Response::WorldInfo { args, cwd, port });
 			}
 
 			Request::StdDef => {
-				let stddef = crate::stddef::get_stddef().map(|x| x.to_string());
+				let stddef = crate::stddef::get_stddef(crate::byond()).map(|x| x.to_string());
 				self.answer(Response::StdDef(stddef));
 			}
 
@@ -308,9 +312,9 @@ impl Server {
 		self.pause.paused = None;
 		self.disconnect_all();
 		self.sessions.profiling = None;
-		crate::profiler::discard();
+		crate::profiler::discard(crate::byond());
 		self.sessions.covering = None;
-		crate::coverage::discard();
+		crate::coverage::discard(crate::byond());
 	}
 
 	pub fn process(&mut self) -> bool {

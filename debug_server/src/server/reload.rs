@@ -201,7 +201,7 @@ impl Server {
 			}
 			&with_ids
 		};
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::forget_error();
 
 		let mut warnings = id_warnings;

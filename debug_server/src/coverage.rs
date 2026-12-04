@@ -1,9 +1,16 @@
-use std::collections::{BTreeMap, HashMap};
+use std::{
+	cell::RefCell,
+	collections::{BTreeMap, HashMap}
+};
 
 use auxtools::{
-	raw_types::{
-		procs::{ExecutionContext, ProcId},
-		strings::StringId
+	internals::{
+		instruction_hook,
+		raw_types::{
+			procs::{ExecutionContext, ProcId},
+			strings::StringId
+		},
+		runtime_tables
 	},
 	*
 };
@@ -26,11 +33,15 @@ struct Recording {
 	last: (u32, *mut File)
 }
 
-static mut RECORDING: Option<Box<Recording>> = None;
+static RECORDING: ByondCell<RefCell<Option<Box<Recording>>>> = ByondCell::new(|| RefCell::new(None));
 
-pub fn start() {
-	unsafe {
-		RECORDING = Some(Box::new(Recording {
+fn take(byond: Byond) -> Option<Box<Recording>> {
+	RECORDING.get(byond).ok()?.try_borrow_mut().ok()?.take()
+}
+
+pub fn start(byond: Byond) {
+	if let Some(mut recording) = RECORDING.get(byond).ok().and_then(|recording| recording.try_borrow_mut().ok()) {
+		*recording = Some(Box::new(Recording {
 			files: HashMap::new(),
 			last: (0, std::ptr::null_mut())
 		}));
@@ -38,31 +49,36 @@ pub fn start() {
 	instruction_hook::hear_all();
 }
 
-pub fn running() -> bool {
-	unsafe { RECORDING.is_some() }
+pub fn running(byond: Byond) -> bool {
+	RECORDING
+		.get(byond)
+		.is_ok_and(|recording| recording.try_borrow().is_ok_and(|recording| recording.is_some()))
 }
 
-pub fn stop() -> Option<Coverage> {
-	let recording = unsafe { RECORDING.take() }?;
+pub fn stop(byond: Byond) -> Option<Coverage> {
+	let recording = take(byond)?;
 	instruction_hook::hear_all();
-	Some(recording.report())
+	Some(recording.report(byond))
 }
 
-pub fn discard() {
-	if unsafe { RECORDING.take() }.is_some() {
+pub fn discard(byond: Byond) {
+	if take(byond).is_some() {
 		instruction_hook::hear_all();
 	}
 }
 
-#[shutdown]
-fn coverage_shutdown() {
-	discard();
+#[shutdown(world)]
+fn coverage_shutdown(byond: Byond) {
+	discard(byond);
 }
 
 #[inline]
-pub fn enter(ctx: *mut ExecutionContext) {
+pub fn enter(byond: Byond, ctx: *mut ExecutionContext) {
+	let Some(mut recording) = RECORDING.get(byond).ok().and_then(|recording| recording.try_borrow_mut().ok()) else {
+		return;
+	};
 	unsafe {
-		let Some(recording) = RECORDING.as_mut() else {
+		let Some(recording) = recording.as_mut() else {
 			return;
 		};
 		let at = (*(*ctx).bytecode()).add(*(*ctx).bytecode_offset() as usize);
@@ -75,15 +91,15 @@ pub fn enter(ctx: *mut ExecutionContext) {
 impl Recording {
 	#[inline]
 	unsafe fn ran(&mut self, file: StringId, line: u32) {
-		if self.last.0 != file.0 || self.last.1.is_null() {
-			let known = self.files.entry(file.0).or_insert_with(|| {
+		if self.last.0 != file.index() || self.last.1.is_null() {
+			let known = self.files.entry(file.index()).or_insert_with(|| {
 				let name = unsafe { StringRef::from_id(file) };
 				Box::new(File {
-					name: String::from_utf8_lossy(name.as_bytes()).into_owned(),
+					name: String::from_utf8_lossy(&name.to_bytes()).into_owned(),
 					hits: vec![]
 				})
 			});
-			self.last = (file.0, &mut **known);
+			self.last = (file.index(), &mut **known);
 		}
 		let hits = unsafe { &mut (*self.last.1).hits };
 		let line = line as usize;
@@ -96,8 +112,8 @@ impl Recording {
 		hits[line] = hits[line].saturating_add(1);
 	}
 
-	fn report(self) -> Coverage {
-		let mut files = lines_with_code();
+	fn report(self, byond: Byond) -> Coverage {
+		let mut files = lines_with_code(byond);
 		for file in self.files.into_values() {
 			let Some(lines) = files.get_mut(&file.name) else {
 				continue;
@@ -118,13 +134,13 @@ impl Recording {
 	}
 }
 
-fn lines_with_code() -> BTreeMap<String, BTreeMap<u32, u64>> {
+fn lines_with_code(byond: Byond) -> BTreeMap<String, BTreeMap<u32, u64>> {
 	let mut files: BTreeMap<String, BTreeMap<u32, u64>> = BTreeMap::new();
-	for id in 0..runtime_tables::proc_count() {
-		let Some(proc) = Proc::from_id(ProcId(id)) else {
+	for id in 0..unsafe { runtime_tables::proc_count() } {
+		let Some(proc) = auxtools::internals::procs::from_id(byond, ProcId::new(id)) else {
 			continue;
 		};
-		let code = Code::read(&original_code(&proc), &mut crate::DisassembleEnv);
+		let code = Code::read(&original_code(&proc), &mut crate::DisassembleEnv { byond });
 		for (file, line) in code.lines_with_code() {
 			if file == HELPER_FILE {
 				continue;

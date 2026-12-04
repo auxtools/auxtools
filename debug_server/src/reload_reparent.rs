@@ -48,12 +48,12 @@ pub(super) fn parent_of(type_id: u32) -> Result<u32, String> {
 	if let Some(&parent) = STAGED_PARENTS.lock().unwrap().as_ref().and_then(|staged| staged.get(&type_id)) {
 		return Ok(parent);
 	}
-	runtime_tables::type_field(type_id, type_fields::PARENT)
+	unsafe { runtime_tables::type_field(type_id, type_fields::PARENT) }
 }
 
 fn string_id(text: &str, names: &mut Vec<StringRef>) -> Result<u32, String> {
-	let name = StringRef::new(text).map_err(|_| format!("could not create string {}", text))?;
-	let id = name.id().0;
+	let name = crate::byond().string_ref(text).map_err(|_| format!("could not create string {}", text))?;
+	let id = name.id().index();
 	names.push(name);
 	Ok(id)
 }
@@ -102,12 +102,12 @@ pub(super) fn prepare(
 	if !errors.is_empty() {
 		return staged_parents;
 	}
-	match runtime_tables::plan_parents(&prepared.reparent.parents) {
+	match unsafe { runtime_tables::plan_parents(&prepared.reparent.parents) } {
 		Ok(plan) => prepared.reparent.tree = Some(plan),
 		Err(e) => errors.push(format!("could not apply parent changes: {}", e))
 	}
 	for (type_id, map) in &prepared.reparent.name_maps {
-		match runtime_tables::plan_name_map(*type_id, map) {
+		match unsafe { runtime_tables::plan_name_map(*type_id, map) } {
 			Ok(plan) => prepared.reparent.map_plans.push(plan),
 			Err(e) => errors.push(format!("{}: could not prepare proc-name map: {}", type_path(*type_id), e))
 		}
@@ -118,7 +118,7 @@ pub(super) fn prepare(
 fn map_of(maps: &HashMap<u32, Vec<(u32, Vec<u32>, u8)>>, type_id: u32) -> Result<Vec<(u32, Vec<u32>, u8)>, String> {
 	match maps.get(&type_id) {
 		Some(map) => Ok(map.clone()),
-		None => runtime_tables::name_map_entries(type_id)
+		None => unsafe { runtime_tables::name_map_entries(type_id) }
 	}
 }
 
@@ -144,8 +144,9 @@ fn prepare_one(
 	let mut order = subtree.clone();
 	order.sort_by_key(|&t| depth(t));
 
-	let own_procs =
-		|t: u32| -> Vec<u32> { runtime_tables::misc_words(runtime_tables::type_field(t, type_fields::PROCS).unwrap_or(NONE)).unwrap_or_default() };
+	let own_procs = |t: u32| -> Vec<u32> {
+		unsafe { runtime_tables::misc_words(runtime_tables::type_field(t, type_fields::PROCS).unwrap_or(NONE)) }.unwrap_or_default()
+	};
 	let chain_procs = |t: u32| -> HashSet<u32> {
 		let mut procs = HashSet::new();
 		for a in type_and_ancestors(t) {
@@ -269,12 +270,12 @@ pub(super) fn apply_tree(prepared: &mut PreparedReparents) {
 	let Some(tree) = prepared.tree.take() else {
 		return;
 	};
-	tree.write();
+	unsafe { tree.write() };
 	for plan in prepared.map_plans.drain(..) {
-		plan.write();
+		unsafe { plan.write() };
 	}
 	for &(proc, next) in &prepared.relinks {
-		runtime_tables::set_proc_entry_word(raw_types::procs::ProcId(proc), ProcEntryWords::NEXT_OVERRIDE, next);
+		unsafe { runtime_tables::set_proc_entry_word(raw_types::procs::ProcId::new(proc), ProcEntryWords::NEXT_OVERRIDE, next) };
 	}
 }
 
@@ -340,16 +341,17 @@ fn inherit_builtins(b: &InheritedBuiltins) -> Result<Option<String>, String> {
 		inherit::copy_builtin(t, p, var)?;
 	}
 	if !b.own_names.contains("transform") {
-		runtime_tables::copy_type_matrix(t, p, type_fields::TRANSFORM)?;
+		unsafe { runtime_tables::copy_type_matrix(t, p, type_fields::TRANSFORM) }?;
 	}
 	if !b.own_names.contains("color") {
-		runtime_tables::copy_type_matrix(t, p, type_fields::COLOR_MATRIX)?;
+		unsafe { runtime_tables::copy_type_matrix(t, p, type_fields::COLOR_MATRIX) }?;
 	}
 	set_type_string(t, TextPlace::Field(type_fields::NAME), b.name.clone())?;
 	set_type_string(t, TextPlace::Field(type_fields::TEXT), b.text.clone())?;
 
-	let parent_list = inherit::listed_entries(&runtime_tables::misc_words(type_field(p, type_fields::BUILTIN_VALUES)?).unwrap_or_default());
-	let own_values = runtime_tables::misc_words(type_field(t, type_fields::BUILTIN_VALUES)?).unwrap_or_default();
+	let parent_list =
+		inherit::listed_entries(&unsafe { runtime_tables::misc_words(type_field(p, type_fields::BUILTIN_VALUES)?) }.unwrap_or_default());
+	let own_values = unsafe { runtime_tables::misc_words(type_field(t, type_fields::BUILTIN_VALUES)?) }.unwrap_or_default();
 	let mut words = vec![];
 	for entry in parent_list.iter().filter(|e| !b.own.contains(&e[0])) {
 		words.extend_from_slice(entry);
@@ -357,8 +359,12 @@ fn inherit_builtins(b: &InheritedBuiltins) -> Result<Option<String>, String> {
 	for entry in inherit::listed_entries(&own_values).iter().filter(|e| b.own.contains(&e[0])) {
 		words.extend_from_slice(entry);
 	}
-	let list = if words.is_empty() { NONE } else { runtime_tables::intern_misc(&words)? };
-	set_type_field(t, type_fields::BUILTIN_VALUES, list)?;
+	let list = if words.is_empty() {
+		NONE
+	} else {
+		unsafe { runtime_tables::intern_misc(&words) }?
+	};
+	unsafe { set_type_field(t, type_fields::BUILTIN_VALUES, list) }?;
 	let inherited: BTreeSet<u32> = listed_held_by(t)
 		.into_iter()
 		.chain(listed_held_by(p))
@@ -370,17 +376,17 @@ fn inherit_builtins(b: &InheritedBuiltins) -> Result<Option<String>, String> {
 
 	let mut block = [0u32; 5];
 	for (i, word) in block.iter_mut().enumerate() {
-		*word = type_field(p, 0x40 + i * 4)?;
+		*word = unsafe { type_field(p, 0x40 + i * 4) }?;
 	}
 	let unread = bounds_block(&mut block, &own_values, &b.own);
 	for (i, word) in block.iter().enumerate() {
-		set_type_field(t, 0x40 + i * 4, *word)?;
+		unsafe { set_type_field(t, 0x40 + i * 4, *word) }?;
 	}
 	Ok(unread)
 }
 
 fn bounds_block(block: &mut [u32; 5], values: &[u32], own: &HashSet<u32>) -> Option<String> {
-	let id = |name: &str| StringRef::new(name).ok().map(|name| name.id().0);
+	let id = |name: &str| crate::byond().string_ref(name).ok().map(|name| name.id().index());
 	let bounds = id("bounds");
 	let steps = ["step_x", "step_y", "step_size"].map(id);
 	let bound = ["bound_x", "bound_y", "bound_width", "bound_height"].map(id);
@@ -404,7 +410,7 @@ fn bounds_block(block: &mut [u32; 5], values: &[u32], own: &HashSet<u32>) -> Opt
 				}
 			} else if Some(name) == bounds && tag & 0xFF == 0x06 {
 				let id = ((tag & 0xFF00) << 8) | values[at + 2];
-				let text = String::from(unsafe { StringRef::from_id(raw_types::strings::StringId(id)) });
+				let text = String::from(unsafe { StringRef::from_id(raw_types::strings::StringId::new(id)) });
 				match pixel_bounds(&text) {
 					Some([x, y, width, height]) => {
 						half(&mut block[0], false, x as u32);

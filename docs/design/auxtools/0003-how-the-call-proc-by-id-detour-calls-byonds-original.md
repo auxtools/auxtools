@@ -18,28 +18,25 @@ those four registers, because dropping either brings the clobbering back. Both k
 16-byte aligned at the call and add back 56 bytes (not 60) afterward because the original pops its
 hidden return buffer.
 
-## Hook table storage and thread checks
+## Hook table storage and the thread
 
-The hook table is a plain static in `GameThreadOnly` rather than a `thread_local!`. In a Linux
-`.so`, every `thread_local!` access calls `__tls_get_addr`, which is too slow for a table checked on
-every proc call. Only BYOND's thread may touch it. How the table is laid out and counted in
-`HOOKED_LOW_WORDS` is in [raw proc hooks](0026-raw-proc-hooks.md).
+The hook table lives in a `ByondStatic` static rather than a `thread_local!` (see
+[the `Byond` token and `ByondCell`](0027-the-byond-token.md) for why, and
+[raw proc hooks](0026-raw-proc-hooks.md) for the table layout and `HOOKED_LOW_WORDS` counting).
 
-Public entry points that read or modify the hook table call `byond_thread::assert_on_it` and panic
-off BYOND's thread. The per-call path stays unchecked because BYOND only calls it on its own thread
-and a check would cost every proc call. `assert_on_it` reads the thread ID with
-`GetCurrentThreadId` on Windows and `pthread_self` on Linux, which read the thread block through a
-segment register rather than using `std::thread::current` (thread-local storage) or `gettid` (a
-system call). `init_with` records the thread at its start, since it always runs on BYOND's thread
-(from `auxtools_init`, or from the proc call that completes a world-load initialization). Because
-`init_on_world_load` may run on another thread, it records nothing and does not clear hooks, and no
-hooks can exist before its deferred initialization runs.
+Functions that modify the table take a [`Byond`](0027-the-byond-token.md) or a `Proc` to prove
+BYOND's thread. On the per-call path, the detour instead obtains a token through
+`Byond::entered_by_byond`, which checks only that auxtools is initialized, since BYOND invokes the
+detour only on its own thread and a thread check would penalize every proc call. Because
+`init_on_world_load` runs on the injecting thread without recording a thread, `entered_by_byond`
+records the current thread if none is stored yet, letting the first proc call of a world-load
+initialization record BYOND's thread.
 
 ## Applies to
 
 - `auxtools/src/hooks.rs`: `call_proc_by_id_entry`, `PROC_ID_ARGUMENT`, `HOOKED_LOW_WORDS`,
-  `GameThreadOnly`, `PROC_HOOKS`, `hook`, `unhook`, `Proc::hook`, `Proc::hook_raw`, `Proc::unhook`,
-  `Proc::is_hooked`, `clear_hooks`
-- `auxtools/src/byond_thread.rs`: `record`, `assert_on_it`
+  `PROC_HOOKS`, `hook_path`, `unhook_path`, `Proc::hook`, `Proc::hook_raw`, `Proc::unhook`,
+  `Proc::is_hooked`, `clear_hooks`, `call_proc_by_id_hook`
+- `auxtools/src/byond.rs`: `Byond::entered_by_byond`
 - `auxtools/src/lib.rs`: `init_with`, `init_on_world_load`
 - `auxtools/src/hooks.cpp`: `call_keeping_registers`, `call_original`, `CallProcById_Ptr`

@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use auxtools::{
-	raw_types::{procs::ProcId, strings, values},
+	internals::{raw_types::values, version},
 	*
 };
 
@@ -30,7 +30,7 @@ const NATIVE_RAW: values::Value = values::Value {
 
 unsafe fn release(args: *const values::Value, arg_count: u32) {
 	for i in 0..arg_count as usize {
-		raw_types::funcs::dec_ref_count(*args.add(i));
+		drop(Value::from_raw_owned(*args.add(i)));
 	}
 }
 
@@ -49,7 +49,7 @@ unsafe extern "C" fn handled(
 		return 0;
 	}
 	HANDLED_ENTRIES.fetch_add(1, Ordering::Relaxed);
-	HANDLED_ID.store(proc_id.0, Ordering::Relaxed);
+	HANDLED_ID.store(proc_id.index(), Ordering::Relaxed);
 	release(args, arg_count);
 	*out = NATIVE_RAW;
 	1
@@ -92,17 +92,16 @@ unsafe extern "C" fn discarded(
 	_: u32,
 	_: ProcId
 ) -> u8 {
-	let Ok(string) = StringRef::new(DISCARDED) else {
+	let Ok(byond) = Byond::try_new() else {
+		return 0;
+	};
+	let Ok(string) = byond.string_ref(DISCARDED) else {
 		return 0;
 	};
 	NEW_ENTRIES.fetch_add(1, Ordering::Relaxed);
-	let result = values::Value {
-		tag: values::ValueTag::String,
-		data: values::ValueData { string: string.id() }
-	};
-	raw_types::funcs::inc_ref_count(result);
+	let result = Value::from(string);
 	release(args, arg_count);
-	*out = result;
+	*out = std::mem::ManuallyDrop::new(result).raw();
 	1
 }
 
@@ -116,11 +115,14 @@ unsafe extern "C" fn unhooks_itself(
 	_: u32,
 	proc_id: ProcId
 ) -> u8 {
-	let Some(proc) = Proc::from_id(proc_id) else {
+	let Ok(byond) = Byond::try_new() else {
+		return 0;
+	};
+	let Some(proc) = byond.proc_by_id(proc_id) else {
 		return 0;
 	};
 	proc.unhook();
-	if proc.call(&[]).is_ok_and(|inner| is_dm(&inner)) {
+	if proc.call(()).is_ok_and(|inner| is_dm(&inner)) {
 		INNER_CALLS_RAN_DM.fetch_add(1, Ordering::Relaxed);
 	}
 	release(args, arg_count);
@@ -143,20 +145,20 @@ unsafe extern "C" fn constant(
 	1
 }
 
-fn managed(_: &Value, _: &Value, _: Vec<Value>) -> DMResult {
-	Ok(Value::from(NATIVE))
+fn managed(byond: Byond, _: &HookCall) -> DMResult {
+	Ok(byond.number(NATIVE))
 }
 
 fn calls_bypass_detour() -> bool {
 	cfg!(unix) && version::get().1 < 1664
 }
 
-fn find(path: &str) -> DMResult<Proc> {
-	Proc::find(path).ok_or_else(|| runtime!("test_raw_hooks: no proc at {}", path))
+fn find(byond: Byond, path: &str) -> DMResult<Proc> {
+	byond.proc(path).ok_or_else(|| runtime!("test_raw_hooks: no proc at {}", path))
 }
 
-fn call(path: &str, args: &[&Value]) -> DMResult {
-	find(path)?.call(args)
+fn call(byond: Byond, path: &str, args: impl IntoArgs) -> DMResult {
+	find(byond, path)?.call(args)
 }
 
 fn is_native(value: &Value) -> bool {
@@ -164,11 +166,11 @@ fn is_native(value: &Value) -> bool {
 }
 
 fn is_dm(value: &Value) -> bool {
-	value.as_string().is_ok_and(|s| s == "dm")
+	value.to_string_lossy().is_ok_and(|s| s == "dm")
 }
 
 fn is_argument(value: &Value) -> bool {
-	value.as_string().is_ok_and(|s| s == ARGUMENT)
+	value.to_string_lossy().is_ok_and(|s| s == ARGUMENT)
 }
 
 fn reset_counters() {
@@ -185,94 +187,90 @@ fn ensure<S: Into<String>>(ok: bool, message: S) -> DMResult<()> {
 	Err(runtime!(format!("test_raw_hooks: {}", message.into())))
 }
 
-fn ref_count(string: &StringRef) -> u32 {
-	unsafe {
-		let mut entry: *mut strings::StringEntry = std::ptr::null_mut();
-		assert_eq!(raw_types::funcs::get_string_table_entry(&mut entry, string.id()), 1);
-		(*entry).ref_count
-	}
-}
-
 fn count(counter: &AtomicU32) -> u32 {
 	counter.load(Ordering::Relaxed)
 }
 
-pub fn hook_before_failed_init() {
-	let proc = Proc::find("/proc/auxtest_raw_after_failed_init").unwrap();
+pub fn hook_before_failed_init(byond: Byond) {
+	let proc = byond.proc("/proc/auxtest_raw_after_failed_init").unwrap();
 	let hooked = unsafe { proc.hook_raw(constant) };
 	*BEFORE_FAILED_INIT.lock().unwrap() = Some((proc.id(), hooked));
 }
 
-byond_ffi_fn! { auxtest_raw_cleared_by_failed_init() {
-	Some(match BEFORE_FAILED_INIT.lock().unwrap().take() {
+byond_ffi_fn! {
+	fn auxtest_raw_cleared_by_failed_init(byond: Byond) -> String {
+	match BEFORE_FAILED_INIT.lock().unwrap().take() {
 		None => "nothing was hooked before the failed init".to_owned(),
 		Some((_, Err(HookFailure::CallsBypassDetour))) if calls_bypass_detour() => "SUCCESS".to_owned(),
 		Some((_, Err(e))) => format!("hooking before the failed init gave {}", e),
-		Some((id, Ok(()))) => match Proc::from_id(id) {
+		Some((id, Ok(()))) => match auxtools::internals::procs::from_id(byond, id) {
 			None => "the proc hooked before the failed init is gone".to_owned(),
 			Some(proc) if proc.is_hooked() => "a raw hook outlived a failed init".to_owned(),
 			Some(_) => "SUCCESS".to_owned()
 		}
-	})
-} }
+	}
+	}
+}
 
-fn unhook_by_path() -> DMResult<()> {
-	find("/proc/auxtest_raw_managed")?
+fn unhook_by_path(byond: Byond) -> DMResult<()> {
+	find(byond, "/proc/auxtest_raw_managed")?
 		.hook(managed)
 		.map_err(|e| runtime!("test_raw_hooks: hooking /proc/auxtest_raw_managed failed: {}", e))?;
 	ensure(
-		is_native(&call("/proc/auxtest_raw_call_managed", &[])?),
+		is_native(&call(byond, "/proc/auxtest_raw_call_managed", ())?),
 		"a hook installed with Proc::hook did not run"
 	)?;
 	ensure(
-		hooks::unhook("/proc/auxtest_raw_managed"),
-		"hooks::unhook returned false for a hooked proc"
+		byond.unhook("/proc/auxtest_raw_managed"),
+		"Byond::unhook returned false for a hooked proc"
 	)?;
 	ensure(
-		!hooks::unhook("/proc/auxtest_raw_managed"),
-		"hooks::unhook returned true for the same proc twice"
+		!byond.unhook("/proc/auxtest_raw_managed"),
+		"Byond::unhook returned true for the same proc twice"
 	)?;
 	ensure(
-		is_dm(&call("/proc/auxtest_raw_call_managed", &[])?),
+		is_dm(&call(byond, "/proc/auxtest_raw_call_managed", ())?),
 		"a hook removed by hooks::unhook still ran"
 	)?;
 	ensure(
-		!hooks::unhook("/proc/auxtest_raw_no_such_proc"),
-		"hooks::unhook returned true for a path with no proc"
+		!byond.unhook("/proc/auxtest_raw_no_such_proc"),
+		"Byond::unhook returned true for a path with no proc"
 	)
 }
 
 #[hook("/proc/auxtest_raw_hooks")]
-fn test_raw_hooks() {
+fn test_raw_hooks(byond: Byond) {
 	if let Some(id) = LEFT_OVER.lock().unwrap().take() {
-		let left_over = Proc::from_id(id).ok_or_else(|| runtime!("test_raw_hooks: the proc left hooked by the previous world is gone"))?;
+		let left_over = byond
+			.proc_by_id(id)
+			.ok_or_else(|| runtime!("test_raw_hooks: the proc left hooked by the previous world is gone"))?;
 		ensure(!left_over.is_hooked(), "a raw hook outlived the previous world's shutdown")?;
 		ensure(
-			is_dm(&call("/proc/auxtest_raw_call_left_over", &[])?),
+			is_dm(&call(byond, "/proc/auxtest_raw_call_left_over", ())?),
 			"a raw hook from the previous world still ran"
 		)?;
 	}
 
-	unhook_by_path()?;
+	unhook_by_path(byond)?;
 
-	let handled_proc = find("/proc/auxtest_raw_handled")?;
+	let handled_proc = find(byond, "/proc/auxtest_raw_handled")?;
 	if calls_bypass_detour() {
 		let refused = unsafe { handled_proc.hook_raw(handled) };
 		ensure(
 			matches!(refused, Err(HookFailure::CallsBypassDetour)),
 			"hook_raw on a build where calls bypass the detour was not refused"
 		)?;
-		return Ok(Value::from(true));
+		return byond.value(true);
 	}
 
 	reset_counters();
-	let unhooks_itself_proc = find("/proc/auxtest_raw_unhooks_itself")?;
-	let left_over_proc = find("/proc/auxtest_raw_left_over")?;
+	let unhooks_itself_proc = find(byond, "/proc/auxtest_raw_unhooks_itself")?;
+	let left_over_proc = find(byond, "/proc/auxtest_raw_left_over")?;
 	let raw_hooks: [(&Proc, RawProcHook); 6] = [
 		(&handled_proc, handled),
-		(&find("/proc/auxtest_raw_declined")?, declined),
-		(&find("/proc/auxtest_raw_stray")?, stray),
-		(&find("/datum/auxtest_raw_new/New")?, discarded),
+		(&find(byond, "/proc/auxtest_raw_declined")?, declined),
+		(&find(byond, "/proc/auxtest_raw_stray")?, stray),
+		(&find(byond, "/datum/auxtest_raw_new/New")?, discarded),
 		(&unhooks_itself_proc, unhooks_itself),
 		(&left_over_proc, constant)
 	];
@@ -280,12 +278,12 @@ fn test_raw_hooks() {
 		unsafe { proc.hook_raw(hook) }.map_err(|e| runtime!("test_raw_hooks: hooking {} failed: {}", proc.path(), e))?;
 	}
 
-	let argument = StringRef::new(ARGUMENT)?;
+	let argument = byond.string_ref(ARGUMENT)?;
 	let argument_value = Value::from(&argument);
 
-	let before = ref_count(&argument);
+	let before = crate::ref_count(&argument);
 	for _ in 0..3 {
-		let result = call("/proc/auxtest_raw_call_handled", &[&argument_value])?;
+		let result = call(byond, "/proc/auxtest_raw_call_handled", (&argument_value,))?;
 		ensure(is_native(&result), "a call from DM did not return the raw hook's result")?;
 	}
 	ensure(
@@ -293,19 +291,23 @@ fn test_raw_hooks() {
 		format!("the raw hook ran {} times for 3 calls", count(&HANDLED_ENTRIES))
 	)?;
 	ensure(
-		count(&HANDLED_ID) == handled_proc.id().0,
-		format!("the raw hook was handed proc ID {}, expected {}", count(&HANDLED_ID), handled_proc.id().0)
+		count(&HANDLED_ID) == handled_proc.id().index(),
+		format!(
+			"the raw hook was handed proc ID {}, expected {}",
+			count(&HANDLED_ID),
+			handled_proc.id().index()
+		)
 	)?;
 	ensure(
-		ref_count(&argument) == before,
+		crate::ref_count(&argument) == before,
 		format!(
 			"handled calls left {} references to their argument, expected {}",
-			ref_count(&argument),
+			crate::ref_count(&argument),
 			before
 		)
 	)?;
 
-	let result = call("/proc/auxtest_raw_call_declined", &[&argument_value])?;
+	let result = call(byond, "/proc/auxtest_raw_call_declined", (&argument_value,))?;
 	ensure(is_argument(&result), "a declined call did not run the DM proc with its argument")?;
 	drop(result);
 	ensure(
@@ -313,40 +315,40 @@ fn test_raw_hooks() {
 		format!("the declining raw hook ran {} times for one call", count(&DECLINED_ENTRIES))
 	)?;
 	ensure(
-		ref_count(&argument) == before,
+		crate::ref_count(&argument) == before,
 		format!(
 			"a declined call left {} references to its argument, expected {}",
-			ref_count(&argument),
+			crate::ref_count(&argument),
 			before
 		)
 	)?;
 
 	ensure(
-		is_dm(&call("/proc/auxtest_raw_call_stray", &[])?),
+		is_dm(&call(byond, "/proc/auxtest_raw_call_stray", ())?),
 		"a raw hook that answered 2 was read as handled"
 	)?;
 
-	let result = call("/proc/auxtest_raw_call_arglist", &[])?;
+	let result = call(byond, "/proc/auxtest_raw_call_arglist", ())?;
 	ensure(
 		count(&ARGLIST_ENTRIES) == 1,
 		"a call with arglist() did not reach the raw hook with the arglist bit set"
 	)?;
 	ensure(is_dm(&result), "declining a call with arglist() did not run the DM proc")?;
 
-	let discarded_string = StringRef::new(DISCARDED)?;
-	let before = ref_count(&discarded_string);
-	call("/proc/auxtest_raw_new", &[])?;
+	let discarded_string = byond.string_ref(DISCARDED)?;
+	let before = crate::ref_count(&discarded_string);
+	call(byond, "/proc/auxtest_raw_new", ())?;
 	ensure(count(&NEW_ENTRIES) == 1, "new did not run the raw New() hook")?;
 	ensure(
-		ref_count(&discarded_string) == before,
+		crate::ref_count(&discarded_string) == before,
 		format!(
 			"a discarded raw hook result left {} references, expected {}",
-			ref_count(&discarded_string),
+			crate::ref_count(&discarded_string),
 			before
 		)
 	)?;
 
-	let result = call("/proc/auxtest_raw_call_unhooks_itself", &[])?;
+	let result = call(byond, "/proc/auxtest_raw_call_unhooks_itself", ())?;
 	ensure(is_native(&result), "a raw hook that unhooked itself did not return its own result")?;
 	ensure(
 		count(&INNER_CALLS_RAN_DM) == 1,
@@ -354,7 +356,7 @@ fn test_raw_hooks() {
 	)?;
 	ensure(!unhooks_itself_proc.is_hooked(), "a raw hook that unhooked itself is still installed")?;
 
-	let refused = unsafe { find("/proc/auxtest_hooked_global")?.hook_raw(handled) };
+	let refused = unsafe { find(byond, "/proc/auxtest_hooked_global")?.hook_raw(handled) };
 	ensure(
 		matches!(refused, Err(HookFailure::AlreadyHooked)),
 		"hook_raw on a proc with a #[hook] was not refused"
@@ -370,49 +372,21 @@ fn test_raw_hooks() {
 		"hook_raw on a proc with a raw hook was not refused"
 	)?;
 
-	type CallWithId = fn(ProcId);
-	let off_thread: [(&str, CallWithId); 3] = [
-		("Proc::hook_raw", |id| {
-			let _ = unsafe { Proc::from_id(id).unwrap().hook_raw(constant) };
-		}),
-		("Proc::unhook", |id| {
-			Proc::from_id(id).unwrap().unhook();
-		}),
-		("hooks::unhook", |_| {
-			hooks::unhook("/proc/auxtest_raw_handled");
-		})
-	];
-	let panic_hook = std::panic::take_hook();
-	std::panic::set_hook(Box::new(|_| {}));
-	let mut unchecked = vec![];
-	for (name, call) in off_thread {
-		let id = handled_proc.id();
-		if std::thread::spawn(move || call(id)).join().is_ok() {
-			unchecked.push(name);
-		}
-	}
-	std::panic::set_hook(panic_hook);
-	ensure(
-		unchecked.is_empty(),
-		format!("called off BYOND's thread, {} did not panic", unchecked.join(", "))
-	)?;
-	ensure(handled_proc.is_hooked(), "calls off BYOND's thread changed the hook table")?;
-
 	ensure(handled_proc.unhook(), "Proc::unhook returned false for a proc with a raw hook")?;
 	ensure(!handled_proc.unhook(), "Proc::unhook returned true for the same proc twice")?;
 	ensure(!handled_proc.is_hooked(), "is_hooked is true after Proc::unhook")?;
 	let entries = count(&HANDLED_ENTRIES);
-	let result = call("/proc/auxtest_raw_call_handled", &[&argument_value])?;
+	let result = call(byond, "/proc/auxtest_raw_call_handled", (&argument_value,))?;
 	ensure(
 		is_dm(&result) && count(&HANDLED_ENTRIES) == entries,
 		"a raw hook removed by Proc::unhook still ran"
 	)?;
 
 	ensure(
-		is_native(&call("/proc/auxtest_raw_call_left_over", &[])?),
+		is_native(&call(byond, "/proc/auxtest_raw_call_left_over", ())?),
 		"the raw hook left for the next world did not run"
 	)?;
 	*LEFT_OVER.lock().unwrap() = Some(left_over_proc.id());
 
-	Ok(Value::from(true))
+	byond.value(true)
 }

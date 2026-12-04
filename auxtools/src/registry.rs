@@ -103,8 +103,8 @@ fn module_and_build() -> Result<(Module, (u32, u32)), String> {
 /// Resolves the address of `name` in the running BYOND process using the recipe
 /// for the current build.
 ///
-/// Prefer [`find!`](crate::registry::find) when `name` is a string literal to
-/// validate it at compile time.
+/// Prefer [`find!`](crate::internals::registry::find) when `name` is a string
+/// literal to validate it at compile time.
 ///
 /// # Errors
 ///
@@ -120,21 +120,31 @@ pub const fn defines(name: &str) -> bool {
 	byond_scan::defines(Platform::RUNNING.recipes(), name)
 }
 
-/// Resolves a BYOND symbol by string literal name, returning
-/// `Result<usize, String>` like `address`.
-///
-/// Validates at compile time that the target platform defines a recipe for the
-/// given name, producing a compile error if it is missing.
-#[doc(hidden)]
-#[macro_export]
-macro_rules! __registry_find {
+macro_rules! find {
 	($name:literal) => {{
 		const _: () = assert!($crate::registry::defines($name), concat!("the registry has no recipe called ", $name));
 		$crate::registry::address($name)
 	}};
 }
-#[doc(inline)]
-pub use __registry_find as find;
+pub(crate) use find;
+
+/// Resolves a BYOND symbol by string literal name, returning
+/// `Result<usize, String>` like `address`.
+///
+/// Validates at compile time that the target platform defines a recipe for the
+/// given name, producing a compile error if it is missing.
+#[cfg(feature = "internals")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __registry_find {
+	($name:literal) => {{
+		const _: () = assert!(
+			$crate::internals::registry::defines($name),
+			concat!("the registry has no recipe called ", $name)
+		);
+		$crate::internals::registry::address($name)
+	}};
+}
 
 pub(crate) fn byond_build() -> Result<u32, String> {
 	Ok(module_and_build()?.1 .1)

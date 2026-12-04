@@ -12,7 +12,7 @@ impl Server {
 			Some(id) => Some(self.pause.get_stack_frame(id).ok_or_else(|| format!("frame {} does not exist", id))?),
 			None => None
 		};
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		read(&parsed, frame)
 	}
 
@@ -34,17 +34,17 @@ impl Server {
 }
 
 fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Value, String> {
-	let runtime = |e: Runtime| format!("runtime error: {}", e.message);
+	let runtime = |e: Error| format!("runtime error: {}", e.message());
 	let Expression::Base { term, follow } = expression else {
 		return Err(RUNS_CODE.to_owned());
 	};
 	let mut value = match &term.elem {
-		Term::Null => Value::NULL,
-		Term::Int(number) => Value::from(*number as f32),
-		Term::Float(number) => Value::from(*number),
+		Term::Null => crate::byond().null(),
+		Term::Int(number) => crate::byond().number(*number as f32),
+		Term::Float(number) => crate::byond().number(*number),
 		Term::String(text) => {
 			let bytes = dmasm::compiler::text_bytes(text).ok_or_else(|| format!("invalid string literal: {}", text))?;
-			Value::from_string_bytes(&bytes).map_err(runtime)?
+			crate::byond().string_bytes(&bytes).map_err(runtime)?
 		}
 		Term::Prefab(prefab) if prefab.vars.is_empty() && prefab.path.iter().all(|(op, _)| *op == PathOp::Slash) => {
 			let path = prefab.path.to_string();
@@ -59,24 +59,24 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Va
 	for each in follow.iter() {
 		value = match &each.elem {
 			Follow::Field(kind, name) if *kind != PropertyAccessKind::Scope => {
-				if value == Value::NULL && matches!(kind, PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon) {
-					return Ok(Value::NULL);
+				if value == crate::byond().null() && matches!(kind, PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon) {
+					return Ok(crate::byond().null());
 				}
-				if value == Value::GLOBAL {
+				if value == crate::byond().global() {
 					global(name)?
 				} else {
-					value.get(StringRef::new(name).map_err(runtime)?).map_err(runtime)?
+					value.get(crate::byond().string_ref(name).map_err(runtime)?).map_err(runtime)?
 				}
 			}
 			Follow::Index(kind, key) => {
-				if value == Value::NULL && *kind == ListAccessKind::Safe {
-					return Ok(Value::NULL);
+				if value == crate::byond().null() && *kind == ListAccessKind::Safe {
+					return Ok(crate::byond().null());
 				}
 				if !List::is_list(&value) {
 					return Err(RUNS_CODE.to_owned());
 				}
 				let key = read(key, frame)?;
-				List::from_value(&value).and_then(|list| list.get(&key)).map_err(runtime)?
+				List::from_value(&value).and_then(|list| crate::entry(&list, &key)).map_err(runtime)?
 			}
 			_ => return Err(RUNS_CODE.to_owned())
 		};
@@ -91,9 +91,9 @@ fn named(name: &str, frame: Option<&debug::StackFrame>) -> Result<Value, String>
 			"usr" => return Ok(frame.usr.clone()),
 			"." => return Ok(frame.dot.clone()),
 			"args" => {
-				let args = List::new();
+				let args = crate::byond().new_list().map_err(|e| e.to_string())?;
 				for (_, value) in &frame.args {
-					args.append(value);
+					args.append(value).map_err(|e| e.to_string())?;
 				}
 				return Ok(Value::from(args));
 			}
@@ -116,21 +116,21 @@ fn named(name: &str, frame: Option<&debug::StackFrame>) -> Result<Value, String>
 			Err(crate::hot_reload::Unresolved::NotFound) => return Err(dmasm::compiler::CompileError::StaticNotFound(name.to_owned()).to_string()),
 			Ok(None) => {}
 		}
-		if frame.src != Value::NULL {
-			if let Ok(value) = StringRef::new(name).and_then(|var| frame.src.get(var)) {
+		if frame.src != crate::byond().null() {
+			if let Ok(value) = crate::byond().string_ref(name).and_then(|var| frame.src.get(var)) {
 				return Ok(value);
 			}
 		}
 	}
 	match name {
-		"world" => Ok(Value::WORLD),
-		"global" => Ok(Value::GLOBAL),
+		"world" => Ok(crate::byond().world()),
+		"global" => Ok(crate::byond().global()),
 		_ => global(name)
 	}
 }
 
 fn slot_value(id: u32) -> Result<Value, String> {
-	runtime_tables::global_value(id).map(|value| unsafe { Value::from_raw_borrowed(value) })
+	unsafe { runtime_tables::global_value(id) }.map(|value| unsafe { Value::from_raw_borrowed(value) })
 }
 
 fn ambiguous(name: &str, slots: usize) -> String {

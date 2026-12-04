@@ -1,4 +1,4 @@
-use auxtools::raw_types::values::Value as RawValue;
+use auxtools::internals::raw_types::values::Value as RawValue;
 
 use super::*;
 
@@ -120,10 +120,10 @@ impl Server {
 		let mut changed: Vec<(usize, RawValue)> = vec![];
 		let mut over: Vec<(u32, &'static str)> = vec![];
 
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		for (index, watch) in self.watches.watched.iter().enumerate() {
 			match &watch.place {
-				Place::Pointer(pointer) => match auxtools::pointer::read_raw(pointer) {
+				Place::Pointer(pointer) => match auxtools::internals::pointer::read_raw(pointer) {
 					Some(now) => {
 						if !same(now, watch.last.raw()) {
 							changed.push((index, now));
@@ -248,10 +248,10 @@ impl Server {
 			}
 			None => vec![]
 		};
-		auxtools::instruction_hook::hear_all();
+		auxtools::internals::instruction_hook::hear_all();
 		for watch in &mut self.watches.watched {
 			let now = match &watch.place {
-				Place::Pointer(pointer) => auxtools::pointer::read_raw(pointer),
+				Place::Pointer(pointer) => auxtools::internals::pointer::read_raw(pointer),
 				Place::Slot { instance, slot, .. } => frames
 					.iter()
 					.find(|(frame, _)| frame == instance)
@@ -277,7 +277,7 @@ impl Server {
 			return;
 		}
 		let unwound = std::mem::take(&mut self.watches.unwinding);
-		let asleep: Vec<_> = (debug::CallStacks::suspended_instances().into_iter())
+		let asleep: Vec<_> = (debug::CallStacks::suspended_instances(crate::byond()).into_iter())
 			.flat_map(|instance| unsafe { frames_from((*instance).context) })
 			.collect();
 		let ended: Vec<u32> = (self.watches.watched.iter())
@@ -328,7 +328,7 @@ impl Server {
 	}
 
 	fn pointer_to(&mut self, frame_id: Option<u32>, expression: &str, given: Vec<(String, Value)>) -> Result<Value, String> {
-		if !auxtools::pointer::readable() {
+		if !auxtools::internals::pointer::readable() {
 			return Err("pointer reads are unavailable in this BYOND build".to_owned());
 		}
 		let expression = format!("&({})", expression);
@@ -342,7 +342,7 @@ impl Server {
 		}
 		let pointer = pointer?;
 		let names_something = pointer.raw().tag == ValueTag::Pointer && pointer.format().is_ok_and(|text| !text.is_empty());
-		if !names_something || auxtools::pointer::read_raw(&pointer).is_none() {
+		if !names_something || auxtools::internals::pointer::read_raw(&pointer).is_none() {
 			return Err(
 				"expression does not refer to a persistent target for a data breakpoint. Select an object variable, a list entry, or a global"
 					.to_owned()
@@ -354,7 +354,7 @@ impl Server {
 	fn watched_place(&mut self, place: &WatchPlace) -> Result<(Place, String, Value), String> {
 		const ITS_VARS: &str = "select a variable of this value to set a data breakpoint";
 		let pointed = |pointer: Value, name: String| -> Result<(Place, String, Value), String> {
-			let now = auxtools::pointer::read(&pointer).ok_or("data breakpoint target cannot be read")?;
+			let now = auxtools::internals::pointer::read(&pointer).ok_or("data breakpoint target cannot be read")?;
 			Ok((Place::Pointer(pointer), name, now))
 		};
 
@@ -410,7 +410,7 @@ impl Server {
 					}
 					Variables::ListContents(list, holder, _) => {
 						let number = values::entry_number(name).ok_or_else(|| format!("the list has no entry {}", name))?;
-						let runtime = |e: Runtime| format!("runtime error: {}", e.message);
+						let runtime = |e: Error| format!("runtime error: {}", e.message());
 						let entries = List::from_value(&list).map_err(runtime)?;
 						let key = if entries.is_alist() {
 							let (key, _) = entries
@@ -421,9 +421,9 @@ impl Server {
 								.ok_or("the list has changed")?;
 							Some(key)
 						} else {
-							let key = entries.get(number).map_err(runtime)?;
-							let has_value =
-								key.raw().tag != ValueTag::Number && entries.get(&key).is_ok_and(|of_key| of_key.raw().tag != ValueTag::Null);
+							let key = crate::entry(&entries, number).map_err(runtime)?;
+							let has_value = key.raw().tag != ValueTag::Number
+								&& crate::entry(&entries, &key).is_ok_and(|of_key| of_key.raw().tag != ValueTag::Null);
 							has_value.then_some(key)
 						};
 						let pointer = match key {

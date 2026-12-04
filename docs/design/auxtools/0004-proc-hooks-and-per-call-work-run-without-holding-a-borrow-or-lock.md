@@ -1,6 +1,6 @@
 # Running proc hooks and per-call work without holding locks
 
-Proc hooks and `at_proc_calls` work can call DM procs (re-entering the proc-call path), register
+Proc hooks and `run_on_byond_thread` work can call DM procs (re-entering the proc-call path), register
 hooks, and queue more work.
 
 - `call_proc_by_id_hook` and `proc_starting` clone the hook's entry and drop the `PROC_HOOKS`
@@ -14,5 +14,5 @@ hooks, and queue more work.
 ## Applies to
 
 - `auxtools/src/hooks.rs`: `call_proc_by_id_hook`, `proc_starting`
-- `auxtools/src/lib.rs`: `on_proc_call`, `at_proc_calls`, `PROC_CALL_WORK`,
+- `auxtools/src/lib.rs`: `on_proc_call`, `run_on_byond_thread`, `PROC_CALL_WORK`,
   `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`

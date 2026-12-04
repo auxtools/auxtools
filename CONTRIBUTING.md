@@ -12,7 +12,7 @@ same change. See [Design notes](#design-notes) for how they are organized, forma
 | Path | License | Purpose |
 | --- | --- | --- |
 | `auxtools/` | MIT | Core Rust library for hooking DM procs and working with BYOND values |
-| `auxtools-impl/` | MIT | Procedural macros (`#[hook]`, `#[init]`, `#[shutdown]`, `#[runtime_handler]`) |
+| `auxtools-impl/` | MIT | Procedural macros (`#[hook]`, `#[init]`, `#[shutdown]`, `#[runtime_handler]`, `byond_ffi_fn!`) |
 | `auxtools-cli/` | GPL-3.0 | `auxtools` launcher, CLI commands, hot reload watcher, and DAP adapter |
 | `debug_server/` | GPL-3.0 | In-process debug library (`libdebug_server.so` / `debug_server.dll`) loaded into BYOND |
 | `auxtools-protocol/` | GPL-3.0 | IPC protocol framing and message types (`PROTOCOL_VERSION` in `auxtools-protocol/src/lib.rs`) |
@@ -194,10 +194,10 @@ Use the `check_recipes` example to verify that auxtools resolves every required 
 
 ```sh
 # Linux
-cargo run -p auxtools --target i686-unknown-linux-gnu --example check_recipes -- linux 516.1689 BYOND/bin/libbyond.so
+cargo run -p auxtools --features internals --target i686-unknown-linux-gnu --example check_recipes -- linux 516.1689 BYOND/bin/libbyond.so
 
 # Windows
-cargo run -p auxtools --target i686-pc-windows-msvc --example check_recipes -- windows 516.1689 BYOND/bin/byondcore.dll
+cargo run -p auxtools --features internals --target i686-pc-windows-msvc --example check_recipes -- windows 516.1689 BYOND/bin/byondcore.dll
 ```
 
 `check_recipes` exits with `0` if every required symbol resolves, `1` if any lookup fails, `2` if
