@@ -116,43 +116,82 @@ impl std::fmt::Display for HookFailure {
 
 impl std::error::Error for HookFailure {}
 
-pub(crate) fn init() -> Result<(), retour::Error> {
+pub(crate) fn init() -> Result<(), String> {
 	unsafe {
-		let runtime_hook = RawDetour::new(raw_types::funcs::runtime_byond as *const (), runtime_hook as *const ())?;
+		let runtime = detour("runtime", raw_types::funcs::runtime_byond, runtime_hook as *const ())?;
+		runtime_original = runtime.trampoline() as *const () as *const c_void;
 
-		runtime_hook.enable()?;
-		runtime_original = runtime_hook.trampoline() as *const () as *const c_void;
-		runtime_detour_enabled = true;
-
-		let call_hook = RawDetour::new(raw_types::funcs::call_proc_by_id_byond as *const (), call_proc_by_id_entry as *const ())?;
-
-		call_hook.enable()?;
-		call_proc_by_id_original = call_hook.trampoline() as *const () as *const c_void;
+		let call_proc = detour(
+			"call_proc_by_id",
+			raw_types::funcs::call_proc_by_id_byond,
+			call_proc_by_id_entry as *const ()
+		)?;
+		call_proc_by_id_original = call_proc.trampoline() as *const () as *const c_void;
 
 		#[cfg(unix)]
-		let parent_hook = if calls_bypass_detour() {
+		let call_parent = if calls_bypass_detour() {
 			None
 		} else {
-			let parent_hook = RawDetour::new(
-				raw_types::funcs::call_parent_handler_byond as *const (),
+			let call_parent = detour(
+				"call_parent_handler",
+				raw_types::funcs::call_parent_handler_byond,
 				call_parent_handler_hook as *const ()
 			)?;
-			call_parent_handler_original = parent_hook.trampoline() as *const () as *const c_void;
-			parent_hook.enable()?;
-			Some(parent_hook)
+			call_parent_handler_original = call_parent.trampoline() as *const () as *const c_void;
+			Some(call_parent)
 		};
 
 		DETOURS.with(|detours_cell| {
-			let mut detours = detours_cell.borrow_mut();
-			detours.runtime_detour = Some(runtime_hook);
-			detours.call_proc_detour = Some(call_hook);
+			let mut detours = detours_cell.try_borrow_mut().map_err(|_| "the detours are busy".to_owned())?;
+			detours.runtime_detour = Some(runtime);
+			detours.call_proc_detour = Some(call_proc);
 			#[cfg(unix)]
 			{
-				detours.call_parent_detour = parent_hook;
+				detours.call_parent_detour = call_parent;
 			}
-		});
+			let installed = detours.installed();
+			if let Err(e) = enable_all(&installed) {
+				drop(installed);
+				leak_if_still_enabled(&mut detours);
+				return Err(e);
+			}
+			runtime_detour_enabled = true;
+			Ok(())
+		})
+	}
+}
+
+unsafe fn detour(name: &str, target: *const c_void, hook: *const ()) -> Result<RawDetour, String> {
+	RawDetour::new(target as *const (), hook).map_err(|e| format!("could not detour {name}: {e}"))
+}
+
+unsafe fn enable_all(detours: &[&RawDetour]) -> Result<(), String> {
+	for (enabled, detour) in detours.iter().enumerate() {
+		if let Err(e) = detour.enable() {
+			for earlier in &detours[..enabled] {
+				let _ = earlier.disable();
+			}
+			return Err(format!("could not enable auxtools' detours: {e}"));
+		}
 	}
 	Ok(())
+}
+
+fn leak_if_still_enabled(detours: &mut Detours) {
+	if detours.installed().iter().any(|detour| detour.is_enabled()) {
+		std::mem::forget(std::mem::replace(detours, Detours::new()));
+	} else {
+		*detours = Detours::new();
+	}
+}
+
+impl Detours {
+	fn installed(&self) -> Vec<&RawDetour> {
+		let detours = [&self.runtime_detour, &self.call_proc_detour];
+		#[cfg(unix)]
+		let detours = [detours[0], detours[1], &self.call_parent_detour];
+		detours.into_iter().flatten().collect()
+	}
 }
 
 pub(crate) fn intercepts_runtimes() -> bool {
@@ -162,16 +201,17 @@ pub(crate) fn intercepts_runtimes() -> bool {
 pub(crate) fn shutdown() -> Result<(), String> {
 	DETOURS.with(|detours_cell| {
 		let detours = detours_cell.try_borrow().map_err(|_| "the detours are busy".to_owned())?;
-		let (Some(runtime_hook), Some(call_proc_hook)) = (&detours.runtime_detour, &detours.call_proc_detour) else {
+		let installed = detours.installed();
+		if installed.is_empty() {
 			return Err("auxtools' detours were installed on another thread".to_owned());
-		};
+		}
 		unsafe {
-			runtime_hook.disable().map_err(|e| e.to_string())?;
-			runtime_detour_enabled = false;
-			call_proc_hook.disable().map_err(|e| e.to_string())?;
-			#[cfg(unix)]
-			if let Some(parent_hook) = &detours.call_parent_detour {
-				parent_hook.disable().map_err(|e| e.to_string())?;
+			if let Some(runtime) = &detours.runtime_detour {
+				runtime.disable().map_err(|e| e.to_string())?;
+				runtime_detour_enabled = false;
+			}
+			for detour in installed {
+				detour.disable().map_err(|e| e.to_string())?;
 			}
 		}
 		Ok(())

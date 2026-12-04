@@ -595,7 +595,7 @@ fn init_full() -> Result<(), String> {
 	version::init()?;
 	symbols::resolve_full()?;
 	pin_dll().map_err(|()| "could not pin the library in memory".to_owned())?;
-	hooks::init().map_err(|_| "could not initialize proc hooking".to_owned())?;
+	hooks::init()?;
 	instruction_hook::init()?;
 
 	set_init_level(InitLevel::Partial);
