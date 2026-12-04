@@ -624,7 +624,116 @@ fn emit_safe<'a>(
             }
         }
     }
-    let kind = emit_safe_inner(compiler, first, rest, ty, after)?;
+    if let [Follow::Unary(UnaryOp::Dereference), applied @ ..] = unary.as_slice() {
+        let (change, applied) = match applied {
+            [Follow::Unary(
+                op @ (UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr),
+            ), applied @ ..] => (Some(*op), applied),
+            _ => (None, applied),
+        };
+        let mut place = vec![first.clone()];
+        place.extend(rest.iter().cloned());
+        let static_var = super::statements::static_member(
+            compiler,
+            ty,
+            &place,
+            matches!(place.last(), Some(Follow::Index(..))),
+            after,
+        );
+        place.push(Follow::Unary(UnaryOp::Dereference));
+        let step = move |var: Variable| {
+            vec![match change {
+                None => Instruction::GetVar(var),
+                Some(UnaryOp::PreIncr) => Instruction::PreInc(var),
+                Some(UnaryOp::PostIncr) => Instruction::PostInc(var),
+                Some(UnaryOp::PreDecr) => Instruction::PreDec(var),
+                Some(_) => Instruction::PostDec(var),
+            }]
+        };
+        let write = super::statements::SafeWrite::Change(&step);
+        if let Some(chain) = super::statements::safe_chain(&place) {
+            if chain.writable(&write) {
+                let applied = applied.to_vec();
+                super::statements::emit_safe_chain_write(
+                    compiler,
+                    chain,
+                    (ty, after),
+                    static_var,
+                    None,
+                    write,
+                    true,
+                )?;
+                if applied.is_empty() {
+                    return Ok(EvalKind::Stack);
+                }
+                return emit(compiler, applied, EvalKind::Stack);
+            }
+        }
+    }
+    if let [Follow::Unary(
+        op @ (UnaryOp::PostIncr | UnaryOp::PostDecr | UnaryOp::PreIncr | UnaryOp::PreDecr),
+    ), Follow::Unary(UnaryOp::Dereference), applied @ ..] = unary.as_slice()
+    {
+        let op = *op;
+        let mut follows = vec![first.clone()];
+        follows.extend(rest.iter().cloned());
+        let step = move |var: Variable| {
+            let place = Variable::PtrDeref(Box::new(Variable::CacheKey));
+            vec![
+                match op {
+                    UnaryOp::PostIncr => Instruction::PostInc(var),
+                    UnaryOp::PostDecr => Instruction::PostDec(var),
+                    UnaryOp::PreIncr => Instruction::PreInc(var),
+                    _ => Instruction::PreDec(var),
+                },
+                Instruction::PopCache,
+                Instruction::SetVar(Variable::CacheKey),
+                Instruction::GetVar(place),
+            ]
+        };
+        let write = super::statements::SafeWrite::Change(&step);
+        if let Some(chain) = super::statements::safe_chain(&follows) {
+            if chain.writable(&write) {
+                let static_var = super::statements::static_member(
+                    compiler,
+                    ty,
+                    &follows,
+                    matches!(follows.last(), Some(Follow::Index(..))),
+                    after,
+                );
+                let applied = applied.to_vec();
+                super::statements::emit_safe_chain_write(
+                    compiler,
+                    chain,
+                    (ty, after),
+                    static_var,
+                    None,
+                    write,
+                    true,
+                )?;
+                if applied.is_empty() {
+                    return Ok(EvalKind::Stack);
+                }
+                return emit(compiler, applied, EvalKind::Stack);
+            }
+        }
+    }
+    let ends_in_call = matches!(rest.last().unwrap_or(&first), Follow::Call(..));
+    let deref_len = match unary.as_slice() {
+        [Follow::Unary(UnaryOp::Dereference), Follow::Unary(
+            UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr,
+        ), ..] => 2,
+        [Follow::Unary(UnaryOp::Dereference), ..] => 1,
+        _ => 0,
+    };
+    let deref: Vec<Follow> = match ends_in_call
+        && deref_len > 0
+        && compiler.byond.derefs_safe_chain_before_restoring_cache()
+    {
+        true => unary.drain(..deref_len).collect(),
+        false => vec![],
+    };
+    let kind = emit_safe_inner(compiler, first, rest, ty, after, deref)?;
     if unary.is_empty() {
         return Ok(kind);
     }
@@ -664,6 +773,7 @@ fn emit_safe_inner<'a>(
     rest: Vec<Follow>,
     ty: Option<dreammaker::objtree::TypeRef<'a>>,
     after: After,
+    mut deref: Vec<Follow>,
 ) -> Result<EvalKind, CompileError> {
     let end = compiler.new_label();
     compiler.emit_ins(Instruction::SetCacheJmpIfNull(Label::Named(end.clone())));
@@ -719,7 +829,8 @@ fn emit_safe_inner<'a>(
         if is_safe(&f) {
             kind = commit_field_buffer(compiler, kind, &mut field_buffer)?;
             compiler.emit_move_to_stack(kind)?;
-            kind = emit_safe(compiler, f, it.by_ref().collect(), ty, before)?;
+            let rest = it.by_ref().chain(std::mem::take(&mut deref)).collect();
+            kind = emit_safe(compiler, f, rest, ty, before)?;
             break;
         }
         let receiver_ty = ty;
@@ -776,7 +887,7 @@ fn emit_safe_inner<'a>(
                 let touched = compiler.nodes[start..].iter().any(|n| {
                     matches!(n, crate::Node::Instruction(i, _) if super::procs::touches_cache(i))
                 });
-                let pop = touched || it.as_slice().is_empty();
+                let pop = touched || it.as_slice().is_empty() && deref.is_empty();
                 if touched && !it.as_slice().is_empty() {
                     compiler.warn_bug(
                         crate::diagnostic::Id::ByondSafeChainReceiver,
@@ -833,6 +944,17 @@ fn emit_safe_inner<'a>(
     compiler.emit_move_to_stack(kind)?;
     if !popped {
         compiler.emit_ins(Instruction::PopCache);
+    }
+    if !deref.is_empty() {
+        compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
+        let place = Variable::PtrDeref(Box::new(Variable::CacheKey));
+        compiler.emit_ins(match deref.get(1) {
+            Some(Follow::Unary(UnaryOp::PreIncr)) => Instruction::PreInc(place),
+            Some(Follow::Unary(UnaryOp::PostIncr)) => Instruction::PostInc(place),
+            Some(Follow::Unary(UnaryOp::PreDecr)) => Instruction::PreDec(place),
+            Some(Follow::Unary(UnaryOp::PostDecr)) => Instruction::PostDec(place),
+            _ => Instruction::GetVar(place),
+        });
     }
     compiler.emit_label(end);
     Ok(EvalKind::Stack)

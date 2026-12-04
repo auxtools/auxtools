@@ -4628,3 +4628,16 @@ fn dereferencing_an_increment_reads_the_place_where_dreammaker_does() {
         [dmasm_compiler::diagnostic::Id::ByondDerefDropsOperator]
     );
 }
+
+#[test]
+fn dereferencing_through_a_safe_chain_skips_the_dereference_on_null() {
+    let src =
+        "/datum/t\n\tvar/v\n/proc/f(datum/t/a)\n\treturn *a?.v\n/proc/g(datum/t/a)\n\t*a?.v += 1\n";
+    let on = |name, build| {
+        compile_on(src, "", name, dmasm_compiler::ByondVersion::new(516, build)).replace('\n', ";")
+    };
+    assert_eq!(on("f", 1668), "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;GetVar *cache[\"v\"];PopCache;LAB_0001:;Ret;End");
+    assert_eq!(on("f", 1667), "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;PopCache;GetVar *cache[\"v\"];LAB_0001:;Ret;End");
+    assert_eq!(on("g", 1668), "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;AugAdd *cache[\"v\"];PopCache;LAB_0001:;End");
+    assert_eq!(on("g", 1667), "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;PopCache;AugAdd *cache[\"v\"];LAB_0001:;End");
+}

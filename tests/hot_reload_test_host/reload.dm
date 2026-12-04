@@ -86,6 +86,9 @@ var/catch_global = "start"
 /proc/deref_postfix()
 	return 0
 
+/proc/deref_safe_chain()
+	return 0
+
 /proc/arm_runtime()
 	runtime_armed = TRUE
 

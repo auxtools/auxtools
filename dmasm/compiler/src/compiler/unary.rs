@@ -401,7 +401,7 @@ fn ends_with_reference(term: &Term) -> bool {
     }
 }
 
-fn at_last_field(var: Variable, modifier: fn(Box<Variable>) -> Variable) -> Variable {
+pub(super) fn at_last_field(var: Variable, modifier: fn(Box<Variable>) -> Variable) -> Variable {
     match var {
         Variable::SetCache(holder, field) => {
             Variable::SetCache(holder, Box::new(at_last_field(*field, modifier)))

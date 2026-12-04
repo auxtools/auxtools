@@ -1538,6 +1538,7 @@ pub(super) struct SafeChain {
     last: Vec<Follow>,
     index: Option<Expression>,
     untyped: Vec<bool>,
+    deref: bool,
 }
 
 pub(super) enum SafeWrite<'w> {
@@ -1558,6 +1559,10 @@ pub(super) fn is_safe_follow(f: &Follow) -> bool {
 
 pub(super) fn safe_chain(follow: &[Follow]) -> Option<SafeChain> {
     use dreammaker::ast::{ListAccessKind as L, PropertyAccessKind as K};
+    let (follow, deref) = match follow.split_last() {
+        Some((Follow::Unary(UnaryOp::Dereference), place)) => (place, true),
+        _ => (follow, false),
+    };
     let mut segments: Vec<Vec<Follow>> = vec![];
     let mut untyped = vec![];
     let mut index = None;
@@ -1607,6 +1612,7 @@ pub(super) fn safe_chain(follow: &[Follow]) -> Option<SafeChain> {
         last,
         index,
         untyped,
+        deref,
     })
 }
 
@@ -1656,6 +1662,7 @@ impl SafeChain {
                         self.last.last(),
                         Some(Follow::Field(..) | Follow::StaticField(_))
                     )
+                    || self.deref && matches!(self.last.last(), Some(Follow::Call(..)))
             }
         }
     }
@@ -1814,6 +1821,24 @@ pub(super) fn emit_safe_chain_write<'a>(
     {
         return Err(CompileError::ExpectedLValue);
     }
+    let deref = chain.deref;
+    let place = |var: Variable| match deref {
+        true => super::unary::at_last_field(var, Variable::PtrDeref),
+        false => var,
+    };
+    let set_var = |var: Variable| match value_form {
+        true => vec![Instruction::SetVarExpr(var)],
+        false => vec![Instruction::SetVar(var)],
+    };
+    let write = match write {
+        SafeWrite::Assign if deref => SafeWrite::Change(&set_var),
+        write => write,
+    };
+    let restores_after_deref = deref && compiler.byond.derefs_safe_chain_before_restoring_cache();
+    let restores_itself = match &write {
+        SafeWrite::Change(write) => write(Variable::Cache).contains(&Instruction::PopCache),
+        _ => false,
+    };
     let fields = chain.fields();
     let computed = chain.computed();
     let jump = |end: Label| match value_form {
@@ -1859,7 +1884,10 @@ pub(super) fn emit_safe_chain_write<'a>(
             var = Some(static_var.clone().ok_or(CompileError::ExpectedLValue)?);
             computed.pop();
         }
-        let skips_computed = static_target && stores;
+        let skips_computed = match deref {
+            true => static_target && restores_after_deref,
+            false => static_target && stores,
+        };
         let reads_cache = !skips_computed
             && super::follow::last_scoped_static_after(compiler, computed_type, &computed)
                 .is_none();
@@ -1889,6 +1917,20 @@ pub(super) fn emit_safe_chain_write<'a>(
             var = Some(last_var);
         }
         let mut holder_saved = true;
+        if deref && var.is_none() && chain.index.is_none() && !restores_after_deref {
+            return Err(CompileError::ExpectedLValue);
+        }
+        if restores_after_deref && chain.index.is_none() {
+            if let Some(place) = var.take() {
+                compiler.emit_ins(Instruction::GetVar(place));
+            }
+            if !stores {
+                compiler.emit_ins(Instruction::PopCache);
+                holder_saved = false;
+            }
+            compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
+            var = Some(Variable::CacheKey);
+        }
         if let Some(index) = chain.index {
             if let Some(var) = var {
                 compiler.emit_ins(Instruction::GetVar(var));
@@ -1896,15 +1938,25 @@ pub(super) fn emit_safe_chain_write<'a>(
             emit_value(compiler, &index)?;
             if matches!(write, SafeWrite::Assign) {
                 compiler.emit_ins(Instruction::ListSet);
+            } else if restores_after_deref {
+                compiler.emit_ins(Instruction::ListGet);
+                if !stores {
+                    compiler.emit_ins(Instruction::PopCache);
+                    holder_saved = false;
+                }
+                compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             } else {
                 compiler.emit_ins(Instruction::PopCache);
                 holder_saved = false;
                 compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
                 compiler.emit_ins(Instruction::SetVar(Variable::Cache));
             }
-            var = Some(Variable::CacheIndex);
+            var = Some(match restores_after_deref {
+                true => Variable::CacheKey,
+                false => Variable::CacheIndex,
+            });
         }
-        let var = var.expect("a field or an element");
+        let var = place(var.expect("a field or an element"));
         match write {
             SafeWrite::Assign => {}
             SafeWrite::Change(write) => {
@@ -1939,7 +1991,10 @@ pub(super) fn emit_safe_chain_write<'a>(
                 }
                 let start = compiler.nodes.len();
                 emit_value(compiler, value.expect("a value"))?;
-                let written = keep_tested_place(compiler, start, &var);
+                let written = match keep_tested_place(compiler, start, &var) {
+                    _ if deref => var.clone(),
+                    written => written,
+                };
                 compiler.emit_ins(if value_form {
                     Instruction::SetVarExpr(written)
                 } else {
@@ -1952,7 +2007,7 @@ pub(super) fn emit_safe_chain_write<'a>(
                 compiler.emit_label(end);
             }
         }
-        if !holder_saved {
+        if !holder_saved || restores_itself {
             if let Some(end) = ends.pop() {
                 compiler.emit_label(end)
             }
@@ -1965,9 +2020,27 @@ pub(super) fn emit_safe_chain_write<'a>(
     }
     match (write, chain.index) {
         (SafeWrite::Change(write), None) => {
-            compiler.emit_ins(Instruction::PopCache);
-            for ins in write(last_var.clone()) {
-                compiler.emit_ins(ins);
+            let pop_after = restores_after_deref
+                || deref
+                    && value.is_some()
+                    && matches!(
+                        write(Variable::Cache)[..],
+                        [Instruction::SetVar(_) | Instruction::SetVarExpr(_)]
+                    );
+            if !pop_after && !restores_itself {
+                compiler.emit_ins(Instruction::PopCache);
+            }
+            for ins in write(place(last_var.clone())) {
+                match ins {
+                    Instruction::SetVarExpr(var) if deref => {
+                        compiler.emit_ins(Instruction::PushTop);
+                        compiler.emit_ins(Instruction::SetVar(var));
+                    }
+                    ins => compiler.emit_ins(ins),
+                }
+            }
+            if pop_after {
+                compiler.emit_ins(Instruction::PopCache);
             }
             if let Some(end) = ends.pop() {
                 compiler.emit_label(end)
@@ -1985,17 +2058,55 @@ pub(super) fn emit_safe_chain_write<'a>(
                 compiler.emit_label(end)
             }
         }
+        (SafeWrite::Change(write), Some(index)) if deref => {
+            let assigns = value.is_some()
+                && matches!(
+                    write(Variable::Cache)[..],
+                    [Instruction::SetVar(_) | Instruction::SetVarExpr(_)]
+                );
+            if assigns && value_form {
+                compiler.emit_ins(Instruction::PushTop);
+            }
+            compiler.emit_ins(Instruction::GetVar(last_var.clone()));
+            emit_value(compiler, &index)?;
+            if restores_after_deref {
+                compiler.emit_ins(Instruction::ListGet);
+            }
+            if !assigns {
+                compiler.emit_ins(Instruction::PopCache);
+            }
+            compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
+            let element = match restores_after_deref {
+                true => Variable::CacheKey,
+                false => {
+                    compiler.emit_ins(Instruction::SetVar(Variable::Cache));
+                    Variable::CacheIndex
+                }
+            };
+            for ins in write(place(element)) {
+                compiler.emit_ins(match ins {
+                    Instruction::SetVarExpr(var) => Instruction::SetVar(var),
+                    ins => ins,
+                });
+            }
+            if assigns {
+                compiler.emit_ins(Instruction::PopCache);
+            }
+            if let Some(end) = ends.pop() {
+                compiler.emit_label(end)
+            }
+        }
         (SafeWrite::Change(write), Some(index)) => {
             let restore_first = compiler.byond.restores_cache_for_safe_element();
-            if !restore_first {
+            if !restore_first && !restores_itself {
                 warn_list_from_cache(compiler);
             }
-            if restore_first {
+            if restore_first && !restores_itself {
                 compiler.emit_ins(Instruction::PopCache);
             }
             compiler.emit_ins(Instruction::GetVar(last_var.clone()));
             emit_value(compiler, &index)?;
-            if !restore_first {
+            if !restore_first && !restores_itself {
                 compiler.emit_ins(Instruction::PopCache);
             }
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
@@ -2015,8 +2126,12 @@ pub(super) fn emit_safe_chain_write<'a>(
                     ", whereas dmasm keeps the `null` checks",
                 );
             }
-            let restore_first = index.is_none() || compiler.byond.restores_cache_for_safe_element();
-            if !restore_first {
+            let element_deref = restores_after_deref && index.is_some();
+            let pops_after = restores_after_deref && !element_deref;
+            let restore_first = !pops_after
+                && !element_deref
+                && (index.is_none() || compiler.byond.restores_cache_for_safe_element());
+            if !restore_first && !pops_after && !element_deref {
                 warn_list_from_cache(compiler);
             }
             if restore_first {
@@ -2026,16 +2141,29 @@ pub(super) fn emit_safe_chain_write<'a>(
             if let Some(index) = index {
                 compiler.emit_ins(Instruction::GetVar(var));
                 emit_value(compiler, &index)?;
-                if !restore_first {
+                if element_deref {
+                    compiler.emit_ins(Instruction::ListGet);
+                }
+                if !restore_first && !pops_after {
                     compiler.emit_ins(Instruction::PopCache);
                 }
                 compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
-                compiler.emit_ins(Instruction::SetVar(Variable::Cache));
-                var = Variable::CacheIndex;
+                var = match element_deref {
+                    true => Variable::CacheKey,
+                    false => {
+                        compiler.emit_ins(Instruction::SetVar(Variable::Cache));
+                        Variable::CacheIndex
+                    }
+                };
             }
+            let var = place(var);
             compiler.emit_ins(Instruction::GetVar(var.clone()));
             let end = ends.pop().expect("a segment");
-            let label = Label::Named(end.clone());
+            let tested = match pops_after {
+                true => compiler.new_label(),
+                false => end.clone(),
+            };
+            let label = Label::Named(tested.clone());
             match (value_form, or) {
                 (true, true) => compiler.emit_ins(Instruction::JmpOr(label)),
                 (true, false) => compiler.emit_ins(Instruction::JmpAnd(label)),
@@ -2050,13 +2178,20 @@ pub(super) fn emit_safe_chain_write<'a>(
             }
             let start = compiler.nodes.len();
             emit_value(compiler, value.expect("a value"))?;
-            let written = keep_tested_place(compiler, start, &var);
+            let written = match keep_tested_place(compiler, start, &var) {
+                _ if deref => var.clone(),
+                written => written,
+            };
             compiler.emit_ins(if value_form {
                 Instruction::SetVarExpr(written)
             } else {
                 Instruction::SetVar(written)
             });
             super::known_bugs::safe_logical_write(compiler, &var);
+            if pops_after {
+                compiler.emit_label(tested);
+                compiler.emit_ins(Instruction::PopCache);
+            }
             compiler.emit_label(end);
         }
         _ => unreachable!("not writable"),
@@ -2116,7 +2251,10 @@ pub(super) fn static_place(
     let Expression::Base { term, follow } = place else {
         return None;
     };
-    let follow: Vec<Follow> = follow.iter().map(|f| f.elem.clone()).collect();
+    let mut follow: Vec<Follow> = follow.iter().map(|f| f.elem.clone()).collect();
+    if matches!(follow.last(), Some(Follow::Unary(UnaryOp::Dereference))) {
+        follow.pop();
+    }
     let (ty, after) = place_start(compiler, term);
     static_member(compiler, ty, &follow, indexed, after)
 }
@@ -2179,14 +2317,15 @@ fn emit_safe_clear(
     let writable = static_var
         .as_ref()
         .is_none_or(|var| compiler.is_writable(var));
-    let clears = chain.index.is_some()
-        || match chain.last.last() {
-            Some(Follow::Field(_, name)) => {
-                writable && !BUILTIN_CONSTS.contains(&name.as_str().as_bytes())
-            }
-            Some(Follow::StaticField(_)) => writable && static_var.is_some(),
-            _ => false,
-        };
+    let clears = !chain.deref
+        && (chain.index.is_some()
+            || match chain.last.last() {
+                Some(Follow::Field(_, name)) => {
+                    writable && !BUILTIN_CONSTS.contains(&name.as_str().as_bytes())
+                }
+                Some(Follow::StaticField(_)) => writable && static_var.is_some(),
+                _ => false,
+            });
     if !clears {
         return Ok(());
     }
@@ -2197,6 +2336,7 @@ fn emit_safe_clear(
         last,
         index,
         untyped,
+        ..
     } = chain;
     compiler.emit_ins(Instruction::PushVal(Value::Null));
     emit_value(compiler, &base)?;
@@ -2289,6 +2429,18 @@ fn emit_expr_statement(compiler: &mut Compiler, expr: &Expression) -> Result<(),
         if plain {
             return Ok(());
         }
+    }
+    let read = |var: Variable| vec![Instruction::GetVar(var), Instruction::Pop];
+    if safe_place(strip_parens(expr)).is_some_and(|(_, chain)| chain.deref)
+        && emit_safe_write(
+            compiler,
+            strip_parens(expr),
+            None,
+            SafeWrite::Change(&read),
+            false,
+        )?
+    {
+        return Ok(());
     }
     if let Expression::AssignOp { op, lhs, .. } = expr {
         compiler.implicit_type = Some(compiler.assignment_destination(*op, lhs));
@@ -2724,7 +2876,7 @@ pub(super) fn emit_safe_logical_assign(
     let Some(fields) = chain.fields() else {
         return Ok(false);
     };
-    if !chain.segments.is_empty() || chain.index.is_some() || fields.is_empty() {
+    if !chain.segments.is_empty() || chain.index.is_some() || fields.is_empty() || chain.deref {
         return Ok(false);
     }
     if !compiler.byond.keeps_safe_logical_null_tests() {

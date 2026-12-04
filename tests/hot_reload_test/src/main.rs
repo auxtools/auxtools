@@ -539,6 +539,33 @@ fn procs(built: Built) {
 	);
 	println!("ok: reloaded *p++ and *a.v-- read through the pointers without modifying them, matching DreamMaker");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/deref_safe_chain()\n\treturn 0",
+		&[
+			"/proc/deref_safe_chain()",
+			"var/x = 5",
+			"var/datum/deref_box/none",
+			"var/datum/deref_box/a = new",
+			"a.v = &x",
+			"*none?.v = 1",
+			"*none?.v += 1",
+			"(*none?.v)++",
+			"*none?.v ||= 1",
+			"var/r = *none?.v",
+			"*a?.v += 2",
+			"return \"[isnull(r)] [x] [*a?.v]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "deref_safe_chain()"),
+		"\"1 7 7\"",
+		"null check on *none?.v followed by x and *a?.v"
+	);
+	println!("ok: dereferencing through a null safe chain skips reads and writes without error");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");
