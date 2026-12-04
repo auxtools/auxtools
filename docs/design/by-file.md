@@ -349,6 +349,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `call_proc_by_id_hook`, `proc_starting`
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `calls_bypass_detour`, `RETURN_DOT`, `proc_starting`
 - [Reference ownership across auxtools and BYOND calls](auxtools/0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md): `call_proc_by_id_hook`, `proc_starting`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `remove_failed_detours`, `detours_stuck`
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md): `Hook`, `PROC_HOOKS`, `HOOKED_LOW_WORDS`, `mark_low_word`, `unmark_low_word`, `hook_by_id`, `unhook_by_id`, `Proc::hook_raw`, `clear_hooks`, `calls_bypass_detour`, `call_proc_by_id_hook`, `hook_failed`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `init`, `shutdown`
 - [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `Proc::hook`, `hook_path`, `HookFailure`
@@ -382,9 +383,9 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `run_on_byond_thread`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `init_on_world_load`, `shut_down_until_next_world_load`, `LIBRARY_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `INIT_FAILURE`, `auxtools_init`, `Transition`, `IN_TRANSITION`, `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
-- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `pin_dll`, `FREE_AT_FULL_SHUTDOWN`, `__macro_support`
-- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `shutdown_partial`, `forget_world`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `try_init_with`, `init_full`, `FAIL_NEXT_PROCESS_INIT`, `unpin_dll`, `init_on_world_load`, `shut_down_until_next_world_load`, `LIBRARY_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `roll_back_world`, `auxtools_init`, `Transition`, `IN_TRANSITION`, `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
+- [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `pin_dll`, `unpin_dll`, `FREE_AT_FULL_SHUTDOWN`, `__macro_support`
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `shutdown_partial`, `forget_world`, `roll_back_world`
 
 ### `auxtools/src/list.rs`
 
@@ -1113,7 +1114,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/auxtest/src/lib.rs`
 
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `auxtest_fail_next_init`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `auxtest_fail_next_init`, `auxtest_fail_next_library_init`, `count_library_init`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
 - [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `fail_init_on_request`
 
@@ -1131,7 +1132,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/auxtest_host/auxtest_host.dm`
 
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `do_tests`, `auxtest_failed_init`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `do_tests`, `auxtest_failed_init`, `auxtest_failed_library_init`
 - [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `create_datum_for_weak`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
 - [Temporary savefiles clash under Wine when worlds start in the same second](tests/0018-byond-fact-temporary-savefiles-clash-under-wine.md): `auxtest_open_savefile`, `auxtest_close_savefile`

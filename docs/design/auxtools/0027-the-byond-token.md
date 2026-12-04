@@ -131,5 +131,5 @@ which a panic would unwind into the dynamic loader.
 - `auxtools/src/raw_types/values.rs`: `Value`
 - `auxtools/src/byond_ffi.rs`: `RETURN_STRING`, `byond_return`, `parse_args`
 - `auxtools-impl/src/lib.rs`: `byond_ffi_fn`, `pin_dll`
-- `auxtools/src/lib.rs`: `pin_dll`, `FREE_AT_FULL_SHUTDOWN`, `__macro_support`
+- `auxtools/src/lib.rs`: `pin_dll`, `unpin_dll`, `FREE_AT_FULL_SHUTDOWN`, `__macro_support`
 - `auxtools/src/internals.rs`: `ctor`

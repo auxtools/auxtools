@@ -35,12 +35,15 @@ and any held value releases. Code that reads this state checks that it is presen
   releases immediately, so a library that never calls `hold` sees no change.
 
 A failed initialization (a failed `auxtools_init` or a failed world-load initialization) releases
-the same per-world state as world shutdown (the `byond_string!` names, the bytecode records, the
-local names, the hooks, and the proc lookup) rather than leaving names interned. It does not run
-`#[shutdown(world)]` callbacks and leaves the initialization stage unchanged, so `auxtools_shutdown`
-can still run them (see
+the same per-world state rather than leaving names interned or hooks live. When the failure happens
+in an `#[init(library)]` or `#[init(world)]` callback, rollback (`roll_back_world`) matches
+`auxtools_shutdown`: it drops work queued with `run_on_byond_thread`, runs `#[shutdown(world)]`
+callbacks so an earlier callback that stored a value can release it, and clears all per-world state.
+When the failure happens earlier in the per-world stage, before any `#[init]` callback runs, it
+clears the per-world state without running `#[shutdown(world)]` callbacks. In every case, nothing
+remains to shut down, so `auxtools_shutdown` afterward returns `FAILED (already shut down)`. See
 [two-stage initialization](0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md)
-for when that happens).
+for how failed initialization resets the stage and handles retries.
 
 `Value`'s `Drop` releases a reference only for the tags BYOND counts (not `null` or numbers), so
 values made without BYOND never call into it.
@@ -55,4 +58,4 @@ values made without BYOND never call into it.
 - `auxtools/src/value.rs`: `counts_references`, `Value`
 - `auxtools/src/held_releases.rs`: `hold`, `release_held`, `HeldReleases`, `world_ended`,
   `WORLD_ENDED_WHILE_HELD`
-- `auxtools/src/lib.rs`: `shutdown_partial`, `forget_world`
+- `auxtools/src/lib.rs`: `shutdown_partial`, `forget_world`, `roll_back_world`

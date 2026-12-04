@@ -63,6 +63,65 @@ byond_ffi_fn! {
 	}
 }
 
+static FAIL_NEXT_LIBRARY_INIT: AtomicBool = AtomicBool::new(false);
+static LIBRARY_INITS: Mutex<u32> = Mutex::new(0);
+static FAILING_LIBRARY_INITS: Mutex<u32> = Mutex::new(0);
+
+byond_ffi_fn! {
+	fn auxtest_fail_next_library_init() {
+		FAIL_NEXT_LIBRARY_INIT.store(true, Ordering::Relaxed);
+	}
+}
+
+#[init(library)]
+fn count_library_init(_: Byond) -> Result<(), String> {
+	*LIBRARY_INITS.lock().unwrap() += 1;
+	Ok(())
+}
+
+#[init(library)]
+fn fail_library_init_on_request(_: Byond) -> Result<(), String> {
+	if FAIL_NEXT_LIBRARY_INIT.swap(false, Ordering::Relaxed) {
+		return Err("auxtest asked for this library init to fail".to_owned());
+	}
+	*FAILING_LIBRARY_INITS.lock().unwrap() += 1;
+	Ok(())
+}
+
+byond_ffi_fn! {
+	fn auxtest_library_inits() -> String {
+		LIBRARY_INITS.lock().unwrap().to_string()
+	}
+}
+
+byond_ffi_fn! {
+	fn auxtest_failing_library_inits() -> String {
+		FAILING_LIBRARY_INITS.lock().unwrap().to_string()
+	}
+}
+
+byond_ffi_fn! {
+	fn auxtest_fail_next_process_init() {
+		auxtools::internals::testing::fail_next_process_init();
+	}
+}
+
+extern "C" {
+	fn auxtools_init(argc: std::os::raw::c_int, argv: *const *const std::os::raw::c_char) -> *const std::os::raw::c_char;
+}
+
+#[hook("/proc/auxtest_init_off_thread")]
+fn init_off_thread(byond: Byond) {
+	let returned = std::thread::spawn(|| {
+		unsafe { std::ffi::CStr::from_ptr(auxtools_init(0, std::ptr::null())) }
+			.to_string_lossy()
+			.into_owned()
+	})
+	.join()
+	.map_err(|_| runtime!("auxtest_init_off_thread: the thread panicked"))?;
+	byond.value(returned)
+}
+
 static LIBRARY_SHUTDOWN: Mutex<Option<String>> = Mutex::new(None);
 
 #[shutdown(library)]
@@ -80,9 +139,22 @@ byond_ffi_fn! {
 	}
 }
 
+static WORLD_SHUTDOWNS: Mutex<u32> = Mutex::new(0);
+
+#[shutdown(world)]
+fn count_world_shutdown(_: Byond) {
+	*WORLD_SHUTDOWNS.lock().unwrap() += 1;
+}
+
+byond_ffi_fn! {
+	fn auxtest_world_shutdowns() -> String {
+		WORLD_SHUTDOWNS.lock().unwrap().to_string()
+	}
+}
+
 #[init(world)]
 fn fail_init_on_request(byond: Byond) -> Result<(), String> {
-	if FAIL_NEXT_INIT.load(Ordering::Relaxed) {
+	if FAIL_NEXT_INIT.swap(false, Ordering::Relaxed) {
 		raw_hooks::hook_before_failed_init(byond);
 		return Err("auxtest asked for this init to fail".to_owned());
 	}

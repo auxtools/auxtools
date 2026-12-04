@@ -175,8 +175,34 @@ unsafe fn enable_all(detours: &[&RawDetour]) -> Result<(), String> {
 	Ok(())
 }
 
+static DETOURS_STUCK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(crate) fn detours_stuck() -> bool {
+	DETOURS_STUCK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub(crate) fn remove_failed_detours() {
+	let removed = DETOURS.with(|detours_cell| {
+		let Ok(detours) = detours_cell.try_borrow() else {
+			return false;
+		};
+		let installed = detours.installed();
+		let removed = installed.iter().all(|detour| !detour.is_enabled() || unsafe { detour.disable() }.is_ok());
+		if removed {
+			unsafe {
+				runtime_detour_enabled = false;
+			}
+		}
+		removed
+	});
+	if !removed {
+		DETOURS_STUCK.store(true, std::sync::atomic::Ordering::Relaxed);
+	}
+}
+
 fn leak_if_still_enabled(detours: &mut Detours) {
 	if detours.installed().iter().any(|detour| detour.is_enabled()) {
+		DETOURS_STUCK.store(true, std::sync::atomic::Ordering::Relaxed);
 		std::mem::forget(std::mem::replace(detours, Detours::new()));
 	} else {
 		*detours = Detours::new();

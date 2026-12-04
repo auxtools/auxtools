@@ -54,6 +54,12 @@ pub mod held_releases {
 	pub use crate::held_releases::{hold, release_held, HeldReleases};
 }
 
+pub mod testing {
+	pub fn fail_next_process_init() {
+		crate::FAIL_NEXT_PROCESS_INIT.store(true, std::sync::atomic::Ordering::Relaxed);
+	}
+}
+
 pub mod instruction_hook {
 	pub use crate::instruction_hook::*;
 }
