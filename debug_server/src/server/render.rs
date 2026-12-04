@@ -68,6 +68,22 @@ pub(super) fn object_values(object: &Value) -> Vec<(String, Value)> {
 	let names: Vec<String> = match values::primitive_fields(object) {
 		Some(fields) => fields.iter().map(|&name| name.to_owned()).collect(),
 		None => {
+			if let Some(image) = object
+				.get(byond_string!("vars"))
+				.ok()
+				.and_then(|vars| values::image_listed_by_name(&vars))
+			{
+				let mut read = values::image_vars(&image);
+				read.sort_by_key(|(name, _)| name.to_lowercase());
+				return read
+					.into_iter()
+					.filter(|(name, _)| name != "vars")
+					.filter_map(|(name, read)| {
+						let value = read.or_else(|unreadable| crate::byond().string(unreadable.message())).ok()?;
+						Some((name, value))
+					})
+					.collect();
+			}
 			let Ok(vars) = object.get(byond_string!("vars")).and_then(|vars| List::from_value(&vars)) else {
 				return vec![];
 			};
@@ -94,6 +110,23 @@ pub(super) fn render(value: &Value, depth: u32) -> Rendered {
 		ValueTag::Number => return Rendered::Number(unsafe { value.raw().data.number }),
 		ValueTag::String => return Rendered::Text(value.to_string_lossy().unwrap_or_default()),
 		_ => {}
+	}
+
+	if let Some(image) = values::image_listed_by_name(value) {
+		let read = values::image_vars(&image);
+		let len = read.len() as u32;
+		let entries = (depth > 0).then(|| {
+			read.into_iter()
+				.map(|(name, read)| {
+					let value = match read {
+						Ok(value) => render(&value, depth - 1),
+						Err(unreadable) => Rendered::Text(unreadable.message().to_owned())
+					};
+					(Rendered::Text(name), Some(value))
+				})
+				.collect()
+		});
+		return Rendered::List { len, entries };
 	}
 
 	if List::is_list(value) {

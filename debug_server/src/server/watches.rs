@@ -409,6 +409,9 @@ impl Server {
 						pointed(pointer, within(&holder, format!(".{}", name)))
 					}
 					Variables::ListContents(list, holder, _) => {
+						if values::image_listed_by_name(&list).is_some() {
+							return Err(values::IMAGE_VARS_BY_POSITION.to_owned());
+						}
 						let number = values::entry_number(name).ok_or_else(|| format!("the list has no entry {}", name))?;
 						let runtime = |e: Error| format!("runtime error: {}", e.message());
 						let entries = List::from_value(&list).map_err(runtime)?;

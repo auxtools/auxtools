@@ -14,11 +14,11 @@ var/early_global = early_value()
 
 /world
 	fps = 100
-
-/world/New()
 	maxx = 3
 	maxy = 3
 	maxz = 1
+
+/world/New()
 	..()
 	world.log << "dap: world/New" // @world_new
 	spawn(1)

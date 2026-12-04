@@ -463,6 +463,9 @@ fn json_of(pid: &str, args: &[&str]) -> Value {
 	}
 }
 
+const BUILDS_WITH_UNREADABLE_IMAGE_VARS: std::ops::RangeInclusive<u64> = 1665..=1668;
+const IMAGE_VAR_UNREADABLE: &str = "BYOND 516.1665 to 516.1668 cannot read this variable";
+
 fn as_json(pid: &str, dir: &Path) {
 	let eval = |expression: &str, more: &[&str]| {
 		let args: Vec<&str> = ["eval", "--json", expression].iter().chain(more).copied().collect();
@@ -513,6 +516,14 @@ fn as_json(pid: &str, dir: &Path) {
 	assert!(shut.get("vars").is_none(), "{}", shut);
 	let in_list = eval("list(new /datum/twice)", &[]);
 	assert!(in_list[0]["type"] == "/datum/twice" && in_list[0].get("vars").is_none(), "{}", in_list);
+	let image = eval("new /image", &[]);
+	assert!(image["type"] == "/image" && image["vars"]["alpha"] == 255, "{}", image);
+	let build: u64 = eval("world.byond_build", &[]).as_u64().unwrap();
+	if BUILDS_WITH_UNREADABLE_IMAGE_VARS.contains(&build) {
+		assert_eq!(image["vars"]["pixloc"], IMAGE_VAR_UNREADABLE, "{}", image);
+		let listed = eval("(new /image).vars", &[]);
+		assert!(listed["alpha"] == 255 && listed["pixloc"] == IMAGE_VAR_UNREADABLE, "{}", listed);
+	}
 	assert_eq!(fails(pid, &["eval", "--json", "1/0"]), "runtime error: Division by zero");
 	assert_eq!(fails(pid, &["eval", "--depth", "1", "1"]), "--depth requires --json.");
 	let printed = json_of(pid, &["proc", "--json", "/datum/twice/act#1"]);

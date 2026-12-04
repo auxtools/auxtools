@@ -78,6 +78,115 @@ pub(super) const fn primitive_fields(value: &Value) -> Option<&'static [&'static
 	}
 }
 
+const BUILDS_WHERE_IMAGE_VARS_NAME_PIXLOC: std::ops::RangeInclusive<u32> = 1665..=1668;
+
+const IMAGE_BUILTIN_VARS_NAMING_PIXLOC: [&str; 60] = [
+	"animate_movement",
+	"loc",
+	"x",
+	"y",
+	"z",
+	"screen_loc",
+	"pixel_step_size",
+	"glide_size",
+	"vis_contents",
+	"type",
+	"parent_type",
+	"tag",
+	"name",
+	"desc",
+	"suffix",
+	"text",
+	"icon",
+	"icon_state",
+	"overlays",
+	"underlays",
+	"dir",
+	"visibility",
+	"luminosity",
+	"opacity",
+	"density",
+	"layer",
+	"gender",
+	"mouse_over_pointer",
+	"mouse_drag_pointer",
+	"mouse_drop_pointer",
+	"mouse_drop_zone",
+	"verbs",
+	"vars",
+	"contents",
+	"invisibility",
+	"infra_luminosity",
+	"pixel_x",
+	"pixel_y",
+	"mouse_opacity",
+	"pixel_z",
+	"override",
+	"maptext",
+	"maptext_width",
+	"maptext_height",
+	"transform",
+	"alpha",
+	"color",
+	"blend_mode",
+	"appearance",
+	"maptext_x",
+	"maptext_y",
+	"plane",
+	"appearance_flags",
+	"pixel_w",
+	"filters",
+	"render_source",
+	"render_target",
+	"icon_w",
+	"icon_z",
+	"pixloc"
+];
+
+const IMAGE_VAR_UNREADABLE: &str = "BYOND 516.1665 to 516.1668 cannot read this variable";
+
+pub(super) const IMAGE_VARS_BY_POSITION: &str = "BYOND 516.1665 to 516.1668 cannot index an image's vars list by position";
+
+pub(super) fn image_listed_by_name(vars: &Value) -> Option<Value> {
+	let unlistable = vars.raw().tag == ValueTag::ImageVars && BUILDS_WHERE_IMAGE_VARS_NAME_PIXLOC.contains(&auxtools::internals::version::get().1);
+	unlistable.then(|| unsafe { Value::new(ValueTag::Image, vars.raw().data) })
+}
+
+fn declared_var_names(image: &Value) -> Vec<String> {
+	let Ok(path) = image.get(byond_string!("type")) else {
+		return vec![];
+	};
+	let Ok(table) = (unsafe { runtime_tables::type_field(path.raw().data.id, runtime_tables::type_fields::VAR_TABLE) }) else {
+		return vec![];
+	};
+	let entries = unsafe { runtime_tables::misc_words(table) }.unwrap_or_default();
+	entries
+		.as_chunks::<4>()
+		.0
+		.iter()
+		.map(|&[name, ..]| String::from(unsafe { StringRef::from_id(raw_types::strings::StringId::new(name)) }))
+		.collect()
+}
+
+pub(super) fn image_var_names(image: &Value) -> Vec<String> {
+	let mut names: Vec<String> = declared_var_names(image)
+		.into_iter()
+		.filter(|name| !IMAGE_BUILTIN_VARS_NAMING_PIXLOC.contains(&name.as_str()))
+		.collect();
+	names.extend(IMAGE_BUILTIN_VARS_NAMING_PIXLOC.iter().map(|&name| name.to_owned()));
+	names
+}
+
+pub(super) fn image_vars(image: &Value) -> Vec<(String, DMResult)> {
+	image_var_names(image)
+		.into_iter()
+		.map(|name| {
+			let read = crate::byond().string_ref(name.as_str()).and_then(|var| image.get(var));
+			(name, read.map_err(|_| Error::new(ErrorKind::VarRead, IMAGE_VAR_UNREADABLE)))
+		})
+		.collect()
+}
+
 pub(super) fn is_object(value: &Value) -> bool {
 	if value.raw().tag == ValueTag::World && unsafe { value.raw().data.id == 1 } {
 		return true;
@@ -87,6 +196,9 @@ pub(super) fn is_object(value: &Value) -> bool {
 }
 
 pub(super) fn stringify(value: &Value) -> String {
+	if let Some(image) = image_listed_by_name(value) {
+		return format!("/list {{len = {}}}", image_var_names(&image).len());
+	}
 	if List::is_list(value) {
 		match List::from_value(value) {
 			Ok(list) => format!("/{} {{len = {}}}", if list.is_alist() { "alist" } else { "list" }, list.len()),
@@ -202,6 +314,9 @@ pub(super) fn entry_expr(list: &str, key: &Value, position: Option<u32>) -> Opti
 }
 
 pub(super) fn entries(value: &Value) -> Option<u32> {
+	if let Some(image) = image_listed_by_name(value) {
+		return Some(image_var_names(&image).len() as u32);
+	}
 	if !List::is_list(value) {
 		return None;
 	}
@@ -310,6 +425,8 @@ pub(super) fn types_of(value: &Value) -> Vec<String> {
 pub(super) fn members_of(value: &Value, found: &mut BTreeMap<String, bool>) {
 	if let Some(fields) = primitive_fields(value) {
 		found.extend(fields.iter().map(|&name| (name.to_owned(), false)));
+	} else if let Some(image) = value.get(byond_string!("vars")).ok().and_then(|vars| image_listed_by_name(&vars)) {
+		found.extend(image_var_names(&image).into_iter().map(|name| (name, false)));
 	} else if let Ok(vars) = value.get(byond_string!("vars")).and_then(|vars| List::from_value(&vars)) {
 		for i in 1..=vars.len() {
 			if let Ok(name) = crate::entry(&vars, i).and_then(|name| name.to_string_lossy()) {
@@ -530,6 +647,9 @@ impl Pausing {
 		count: Option<u32>
 	) -> Result<Vec<Variable>, Error> {
 		let state = self.state.as_ref().unwrap();
+		if let Some(image) = image_listed_by_name(value) {
+			return self.image_vars_to_entries(&image, value, expr, frame, start, count);
+		}
 		let list = List::from_value(value)?;
 		let len = list.len();
 		let first = start.unwrap_or(0).min(len);
@@ -580,6 +700,48 @@ impl Pausing {
 		Ok(variables)
 	}
 
+	fn image_vars_to_entries(
+		&mut self,
+		image: &Value,
+		list: &Value,
+		expr: Option<&str>,
+		frame: Option<u32>,
+		start: Option<u32>,
+		count: Option<u32>
+	) -> Result<Vec<Variable>, Error> {
+		let state = self.state.as_ref().unwrap();
+		let read = image_vars(image);
+		let len = read.len();
+		let first = (start.unwrap_or(0) as usize).min(len);
+		let last = count.map_or(len, |count| first.saturating_add(count as usize).min(len));
+		let mut variables = vec![];
+		for (i, (name, read)) in read.into_iter().enumerate().take(last).skip(first) {
+			let position = format!("[{}]", i + 1);
+			let key = crate::byond().string(name.as_str())?;
+			let variable = match read {
+				Ok(value) => {
+					let entry = expr.and_then(|list| entry_expr(list, &key, None));
+					Variable {
+						name: position,
+						value: format!("{} = {}", stringify(&key), stringify(&value)),
+						kind: kind(&value),
+						entries: None,
+						expr: entry.clone(),
+						variables: Some(state.get_ref(Variables::ListPair {
+							key,
+							of: list.clone(),
+							entry,
+							frame
+						}))
+					}
+				}
+				Err(unreadable) => unreadable_variable(position, &unreadable)
+			};
+			variables.push(variable);
+		}
+		Ok(variables)
+	}
+
 	pub(super) fn object_to_variables(&mut self, value: &Value, expr: Option<&str>, frame: Option<u32>) -> Result<Vec<Variable>, Error> {
 		let member = |name: &str| expr.map(|object| format!("{}.{}", object, name));
 
@@ -590,16 +752,30 @@ impl Pausing {
 				.collect();
 		}
 
-		let vars = List::from_value(&value.get(byond_string!("vars"))?)?;
+		let vars = value.get(byond_string!("vars"))?;
+		let read = match image_listed_by_name(&vars) {
+			Some(image) => image_vars(&image),
+			None => {
+				let vars = List::from_value(&vars)?;
+				let mut read = vec![];
+				for i in 1..=vars.len() {
+					let name = crate::entry(&vars, i)?.to_string_lossy()?;
+					let value = value.get(crate::byond().string_ref(name.as_str())?)?;
+					read.push((name, Ok(value)));
+				}
+				read
+			}
+		};
 
 		let mut variables = vec![];
 		let mut listed_first = vec![];
 
-		for i in 1..=vars.len() {
-			let name = crate::entry(&vars, i)?.to_string_lossy()?;
-			let value = value.get(crate::byond().string_ref(name.as_str())?)?;
+		for (name, read) in read {
 			let expr = member(&name);
-			let variable = self.value_to_variable(name, &value, expr, frame);
+			let variable = match read {
+				Ok(value) => self.value_to_variable(name, &value, expr, frame),
+				Err(unreadable) => unreadable_variable(name, &unreadable)
+			};
 			if variable.name == "type" {
 				listed_first.push(variable);
 			} else {
@@ -737,6 +913,9 @@ impl Pausing {
 			Variables::ObjectVars(object, ..) => object.set(crate::byond().string_ref(name).map_err(runtime)?, value).map_err(runtime),
 
 			Variables::ListContents(list, ..) => {
+				if image_listed_by_name(list).is_some() {
+					return Err(IMAGE_VARS_BY_POSITION.to_owned());
+				}
 				let list = List::from_value(list).map_err(runtime)?;
 				let number = entry_number(name)
 					.filter(|&n| n <= list.len())
@@ -765,5 +944,16 @@ impl Pausing {
 
 			Variables::Pointee(..) => Err("assign to the target variable to change the pointed-to value".to_owned())
 		}
+	}
+}
+
+fn unreadable_variable(name: String, unreadable: &Error) -> Variable {
+	Variable {
+		name,
+		value: unreadable.to_string(),
+		variables: None,
+		kind: None,
+		expr: None,
+		entries: None
 	}
 }

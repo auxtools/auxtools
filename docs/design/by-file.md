@@ -753,6 +753,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/render.rs`
 
+- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `object_values`, `render`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): the globals and built-ins case
 
 ### `debug_server/src/server/sessions.rs`
@@ -778,7 +779,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `complete`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
-- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader
+- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader, `image_listed_by_name`, `image_var_names`, `BUILDS_WHERE_IMAGE_VARS_NAME_PIXLOC`, `IMAGE_BUILTIN_VARS_NAMING_PIXLOC`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `set_variable`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `listed_globals`, `Server::globals_to_variables`, `Server::set_variable`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `each_proc`
@@ -1169,6 +1170,11 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): caller of `long_name`
 
+### `tests/dap_test/src/groups/variables.rs`
+
+- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `BUILDS_WITH_UNREADABLE_IMAGE_VARS`
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `FIRST_BUILD_WITH_FILTERS_AS_LIST`
+
 ### `tests/dap_test/src/world.rs`
 
 - [Locating test lines in `dap_test` with `// @name` markers](tests/0026-dap-test-finds-lines-by-markers.md): `Marks`
@@ -1189,6 +1195,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md): `main_loop`, `idle_from`
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `/world`
 
 ### `tests/dap_test_host/sub/tool.dm`
 
@@ -1220,6 +1227,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `/last_in_file` breakpoint check
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): "var-table built-ins and bounds" checks
 - [Evaluation cache entries hold references to the strings they name](tests/0049-an-evaluation-holds-references-to-its-names.md): reparenting checks in `declarations`
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `in_finds_vars`, `WINDOWS_BUILD_WHERE_IN_MISSES_VARS`
 
 ### `tests/hot_reload_test_host/hot_reload_test_host.dme`
 
@@ -1230,6 +1238,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `/world` `fps`, `main_loop`
 - [Rebooting test worlds from their own loop](tests/0002-test-worlds-reboot-from-their-own-loop.md): `request_reboot`, `main_loop`
 - [Built-in `New()` procs that overwrite variable defaults](tests/0041-var-default-tests-avoid-vars-that-new-sets.md): `/sound/hr_sa`, `/sound/hr_sb`, `/sound/hr_st`
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `tallies`, `tally_listed_by_in`
 
 ### `tests/hot_reload_test_host/reload.dm`
 
