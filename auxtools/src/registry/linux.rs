@@ -150,11 +150,7 @@ pub(super) const RECIPES: &[Recipe] = &[
 	Recipe {
 		name: "resolve_proc_by_name",
 		versions: CALLS_REACH_DETOUR,
-		anchor: Anchor::Signature(
-			SignatureTreatment::NoOffset,
-			"55 31 C9 89 E5 57 56 8D 45 ?? 53 83 EC ?? F3 0F 7E 45 0C 8B 5D 14 C6 45 ?? 00 8B 55 18 8B 75 08 6A 00 66 0F D6 45 ?? 0F B6 FB 66 0F 7E \
-			 45 ??"
-		),
+		anchor: Anchor::From("call_datum_proc_by_name"),
 		hops: &[0],
 		extract: Extract::Entry
 	},

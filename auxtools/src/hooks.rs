@@ -43,6 +43,8 @@ extern "C" {
 
 #[cfg(unix)]
 extern "C" {
+	pub(crate) static mut call_parent_handler_byond: *const c_void;
+	pub(crate) static mut resolve_proc_by_name_byond: *const c_void;
 	static mut call_parent_handler_original: *const c_void;
 	fn call_parent_handler_hook();
 }
@@ -132,11 +134,7 @@ pub(crate) fn init() -> Result<(), String> {
 		let call_parent = if calls_bypass_detour() {
 			None
 		} else {
-			let call_parent = detour(
-				"call_parent_handler",
-				raw_types::funcs::call_parent_handler_byond,
-				call_parent_handler_hook as *const ()
-			)?;
+			let call_parent = detour("call_parent_handler", call_parent_handler_byond, call_parent_handler_hook as *const ())?;
 			call_parent_handler_original = call_parent.trampoline() as *const () as *const c_void;
 			Some(call_parent)
 		};

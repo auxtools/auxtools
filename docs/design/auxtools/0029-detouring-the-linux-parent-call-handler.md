@@ -22,14 +22,15 @@ Argument references pass on as BYOND's handler passes them (see
 [reference ownership across auxtools and BYOND calls](0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md)).
 
 The `call_parent_handler` recipe matches its own start, and `resolve_proc_by_name` is the first call
-in `call_datum_proc_by_name`, found with that function's own pattern (both checked on every Linux build from `516.1664` to `516.1689`).
+in `call_datum_proc_by_name` (both checked on every Linux build from `516.1664` to `516.1689`).
 
 ## Applies to
 
 - `auxtools/src/hooks.cpp`: `call_parent_handler_hook`, `ParentCallFrame`, `ParentCallEntry`,
   `NO_PARENT`, `PROC_TYPE_BY_NAME`, `PARENT_PROC_TYPE_MASK`, `call_parent_handler_byond`,
   `resolve_proc_by_name_byond`, `call_parent_handler_original`
-- `auxtools/src/hooks.rs`: `init`, `shutdown`, `Detours`
+- `auxtools/src/hooks.rs`: `init`, `shutdown`, `Detours`, `call_parent_handler_byond`,
+  `resolve_proc_by_name_byond`
 - `auxtools/src/registry/builds.rs`: `LINUX_CALLS_REACH_DETOUR`
 - `auxtools/src/registry/linux.rs`: the `call_parent_handler` and `resolve_proc_by_name` recipes
 - `auxtools/src/symbols.rs`: `resolve_full`

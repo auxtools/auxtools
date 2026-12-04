@@ -58,8 +58,8 @@ pub(crate) fn resolve_full() -> Result<(), String> {
 		funcs::runtime_byond = function!("runtime");
 		#[cfg(unix)]
 		if build >= builds::LINUX_CALLS_REACH_DETOUR {
-			funcs::call_parent_handler_byond = function!("call_parent_handler");
-			funcs::resolve_proc_by_name_byond = function!("resolve_proc_by_name");
+			crate::hooks::call_parent_handler_byond = function!("call_parent_handler");
+			crate::hooks::resolve_proc_by_name_byond = function!("resolve_proc_by_name");
 		}
 	}
 

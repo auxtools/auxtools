@@ -348,7 +348,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md): `Hook`, `PROC_HOOKS`, `HOOKED_LOW_WORDS`, `mark_low_word`, `unmark_low_word`, `hook_by_id`, `unhook_by_id`, `Proc::hook_raw`, `clear_hooks`, `calls_bypass_detour`, `call_proc_by_id_hook`, `hook_failed`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `init`, `shutdown`
 - [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `Proc::hook`, `hook_path`, `HookFailure`
-- [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `init`, `shutdown`, `Detours`
+- [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `init`, `shutdown`, `Detours`, `call_parent_handler_byond`, `resolve_proc_by_name_byond`
 
 ### `auxtools/src/instruction_hook`
 
