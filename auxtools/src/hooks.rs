@@ -313,10 +313,12 @@ static PROC_HOOKS: ByondStatic<RefCell<Vec<Option<Hook>>>> = ByondStatic::new(Re
 
 static mut HOOKED_LOW_WORDS: [u8; 0x10000] = [0; 0x10000];
 
+const RETURN_ADDRESS_SIZE: usize = size_of::<u32>();
 #[cfg(unix)]
-const PROC_ID_ARGUMENT: usize = 0x14;
+const HIDDEN_RETURN_BUFFER_SIZE: usize = size_of::<*mut raw_types::values::Value>();
 #[cfg(windows)]
-const PROC_ID_ARGUMENT: usize = 0x10;
+const HIDDEN_RETURN_BUFFER_SIZE: usize = 0;
+const PROC_ID_ARGUMENT: usize = RETURN_ADDRESS_SIZE + HIDDEN_RETURN_BUFFER_SIZE + size_of::<raw_types::values::Value>() + size_of::<u32>();
 
 #[cfg(unix)]
 #[unsafe(naked)]
