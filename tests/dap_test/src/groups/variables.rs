@@ -292,13 +292,20 @@ fn setting_in_a_caller(world: &mut World) {
 	ok("assignment in a caller's frame");
 }
 
+const FIRST_BUILD_WITH_FILTERS_AS_LIST: u64 = 1652;
+
 fn byond_version(world: &mut World) -> u64 {
 	world.eval_global("world.byond_version").parse().unwrap()
+}
+
+fn byond_build(world: &mut World) -> u64 {
+	world.eval_global("world.byond_build").parse().unwrap()
 }
 
 pub fn run() {
 	let mut world = World::start();
 	let version = byond_version(&mut world);
+	let build = byond_build(&mut world);
 
 	for (mark, value) in [("twin_1", "1"), ("twin_2", "2")] {
 		world.run_to("values", "/values", mark);
@@ -496,7 +503,12 @@ pub fn run() {
 		let inside = world.children(&variable("this_proc"));
 		assert_eq!(value_of(&inside, "proc"), "/proc/values");
 		assert_eq!(value_of(&inside, "file"), "\"values.dm\"");
-		assert_eq!(local("filters"), "/list {len = 0}");
+		let filters = if build >= FIRST_BUILD_WITH_FILTERS_AS_LIST {
+			"/list {len = 0}"
+		} else {
+			"player.filters"
+		};
+		assert_eq!(local("filters"), filters);
 		ok("516 value types");
 	} else {
 		println!("(BYOND {} has no alists, vectors, pixlocs or callees to show)", version);

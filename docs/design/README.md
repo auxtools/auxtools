@@ -214,3 +214,4 @@ note conventions, when to add a note, and how to update the indexes.
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md)
 - [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md)
 - [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md)
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md)

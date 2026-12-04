@@ -1169,6 +1169,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Using long path names for copied test worlds on Windows](tests/0010-copied-worlds-use-long-path-names-on-windows.md): caller of `long_name`
 
+### `tests/dap_test/src/groups/variables.rs`
+
+- [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `FIRST_BUILD_WITH_FILTERS_AS_LIST`
+
 ### `tests/dap_test/src/world.rs`
 
 - [Locating test lines in `dap_test` with `// @name` markers](tests/0026-dap-test-finds-lines-by-markers.md): `Marks`
