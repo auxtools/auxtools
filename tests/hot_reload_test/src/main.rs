@@ -478,6 +478,23 @@ fn procs(built: Built) {
 	assert_eq!(eval(&mut client, "catch_into_static(0)"), "70", "the static reloaded code caught into");
 	println!("ok: catch into a static declaration stores the exception in the static");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/deref_fields()\n\treturn 0",
+		&[
+			"/proc/deref_fields()",
+			"var/x = 5",
+			"var/datum/deref_box/a = new",
+			"a.v = &x",
+			"*a.v = *a.v + 1",
+			"return x"
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(eval(&mut client, "deref_fields()"), "6", "x after reloaded code adds 1 through *a.v");
+	println!("ok: writing through *a.v updates the referenced variable");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");

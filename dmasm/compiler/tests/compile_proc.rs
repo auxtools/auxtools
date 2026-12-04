@@ -4564,3 +4564,21 @@ fn an_increment_of_a_parenthesised_place_compiles_when_its_value_is_used() {
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
 }
+
+#[test]
+fn dereferencing_a_field_marks_only_the_last_field() {
+    let types = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n";
+    for (body, want) in [
+        (
+            "\treturn *a.o.v\n",
+            "GetVar cache = arg(0); cache = cache[\"o\"]; *cache[\"v\"];Ret;End",
+        ),
+        (
+            "\t*a.v = 2\n",
+            "PushInt 2;SetVar cache = arg(0); *cache[\"v\"];End",
+        ),
+    ] {
+        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
+        assert_eq!(code.replace('\n', ";"), want, "{body}");
+    }
+}

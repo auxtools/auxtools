@@ -9,8 +9,9 @@ the index on `*p[i]` reads.
 - From BYOND build 516.1668, `*(&x)` reads `x`. Earlier builds compile it as `*x`, dereferencing
   `x`'s value and failing with `"bad pointer"` unless `x` holds a pointer. dmasm reads `x` on every
   build and warns `ByondDerefOfReference` on builds before 516.1668.
-- For `&t.v`, DreamMaker evaluates `t` into the cache as usual and takes the address of only the
-  final field (`cache = t; &cache["v"]`).
+- For `&t.v` and `*t.v` (including longer chains such as `*a.o.v` and bare `*v` in a type's proc),
+  DreamMaker evaluates the receiver into the cache and applies `&` or `*` to the final field only
+  (`cache = t; &cache["v"]` and `cache = t; *cache["v"]`).
 - Dereferencing a value on the stack, or a variable that cannot be written (such as the `&x` in
   `*(&x)`), first stores it in the cache key and reads through the cache key.
 
@@ -24,7 +25,8 @@ write. dmasm keeps the index and warns `ByondPointerIndexDropped`.
 
 ## Applies to
 
-- `dmasm/compiler/src/compiler.rs`: `EvalKind::ListRef` and the parenthesis case in
+- `dmasm/compiler/src/compiler.rs`: `EvalKind::ListRef`, `is_variable`, and the parenthesis case in
   `Compiler::emit_expr`
-- `dmasm/compiler/src/compiler/unary.rs`: `emit_single`, `reference`, `warn_made_pointer`
+- `dmasm/compiler/src/compiler/unary.rs`: `emit_single`, `at_last_field`, `is_dereference`,
+  `warn_made_pointer`
 - `dmasm/compiler/src/target.rs`: `derefs_made_pointer`, `drops_pointer_index`

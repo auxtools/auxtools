@@ -73,6 +73,12 @@ var/catch_global = "start"
 	catch(var/static/kept)
 	return kept
 
+/datum/deref_box
+	var/v
+
+/proc/deref_fields()
+	return 0
+
 /proc/arm_runtime()
 	runtime_armed = TRUE
 

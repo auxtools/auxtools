@@ -2475,11 +2475,16 @@ fn emit_expr_statement_inner(
                 return Ok(());
             }
             let var = lvalue_var(compiler, kind)?;
+            let before = compiler.cache.clone();
             compiler.emit_ins(Instruction::GetVar(var.clone()));
+            if super::unary::is_dereference(&var) {
+                compiler.cache = before;
+            }
             compiler.emit_ins(Instruction::Test);
             compiler.emit_ins(jump(&end));
             compiler.end_assignment_statement();
-            let held = super::follow::holds_scoped_static(compiler, lhs);
+            let held = super::follow::holds_scoped_static(compiler, lhs)
+                || matches!(var, Variable::SetCache(..)) && super::unary::is_dereference(&var);
             if held {
                 compiler.global_field = false;
             }

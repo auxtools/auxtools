@@ -56,7 +56,7 @@ fn is_variable(var: &Variable) -> bool {
             | Variable::Local { .. }
             | Variable::Global { .. }
             | Variable::PtrDeref(_)
-    )
+    ) || matches!(var, Variable::SetCache(..) if unary::is_dereference(var))
 }
 
 fn dynamic_name(ident: &str) -> DMString {
@@ -1634,7 +1634,7 @@ impl<'a> Compiler<'a> {
         let cached_values = self.cached_values;
         let kind = self.emit_expr(expr)?;
         let computed = self.cached_values != cached_values
-            || matches!(kind, EvalKind::Var(Variable::PtrDeref(_)));
+            || matches!(&kind, EvalKind::Var(var) if unary::is_dereference(var));
         Ok(Place { kind, computed })
     }
 

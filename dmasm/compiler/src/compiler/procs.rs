@@ -1754,6 +1754,8 @@ fn track_cache_inner(
         bases.push(CacheBase::Var((**base).clone()));
         cursor = rest;
     }
+    let forgets_cache = matches!(cursor, Variable::PtrDeref(_))
+        && (bases.len() > 1 || matches!(bases.first(), Some(CacheBase::Var(Variable::Field(_)))));
 
     if bases.is_empty() {
         return;
@@ -1774,5 +1776,8 @@ fn track_cache_inner(
         }
     }
 
-    *cache = Some(bases);
+    *cache = match forgets_cache {
+        true => None,
+        false => Some(bases),
+    };
 }

@@ -82,9 +82,11 @@ fn emit_single(
                 UnaryOp::PostIncr => compiler.emit_ins(Instruction::PostInc(var)),
                 UnaryOp::PreDecr => compiler.emit_ins(Instruction::PreDec(var)),
                 UnaryOp::PostDecr => compiler.emit_ins(Instruction::PostDec(var)),
-                UnaryOp::Reference => return_kind = EvalKind::Var(reference(var)),
+                UnaryOp::Reference => {
+                    return_kind = EvalKind::Var(at_last_field(var, Variable::PtrRef))
+                }
                 UnaryOp::Dereference => {
-                    return_kind = EvalKind::Var(Variable::PtrDeref(Box::new(var)))
+                    return_kind = EvalKind::Var(at_last_field(var, Variable::PtrDeref))
                 }
                 _ => unreachable!(),
             }
@@ -128,11 +130,18 @@ fn ends_with_reference(term: &Term) -> bool {
     }
 }
 
-fn reference(var: Variable) -> Variable {
+fn at_last_field(var: Variable, modifier: fn(Box<Variable>) -> Variable) -> Variable {
     match var {
         Variable::SetCache(holder, field) => {
-            Variable::SetCache(holder, Box::new(reference(*field)))
+            Variable::SetCache(holder, Box::new(at_last_field(*field, modifier)))
         }
-        var => Variable::PtrRef(Box::new(var)),
+        var => modifier(Box::new(var)),
+    }
+}
+
+pub(super) fn is_dereference(var: &Variable) -> bool {
+    match var {
+        Variable::SetCache(_, field) => is_dereference(field),
+        var => matches!(var, Variable::PtrDeref(_)),
     }
 }
