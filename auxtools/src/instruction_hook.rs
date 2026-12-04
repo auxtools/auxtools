@@ -6,6 +6,7 @@ use std::{
 	}
 };
 
+use byond_scan::Module;
 use retour::RawDetour;
 
 use crate::raw_types;
@@ -449,6 +450,17 @@ struct Stubs {
 	unknown: usize
 }
 
+fn auxtools_stubs() -> Vec<usize> {
+	OpcodeRegister::ALL
+		.iter()
+		.flat_map(|register| {
+			let stubs = register.stubs();
+			[Some(stubs.table), stubs.first, Some(stubs.unknown)]
+		})
+		.flatten()
+		.collect()
+}
+
 struct FoundTable {
 	entries: usize,
 	count: usize,
@@ -505,12 +517,16 @@ unsafe fn take_table(execute_instruction: usize) -> Result<(), &'static str> {
 			return Err("more opcodes than expected");
 		}
 		let entries = entries as *const AtomicUsize;
-		const NEAR: usize = 0x0010_0000;
+		let byond = Module::current().map_err(|_| "cannot locate BYOND's code")?;
+		let own_stubs = auxtools_stubs();
 		let originals = &mut *std::ptr::addr_of_mut!(ORIGINAL_TABLE);
 		for (opcode, original) in originals.iter_mut().enumerate().take(count) {
 			let entry = (*entries.add(opcode)).load(Ordering::Relaxed);
-			if entry.abs_diff(execute_instruction) > NEAR {
-				return Err("jump-table entry is outside the interpreter");
+			if own_stubs.contains(&entry) {
+				return Err("jump table already leads to auxtools' stubs");
+			}
+			if !byond.is_executable(entry) {
+				return Err("jump-table entry is outside BYOND's code");
 			}
 			*original = entry;
 		}

@@ -16,6 +16,9 @@
 /proc/auxtest_inc_counter()
 	CRASH()
 
+/proc/auxtest_jump_table()
+	CRASH()
+
 /proc/auxtest_failed_init(auxtest_dll)
 	var/first = call_ext(auxtest_dll, "auxtools_init")()
 	ASSERT(findtext(first, "FAILED") == 1)
@@ -405,6 +408,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	ASSERT(auxtest_code_before_shutdown() == TRUE)
 	ASSERT(auxtest_shared_code() == TRUE)
 	ASSERT(auxtest_entry_users() == TRUE)
+	ASSERT(auxtest_jump_table() == TRUE)
 
 	var/datum/weak_test = new
 	ASSERT(auxtest_weak_remember(weak_test) == TRUE)

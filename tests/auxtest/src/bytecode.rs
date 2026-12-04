@@ -232,3 +232,19 @@ byond_ffi_fn! {
 	}
 	}
 }
+
+fn ignore_instruction(_: Byond, _: *mut raw_types::procs::ExecutionContext) {}
+
+#[hook("/proc/auxtest_jump_table")]
+fn test_jump_table(byond: Byond) {
+	use auxtools::internals::instruction_hook::{hear_all, hear_only, set_handler};
+	set_handler(byond, ignore_instruction).map_err(|why| runtime!("test_jump_table: set_handler failed: {}", why))?;
+	hear_all();
+	let patched = hear_only(&[]);
+	if !patched {
+		return Err(runtime!(
+			"test_jump_table: the instruction hook detoured the dispatcher instead of taking its opcode jump table"
+		));
+	}
+	byond.value(true)
+}
