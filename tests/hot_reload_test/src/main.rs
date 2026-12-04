@@ -516,6 +516,29 @@ fn procs(built: Built) {
 	);
 	println!("ok: writing through a dereferenced :: static updates the referenced variable");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/deref_postfix()\n\treturn 0",
+		&[
+			"/proc/deref_postfix()",
+			"var/x = 5",
+			"var/p = &x",
+			"var/datum/deref_box/a = new",
+			"a.v = &x",
+			"var/r = *p++",
+			"r += *a.v--",
+			"return \"[r] [*p] [*a.v]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "deref_postfix()"),
+		"\"10 5 5\"",
+		"sum of *p++ and *a.v-- followed by *p and *a.v afterward"
+	);
+	println!("ok: reloaded *p++ and *a.v-- read through the pointers without modifying them, matching DreamMaker");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");

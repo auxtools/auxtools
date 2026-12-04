@@ -997,7 +997,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/unary.rs`
 
-- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_single`, `at_last_field`, `is_dereference`, `warn_made_pointer`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_single`, `at_last_field`, `is_dereference`, `without_dereferenced_postfix`, `warn_made_pointer`
 
 ### `dmasm/compiler/src/compiler/versions.rs`
 
@@ -1021,7 +1021,7 @@ file after adding a note or changing an `## Applies to` list.
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
-- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`, `derefs_scoped_static_value`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`, `derefs_scoped_static_value`, `keeps_postfix_under_deref_of_element`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`

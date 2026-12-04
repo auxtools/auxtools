@@ -1,54 +1,115 @@
 # Compiling `&` and `*` pointers
 
-dmasm compiles `&` and `*` to match the target BYOND build, with two deliberate exceptions: on
-builds before 516.1668 it applies unary operators inside `*(...)` (including `*(&x)`), and from
-516.1668 onward it keeps the index on `*p[i]`. For `*` applied to a safe navigation chain, see
+dmasm compiles `&` and `*` to match the target BYOND build, with deliberate exceptions where
+DreamMaker drops an index, operates on whatever object the cache already holds instead of loading
+the receiver, or turns `*(&x)` and related `&` forms into a bad-pointer error. For `*` applied to a
+safe navigation chain, see
 [cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md).
 
-## Parentheses and fields
+## Parentheses, fields, and cache reuse
 
 - `&(x)` compiles as `&x`, and `*(p)` compiles as `*p`.
-- Before BYOND build 516.1668, DreamMaker drops every unary operator inside a parenthesized `*`
-  operand: `*(&x)` compiles as `*x` (dereferencing `x`'s value and failing with `"bad pointer"`
-  unless `x` holds a pointer), and `*(p++)`, `*(++p)`, `*(-p)`, and `*(*p++)` all read `*p`. From
-  516.1668 onward, DreamMaker applies the inner operators. dmasm applies them on every build,
-  warning `ByondDerefOfReference` for `*(&x)` before 516.1668 and staying silent for the other
-  parenthesized forms.
-- For `&t.v` and `*t.v` (including longer chains such as `*a.o.v` and bare `*v` in a type's proc),
-  DreamMaker evaluates the receiver into the cache and applies `&` or `*` to the final field only
-  (`cache = t; &cache["v"]` and `cache = t; *cache["v"]`).
+- For `&t.v` and `*t.v` (including longer chains such as `*a.o.v`, `*src.v`, and bare `*v` in a
+  type's proc), DreamMaker evaluates the receiver into the cache and applies `&` or `*` to the final
+  field only (`cache = t; &cache["v"]` and `GetVar cache = arg(0); *cache["v"]`).
+- After a one-level dereferenced read from a variable (`GetVar cache = arg(0); *cache["v"]`),
+  DreamMaker retains what the cache holds, so a subsequent `*a.v = 2` writes `SetVar *cache["v"]`
+  without reloading `a`. After dereferencing a deeper chain (`*a.o.v`) or a chain starting from the
+  cache itself (`cache = cache["o"]; *cache["v"]`), DreamMaker forgets the cached object, so the
+  next access through the same chain reloads it in full.
+- For `||=` and `&&=` on a dereferenced field (`*a.v ||= 1`, `*a.v &&= 1`, and
+  `var/r = (*a.v ||= 1)`), from BYOND build 516.1668 the write after the test reloads the whole
+  chain (`SetVar cache = arg(0); *cache["v"]`), even for a one-level chain. When the right-hand side
+  reads the cache (such as `*a.v ||= b.x`, `*a.o.v ||= b.o.x`, `*a.v ||= b.g()`, `*a.v &&= b.o.x`,
+  `var/q = (*a.o.v ||= b.o.x)`, `return (*a.v &&= b.g())`, or `*v ||= x` in a type's proc),
+  DreamMaker wraps the right-hand side in `PushCache` and `PopCache` so the following write still
+  finds its own object in the cache. A pointer in a variable (`*p ||= b.x`) is not wrapped.
+- Deliberate exception: before BYOND build 516.1668, DreamMaker compiles in-place updates of `*a.v`
+  (`*a.v += 1`, `(*a.v)++`, `++*a.v`, `*a.o.o.v -= 1`, `*a.v ||= 1`, `*a.v &&= 1`,
+  `var/r = (*a.v ||= 1)`, and `var/r = (*a.v += 2)`) without loading `a` into the cache first
+  (`AugAdd *cache["v"]`), operating on whatever object the cache happens to hold. dmasm loads `a`
+  (`AugAdd cache = arg(0); *cache["v"]`) and does not warn about it.
 - Dereferencing a value on the stack, or a variable that cannot be written (such as the `&x` in
-  `*(&x)`), first stores it in the cache key and reads through the cache key.
+  `*(&x)`), first stores it in `cache_key` and reads through `cache_key`.
 
-## Scoped statics
+## Computed places and `::` statics
 
-For `*X::s` (where `s` is a static variable reached with `::`, such as `*a::s`, `*a.o::s`,
-`*/datum/w::s`, or `*mk()::s`), compilation follows the target BYOND build:
+For `*` on a `::` static (`*a::sv`, `*a.o::sv`, `*/datum/w::sv`, `*mk()::sv`) or a field reached
+through a call, list element, or `::` static (`*a.g().v`, `*mk().v`, `*a.l[1].v`, `*a::s.v`,
+`*a.o::s.v`, `-*a.g().v`), compilation follows the target BYOND build:
 
-- From BYOND build 516.1668, DreamMaker reads the static as a value, stores it in `cache_key`, and
-  dereferences through `cache_key` (`GetVar global("s"); SetVar cache_key; GetVar *cache_key`, with
-  the same `cache_key` form for `=`, `+=`, and `++`).
-- Before 516.1668, DreamMaker evaluates the expression before `::` into the cache first
-  (`GetVar arg(0); SetVar cache; GetVar *global("s")`), following the rule under "Changing statics"
-  in [reading static and const variables from global slots](0004-statics-and-consts-are-read-from-global-slots.md).
+- From BYOND build 516.1668, DreamMaker reads the place as a value, stores it in `cache_key`, and
+  dereferences through `cache_key` (`GetVar ...; SetVar cache_key; GetVar *cache_key`, and
+  `SetVar *cache_key`, `AugAdd *cache_key`, or `Inc *cache_key` for writes).
+- Before 516.1668, DreamMaker compiles a `::` static by evaluating the expression before `::` into
+  the cache first (`GetVar arg(0); SetVar cache; GetVar *global("sv")`), following the rule under
+  "Changing statics" in
+  [reading static and const variables from global slots](0004-statics-and-consts-are-read-from-global-slots.md).
+  Fields reached through a computed receiver are dereferenced in place.
 
-DreamMaker refuses `*a::s += 1` and `(*a::s)++` before 516.1668 (`"bad variable"`) and refuses
-`*a::s = 1` in 516.1668–516.1672 (`"missing expression"`).
+DreamMaker refuses `*a::sv += 1`, `(*a::sv)++`, `*a.g().v += 3`, and `(*a.g().v)++` before
+516.1668, refuses `*a::sv = 1`, `*a.g().v = 3`, and `*mk().v = 1` in 516.1668–516.1672, and refuses
+`*a::s.v = 1`, `*a.l[1].v = 3`, and `*a::s.o.v = 1` before 516.1673.
+
+## Unary operators under `*`
+
+DreamMaker omits unary operators written directly under `*` depending on the BYOND build:
+
+- **From BYOND build 516.1668:** `*X++` and `*X--` compile as a plain read of `*X` without
+  incrementing or decrementing `X` only when `X` is a variable or a chain of plain fields from a
+  variable (`*p++`, `*a.v++`, `*a.o.v--`, `*src.v++`, `*v--` in a type's proc, `*sv++`, `*a.sv++`,
+  and `*gp++`). When anything before the last field is a call, list element, `::` static, safe
+  access, or parentheses, DreamMaker keeps the operator (`*a.g().v++`, `*l[1].v++`, `*a.l[1].v++`,
+  `*mk().v++`, `*a::s.v++`, `*a.o::s.v++`, `*a.g().o.v++`, `*o.g().v--`, `*a?.o.v++`, `*(p)++`,
+  `*((p))++`, `*(a.v)++`, `*(a).v++`, `*(a.o).v++`, `*(a::sv)++`, `*(l[1])++`, as well as `*l[1]++`
+  and `*a::sv++`), emitting `PostInc ...; SetVar cache_key; GetVar *cache_key` to increment first
+  and dereference the old value.
+- **Before BYOND build 516.1668:** DreamMaker omits every unary operator written directly under `*`,
+  including nested runs and parentheses: `*p++`, `*++p`, `*--p`, `*-p`, `*!p`, `*~p`, `*++a.v`,
+  `*--l[1]`, `*++a::sv`, `*-a.v`, `*(p++)`, `*(-p)`, `*(++p)`, `*(a.v--)`, `*(l[1]++)`, `*-(-p)`,
+  `*(-p)++`, `*-*p` (dropping the inner `*` as well), and `*(*p++)` all read plain `*p` (or `*a.v`,
+  and so on). When `-`, `!`, or `~` is omitted under `*`, DreamMaker also omits the `null` tests of
+  `?.` accesses in the operand (`*-a?.v` and `*!a?.o.v` read `*a.v` and `*a.o.v` without a `null`
+  test). When only `++` or `--` is omitted (`*a?.v++`, `*++a?.v`, `*(a?.v++)`), the `null` tests
+  stay. For `*-a?.v` and `*!a?.o.v`, dmasm emits `GetVar cache = arg(0); *cache["v"]` where
+  DreamMaker emits `GetVar arg(0); SetVar cache; GetVar *cache["v"]`, which runs the same way.
+
+dmasm reproduces every operator DreamMaker omits on the target build (except the `&` forms and the
+pre-516.1668 safe-chain forms below) so hot reload does not alter execution. It emits the BYOND bug
+warning `ByondDerefDropsOperator` whenever it omits an operator.
+
+Deliberate exception: before 516.1668, DreamMaker compiles `*(&x)` and `*&x` as `*x` (and drops `-`
+in `*-&x` while keeping `&`), dereferencing `x`'s value and failing with `"bad pointer"` unless `x`
+holds a pointer. dmasm reads `x` instead and warns `ByondDerefOfReference`.
+
+Not reproduced before BYOND build 516.1668: when `-`, `!`, or `~` is omitted under `*` and the
+operand has more than one `?.`, a list element after `?.`, or a safe index (`*-a?.o?.v`,
+`*-a?.o.o?.v`, `*-a?.l[1]`, `*-a?[1]`, `*-l?[1]`), DreamMaker restores the cache to the first object
+(`PushCache ... PopCache`) and reads `v` from `a` in `*-a?.o?.v`, while dmasm reads `a.o.v` (the
+place written in the source). The same holds for `*-(a?.v++)`, where DreamMaker also omits the
+`null` test inside the parentheses and dmasm keeps it. For these forms, `ByondDerefDropsOperator`
+uses a different ending that does not claim to reproduce DreamMaker.
+
+Limit: from BYOND build 516.1668, dmasm refuses `*(-p)++` (`"expected an assignable expression"`)
+even though DreamMaker compiles it.
 
 ## List elements
 
 An evaluated list element (`EvalKind::ListRef`) puts the index on top of the stack and the list
 beneath it. Code consuming `EvalKind::ListRef` depends on this stack order.
 
-From BYOND build 516.1668, DreamMaker leaves out the index of a `*p[i]` read in the same way as a
-write. dmasm keeps the index and warns `ByondPointerIndexDropped`.
+Deliberate exception: from BYOND build 516.1668, DreamMaker leaves out the index of a `*p[i]` read
+in the same way as a write. dmasm keeps the index and warns `ByondPointerIndexDropped`.
 
 ## Applies to
 
 - `dmasm/compiler/src/compiler.rs`: `EvalKind::ListRef`, `is_variable`, and the parenthesis case in
   `Compiler::emit_expr`
-- `dmasm/compiler/src/compiler/follow.rs`: `rewrites_scoped_static`, `scoped_static_receiver`
+- `dmasm/compiler/src/compiler/assignment.rs`: `emit_value_assignment`
+- `dmasm/compiler/src/compiler/follow.rs`: `rewrites_scoped_static`, `scoped_static_receiver`,
+  `receiver_in_cache`
+- `dmasm/compiler/src/compiler/procs.rs`: `track_cache_inner`
 - `dmasm/compiler/src/compiler/unary.rs`: `emit_single`, `at_last_field`, `is_dereference`,
-  `warn_made_pointer`
+  `as_dreammaker_dereferences`, `has_postfix_under_deref`, `warn_made_pointer`
 - `dmasm/compiler/src/target.rs`: `derefs_made_pointer`, `drops_pointer_index`,
-  `derefs_scoped_static_value`
+  `derefs_computed_place_value`, `keeps_operators_under_deref`

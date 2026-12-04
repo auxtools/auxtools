@@ -4596,3 +4596,35 @@ fn dereferencing_a_scoped_static_follows_the_target_build() {
         "GetVar arg(0);SetVar cache;GetVar *global(\"s\");Ret;End"
     );
 }
+
+#[test]
+fn dereferencing_an_increment_reads_the_place_where_dreammaker_does() {
+    let src = "/datum/t\n\tvar/v\n/proc/f(datum/t/a, list/l, p)\n\treturn *p++\n\
+               /proc/g(datum/t/a, list/l, p)\n\treturn *a.v--\n\
+               /proc/h(datum/t/a, list/l, p)\n\treturn *l[1]++\n";
+    let on = |name, build| {
+        compile_on(src, "", name, dmasm_compiler::ByondVersion::new(516, build)).replace('\n', ";")
+    };
+    assert_eq!(on("f", 1689), "GetVar *arg(2);Ret;End");
+    assert_eq!(
+        on("g", 1689),
+        "GetVar cache = arg(0); *cache[\"v\"];Ret;End"
+    );
+    assert_eq!(
+        on("h", 1689),
+        "GetVar arg(1);PushInt 1;SetVar cache_key;SetVar cache;PostInc cache[cache_key];SetVar cache_key;GetVar *cache_key;Ret;End"
+    );
+    assert_eq!(
+        on("h", 1667),
+        "GetVar arg(1);PushInt 1;SetVar cache_key;SetVar cache;GetVar *cache[cache_key];Ret;End"
+    );
+    let bugs: Vec<_> = compiled_of(src, "", "f", dmasm_compiler::ByondVersion::LATEST)
+        .byond_bugs
+        .into_iter()
+        .map(|bug| bug.id)
+        .collect();
+    assert_eq!(
+        bugs,
+        [dmasm_compiler::diagnostic::Id::ByondDerefDropsOperator]
+    );
+}
