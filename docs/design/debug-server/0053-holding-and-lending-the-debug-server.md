@@ -2,32 +2,33 @@
 
 At most one live `&mut Server` may exist at a time. BYOND enters `DEBUG_SERVER` through the
 instruction hook, runtime error handler, launcher proc hooks, Windows crash handler, and panic
-recovery in `guard`, and while handling an entry the server often runs DM code of its own
-(evaluations, conditions, assembly, reloads, hover reads, writes, or a datum's `Del()` when dropping
-its last reference, such as when a pause ends). Taking a second `&mut Server` from `DEBUG_SERVER`
-inside that DM breaks Rust's aliasing rules: the compiler may assume fields written only through the
-inner reference (such as whether code went to the background or the evaluation's runtime error) did
-not change across the call. Re-entering the hook's normal path outside evaluations could also let a
-breakpoint or runtime error in server-run DM pause again (a nested pause during `Del()` while
-dropping the paused state would replace the state being dropped), or start a request inside another
-(a pause request entering a nested pause loop while waiting for an evaluation).
+recovery in `guard`. While handling an entry, the server runs DM code of its own: evaluations,
+conditions, assembly, hot reloads (including global initializers), skin and client script reloads,
+`Reconnect`, `#skin` and `#script` console commands, hover and in-list reads, and variable writes
+(where BYOND's release of the old value can run a datum's `Del()`). Taking a second `&mut Server`
+from `DEBUG_SERVER` inside that DM breaks Rust's aliasing rules, because the compiler may assume
+fields written only through the inner reference (such as whether code went to the background or an
+evaluation's runtime error) did not change across the call. Re-entering the hook's normal path
+outside evaluations could also let a breakpoint or runtime error in server-run DM trigger a nested
+pause, or start one request inside another (such as a pause request entering a nested pause loop
+while waiting for an evaluation).
 
 ## Holding the server
 
 `SERVER_HELD` is an `AtomicBool` with no thread-local storage, set across every `guard_server` call
 (including nested ones). The outermost `guard_server` clears it only after `settle` and any pending
-give-up: dropping the pause state during recovery can run a datum's `Del()`, and clearing the flag
-while `guard_server` still holds its reference would let the hook take a second one and pause again.
-`DebugServerInstructionHook` stores no `Server` reference, takes it only when not held, and runs no
-DM on its fast path.
+give-up so nothing can re-enter while `guard_server` still holds its `&mut Server`.
+`DebugServerInstructionHook` stores no `Server` reference, takes one only when not held, and runs
+no DM on its fast path.
 
 `free_server` returns nothing while held, so `on_server` and `guard` never take a second reference.
 A panic caught while held is counted without recovering the outer frame's server. On the third
 consecutive panic (see
 [stopping panics and world shutdowns at `guard`](0016-panics-and-world-ends-stop-at-guard.md)),
 `settle` removes all breakpoints at once and stores the reason in `GIVING_UP` because
-`Stepper::stop` and `Server::give_up` need the server. The outermost `guard_server` then finishes
-`give_up` on its server unless the world ended meanwhile.
+`Stepper::stop` and `Server::give_up` need the server. The outermost `guard_server` finishes
+`give_up` on its server unless the world ended meanwhile. Likewise, `settle` recovers the server
+after a panic only if the world did not end during the call.
 
 `Stepper` lives on `Server`, reached through the `&mut Server` the hook already has, rather than in
 a `thread_local!` (a lookup on every instruction on BYOND's thread, calling `__tls_get_addr` in a
@@ -35,6 +36,37 @@ Linux `.so`) or a `static mut` (nothing ties it to BYOND's thread). State that c
 held lives in statics outside `Server`: `EVAL_RAN`, `EVAL_ERRORS`, `STEPPED_OVER_WHILE_HELD`, and
 `GIVING_UP` (last frame, evaluation errors, breakpoints stepped over while held, and pending
 give-up). The evaluation statics are cleared before DM runs and read after BYOND returns.
+
+## Deferring value releases while held
+
+Releasing a BYOND value that the server holds can drop a datum's last reference and run its `Del()`,
+which can end or reboot the world. The server drops values in many places: ending a pause drops the
+pause state and stack snapshot, `invalidate_stacks` drops the stack snapshot after evaluations, an
+evaluation's result is dropped after it is shown, a watch replaces its last value, and a variable
+write drops the old value. Checking for a world end after each drop site was rejected because there
+are too many sites, drops also happen inside `Drop` implementations and during unwinding, and a
+check reached after an unnoticed world end never fires.
+
+`guard` and `guard_server` therefore hold BYOND value releases for their entire run (see
+[state that ends with a world](../auxtools/0028-state-that-ends-with-a-world.md) for how
+`auxtools::internals::held_releases` records and forgets them). The debug server's `release_held`
+drains the recorded releases after the server is no longer in use: at the end of `guard`, at the end
+of `on_server` when it took the free server (not when it borrowed the lent one), and in the
+instruction hook after `attend` returns.
+
+`release_held` does nothing while any `guard_server` frame is live (`SERVER_FRAMES` is not 0).
+Otherwise it sets `SERVER_HELD` for the duration of the release (unless it is already set), calls
+auxtools' `release_held`, then clears `SERVER_HELD` and re-arms the breakpoints stepped over while
+held (`rearm_stepped_over_while_held`), the same way the outermost `guard_server` does when it ends.
+Any `Del()` triggered by the server's value releases therefore runs as held DM and never pauses on a
+breakpoint or a runtime error (the hook steps over breakpoints while held, and they stay active
+afterward). Because no `guard_server` frame is live and nothing holds a `&mut Server`, any world end
+that `Del()` causes drops the server immediately, the same way as a world end caused by the world's
+own code.
+
+Non-string values the debugger drops while paused stay alive until the pause ends, one batch per
+stop, and are released then. For example, setting a local variable that holds a datum's last
+reference to `null` while paused deletes the datum after resuming.
 
 ## Callbacks and requests while held
 
@@ -50,42 +82,80 @@ cannot interrupt a long-running evaluation.
 While held, `handle_runtime` records the error for the evaluation (unless a `try` above the
 expression catches it) and never pauses, because pausing on a runtime error inside an evaluation
 would require nested pauses. Because holding the server is the only condition, these paths cover
-every DM run while held with no flag. Setup waiting for the debugger (`process_until_configured`)
-also runs inside `guard_server`, so an evaluation run before the server is installed still records
-its runtime error instead of reporting that the code slept.
+every DM run while held with no separate flag. Setup waiting for the debugger
+(`process_until_configured`) also runs inside `guard_server`, so an evaluation run before the server
+is installed still records its runtime error instead of reporting that the code slept.
 
 `Server::process` handles every pending request in one pass and pauses afterward if any asked to,
 combining the flag with `|=` rather than `||` so short-circuiting does not dequeue and drop every
 request after the first that asked for a pause.
 
-## Lending and world end
+## Lending the server
 
 Only an evaluation's call into its stub (`compile_and_run_expr`) lends the server across the call
 into BYOND, because launcher hooks must reach `Server` when that DM ends or reboots the world
 (`world.Del()`, `world.Reboot()`) to notify and disconnect clients, wait for a coverage report
 before a reboot, or note that the world continues after a failed `world/Del()`. While held,
 `on_server` uses `SERVER_LENT` if present: deriving the inner reference from the innermost live one
-satisfies Rust's aliasing rules, whereas taking a second from `DEBUG_SERVER` does not. While held
-and not lent, `on_server` does nothing, so launcher hooks and the crash handler do nothing from
-other server-run DM (reloads, reads, writes, assembly, dropping values, and `Server::evaluating`
-paths such as skin and script reloads, reconnects, and console commands).
+satisfies Rust's aliasing rules, whereas taking a second from `DEBUG_SERVER` does not. On return,
+`lend` restores the previously lent server to `SERVER_LENT` only if the world did not end during the
+call. While held and not lent, `on_server` does nothing, so launcher hooks and the crash handler do
+nothing from other server-run DM (reloads, reads, writes, assembly, and `Server::evaluating` paths
+such as skin and script reloads, `Reconnect`, `#skin` and `#script` console commands, and in-list
+values).
 
-`debugger_shutdown` clears `SERVER_HELD`, `SERVER_LENT`, and `GIVING_UP` before dropping the server
-so the next world's server is not treated as held or lent and a pending give-up for one world is
-never finished on the next (see
-[stopping panics and world shutdowns at `guard`](0016-panics-and-world-ends-stop-at-guard.md) for
-`WORLD_ENDS`).
+## World end while held
+
+Experiments on Linux and Windows (BYOND builds `515.1637` and `516.1689`) show that when DM run by
+the debug server ends or reboots the world (`world.Del()`, `world.Reboot()`), BYOND invokes
+`debugger_shutdown` while `guard_server` frames are still live, and the next world's
+`install_server` runs only after the outermost `guard_server` frame has returned. The next world
+does not load while those frames are live.
+
+Dropping the server inside `debugger_shutdown` would leave outer `guard_server` frames with a
+dangling `&mut Server`. Tearing the server down inside `debugger_shutdown` through a second
+`&mut Server` taken from `DEBUG_SERVER` was rejected because the outer frames still hold theirs,
+which breaks Rust's aliasing rules.
+
+`DEBUG_SERVER` therefore holds the server in a `Box`, and `SERVER_FRAMES` counts live `guard_server`
+frames. `debugger_shutdown` clears `SERVER_HELD`, `SERVER_LENT`, and `GIVING_UP` (so the next
+world's server is not treated as held or lent and a pending give-up is never finished on the next
+world) and takes the server out of `DEBUG_SERVER`:
+
+- When `SERVER_FRAMES` is 0, it drops the server immediately.
+- Otherwise it calls `Server::stop_accepting`, which touches only the static `ACCEPTOR` so incoming
+  connections wait for the next world's server, and keeps the boxed server in `ENDED_WHILE_HELD`
+  without freeing it. Because the next world loads only after the frames return, at most one server
+  can sit in `ENDED_WHILE_HELD`.
+
+When the outermost `guard_server` returns, `abandon_ended_server` calls `Server::abandon` on the
+parked server. `Server::abandon` drops its clients to close their connections, answers any
+connection still queued for it with `Disconnect`, and leaks the server with `std::mem::forget`
+instead of dropping it. Dropping it would run `Drop for Server`, which calls `remove_client` for
+each client to restore breakpoint code, discard the profile and coverage, and release values, all of
+which act on a world that has already ended. The leak occurs only when DM run by the debugger ends
+the world.
+
+In `launched::start`, if an evaluation run during `process_until_configured` ends the world before
+the server is installed, `debugger_shutdown` finds no server in `DEBUG_SERVER`. `start` therefore
+calls `Server::stop_accepting` (so the next world can listen for debuggers instead of failing with
+`"a debug server is already running"`) and then `Server::abandon` instead of dropping the server.
+See [stopping panics and world shutdowns at `guard`](0016-panics-and-world-ends-stop-at-guard.md)
+for how server-run DM paths detect the world end and unwind with `WorldEnded` so outer frames stop
+using the ended server.
 
 ## Applies to
 
-- `debug_server/src/lib.rs`: `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `server_held`,
-  `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`,
-  `debugger_shutdown`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
+- `debug_server/src/lib.rs`: `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `SERVER_FRAMES`,
+  `ENDED_WHILE_HELD`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`,
+  `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `abandon_ended_server`, `release_held`,
+  `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
 - `debug_server/src/instruction_hooking.rs`: `Stepper`, `handle_runtime`, `passes`,
   `Server::handle_instruction`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`,
   `rearm_stepped_over_while_held`, `unhook_all`
 - `auxtools/src/instruction_hook.rs`: `hear_all`
 - `debug_server/src/server.rs`: `Server::process`, `Server::handle_request`, `Server::stepping`
+- `debug_server/src/server/sessions.rs`: `Server::abandon`, `Server::stop_accepting`
 - `debug_server/src/server/eval.rs`: `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`,
   `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`,
   `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr_plain`,

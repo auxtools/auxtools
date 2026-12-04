@@ -380,21 +380,35 @@ impl Server {
 	}
 }
 
-impl Drop for Server {
-	fn drop(&mut self) {
-		self.disconnect_all();
-
+impl Server {
+	pub(crate) fn stop_accepting() {
 		if let Some(acceptor) = ACCEPTOR.lock().unwrap().as_mut() {
 			let (events, waiting) = mpsc::channel();
 			acceptor.events = events;
 			acceptor.waiting = Some(waiting);
 		}
+	}
 
+	fn turn_away_connecting(&mut self) {
 		while let Ok(event) = self.sessions.events.try_recv() {
 			if let Event::Connected(_, mut connection) = event {
 				thread::spawn(move || Sessions::say(&mut connection, &Response::Disconnect).is_ok());
 			}
 		}
+	}
+
+	pub(crate) fn abandon(mut self: Box<Self>) {
+		self.sessions.clients.clear();
+		self.turn_away_connecting();
+		std::mem::forget(self);
+	}
+}
+
+impl Drop for Server {
+	fn drop(&mut self) {
+		self.disconnect_all();
+		Self::stop_accepting();
+		self.turn_away_connecting();
 	}
 }
 

@@ -296,7 +296,7 @@ impl Evaluation {
 
 	pub(crate) fn call_with_locals(proc: &Proc, locals: &[String], args: &[&Value]) -> Result<Result<Value, Error>, String> {
 		use auxtools::internals::runtime_tables::{self, ProcEntryWords};
-		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
+		let world = crate::WorldWatch::start();
 		let none = match locals.is_empty() {
 			true => None,
 			false => {
@@ -310,7 +310,7 @@ impl Evaluation {
 		};
 		let tries = Self::hide_tries();
 		let result = proc.call(args);
-		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) == ends {
+		if !world.ended() {
 			Self::show_tries(tries);
 			if let Some(none) = none {
 				unsafe { runtime_tables::set_proc_entry_word(proc.id(), ProcEntryWords::LOCALS, none) };
@@ -328,9 +328,9 @@ impl Evaluation {
 	) -> Result<StubRun, String> {
 		let strings = code.install(proc)?;
 		let asleep = Self::asleep_in(proc);
-		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
+		let world = crate::WorldWatch::start();
 		let result = through(&mut || Self::call_with_locals(proc, locals, args))?;
-		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) != ends {
+		if world.ended() {
 			std::mem::forget(result);
 			strings.forget();
 			return Ok(StubRun::WorldEnded);
@@ -832,7 +832,10 @@ impl Server {
 	pub(super) fn evaluating<T>(&mut self, work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::forget_error();
-		work()
+		let world = crate::WorldWatch::start();
+		let done = work();
+		world.stop_if_ended();
+		done
 	}
 
 	fn lend<R>(&mut self, work: impl FnOnce() -> R) -> R {

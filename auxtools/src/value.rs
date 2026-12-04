@@ -72,7 +72,7 @@ impl std::hash::Hash for Value {
 
 impl Drop for Value {
 	fn drop(&mut self) {
-		if counts_references(self.raw.tag) {
+		if counts_references(self.raw.tag) && !crate::held_releases::deferred(self.raw) {
 			unsafe {
 				funcs::dec_ref_count(self.raw);
 			}

@@ -469,7 +469,9 @@ impl Server {
 
 		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::forget_error();
+		let world = crate::WorldWatch::start();
 		let written = self.pause.write_variable(&container, name, &value);
+		world.stop_if_ended();
 		self.refresh_watches();
 		self.pause.state.as_mut().unwrap().invalidate_stacks();
 		if let Some(error) = Evaluation::take_error() {

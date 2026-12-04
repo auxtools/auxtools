@@ -1345,6 +1345,20 @@ fn waiting_world_ends() {
 	println!("ok: an evaluation in a world waiting for its debugger reports its runtime error");
 	client.send(Request::Eval {
 		frame_id: None,
+		command: "world.Reboot()".to_owned(),
+		ending: true
+	});
+	client.wait_closed();
+	let mut client = world.connect_silent();
+	assert_eq!(eval(&mut client, None, "1 + 1"), "2");
+	assert!(
+		!world.output().contains("could not listen for debuggers"),
+		"the next world could not listen: {}",
+		world.output()
+	);
+	println!("ok: an evaluation reboots a world that waits for its debugger, and the next world waits again");
+	client.send(Request::Eval {
+		frame_id: None,
 		command: "world.Del()".to_owned(),
 		ending: true
 	});

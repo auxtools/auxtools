@@ -329,9 +329,11 @@ fn start(byond: Byond) {
 		}
 	};
 	if std::env::var(DEBUG_VAR).is_ok_and(|value| value == "wait") {
-		let ends = crate::WORLD_ENDS.load(Ordering::Relaxed);
+		let world = crate::WorldWatch::start();
 		let _ = crate::guard_server(&mut server, Server::process_until_configured);
-		if crate::WORLD_ENDS.load(Ordering::Relaxed) != ends {
+		if world.ended() {
+			Server::stop_accepting();
+			Box::new(server).abandon();
 			return;
 		}
 	}

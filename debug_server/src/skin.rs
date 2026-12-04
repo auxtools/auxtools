@@ -68,7 +68,7 @@ pub(crate) fn run(code: &str, params: &[(&str, &Value)]) -> Result<Value, String
 		StubRun::Returned(returned) => Ok(returned.result()),
 		StubRun::Runtime(runtime) => Err(runtime.message().to_owned()),
 		StubRun::StillRunning { .. } => Err("debug server code slept before returning a result".to_owned()),
-		StubRun::WorldEnded => Err("the world shut down".to_owned())
+		StubRun::WorldEnded => std::panic::resume_unwind(Box::new(crate::WorldEnded))
 	}
 }
 

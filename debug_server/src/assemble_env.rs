@@ -152,9 +152,10 @@ impl AssembleEnv {
 		let assembled = assemble(&expr).unwrap();
 
 		let proc = crate::byond().proc("/proc/auxtools_expr_stub")?;
-		let crate::server::StubRun::Returned(returned) = crate::server::Evaluation::run_stub(&proc, assembled, &[], &values, |call| call()).ok()?
-		else {
-			return None;
+		let returned = match crate::server::Evaluation::run_stub(&proc, assembled, &[], &values, |call| call()).ok()? {
+			crate::server::StubRun::Returned(returned) => returned,
+			crate::server::StubRun::WorldEnded => std::panic::resume_unwind(Box::new(crate::WorldEnded)),
+			_ => return None
 		};
 		let res = returned.result();
 

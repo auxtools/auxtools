@@ -50,6 +50,10 @@ pub mod procs {
 	}
 }
 
+pub mod held_releases {
+	pub use crate::held_releases::{hold, release_held, HeldReleases};
+}
+
 pub mod instruction_hook {
 	pub use crate::instruction_hook::*;
 }

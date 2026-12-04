@@ -55,6 +55,37 @@ var/early_global = early_value()
 	world.log << "dap: rebooting"
 	world.Reboot()
 
+/datum/reboots_when_deleted/Del()
+	world.log << "dap: rebooting from Del"
+	world.Reboot()
+
+/proc/sc_hold_rebooter()
+	var/held = new /datum/reboots_when_deleted
+	world.log << "dap: holding [held]" // @hold_rebooter
+	held = null
+
+/proc/say_still_paused()
+	world.log << "dap: still paused"
+
+/proc/second_initializer()
+	world.log << "dap: second initializer"
+	return 2
+
+/proc/reboot_choices()
+	world.log << "dap: rebooting from an in list"
+	world.Reboot()
+	return list(1)
+
+/mob/rebooting_chooser/verb/choose(choice in reboot_choices())
+	return choice
+
+/proc/reboot_once()
+	if (fexists("rebooted_once"))
+		return 1
+	text2file("1", "rebooted_once")
+	world.log << "dap: rebooting from an initializer"
+	world.Reboot()
+
 /proc/icon_built()
 	return 'reload_built.dmi'
 

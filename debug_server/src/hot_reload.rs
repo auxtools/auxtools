@@ -2478,6 +2478,7 @@ pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 		.get((in_list >> 8) as usize)
 		.ok_or_else(|| format!("parameter {}'s `in` list is not in the table", param))?;
 	let mut returned = crate::byond().null().raw();
+	let world = crate::WorldWatch::start();
 	let value = unsafe {
 		let null = crate::byond().null().raw();
 		if raw_types::funcs::call_proc_by_id(
@@ -2495,6 +2496,7 @@ pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 		{
 			return Err(format!("parameter {}'s `in` list failed", param));
 		}
+		world.stop_if_ended();
 		auxtools::Value::from_raw_owned(returned)
 	};
 	let list = auxtools::List::from_value(&value).map_err(|e| e.message().to_owned())?;
@@ -3096,7 +3098,10 @@ pub fn apply<K: Claimant, T>(
 		match crate::byond().proc("/proc/auxtools_expr_stub") {
 			Some(stub) => match unsafe { stub.set_bytecode(bytecode) } {
 				Ok(()) => {
-					if let Err(e) = stub.call(()) {
+					let world = crate::WorldWatch::start();
+					let called = stub.call(());
+					world.stop_if_ended();
+					if let Err(e) = called {
 						warnings.push(format!("(global init): {}", e.message()));
 					}
 				}
@@ -3114,12 +3119,11 @@ pub fn apply<K: Claimant, T>(
 			failures.push(format!("{}: {}", name, e));
 			continue;
 		}
-		let ends = crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed);
+		let world = crate::WorldWatch::start();
 		let tries = crate::server::Evaluation::hide_tries();
 		let result = stub.call(());
-		if crate::WORLD_ENDS.load(std::sync::atomic::Ordering::Relaxed) == ends {
-			crate::server::Evaluation::show_tries(tries);
-		}
+		world.stop_if_ended();
+		crate::server::Evaluation::show_tries(tries);
 		match result {
 			Ok(value) => {
 				if let Err(e) = unsafe { runtime_tables::set_global_value(id, value) } {

@@ -37,17 +37,43 @@ use std::{
 
 pub(crate) use ::instruction_hooking::disassemble_env::DisassembleEnv;
 use ::instruction_hooking::InstructionHook;
-use auxtools::{internals::raw_types, *};
+use auxtools::{
+	internals::{held_releases, raw_types},
+	*
+};
 
-static DEBUG_SERVER: ByondCell<UnsafeCell<Option<server::Server>>> = ByondCell::new(|| UnsafeCell::new(None));
+static DEBUG_SERVER: ByondCell<UnsafeCell<Option<Box<server::Server>>>> = ByondCell::new(|| UnsafeCell::new(None));
+
+static ENDED_WHILE_HELD: ByondCell<UnsafeCell<Option<Box<server::Server>>>> = ByondCell::new(|| UnsafeCell::new(None));
+
+static SERVER_FRAMES: AtomicU32 = AtomicU32::new(0);
 
 static SERVER_HELD: AtomicBool = AtomicBool::new(false);
 
 static SERVER_LENT: AtomicPtr<server::Server> = AtomicPtr::new(std::ptr::null_mut());
 
-pub static WORLD_ENDS: AtomicU32 = AtomicU32::new(0);
+static WORLD_ENDS: AtomicU32 = AtomicU32::new(0);
 
 pub struct WorldEnded;
+
+#[derive(Clone, Copy)]
+pub(crate) struct WorldWatch(u32);
+
+impl WorldWatch {
+	pub(crate) fn start() -> Self {
+		Self(WORLD_ENDS.load(Ordering::Relaxed))
+	}
+
+	pub(crate) fn ended(self) -> bool {
+		WORLD_ENDS.load(Ordering::Relaxed) != self.0
+	}
+
+	pub(crate) fn stop_if_ended(self) {
+		if self.ended() {
+			std::panic::resume_unwind(Box::new(WorldEnded));
+		}
+	}
+}
 
 pub(crate) fn byond() -> Byond {
 	match Byond::try_new() {
@@ -94,27 +120,52 @@ fn free_server() -> Option<&'static mut server::Server> {
 		return None;
 	}
 	let byond = Byond::try_new().ok()?;
-	unsafe { (*DEBUG_SERVER.get(byond).ok()?.get()).as_mut() }
+	unsafe { (*DEBUG_SERVER.get(byond).ok()?.get()).as_deref_mut() }
 }
 
 pub(crate) fn guard<R>(work: impl FnOnce() -> R) -> Result<R, String> {
 	if lost() {
 		return Err(LOST_REASON.to_owned());
 	}
+	let held = holding_releases();
 	let done = auxtools::catch_panic(work);
-	settle(done, free_server)
+	let settled = settle(done, free_server);
+	drop(held);
+	release_held();
+	settled
+}
+
+fn holding_releases() -> Option<held_releases::HeldReleases> {
+	Byond::try_new().ok().map(held_releases::hold)
+}
+
+fn release_held() {
+	let Ok(byond) = Byond::try_new() else {
+		return;
+	};
+	if SERVER_FRAMES.load(Ordering::Relaxed) != 0 {
+		return;
+	}
+	let held = SERVER_HELD.swap(true, Ordering::Relaxed);
+	held_releases::release_held(byond);
+	if !held {
+		SERVER_HELD.store(false, Ordering::Relaxed);
+		instruction_hooking::rearm_stepped_over_while_held();
+	}
 }
 
 pub(crate) fn guard_server<R>(server: &mut server::Server, work: impl FnOnce(&mut server::Server) -> R) -> Result<R, String> {
 	if lost() {
 		return Err(LOST_REASON.to_owned());
 	}
-	let ends = WORLD_ENDS.load(Ordering::Relaxed);
+	let world = WorldWatch::start();
+	let _releases = holding_releases();
 	let held = SERVER_HELD.swap(true, Ordering::Relaxed);
+	SERVER_FRAMES.fetch_add(1, Ordering::Relaxed);
 	let done = auxtools::catch_panic(|| work(&mut *server));
-	let settled = settle(done, || Some(&mut *server));
+	let settled = settle(done, || (!world.ended()).then_some(&mut *server));
 	if !held {
-		if WORLD_ENDS.load(Ordering::Relaxed) == ends {
+		if !world.ended() {
 			if let Some(reason) = GIVING_UP.lock().unwrap_or_else(PoisonError::into_inner).take() {
 				give_up(server, reason);
 			}
@@ -122,32 +173,51 @@ pub(crate) fn guard_server<R>(server: &mut server::Server, work: impl FnOnce(&mu
 		SERVER_HELD.store(false, Ordering::Relaxed);
 		instruction_hooking::rearm_stepped_over_while_held();
 	}
+	if SERVER_FRAMES.fetch_sub(1, Ordering::Relaxed) == 1 {
+		abandon_ended_server();
+	}
 	settled
+}
+
+fn abandon_ended_server() {
+	let Ok(byond) = Byond::try_new() else {
+		return;
+	};
+	let Ok(ended) = ENDED_WHILE_HELD.get(byond) else {
+		return;
+	};
+	if let Some(server) = unsafe { (*ended.get()).take() } {
+		server.abandon();
+	}
 }
 
 pub(crate) fn on_server<R>(work: impl FnOnce(&mut server::Server) -> R) -> Option<R> {
 	Byond::try_new().ok()?;
 	if let Some(server) = free_server() {
-		return guard_server(server, work).ok();
+		let done = guard_server(server, work).ok();
+		release_held();
+		return done;
 	}
-	let ends = WORLD_ENDS.load(Ordering::Relaxed);
+	let world = WorldWatch::start();
 	let lent = SERVER_LENT.swap(std::ptr::null_mut(), Ordering::Relaxed);
 	let server = unsafe { lent.as_mut() }?;
 	let done = guard_server(server, work).ok();
-	if WORLD_ENDS.load(Ordering::Relaxed) == ends {
+	if !world.ended() {
 		SERVER_LENT.store(lent, Ordering::Relaxed);
 	}
 	done
 }
 
 pub(crate) fn lend<R>(server: &mut server::Server, work: impl FnOnce() -> R) -> R {
-	struct Returned(*mut server::Server);
+	struct Returned(*mut server::Server, WorldWatch);
 	impl Drop for Returned {
 		fn drop(&mut self) {
-			SERVER_LENT.store(self.0, Ordering::Relaxed);
+			if !self.1.ended() {
+				SERVER_LENT.store(self.0, Ordering::Relaxed);
+			}
 		}
 	}
-	let _returned = Returned(SERVER_LENT.swap(std::ptr::from_mut(server), Ordering::Relaxed));
+	let _returned = Returned(SERVER_LENT.swap(std::ptr::from_mut(server), Ordering::Relaxed), WorldWatch::start());
 	work()
 }
 
@@ -200,8 +270,16 @@ fn debugger_shutdown(byond: Byond) {
 	SERVER_HELD.store(false, Ordering::Relaxed);
 	SERVER_LENT.store(std::ptr::null_mut(), Ordering::Relaxed);
 	GIVING_UP.lock().unwrap_or_else(PoisonError::into_inner).take();
-	if let Ok(server) = DEBUG_SERVER.get(byond) {
-		unsafe { (*server.get()).take() };
+	let Some(server) = DEBUG_SERVER.get(byond).ok().and_then(|slot| unsafe { (*slot.get()).take() }) else {
+		return;
+	};
+	if SERVER_FRAMES.load(Ordering::Relaxed) == 0 {
+		drop(server);
+		return;
+	}
+	server::Server::stop_accepting();
+	if let Ok(ended) = ENDED_WHILE_HELD.get(byond) {
+		unsafe { *ended.get() = Some(server) };
 	}
 }
 
@@ -215,7 +293,7 @@ impl InstructionHook for DebugServerInstructionHook {
 			overhear(byond, ctx);
 			return;
 		}
-		let Some(debug_server) = DEBUG_SERVER.get(byond).ok().and_then(|server| unsafe { (*server.get()).as_mut() }) else {
+		let Some(debug_server) = DEBUG_SERVER.get(byond).ok().and_then(|server| unsafe { (*server.get()).as_deref_mut() }) else {
 			return;
 		};
 		coverage::enter(byond, ctx);
@@ -226,6 +304,7 @@ impl InstructionHook for DebugServerInstructionHook {
 			return;
 		}
 		attend(byond, debug_server, ctx);
+		release_held();
 	}
 }
 
@@ -252,7 +331,7 @@ fn overhear(byond: Byond, ctx: *mut raw_types::procs::ExecutionContext) {
 
 fn install_server(byond: Byond, server: server::Server) {
 	if let Ok(slot) = DEBUG_SERVER.get(byond) {
-		unsafe { *slot.get() = Some(server) };
+		unsafe { *slot.get() = Some(Box::new(server)) };
 	}
 	auxtools::internals::instruction_hook::hear_all();
 	::instruction_hooking::add_hook(byond, Rc::new(DebugServerInstructionHook));
