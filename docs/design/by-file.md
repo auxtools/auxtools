@@ -753,6 +753,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/render.rs`
 
+- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `object_values`, `render`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): the globals and built-ins case
 
 ### `debug_server/src/server/sessions.rs`
@@ -778,7 +779,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `complete`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
-- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader
+- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader, `image_listed_by_name`, `image_var_names`, `BUILDS_WHERE_IMAGE_VARS_NAME_PIXLOC`, `IMAGE_BUILTIN_VARS_NAMING_PIXLOC`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `set_variable`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `listed_globals`, `Server::globals_to_variables`, `Server::set_variable`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `each_proc`
@@ -1171,6 +1172,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/dap_test/src/groups/variables.rs`
 
+- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `BUILDS_WITH_UNREADABLE_IMAGE_VARS`
 - [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md): `FIRST_BUILD_WITH_FILTERS_AS_LIST`
 
 ### `tests/dap_test/src/world.rs`

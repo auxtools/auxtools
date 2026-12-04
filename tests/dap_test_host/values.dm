@@ -33,6 +33,10 @@
 	var/var_list = named.vars
 	var/contents = T.contents
 	var/image/img = image(null, T)
+	var/mutable_appearance/drawn = new
+	var/image_vars = img.vars
+	var/image/tasted/tasted = new
+	var/tasted_vars = tasted.vars
 	var/appearance = M.appearance
 	var/regex/re = regex("a+")
 	var/overlays = M.overlays
@@ -115,3 +119,6 @@ var/amount = 3
 /proc/bump()
 	return "global"
 var/list/slots = list("slot (left)" = counted)
+
+/image/tasted
+	var/flavour = "sweet"

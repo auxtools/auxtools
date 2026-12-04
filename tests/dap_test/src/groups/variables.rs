@@ -293,6 +293,9 @@ fn setting_in_a_caller(world: &mut World) {
 }
 
 const FIRST_BUILD_WITH_FILTERS_AS_LIST: u64 = 1652;
+const BUILDS_WITH_UNREADABLE_IMAGE_VARS: std::ops::RangeInclusive<u64> = 1665..=1668;
+const IMAGE_VARS_BY_POSITION: &str = "BYOND 516.1665 to 516.1668 cannot index an image's vars list by position";
+const IMAGE_VAR_UNREADABLE: &str = "BYOND 516.1665 to 516.1668 cannot read this variable";
 
 fn byond_version(world: &mut World) -> u64 {
 	world.eval_global("world.byond_version").parse().unwrap()
@@ -466,7 +469,41 @@ pub fn run() {
 	let inside = world.children(&variable("error"));
 	assert_eq!((value_of(&inside, "file"), value_of(&inside, "line")), ("\"file.dm\"", "3"));
 	assert_eq!(local("img"), "/image");
-	assert_eq!(value_of(&world.children(&variable("img")), "type"), "/image");
+	let image_vars_by_name = BUILDS_WITH_UNREADABLE_IMAGE_VARS.contains(&build);
+	for (image, kind) in [("img", "/image"), ("drawn", "/mutable_appearance")] {
+		let inside = world.children(&variable(image));
+		assert_eq!(value_of(&inside, "type"), kind);
+		assert_eq!(value_of(&inside, "alpha"), "255");
+		if image_vars_by_name {
+			assert_eq!(value_of(&inside, "pixloc"), IMAGE_VAR_UNREADABLE);
+		}
+	}
+	if image_vars_by_name {
+		assert_eq!(local("image_vars"), "/list {len = 60}");
+		let inside = world.children(&variable("image_vars"));
+		assert!(inside.iter().any(|(_, value)| value == "\"alpha\" = 255"), "{:?}", inside);
+		assert!(inside.iter().any(|(_, value)| value == IMAGE_VAR_UNREADABLE), "{:?}", inside);
+		let entries = variable("image_vars")["variablesReference"].clone();
+		assert!(cannot_set(&mut world, &entries, "[1]", "1").contains(IMAGE_VARS_BY_POSITION));
+		let watched = world.request("dataBreakpointInfo", json!({ "variablesReference": entries, "name": "[1]" }));
+		assert!(
+			!watched["dataId"].is_string() && watched["description"].as_str().is_some_and(|why| why.contains(IMAGE_VARS_BY_POSITION)),
+			"{}",
+			watched
+		);
+	}
+	assert_eq!(value_of(&world.children(&variable("tasted")), "flavour"), "\"sweet\"");
+	let tasted_vars = world.children(&variable("tasted_vars"));
+	assert_eq!(tasted_vars[0].1, "\"flavour\" = \"sweet\"", "{:?}", tasted_vars);
+	let frame = world.frame_id();
+	let offered = world.request("completions", json!({ "frameId": frame, "text": "img.render_", "column": 12 }));
+	let labels: Vec<&str> = offered["targets"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.map(|t| t["label"].as_str().unwrap())
+		.collect();
+	assert!(labels.contains(&"render_source") && labels.contains(&"render_target"), "{:?}", labels);
 	assert_eq!(local("appearance"), "appearance");
 	ok("matrix, regex and appearance variables");
 
