@@ -8,7 +8,7 @@ use std::{
 use auxtools::{
 	internals::{
 		debug,
-		procs::ProcInternals,
+		procs::{strip_path, ProcInternals},
 		raw_types,
 		runtime_tables::{self, type_fields, ProcEntryWords, NONE}
 	},
@@ -430,10 +430,6 @@ fn find(proc: &ProcKey) -> Result<Proc, String> {
 	crate::byond()
 		.proc_override(&proc.path, proc.override_id)
 		.ok_or_else(|| format!("{}: proc not found in the running world", describe(proc)))
-}
-
-fn strip_path(path: &str) -> String {
-	path.replace("/proc/", "/").replace("/verb/", "/")
 }
 
 pub fn prepare(

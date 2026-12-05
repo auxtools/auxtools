@@ -39,6 +39,8 @@ note conventions, when to add a note, and how to update the indexes.
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md)
 - [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md)
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md)
+- [Looking up a key in an associative tree](auxtools/0030-looking-up-a-key-in-an-associative-tree.md)
+- [The parent link and the waitfor bit in a proc entry](auxtools/0031-the-parent-link-and-the-waitfor-bit-in-a-proc-entry.md)
 
 ## Debug server
 
@@ -215,3 +217,4 @@ note conventions, when to add a note, and how to update the indexes.
 - [Waiting for signals in tests to avoid races and unchecked assertions](tests/0053-tests-wait-for-signals-not-fixed-times.md)
 - [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md)
 - [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md)
+- [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md)

@@ -1,5 +1,21 @@
 pub use ctor;
 
+/// Does what the `auxtools_init` export does, for a library that starts
+/// auxtools from Rust instead of from DM.
+///
+/// # Safety
+///
+/// Must be called on BYOND's thread. The first initialization records the
+/// calling thread as BYOND's, so a first call from another thread would let
+/// auxtools touch BYOND from that thread.
+///
+/// # Errors
+///
+/// Returns the message the export would put inside `FAILED (...)`.
+pub unsafe fn init_auxtools() -> Result<(), String> {
+	crate::init_auxtools()
+}
+
 pub mod appearance_tables {
 	pub use crate::appearance_tables::*;
 }
@@ -21,6 +37,11 @@ pub mod procs {
 		fn entry(&self) -> *mut ProcEntry;
 		unsafe fn bytecode_mut_ptr(&self) -> (*mut u32, u16);
 		fn set_apart(&self);
+
+		/// Returns the definition this proc's override link names, which is
+		/// what `..()` usually calls, or `None` when the link is empty or the
+		/// proc no longer exists.
+		fn parent(&self) -> Option<Proc>;
 	}
 
 	impl ProcInternals for Proc {
@@ -35,6 +56,22 @@ pub mod procs {
 		fn set_apart(&self) {
 			crate::proc::set_apart(self)
 		}
+
+		fn parent(&self) -> Option<Proc> {
+			let entry = self.entry();
+			if entry.is_null() {
+				return None;
+			}
+			let next = unsafe { (*entry).metadata.next_override };
+			if next.index() == 0xFFFF {
+				return None;
+			}
+			Proc::from_id(self.byond(), next)
+		}
+	}
+
+	pub fn strip_path(path: &str) -> String {
+		crate::proc::strip_path(path)
 	}
 
 	pub fn set_overrides(byond: Byond, path: &str, procs: Vec<Proc>) {
