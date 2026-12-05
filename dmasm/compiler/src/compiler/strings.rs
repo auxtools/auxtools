@@ -13,7 +13,7 @@ impl fmt::Display for StringError {
         match self {
             StringError::UnexpectedEnd => write!(f, "unexpected end"),
             StringError::UnsupportedEscapeSequence(seq) => {
-                write!(f, "unsupported escape sequence `\\{}`", seq)
+                write!(f, "undefined text macro or escape sequence `\\{}`", seq)
             }
         }
     }
@@ -215,12 +215,6 @@ const MACROS: &[Macro] = &[
     Macro {
         name: "u",
         code: 25,
-        space: true,
-        kind: MacroKind::Other,
-    },
-    Macro {
-        name: "strike",
-        code: 26,
         space: true,
         kind: MacroKind::Other,
     },
@@ -436,7 +430,7 @@ impl TextBuilder {
                 i += m.name.len();
                 let space_after = bytes.get(i) == Some(&b' ');
                 let colour = (31..=38).contains(&m.code);
-                let style = (23..=26).contains(&m.code);
+                let style = (23..=25).contains(&m.code);
                 let mut code = m.code;
                 let ends = if colour {
                     let was = self.colour;
@@ -462,8 +456,7 @@ impl TextBuilder {
                     false
                 };
                 if ends {
-                    let n = self.buf.len();
-                    if self.buf.last() == Some(&b' ') && (n < 2 || self.buf[n - 2] != 0xFF) {
+                    if self.buf.last() == Some(&b' ') {
                         self.buf.pop();
                     }
                 } else if m.space && space_after {
@@ -527,10 +520,15 @@ impl TextBuilder {
                         self.text_byte(byte);
                     }
                 }
-                other => {
+                _ => {
+                    let rest = &data[i - 1..];
+                    let len = match next {
+                        b'x' | b'u' | b'U' => 1,
+                        _ => rest.find(' ').unwrap_or(rest.len()),
+                    };
                     return Err(StringError::UnsupportedEscapeSequence(
-                        (other as char).to_string(),
-                    ))
+                        rest[..len].to_owned(),
+                    ));
                 }
             }
         }

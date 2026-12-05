@@ -177,7 +177,7 @@ fn a_colour_left_to_run_keeps_a_null_alpha_as_0() {
 }
 
 #[track_caller]
-fn pushed_number(byond: ByondVersion, expr: &str) -> f32 {
+fn returned_nodes(byond: ByondVersion, expr: &str) -> Vec<dmasm_bytecode::Node> {
     let ctx = dreammaker::Context::default();
     byond.read_as(&ctx);
     let code = format!("/proc/f(a)\n\treturn {expr}\n");
@@ -206,9 +206,12 @@ fn pushed_number(byond: ByondVersion, expr: &str) -> f32 {
         byond,
         file_names: None,
     };
-    let compiled = compile_proc(&source).unwrap();
-    compiled
-        .nodes
+    compile_proc(&source).unwrap().nodes
+}
+
+#[track_caller]
+fn pushed_number(byond: ByondVersion, expr: &str) -> f32 {
+    returned_nodes(byond, expr)
         .iter()
         .find_map(|node| match node {
             dmasm_bytecode::Node::Instruction(
@@ -304,6 +307,47 @@ fn a_colour_or_style_macro_again_ends_it() {
         text(r"\italic x \italic y"),
         r#"PushVal "\italic x\italic  y""#
     );
+}
+
+#[test]
+fn a_macro_that_ends_a_colour_drops_greens_code_byte_before_it() {
+    let bytes = |t: &str| {
+        returned_nodes(B516_1688, &format!("\"{t}\""))
+            .into_iter()
+            .find_map(|node| match node {
+                dmasm_bytecode::Node::Instruction(
+                    dmasm_bytecode::Instruction::PushVal(dmasm_bytecode::Value::DMString(s)),
+                    _,
+                ) => Some(s.0),
+                _ => None,
+            })
+            .expect("a string is pushed")
+    };
+    assert_eq!(bytes(r"\green \red x"), b"\xFF\xFF\x1F x");
+    assert_eq!(bytes(r"\green \green x"), b"\xFF\xFF\x1E x");
+}
+
+#[test]
+fn strike_is_not_a_text_macro() {
+    for (string, sequence) in [
+        (r"\strike x", r"\strike"),
+        (r"\strike1", r"\strike1"),
+        (r"\q_r y", r"\q_r"),
+        (r"\xzz", r"\x"),
+        (r"\! y", r"\!"),
+        (r"\!a y", r"\!a"),
+        (r"\foo-bar", r"\foo-bar"),
+        (r"\foo.bar y", r"\foo.bar"),
+    ] {
+        let err =
+            compile_for(B516_1688, &format!("/proc/f(a)\n\treturn \"{string}\"\n")).unwrap_err();
+        assert!(
+            err.contains(&format!("`{sequence}`")),
+            "{}: {}",
+            string,
+            err
+        );
+    }
 }
 
 #[test]
