@@ -747,8 +747,8 @@ static ENDING_WORLD: Mutex<Option<(ProcId, runtime_tables::ProcEntryWords)>> = M
 /// Reads the BYOND build, scans BYOND's code for internal functions, and
 /// installs auxtools' detours on the calling thread. The scan is slow in an
 /// unoptimized build (see the crate documentation). The rest of initialization
-/// runs on BYOND's thread at the first proc call, before global initialization
-/// (calls BYOND makes while loading the world are skipped). If it fails,
+/// runs on BYOND's thread at the first call on the world, before global
+/// initialization (after BYOND has loaded the map). If it fails,
 /// [`WorldLoad`]'s `failed` callback runs and world-load initialization is not
 /// retried automatically. Afterward, `Byond::shut_down_until_next_world_load`
 /// and `Byond::shut_down_with_world` do nothing, and an `auxtools_init` call
@@ -831,8 +831,9 @@ pub(crate) static PROC_CALL_WORK_PENDING: AtomicBool = AtomicBool::new(false);
 /// work.
 ///
 /// Work queued before auxtools' first initialization waits until auxtools'
-/// detours are installed, and queued work can run before a pending world-load
-/// initialization completes. Every shutdown clears the queue.
+/// detours are installed. While a world-load initialization is pending, queued
+/// work waits for the first call on the world and runs before that
+/// initialization. Every shutdown clears the queue.
 pub fn run_on_byond_thread(work: impl FnMut(Byond) -> ControlFlow<()> + Send + 'static) {
 	PROC_CALL_WORK.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(work));
 	PROC_CALL_WORK_PENDING.store(true, Ordering::Relaxed);
@@ -840,6 +841,9 @@ pub fn run_on_byond_thread(work: impl FnMut(Byond) -> ControlFlow<()> + Send + '
 
 pub(crate) fn on_proc_call(byond: Byond, proc: ProcId, src: raw_types::values::ValueTag) -> bool {
 	PROC_CALLS.store(PROC_CALLS.load(Ordering::Relaxed).wrapping_add(1), Ordering::Relaxed);
+	if WORLD_LOAD_PENDING.load(Ordering::Relaxed) && src != raw_types::values::ValueTag::World {
+		return false;
+	}
 	if PROC_CALL_WORK_PENDING.load(Ordering::Relaxed) {
 		let work = std::mem::take(&mut *PROC_CALL_WORK.lock().unwrap_or_else(PoisonError::into_inner));
 		let waiting: Vec<Work> = work
@@ -855,9 +859,6 @@ pub(crate) fn on_proc_call(byond: Byond, proc: ProcId, src: raw_types::values::V
 	}
 
 	if !WORLD_LOAD_PENDING.load(Ordering::Relaxed) {
-		return false;
-	}
-	if src == raw_types::values::ValueTag::InitVarRecorder {
 		return false;
 	}
 	{

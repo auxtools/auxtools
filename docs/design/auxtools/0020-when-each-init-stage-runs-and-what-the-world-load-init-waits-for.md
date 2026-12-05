@@ -10,14 +10,21 @@ with a partial shutdown.
 - **Init function order.** `#[init(library)]` callbacks always run after the partial stage and
   before `#[init(world)]` callbacks, so the proc table and compile-time hooks are ready. With
   `init_on_world_load`, the full stage runs early and its callbacks wait for the partial stage at
-  the first proc call.
-- **Waiting for world load.** While a world loads, BYOND runs initialization procs on
-  `InitVarRecorder` values while holding live pointers into the type table. Because deferred
-  initialization could reallocate the type table under those pointers, `on_proc_call` skips calls
-  whose `src` is an `InitVarRecorder`. The next call still comes before global init and `world/New`.
-  After `shut_down_until_next_world_load` with an added proc, deferred initialization also waits
-  until that proc's entry is gone or has changed so it does not run in the world that is still
-  ending.
+  the first call on the world.
+- **Waiting for world load.** While a world loads, BYOND runs `InitVarRecorder` calls and, when the
+  world has a map, one call per map area and turf (with that area or turf as `src` and proc ID
+  `0xFFFF`) while loading the map. BYOND holds live pointers into the type table during both phases,
+  so deferred initialization that grows and reallocates the type table (such as restoring hot
+  reloads that add types) would free the old table under those pointers. The first call afterward
+  has the world as `src` (global initialization), followed by map atoms' `New()` and `world/New()`.
+  While a world-load initialization is pending, `on_proc_call` skips every call whose `src` is not
+  `ValueTag::World` for both the initialization and queued `run_on_byond_thread` work (which may
+  call DM procs), letting map loading finish while still running early enough for restored hot
+  reloads to apply to map atoms' `New()`. At the first call on the world, queued work runs before
+  the initialization. Once no world-load initialization is pending, queued work runs at every proc
+  call. After `shut_down_until_next_world_load` with an added proc, deferred initialization also
+  waits until that proc's entry is gone or has changed so it does not run in the world that is
+  still ending.
 - **Retrying failed initialization.** A failed `auxtools_init` does not lock out retries, with one
   exception: if a failed attempt cannot disable the detours it installed (or undo a partial detour
   install), every later attempt in the process fails with
