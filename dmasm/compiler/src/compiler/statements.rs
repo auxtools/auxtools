@@ -1973,14 +1973,25 @@ pub(super) fn emit_safe_chain_write<'a>(
             compiler.emit_ins(Instruction::PushTop);
         }
         let mut var = None;
+        let mut scoped_variable = None;
         if static_target {
-            var = Some(static_var.clone().ok_or(CompileError::ExpectedLValue)?);
-            computed.pop();
+            match (&static_var, computed.pop()) {
+                (Some(global), _) => var = Some(global.clone()),
+                (None, Some(Follow::StaticField(name))) if deref => {
+                    let field = Variable::Field(crate::operands::DMString(name.as_str().into()));
+                    scoped_variable = Some(match restores_after_deref {
+                        true => Variable::Initial(Box::new(field)),
+                        false => field,
+                    })
+                }
+                _ => return Err(CompileError::ExpectedLValue),
+            }
         }
-        let skips_computed = match deref {
-            true => static_target && restores_after_deref,
-            false => static_target && stores,
-        };
+        let skips_computed = static_var.is_some()
+            && match deref {
+                true => static_target && restores_after_deref,
+                false => static_target && stores,
+            };
         let reads_cache = !skips_computed
             && super::follow::last_scoped_static_after(compiler, computed_type, &computed)
                 .is_none();
@@ -2008,6 +2019,12 @@ pub(super) fn emit_safe_chain_write<'a>(
         if !fields.is_empty() {
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
             var = Some(last_var);
+        }
+        if scoped_variable.is_some() {
+            if !restores_after_deref {
+                super::follow::warn_scoped_variable_deref(compiler);
+            }
+            var = scoped_variable;
         }
         let mut holder_saved = true;
         if deref && var.is_none() && chain.index.is_none() && !restores_after_deref {
@@ -2359,6 +2376,40 @@ pub(super) fn static_member(
     indexed: bool,
     after: super::procs::After,
 ) -> Option<Variable> {
+    let (name, decl) = last_member(compiler, ty, follow, indexed, after)?;
+    if !super::procs::is_global_member(&decl) {
+        return None;
+    }
+    Some(Variable::Global(crate::operands::GlobalVar::named(
+        name.as_str().as_bytes(),
+        Some(crate::operands::StaticScope::of_type(&decl.ty().get().path)),
+    )))
+}
+
+fn declares_scoped_variable(compiler: &Compiler, place: &Expression) -> bool {
+    let Expression::Base { term, follow } = place else {
+        return false;
+    };
+    let mut follow: Vec<Follow> = follow.iter().map(|f| f.elem.clone()).collect();
+    if matches!(follow.last(), Some(Follow::Unary(UnaryOp::Dereference))) {
+        follow.pop();
+    }
+    let (ty, after) = place_start(compiler, term);
+    matches!(follow.last(), Some(Follow::StaticField(_)))
+        && last_member(compiler, ty, &follow, false, after)
+            .is_some_and(|(_, decl)| !super::procs::is_global_member(&decl))
+}
+
+fn last_member<'a, 'f>(
+    compiler: &Compiler<'a>,
+    ty: Option<dreammaker::objtree::TypeRef<'a>>,
+    follow: &'f [Follow],
+    indexed: bool,
+    after: super::procs::After,
+) -> Option<(
+    &'f dreammaker::ast::Ident,
+    dreammaker::objtree::VarDeclarationRef<'a>,
+)> {
     if matches!(
         follow.last(),
         Some(Follow::Index(dreammaker::ast::ListAccessKind::Safe, _))
@@ -2391,14 +2442,7 @@ pub(super) fn static_member(
             _ => return None,
         }
     }
-    let (name, decl) = decl?;
-    if !super::procs::is_global_member(&decl) {
-        return None;
-    }
-    Some(Variable::Global(crate::operands::GlobalVar::named(
-        name.as_str().as_bytes(),
-        Some(crate::operands::StaticScope::of_type(&decl.ty().get().path)),
-    )))
+    decl
 }
 
 fn emit_safe_clear(
@@ -2493,11 +2537,17 @@ pub(super) fn emit_safe_write(
     if !chain.writable(&write) {
         return Ok(false);
     }
-    if write.assigns_into() && chain.has_segment_with_several_calls() {
+    let static_var = static_place(compiler, place, chain.index.is_some());
+    let scoped_variable_target = chain.index.is_none()
+        && static_var.is_none()
+        && matches!(chain.last.last(), Some(Follow::StaticField(_)));
+    if write.assigns_into() && (chain.has_segment_with_several_calls() || scoped_variable_target) {
+        return Err(CompileError::ExpectedLValue);
+    }
+    if scoped_variable_target && !declares_scoped_variable(compiler, place) {
         return Err(CompileError::ExpectedLValue);
     }
     emit_value(compiler, &base)?;
-    let static_var = static_place(compiler, place, chain.index.is_some());
     let start = safe_start(compiler, &base);
     emit_safe_chain_write(compiler, chain, start, static_var, value, write, value_form)?;
     Ok(true)

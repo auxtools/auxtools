@@ -4870,3 +4870,30 @@ fn assign_into_through_a_safe_segment_with_several_calls_warns() {
     let src = "/datum/t\n\tvar/v\n/datum/t/proc/n() as /datum/t\n\treturn src\n/proc/g(datum/t/a)\n\t*a?.n().n()?.v := 1\n";
     assert!(compile_error(src).contains("expected an assignable expression"));
 }
+
+#[test]
+fn dereferences_of_non_static_scoped_variables_warn_before_516_1668() {
+    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n\
+               /proc/f(datum/t/a)\n\treturn *a::v\n\
+               /proc/g(datum/t/a)\n\treturn *a?.o::v\n\
+               /proc/h(datum/t/a)\n\t*a::v = 1\n\
+               /proc/r(datum/t/a)\n\treturn a::v\n";
+    let bugs = |name: &str, byond| -> Vec<_> {
+        compiled_of(src, "", name, byond)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    let old = dmasm_compiler::ByondVersion::new(515, 1637);
+    let deref = [dmasm_compiler::diagnostic::Id::ByondScopedVariableDeref];
+    for name in ["f", "g", "h"] {
+        assert_eq!(bugs(name, old), deref, "{name}");
+        assert!(
+            bugs(name, dmasm_compiler::ByondVersion::LATEST).is_empty(),
+            "{}",
+            name
+        );
+    }
+    assert!(bugs("r", old).is_empty());
+}

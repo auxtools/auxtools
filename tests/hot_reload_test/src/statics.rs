@@ -480,6 +480,32 @@ pub fn statics(built: Built) {
 	assert_eq!(eval(&mut client, "\"[st_hidden_global()] [st_hidden_static()]\""), "\"10 9\"");
 	println!("ok: a global const changes beside a static of its name whose proc's old code doesn't compile");
 
+	let built = eval(&mut client, "st_scoped_deref_built()");
+	if eval(&mut client, "world.byond_build").parse::<u32>().expect("a build number") < 1668 {
+		assert_eq!(built, "7", "`*a::v` in DreamMaker's build before 516.1668");
+	}
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_scoped_deref()\n\treturn 0",
+		&[
+			"/proc/st_scoped_deref()",
+			"var/datum/st_scoped/a = new",
+			"a.st_scoped_pointer = &st_scoped_target",
+			"try",
+			"\treturn *a::st_scoped_pointer",
+			"catch",
+			"\treturn \"error\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_scoped_deref()"),
+		built,
+		"`*a::v` reloaded and in DreamMaker's build"
+	);
+	println!("ok: `*` on a non-static `::` variable reads what DreamMaker's build reads");
+
 	let built = eval(&mut client, "st_scoped_calls_built()");
 	assert!(built.contains("cleared"), "the place seen by `Del()` in DreamMaker's build, got {built}");
 	let changes = source.edit(

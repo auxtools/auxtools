@@ -401,6 +401,20 @@ pub(super) fn emit_after<'a>(
                         ident.as_str().as_bytes(),
                         static_scope.as_deref().map(StaticScope::of_type),
                     )));
+                } else if decl.is_some()
+                    && matches!(
+                        follow.as_slice().first(),
+                        Some(Follow::Unary(UnaryOp::Dereference))
+                    )
+                    && !compiler.byond.derefs_computed_place_value()
+                {
+                    warn_scoped_variable_deref(compiler);
+                    compiler.emit_move_to_stack(kind)?;
+                    compiler.emit_ins(Instruction::SetVar(Variable::Cache));
+                    kind = EvalKind::Field(
+                        ChainBuilder::begin(Variable::Cache),
+                        Field::Named(ident.as_str().to_owned()),
+                    );
                 } else {
                     compiler.emit_move_to_stack(kind)?;
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -466,6 +480,17 @@ pub(super) fn holds_scoped_static(
         return false;
     };
     super::procs::last_scoped_static(compiler, place).is_some_and(|(at, _)| at + 1 == follow.len())
+}
+
+const SCOPED_DEREF_BUG: &str = "`*` on a non-static `::` variable (such as `*a::v`): before BYOND build 516.1668, DreamMaker dereferences the object's own variable even though `a::v` reads the default value";
+const SCOPED_DEREF_OURS: &str = ", and dmasm reproduces this behavior";
+
+pub(super) fn warn_scoped_variable_deref(compiler: &Compiler) {
+    compiler.warn_bug(
+        crate::diagnostic::Id::ByondScopedVariableDeref,
+        SCOPED_DEREF_BUG,
+        SCOPED_DEREF_OURS,
+    );
 }
 
 pub(super) fn rewrites_scoped_static(compiler: &Compiler, place: bool, rest: &[Follow]) -> bool {

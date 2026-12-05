@@ -1,4 +1,4 @@
-// Guards: `*` reading `::` statics and fields reached through a call, list element, or `::` static
+// Guards: `*` reading `::` statics, non-static `::` variables, and fields reached through a call, list element, or `::` static
 /datum/w
 	var/v
 	var/x
@@ -36,7 +36,15 @@ var/list/gl
 	return *a.l[1].v
 /proc/t10(datum/w/a, datum/w/b, list/l, p, i)
 	return -*a.g().v
-// Guards: `*` assigning `::` statics and fields of call results before 516.1668
+/proc/t11(datum/w/a, datum/w/b, list/l, p, i)
+	return *a::v
+/proc/t12(datum/w/a, datum/w/b, list/l, p, i)
+	return *a.o::v
+/proc/t13(datum/w/a, datum/w/b, list/l, p, i)
+	return *mk()::v
+/proc/t14(datum/w/a, datum/w/b, list/l, p, i)
+	return *a?.o::v
+// Guards: `*` assigning `::` statics, non-static `::` variables, and fields of call results before 516.1668
 // Builds: -516.1667
 /datum/w
 	var/v
@@ -61,8 +69,19 @@ var/list/gl
 	*a.g().v = 3
 /proc/t03(datum/w/a, datum/w/b, list/l, p, i)
 	*mk().v = 1
-// Guards: `*` updating `::` statics and fields of call results with `+=` and `++` from 516.1668
+/proc/t04(datum/w/a, datum/w/b, list/l, p, i)
+	*a::v = 1
+/proc/t05(datum/w/a, datum/w/b, list/l, p, i)
+	*a.o::v = 1
+/proc/t06(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.o::v = 1
+/proc/t07(datum/w/a, datum/w/b, list/l, p, i)
+	return *a?.o::v = 2
+/proc/t08(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.g().g()?.o::v = 1
+// Guards: `*` updating `::` statics, non-static `::` variables, and fields of call results with `+=` and `++` from 516.1668
 // Builds: 516.1668-
+// Known -516.1672: /proc/t09  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them
 /datum/w
 	var/v
 	var/x
@@ -88,7 +107,17 @@ var/list/gl
 	*a.g().v += 3
 /proc/t04(datum/w/a, datum/w/b, list/l, p, i)
 	(*a.g().v)++
-// Guards: `*` assigning `::` statics and fields reached through a call, list element, or `::` static from 516.1673
+/proc/t05(datum/w/a, datum/w/b, list/l, p, i)
+	*a::v += 1
+/proc/t06(datum/w/a, datum/w/b, list/l, p, i)
+	(*a::v)++
+/proc/t07(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.o::v += 1
+/proc/t08(datum/w/a, datum/w/b, list/l, p, i)
+	(*a?.o::v)++
+/proc/t09(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.o::v ||= 1
+// Guards: `*` assigning `::` statics, non-static `::` variables, and fields reached through a call, list element, or `::` static from 516.1673
 // Builds: 516.1673-
 /datum/w
 	var/v
@@ -119,3 +148,13 @@ var/list/gl
 	*a.l[1].v = 3
 /proc/t06(datum/w/a, datum/w/b, list/l, p, i)
 	*a::s.o.v = 1
+/proc/t07(datum/w/a, datum/w/b, list/l, p, i)
+	*a::v = 1
+/proc/t08(datum/w/a, datum/w/b, list/l, p, i)
+	*a.o::v = 1
+/proc/t09(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.o::v = 1
+/proc/t10(datum/w/a, datum/w/b, list/l, p, i)
+	return *a?.o::v = 2
+/proc/t11(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.g().g()?.o::v = 1

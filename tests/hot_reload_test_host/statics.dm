@@ -353,12 +353,14 @@ var/st_counted = 30
 /proc/st_counted_global()
 	return st_counted
 
+var/st_scoped_target = 7
 var/st_scoped_seen = ""
 var/st_scoped_steps = 0
 var/datum/st_scoped/st_scoped_holder
 
 /datum/st_scoped
 	var/st_scoped_y = 5
+	var/st_scoped_pointer
 	var/datum/st_scoped/st_scoped_next
 	var/datum/st_scoped_doomed/st_scoped_doomed
 
@@ -369,6 +371,17 @@ var/datum/st_scoped/st_scoped_holder
 /datum/st_scoped_doomed/Del()
 	st_scoped_seen = st_scoped_holder.st_scoped_doomed ? "held" : "cleared"
 	..()
+
+/proc/st_scoped_deref_built()
+	var/datum/st_scoped/a = new
+	a.st_scoped_pointer = &st_scoped_target
+	try
+		return *a::st_scoped_pointer
+	catch
+		return "error"
+
+/proc/st_scoped_deref()
+	return 0
 
 /proc/st_scoped_calls_built()
 	var/datum/st_scoped/a = new

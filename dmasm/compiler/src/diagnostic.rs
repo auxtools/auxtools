@@ -56,6 +56,7 @@ pub enum Id {
     ByondSafeScopeReceiver,
     ByondSafeInitialReceiver,
     ByondSafeAssignIntoTarget,
+    ByondScopedVariableDeref,
     ByondFoldedTestFlag,
     ByondZeroWeightPick,
     ByondDefaultDivisionDropped,
