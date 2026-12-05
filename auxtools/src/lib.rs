@@ -188,6 +188,8 @@ mod init;
 mod instruction_hook;
 mod list;
 #[cfg_attr(not(feature = "internals"), allow(dead_code))]
+mod observers;
+#[cfg_attr(not(feature = "internals"), allow(dead_code))]
 mod pointer;
 mod proc;
 pub mod raw_types;
@@ -230,7 +232,7 @@ use std::{
 	cell::Cell,
 	ops::ControlFlow,
 	sync::{
-		atomic::{AtomicBool, AtomicU32, Ordering},
+		atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering},
 		Mutex, OnceLock, PoisonError
 	}
 };
@@ -828,7 +830,17 @@ pub fn proc_calls() -> u32 {
 type Work = Box<dyn FnMut(Byond) -> ControlFlow<()> + Send>;
 
 static PROC_CALL_WORK: Mutex<Vec<Work>> = Mutex::new(Vec::new());
-pub(crate) static PROC_CALL_WORK_PENDING: AtomicBool = AtomicBool::new(false);
+pub(crate) static PROC_CALL_WORK_PENDING: AtomicU8 = AtomicU8::new(0);
+const QUEUED_WORK: u8 = 1;
+const OBSERVERS_ARMED: u8 = 2;
+
+pub(crate) fn set_observers_armed(armed: bool) {
+	if armed {
+		PROC_CALL_WORK_PENDING.fetch_or(OBSERVERS_ARMED, Ordering::Relaxed);
+	} else {
+		PROC_CALL_WORK_PENDING.fetch_and(!OBSERVERS_ARMED, Ordering::Relaxed);
+	}
+}
 
 /// Schedules `work` to run on BYOND's thread before the next proc call and
 /// before each subsequent proc call until it returns `ControlFlow::Break(())`.
@@ -842,8 +854,9 @@ pub(crate) static PROC_CALL_WORK_PENDING: AtomicBool = AtomicBool::new(false);
 /// work waits for the first call on the world and runs before that
 /// initialization. Every shutdown clears the queue.
 pub fn run_on_byond_thread(work: impl FnMut(Byond) -> ControlFlow<()> + Send + 'static) {
-	PROC_CALL_WORK.lock().unwrap_or_else(PoisonError::into_inner).push(Box::new(work));
-	PROC_CALL_WORK_PENDING.store(true, Ordering::Relaxed);
+	let mut queue = PROC_CALL_WORK.lock().unwrap_or_else(PoisonError::into_inner);
+	queue.push(Box::new(work));
+	PROC_CALL_WORK_PENDING.fetch_or(QUEUED_WORK, Ordering::Relaxed);
 }
 
 pub(crate) fn on_proc_call(byond: Byond, proc: ProcId, src: raw_types::values::ValueTag) -> bool {
@@ -851,7 +864,7 @@ pub(crate) fn on_proc_call(byond: Byond, proc: ProcId, src: raw_types::values::V
 	if WORLD_LOAD_PENDING.load(Ordering::Relaxed) && src != raw_types::values::ValueTag::World {
 		return false;
 	}
-	if PROC_CALL_WORK_PENDING.load(Ordering::Relaxed) {
+	if PROC_CALL_WORK_PENDING.load(Ordering::Relaxed) & QUEUED_WORK != 0 {
 		let work = std::mem::take(&mut *PROC_CALL_WORK.lock().unwrap_or_else(PoisonError::into_inner));
 		let waiting: Vec<Work> = work
 			.into_iter()
@@ -862,7 +875,11 @@ pub(crate) fn on_proc_call(byond: Byond, proc: ProcId, src: raw_types::values::V
 			.collect();
 		let mut queue = PROC_CALL_WORK.lock().unwrap_or_else(PoisonError::into_inner);
 		queue.extend(waiting);
-		PROC_CALL_WORK_PENDING.store(!queue.is_empty(), Ordering::Relaxed);
+		if queue.is_empty() {
+			PROC_CALL_WORK_PENDING.fetch_and(!QUEUED_WORK, Ordering::Relaxed);
+		} else {
+			PROC_CALL_WORK_PENDING.fetch_or(QUEUED_WORK, Ordering::Relaxed);
+		}
 	}
 
 	if !WORLD_LOAD_PENDING.load(Ordering::Relaxed) {
@@ -926,8 +943,10 @@ fn shutdown_partial(byond: Byond) {
 }
 
 fn drop_queued_work() {
-	let work = std::mem::take(&mut *PROC_CALL_WORK.lock().unwrap_or_else(PoisonError::into_inner));
-	PROC_CALL_WORK_PENDING.store(false, Ordering::Relaxed);
+	let mut queue = PROC_CALL_WORK.lock().unwrap_or_else(PoisonError::into_inner);
+	let work = std::mem::take(&mut *queue);
+	PROC_CALL_WORK_PENDING.fetch_and(!QUEUED_WORK, Ordering::Relaxed);
+	drop(queue);
 	drop(work);
 }
 

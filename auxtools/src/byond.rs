@@ -454,7 +454,8 @@ impl Byond {
 		hooks::unhook_path(self, path.as_ref())
 	}
 
-	/// Removes every hook installed by this library, of both kinds.
+	/// Removes every hook installed by this library, of both kinds, and clears
+	/// every observer set through `internals::observers`.
 	///
 	/// Shutdown and failed initialization also clear all hooks. Hooks
 	/// registered with `#[hook("...")]` are reinstalled when the next world

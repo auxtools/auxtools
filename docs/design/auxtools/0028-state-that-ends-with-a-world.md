@@ -2,7 +2,8 @@
 
 Because a [`Byond`](0027-the-byond-token.md) token does not guarantee a live world, world shutdown
 releases all per-world state auxtools holds: the `byond_string!` names, the bytecode records, the
-local names, the hooks, the proc lookup, the variable-name table (for `variable_names`, see
+local names, the hooks, the every-call observers, the proc lookup, the variable-name table (for
+`variable_names`, see
 [two-stage initialization](0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md)),
 and any held value releases. Code that reads this state checks that it is present and returns
 `ErrorKind::NoWorld`, `HookFailure::NoWorld`, `None`, or an empty `Vec` otherwise.
@@ -14,6 +15,10 @@ and any held value releases. Code that reads this state checks that it is presen
   it (`tables_live`), which prevents a `Proc` kept from an earlier world from hooking whatever proc
   takes its ID while no world is initialized. `Proc::call` and the other operations on `Proc` check
   only that the proc's entry exists.
+- **Observers.** World shutdown and failed initialization clear all four observers in
+  `auxtools::internals::observers` (`clear`), and setting one while no world is initialized returns
+  `HookFailure::NoWorld` (`armable`). See [every-call observers](0033-every-call-observers.md) for
+  what stays set across worlds.
 - **Held releases.** `auxtools::internals::held_releases` (an internal module not covered by semver)
   lets a caller defer `Value` releases (see
   [holding and lending the debug server](../debug-server/0053-holding-and-lending-the-debug-server.md)
@@ -53,6 +58,7 @@ values made without BYOND never call into it.
 - `auxtools/src/var_name.rs`: `VarName`, `IntoVarName`, `forget_all`
 - `auxtools/src/proc.rs`: `TABLES`, `tables_live`, `clear_procs`
 - `auxtools/src/hooks.rs`: `Proc::hook`, `hook_path`, `HookFailure`
+- `auxtools/src/observers.rs`: `clear`, `armable`
 - `auxtools/src/byond.rs`: `Byond::proc_by_id`
 - `auxtools/src/raw_types/strings.rs`: `variable_name`
 - `auxtools/src/value.rs`: `counts_references`, `Value`

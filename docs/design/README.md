@@ -42,6 +42,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Looking up a key in an associative tree](auxtools/0030-looking-up-a-key-in-an-associative-tree.md)
 - [The parent link and the waitfor bit in a proc entry](auxtools/0031-the-parent-link-and-the-waitfor-bit-in-a-proc-entry.md)
 - [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md)
+- [Every-call observers](auxtools/0033-every-call-observers.md)
 
 ## Debug server
 
@@ -219,3 +220,4 @@ note conventions, when to add a note, and how to update the indexes.
 - [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md)
 - [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md)
 - [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md)
+- [The observer tests force calls through the detour](tests/0057-observer-tests-force-calls-through-the-detour.md)

@@ -97,6 +97,10 @@ pub mod testing {
 	}
 }
 
+pub mod observers {
+	pub use crate::observers::*;
+}
+
 pub mod instruction_hook {
 	pub use crate::instruction_hook::*;
 }

@@ -313,7 +313,12 @@ impl HookCall {
 ///
 /// Return any other value to let BYOND execute the proc's DM code without
 /// writing `out` or releasing any arguments. BYOND's `call_proc_by_id` then
-/// receives the original arguments.
+/// receives the original arguments. Return `2` when the hook already did part
+/// of the call's work, such as running native code that gave up partway: the
+/// call profiler then bills the hook's time and the DM code's to one hooked
+/// sample. Any other answer tells the observers in `internals::observers`
+/// that the hook did nothing, so the call profiler restarts the call's sample
+/// after the hook returns and the unhandled call observer runs.
 ///
 /// When the arglist bit (`0x08`) of `proc_type` is set, BYOND has not expanded
 /// the arguments and `args` holds the list passed to `arglist()`. A hook that
@@ -464,6 +469,7 @@ pub(crate) fn clear_hooks(byond: Byond) {
 	unsafe {
 		HOOKED_LOW_WORDS.fill(0);
 	}
+	crate::observers::clear(byond);
 	drop(cleared);
 }
 
@@ -656,10 +662,17 @@ extern "C" fn call_proc_by_id_hook(
 	crate::on_proc_call(byond, proc_id, src_raw.tag);
 
 	let (hook, path) = match hook_at(byond, proc_id) {
-		None => return 0,
+		None => {
+			crate::observers::observe_unhandled(byond, proc_id);
+			return 0;
+		}
 		Some(Hook::Raw(hook)) => {
 			let answer = unsafe { hook(ret, src_raw, usr_raw, args_ptr, num_args as u32, proc_type, override_depth, proc_id) };
-			return u8::from(answer == 1);
+			if answer == 1 || answer == 2 {
+				return answer;
+			}
+			crate::observers::observe_unhandled(byond, proc_id);
+			return 0;
 		}
 		Some(Hook::Managed(hook, path)) => (hook, path)
 	};

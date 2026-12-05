@@ -13,6 +13,7 @@ mod erased;
 mod header;
 mod hooks;
 mod lists;
+mod observers;
 mod procs;
 mod raw_hooks;
 mod strings;
@@ -167,6 +168,7 @@ byond_ffi_fn! {
 fn fail_init_on_request(byond: Byond) -> Result<(), String> {
 	if FAIL_NEXT_INIT.swap(false, Ordering::Relaxed) {
 		raw_hooks::hook_before_failed_init(byond);
+		observers::arm_before_failed_init(byond);
 		return Err("auxtest asked for this init to fail".to_owned());
 	}
 	Ok(())

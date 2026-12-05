@@ -191,6 +191,16 @@ fn count(counter: &AtomicU32) -> u32 {
 	counter.load(Ordering::Relaxed)
 }
 
+pub fn hook_left_over_again(byond: Byond) -> DMResult<()> {
+	let Some(id) = *LEFT_OVER.lock().unwrap() else {
+		return Ok(());
+	};
+	let proc = byond
+		.proc_by_id(id)
+		.ok_or_else(|| runtime!("test_raw_hooks: the proc left hooked for the next world is gone"))?;
+	unsafe { proc.hook_raw(constant) }.map_err(|e| runtime!("test_raw_hooks: hooking {} again failed: {}", proc.path(), e))
+}
+
 pub fn hook_before_failed_init(byond: Byond) {
 	let proc = byond.proc("/proc/auxtest_raw_after_failed_init").unwrap();
 	let hooked = unsafe { proc.hook_raw(constant) };

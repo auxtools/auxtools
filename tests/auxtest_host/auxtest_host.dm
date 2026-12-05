@@ -38,6 +38,11 @@
 
 	ASSERT(auxtest_raw_after_failed_init() == "dm")
 	ASSERT(call_ext(auxtest_dll, "auxtest_raw_cleared_by_failed_init")() == "SUCCESS")
+	var/fired = call_ext(auxtest_dll, "auxtest_obs_force_detour")()
+	auxtest_obs_plain()
+	auxtest_obs_call_bump()
+	auxtest_obs_reader()
+	ASSERT(call_ext(auxtest_dll, "auxtest_observers_cleared_by_failed_init")(fired) == "SUCCESS")
 	ASSERT(call_ext(auxtest_dll, "auxtest_names_cleared_by_failed_init")() == "SUCCESS")
 
 	ASSERT(call_ext(auxtest_dll, "auxtools_init")() == "SUCCESS")
@@ -321,6 +326,73 @@ var/savefile/auxtest_savefile
 /proc/auxtest_raw_hooks()
 	CRASH()
 
+/proc/auxtest_obs_plain()
+	return "dm"
+
+/proc/auxtest_obs_declined()
+	return "dm"
+
+/proc/auxtest_obs_handled()
+	return "dm"
+
+/proc/auxtest_obs_ran_part()
+	return "dm"
+
+/proc/auxtest_obs_managed()
+	CRASH()
+
+/proc/auxtest_obs_excluded()
+	CRASH()
+
+/proc/auxtest_obs_child()
+	CRASH()
+
+/proc/auxtest_obs_plain_twice()
+	auxtest_obs_plain()
+	auxtest_obs_plain()
+
+/proc/auxtest_obs_parent()
+	auxtest_obs_child()
+
+/proc/auxtest_obs_grandparent()
+	auxtest_obs_parent()
+
+/proc/auxtest_obs_swap_profiler()
+	CRASH()
+
+/proc/auxtest_obs_bump()
+	call_ext(auxtools_test_dll(), "auxtest_obs_bump")()
+
+/proc/auxtest_obs_call_bump()
+	auxtest_obs_bump()
+
+/proc/auxtest_obs_inside_reader()
+	return "dm"
+
+/proc/auxtest_obs_reader()
+	return auxtest_obs_inside_reader()
+
+/proc/auxtest_obs_replace_bracket()
+	CRASH()
+
+/proc/auxtest_obs_reader_replaces()
+	auxtest_obs_replace_bracket()
+
+/proc/auxtest_obs_reader_throws()
+	CRASH("auxtest_obs_reader_throws raised this on purpose")
+
+/proc/auxtest_obs_call_reader_throws()
+	try
+		auxtest_obs_reader_throws()
+	catch
+		return "caught"
+
+/proc/auxtest_observers()
+	CRASH()
+
+/proc/auxtest_observers_last()
+	CRASH()
+
 /proc/auxtest_lists()
 	CRASH()
 
@@ -493,7 +565,12 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	del weak_gone
 	ASSERT(auxtest_weak_upgrades() == FALSE)
 
-	if (auxtest_inc_counter() == 8)
+	var/world_count = auxtest_inc_counter()
+	ASSERT(auxtest_observers() == TRUE)
+	auxtest_obs_bump()
+	ASSERT(auxtest_observers_last() == TRUE)
+
+	if (world_count == 8)
 		auxtest_shut_down(auxtest_dll)
 		call_ext(auxtest_dll, "auxtest_fail_next_init")()
 		auxtest_failed_init(auxtest_dll)

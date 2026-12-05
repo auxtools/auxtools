@@ -30,9 +30,11 @@ A count stuck at 255 only sends that slot's calls down the slow path.
 
 ## Answers and argument ownership
 
-Only an answer of exactly `1` counts as handled. `call_proc_by_id_hook` turns any other answer into
-`0`, because `call_proc_by_id_hook_trampoline` treats any nonzero answer as handled and reads the
-result, so an answer of `2` would read a result nobody wrote.
+Only an answer of `1` counts as handled and makes `call_proc_by_id_hook_trampoline` read the result.
+`call_proc_by_id_hook` passes `2` through to mean the hook already did part of the call's work
+before BYOND runs the DM code with the original arguments, and turns any other answer into `0`. A
+`2` keeps the call's profile sample running as a hooked call and skips the unhandled call observer,
+while `0` restarts the sample and runs that observer (see [every-call observers](0033-every-call-observers.md)).
 
 A raw hook that answers `1` releases each argument once itself, the same as BYOND's own
 `call_proc_by_id` consumes its arguments, and auxtools releases none of them (see
