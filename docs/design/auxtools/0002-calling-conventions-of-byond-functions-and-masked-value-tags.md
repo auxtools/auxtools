@@ -24,8 +24,8 @@ whole integer, so a tag read from a dword BYOND returned still has to be masked 
 ## Applies to
 
 - `auxtools/src/hooks.h`: `LINUX_REGPARM2`, `LINUX_REGPARM3`, `clean`
-- `auxtools/src/raw_types/funcs.cpp`: the `DEFINE_byond*` macros, `remove_from_list`, `get_length`,
-  `length_value_to_count`
+- `auxtools/src/raw_types/funcs.h`: `DECLARE_byond_REGPARM2`, `DECLARE_byond_REGPARM3`
+- `auxtools/src/raw_types/funcs.cpp`: `remove_from_list`, `get_length`, `length_value_to_count`
 - `auxtools/src/raw_types/values.rs`: `tag_eq_int`
 - `auxtools/src/symbols.rs`: `remove_from_list_in_registers`, `get_length_returns_count`
 - `auxtools/src/registry/builds.rs`: `LINUX_FRAMELESS`, `LINUX_REMOVE_FROM_LIST_ON_STACK`

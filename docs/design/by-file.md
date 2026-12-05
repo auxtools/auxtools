@@ -274,6 +274,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/Cargo.toml`
 
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `links`
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
 - [Dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `byond-scan`
 - [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `include`, `[package.metadata.docs.rs]`, `auxtools-impl` requirement
@@ -281,6 +282,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/build.rs`
 
 - [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): assembly compilation
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `CARGO_FEATURE_INTERNALS`
 - [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `DOCS_RS`
 
 ### `auxtools/examples/check_recipes.rs`
@@ -338,9 +340,10 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/hooks.h`
 
-- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `RuntimeContext`, `runtime_intercepted`, `clean`
+- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `RuntimeContext`, `runtime_intercepted`, `clean`, `BYOND_TRY`, `BYOND_CATCH`
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `LINUX_REGPARM2`, `LINUX_REGPARM3`, `clean`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `INTERCEPT_RUNTIMES`
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `Value`, `clean`, `AuxtoolsException`, `RuntimeContext`, `INTERCEPT_RUNTIMES`, `BYOND_TRY`, `BYOND_CATCH`, `RestoreJmpBuf`
 
 ### `auxtools/src/hooks.rs`
 
@@ -403,10 +406,16 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/raw_types/funcs.cpp`
 
-- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `BYOND_TRY`, `BYOND_CATCH`, and the BYOND wrappers (in particular `call_proc_by_id`, `call_datum_proc_by_name`, and `read_pointer`)
-- [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): the `DEFINE_byond*` macros, `remove_from_list`, `get_length`, `length_value_to_count`
+- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): the BYOND wrappers (in particular `call_proc_by_id`, `call_datum_proc_by_name`, and `read_pointer`)
+- [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `remove_from_list`, `get_length`, `length_value_to_count`
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `value_is_list`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `INTERCEPT_RUNTIMES`, `call_proc_by_id`
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `current_jmp`, `remove_from_list_byond`, `get_length_byond`
+
+### `auxtools/src/raw_types/funcs.h`
+
+- [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `DECLARE_byond_REGPARM2`, `DECLARE_byond_REGPARM3`
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `DECLARE_byond`, `get_string_id`, `inc_ref_count`, `dec_ref_count`, `get_string_table_entry`
 
 ### `auxtools/src/raw_types/funcs.rs`
 
@@ -1131,9 +1140,17 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `tests/`
 
+### `tests/auxtest/build.rs`
+
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `DEP_AUXTOOLS_INCLUDE`
+
 ### `tests/auxtest/src/erased.rs`
 
 - [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md): `erased_check`, `auxtest_erased_verdict`
+
+### `tests/auxtest/src/header.cpp`
+
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `auxtest_header_string_id`, `auxtest_header_call`
 
 ### `tests/auxtest/src/lib.rs`
 

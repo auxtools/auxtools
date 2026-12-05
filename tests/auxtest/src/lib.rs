@@ -10,6 +10,7 @@ use auxtools::*;
 
 mod bytecode;
 mod erased;
+mod header;
 mod hooks;
 mod lists;
 mod procs;

@@ -5,6 +5,7 @@ version.workspace = true
 authors.workspace = true
 edition.workspace = true
 rust-version = "1.88"
+links = "auxtools"
 repository.workspace = true
 documentation = "https://docs.rs/auxtools"
 readme = "README.md"

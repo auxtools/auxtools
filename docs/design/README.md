@@ -41,6 +41,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md)
 - [Looking up a key in an associative tree](auxtools/0030-looking-up-a-key-in-an-associative-tree.md)
 - [The parent link and the waitfor bit in a proc entry](auxtools/0031-the-parent-link-and-the-waitfor-bit-in-a-proc-entry.md)
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md)
 
 ## Debug server
 

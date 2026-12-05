@@ -354,6 +354,12 @@ var/savefile/auxtest_savefile
 /datum/auxtest_typed/proc/describe(first)
 	CRASH()
 
+/datum/auxtest_header/proc/present()
+	return 7
+
+/proc/auxtest_header(datum)
+	CRASH()
+
 /proc/auxtest_typed_nothing(x)
 	CRASH()
 
@@ -470,6 +476,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	world.maxz = 2
 	ASSERT(auxtest_turfs(locate(1, 1, 1), locate(world.maxx, world.maxy, world.maxz)) == TRUE)
 	auxtest_typed()
+	ASSERT(auxtest_header(new /datum/auxtest_header) == TRUE)
 	ASSERT(auxtest_code_before_shutdown() == TRUE)
 	ASSERT(auxtest_shared_code() == TRUE)
 	ASSERT(auxtest_entry_users() == TRUE)

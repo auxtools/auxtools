@@ -1,5 +1,4 @@
-#include <stdint.h>
-#include "hooks.h"
+#include "raw_types/funcs.h"
 
 using Runtime_Ptr = void(*)(char *pError);
 using CallProc_Callback = void(*)(Value, uint32_t);
@@ -14,8 +13,6 @@ extern "C" {
 
 	Runtime_Ptr runtime_original = nullptr;
 	CallProcById_Ptr call_proc_by_id_original = nullptr;
-
-	extern void (*dec_ref_count_byond)(Value);
 }
 
 extern "C" {
@@ -194,9 +191,6 @@ extern "C" {
 	CallParentHandler_Ptr call_parent_handler_byond = nullptr;
 	ResolveProcByName_Ptr resolve_proc_by_name_byond = nullptr;
 	CallParentHandler_Ptr call_parent_handler_original = nullptr;
-
-	extern void* (*get_proc_array_entry_byond)(uint32_t);
-	extern Value (*call_proc_by_id_byond)(Value, uint32_t, uint32_t, uint32_t, Value, const Value*, uint32_t, uint32_t, uint32_t);
 }
 
 extern "C" Value LINUX_REGPARM3 call_parent_handler_hook(const ParentCallFrame* frame, uint32_t proc_type, Value* args, uint32_t args_count) {
