@@ -224,15 +224,22 @@ fn launch(server: &str, library: &Path) {
 
 	launcher.event("terminated");
 	launcher.event("exited");
+	let warned = launcher.output.matches("World output appears in the ").count();
 	if server == "dreamdaemon" || server == "dd" || cfg!(unix) {
 		assert!(
 			launcher.output.contains("launcher test: world/New"),
 			"the world's output wasn't passed on"
 		);
 		assert!(launcher.output.contains("launcher test: done"), "world did not complete the test");
+		assert_eq!(warned, 0, "the launcher said a host that passes output on doesn't:\n{}", launcher.output);
 		println!("ok: world output before exit");
 	} else {
-		println!("ok: world exit");
+		assert_eq!(
+			warned, 1,
+			"the launcher didn't say once that the host keeps world output:\n{}",
+			launcher.output
+		);
+		println!("ok: world exit and a warning that output isn't captured");
 	}
 
 	launcher.disconnect(json!({}));
