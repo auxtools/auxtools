@@ -679,6 +679,45 @@ fn types_changed_before_reboot() {
 	world.end();
 }
 
+fn reload_during_map_instantiation() {
+	let dir = copy_of_the_world("reload_during_map_instantiation");
+	std::fs::write(
+		dir.join("slow.dm"),
+		"/world\n\tloop_checks = 0\n\n/area/slow/New()\n\tworld.log << \"dap: instantiating\"\n\tvar/started = world.timeofday\n\twhile \
+		 (!fexists(\"go\") && world.timeofday < started + 600)\n\t\tstarted += 0\n\tworld.log << \"dap: instantiated, \
+		 [text2path(\"/datum/rb_during_map\") ? \"after\" : \"before\"] the reload\"\n\t..()\n"
+	)
+	.unwrap();
+	std::fs::write(dir.join("slow.dmm"), "\"a\" = (/turf,/area/slow)\n\n(1,1,1) = {\"\naaa\n\"}\n").unwrap();
+	let dme = dir.join("dap_test_host.dme");
+	let text = std::fs::read_to_string(&dme).unwrap() + "#include \"slow.dm\"\n#include \"slow.dmm\"\n";
+	std::fs::write(&dme, text).unwrap();
+	paths::compile(&dme);
+
+	let mut world = World::launch_in(dir.to_path_buf(), json!({ "hotReload": true }));
+	world.catch_runtimes(false);
+	world.request("configurationDone", json!({}));
+	world.wait_output("Hot reload active");
+	world.wait_output("dap: instantiating");
+	world.marks.edit(
+		"main.dm",
+		"/proc/icon_built()\n",
+		"/datum/rb_during_map\n\tvar/x = 4\n\n/datum/rb_during_map/kid\n\n/proc/icon_built()\n"
+	);
+	world.wait_until("the reload", |output| output.contains("Hot reload: added /datum/rb_during_map"));
+	std::fs::write(dir.join("go"), "").unwrap();
+	world.wait_output("dap: instantiated");
+	world.wait_output("dap: world/New");
+	assert!(
+		world.output.contains("dap: instantiated, after the reload"),
+		"the reload did not land while the map was being instantiated:\n{}",
+		world.output
+	);
+	assert_eq!(world.eval_global("var/datum/rb_during_map/kid/k = new\nk.x"), "4");
+	ok("a reload that adds types while the map is instantiated");
+	world.end();
+}
+
 fn override_restored_before_map() {
 	let dir = copy_of_the_world("override_restored_before_map");
 	std::fs::write(
@@ -1809,6 +1848,7 @@ pub fn edits() {
 	globals_beside_statics();
 	statics_paired_by_line_across_reloads();
 	types_changed_before_reboot();
+	reload_during_map_instantiation();
 	saves_with_nothing_to_reload();
 	retry_after_a_refused_save();
 	edited_during_a_reboot();
