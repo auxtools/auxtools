@@ -16,7 +16,10 @@ changes, while a release tests every build in `ci/supported-builds.txt` (where f
   receive, so `test-linux-wine` does not run on fork pull requests. Their world tests run after
   merge or when the author starts CI manually in a repository the service allows.
 - Outside a release, Wine stands in for native Windows using the same binaries and BYOND builds, so
-  a regression occurring only on real Windows surfaces first in a release run.
+  a regression occurring only on real Windows surfaces first in a release run. `test-windows`
+  enables full page heap for `dd.exe` through Image File Execution Options (in both registry views)
+  so reads or writes of freed or out-of-bounds heap memory fault immediately, catching heap bugs
+  that pass under Wine and only fault intermittently under the normal Windows heap.
 - A DreamMaker comparison case in `dmasm/compiler/tests/dreammaker` can restrict itself to a build
   range with a `Builds: A-B` comment and is skipped elsewhere. The PR matrix must include a build
   inside every range used, or those cases never run there.
