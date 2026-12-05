@@ -559,6 +559,7 @@ fn emit_statement_inner(
             ctx(compiler).scopes.push(vec![]);
             let (var, declared) = if let Some(var_type) = &for_list.var_type {
                 let ty = var_type.type_path.to_string();
+                refuse_visible_name(compiler, for_list.name.as_str())?;
                 let slot = ctx(compiler).declare_typed_local(for_list.name.as_str(), ty.clone());
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
                 compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
@@ -649,6 +650,7 @@ fn emit_statement_inner(
             ctx(compiler).scopes.push(vec![]);
             let var = if let Some(var_type) = &for_range.var_type {
                 let ty = var_type.type_path.to_string();
+                refuse_visible_name(compiler, for_range.name.as_str())?;
                 let slot = ctx(compiler).declare_typed_local(for_range.name.as_str(), ty);
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
                 compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
@@ -829,13 +831,6 @@ fn emit_statement_inner(
                 Some(CatchParameter::Declared { var_type, .. }) if var_type.flags.is_const() => {
                     return Err(CompileError::ExpectedLValue)
                 }
-                Some(CatchParameter::Declared { name, .. })
-                    if ctx(compiler).find_local(name.as_str()).is_some()
-                        || ctx(compiler).find_static(name.as_str()).is_some()
-                        || compiler.params.iter().any(|param| param == name.as_str()) =>
-                {
-                    return Err(CompileError::DuplicateDefinition(name.to_string()))
-                }
                 Some(CatchParameter::Declared { name, var_type }) => {
                     let var = VarStatement {
                         var_type,
@@ -932,6 +927,7 @@ fn emit_statement_inner(
             super::versions::require(compiler.byond, ByondVersion::is_516, "for (k, v in list)")?;
             ctx(compiler).scopes.push(vec![]);
             let (key, value) = if let Some(var_type) = &kv.var_type {
+                refuse_visible_name(compiler, kv.key.as_str())?;
                 let k = ctx(compiler)
                     .declare_typed_local(kv.key.as_str(), var_type.type_path.to_string());
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
@@ -944,6 +940,7 @@ fn emit_statement_inner(
                 if let Some(body_line) = body_line {
                     compiler.emit_ins(Instruction::DbgLine(body_line));
                 }
+                refuse_visible_name(compiler, kv.value.as_str())?;
                 let v = ctx(compiler).declare_typed_local(kv.value.as_str(), String::new());
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
                 compiler.emit_ins(Instruction::SetVar(Variable::Local(v)));
@@ -1161,6 +1158,16 @@ fn emit_var_statement_then(
     Ok(())
 }
 
+fn refuse_visible_name(compiler: &mut Compiler, name: &str) -> Result<(), CompileError> {
+    if ctx(compiler).find_local(name).is_some()
+        || ctx(compiler).find_static(name).is_some()
+        || compiler.params.iter().any(|param| param == name)
+    {
+        return Err(CompileError::DuplicateDefinition(name.to_owned()));
+    }
+    Ok(())
+}
+
 fn emit_var_statement(
     compiler: &mut Compiler,
     var: &VarStatement,
@@ -1180,6 +1187,7 @@ fn emit_var_statement(
         }
         _ => var,
     };
+    refuse_visible_name(compiler, var.name.as_str())?;
     let folded = match &var.value {
         Some(value) if var.var_type.flags.is_const() => {
             super::fold::value(compiler, value).and_then(super::procs::local_const_value)
