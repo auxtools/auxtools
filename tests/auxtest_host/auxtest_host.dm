@@ -432,6 +432,9 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 /proc/auxtest_code_z()
 	return "z"
 
+/proc/auxtest_code_g()
+	return "g"
+
 /proc/auxtest_locals_user()
 	var/unused = 1
 	return unused

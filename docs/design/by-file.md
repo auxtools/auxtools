@@ -311,7 +311,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/bytecode_manager.rs`
 
-- [Owning a proc's bytecode entry before modifying it](auxtools/0011-auxtools-writes-a-procs-code-entry-only-when-the-proc-owns-it.md): `State`, `new_entry`, `owned_entry`, `give_own_entry`, `own_code`, `copy_code`, `set_bytecode`, `remember_bytecode`, `bytecode_at`, `shutdown`
+- [Owning a proc's bytecode entry before modifying it](auxtools/0011-auxtools-writes-a-procs-code-entry-only-when-the-proc-owns-it.md): `State`, `State::point_at`, `State::knows_code`, `interned`, `new_entry`, `owned_entry`, `give_own_entry`, `own_code`, `copy_code`, `set_bytecode`, `remember_bytecode`, `bytecode_at`, `shutdown`
 - [BYOND misc entry layout and interning](auxtools/0012-byond-misc-entry-layout-and-how-auxtools-interns-one.md): `misc_entry`, `references`, `code_at`
 - [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `keep_frame_names`, `give_own_entry`, `copy_code`, `new_entry`
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `shutdown`
@@ -468,6 +468,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/runtime_tables.rs`
 
+- [Owning a proc's bytecode entry before modifying it](auxtools/0011-auxtools-writes-a-procs-code-entry-only-when-the-proc-owns-it.md): `intern_misc`
 - [BYOND misc entry layout and interning](auxtools/0012-byond-misc-entry-layout-and-how-auxtools-interns-one.md): `MiscIntern`, `misc_intern`, `intern_misc`, `misc_words`
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of `functions.crt_realloc`, `functions`, `LeakedCache`, `reset`
 - [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `add_type`, `copy_type_matrix`, `forget_type_appearance`, `add_mob_type`, `NONE`
