@@ -232,6 +232,7 @@ byond_ffi_fn! {
 		if byond.turf(1, 1, 1).is_ok() {
 			failures.push("a turf was found between worlds".to_owned());
 		}
+		failures.extend(crate::observers::refused_between_worlds(byond));
 		if failures.is_empty() {
 			"SUCCESS".to_owned()
 		} else {

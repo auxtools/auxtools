@@ -337,6 +337,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `call_keeping_registers`, `call_original`, `CallProcById_Ptr`
 - [Raw proc hooks](auxtools/0026-raw-proc-hooks.md): `call_proc_by_id_hook_trampoline`
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `call_parent_handler_hook`, `ParentCallFrame`, `ParentCallEntry`, `NO_PARENT`, `PROC_TYPE_BY_NAME`, `PARENT_PROC_TYPE_MASK`, `call_parent_handler_byond`, `resolve_proc_by_name_byond`, `call_parent_handler_original`
+- [Every-call observers](auxtools/0033-every-call-observers.md): `call_proc_by_id_hook_trampoline`, `ProfileSample`, `CallingProcScope`, `SleepWatchSample`, `CallerReaderScope`, `profile_now`, `call_proc_by_id_profile_now`, `call_proc_by_id_current_caller`, `call_proc_by_id_profile_excluded`, `call_proc_by_id_profile_children`, `call_proc_by_id_profile_clamps`, `call_proc_by_id_profile_self_clamps`, `call_proc_by_id_calling_proc`, `call_proc_by_id_pending_nested`, `call_proc_by_id_caller_readers`, `call_proc_by_id_caller_reader_count`, `NO_CALLING_PROC`
 
 ### `auxtools/src/hooks.h`
 
@@ -357,6 +358,7 @@ file after adding a note or changing an `## Applies to` list.
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `init`, `shutdown`
 - [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `Proc::hook`, `hook_path`, `HookFailure`
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `init`, `shutdown`, `Detours`, `call_parent_handler_byond`, `resolve_proc_by_name_byond`
+- [Every-call observers](auxtools/0033-every-call-observers.md): `call_proc_by_id_hook`, `clear_hooks`, `RawProcHook`
 
 ### `auxtools/src/instruction_hook`
 
@@ -387,15 +389,21 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/lib.rs`
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
-- [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `run_on_byond_thread`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
+- [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `run_on_byond_thread`, `drop_queued_work`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `QUEUED_WORK`, `PROC_CALLS`, `proc_calls`
 - [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `try_init_with`, `init_full`, `FAIL_NEXT_PROCESS_INIT`, `unpin_dll`, `init_on_world_load`, `shut_down_until_next_world_load`, `LIBRARY_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `roll_back_world`, `auxtools_init`, `init_auxtools`, `Transition`, `IN_TRANSITION`, `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `pin_dll`, `unpin_dll`, `FREE_AT_FULL_SHUTDOWN`, `__macro_support`
 - [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `shutdown_partial`, `forget_world`, `roll_back_world`
+- [Every-call observers](auxtools/0033-every-call-observers.md): `PROC_CALL_WORK_PENDING`, `OBSERVERS_ARMED`, `set_observers_armed`
 
 ### `auxtools/src/list.rs`
 
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `List::alist_pairs`
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `List::is_list`
+
+### `auxtools/src/observers.rs`
+
+- [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `clear`, `armable`
+- [Every-call observers](auxtools/0033-every-call-observers.md): `set_unhandled_call_observer`, `set_call_profiler`, `set_profile_clock_tsc`, `profile_clock_now`, `add_profile_excluded_ticks`, `profile_clamps`, `set_sleep_watch`, `SleepWatchSpan`, `caller_from_current_frame`, `set_caller_reader_bracket`, `armable`, `update_armed`, `clear`
 
 ### `auxtools/src/proc.rs`
 
@@ -1162,6 +1170,11 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Looking up a key in an associative tree](auxtools/0030-looking-up-a-key-in-an-associative-tree.md): `find_keys`
 
+### `tests/auxtest/src/observers.rs`
+
+- [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `test_observers_last`
+- [The observer tests force calls through the detour](tests/0057-observer-tests-force-calls-through-the-detour.md): `force_detour`, `calls_left_alone`, `arm_left`, `test_observers`, `test_observers_last`, `arm_before_failed_init`, `auxtest_observers_cleared_by_failed_init`, `auxtest_obs_force_detour`
+
 ### `tests/auxtest/src/procs.rs`
 
 - [The parent link and the waitfor bit in a proc entry](auxtools/0031-the-parent-link-and-the-waitfor-bit-in-a-proc-entry.md): `test_proc_internals`
@@ -1169,7 +1182,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/auxtest/src/raw_hooks.rs`
 
-- [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `test_raw_hooks`, `hook_before_failed_init`, `auxtest_raw_cleared_by_failed_init`
+- [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `test_raw_hooks`, `hook_left_over_again`, `hook_before_failed_init`, `auxtest_raw_cleared_by_failed_init`
 
 ### `tests/auxtest/src/weak.rs`
 
@@ -1187,6 +1200,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Building maximum-size 65,535-word test procs from macros](tests/0021-procs-of-the-most-words-are-built-from-macros.md): `BIG1` to `BIG_MAX`, `BIG_TWINS`
 - [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `auxtest_raw_left_over`, `auxtest_failed_init`
 - [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md): `outer`, `auxtest_erase`
+- [The observer tests force calls through the detour](tests/0057-observer-tests-force-calls-through-the-detour.md): `do_tests`, `auxtest_failed_init`
 
 ### `tests/dap_test/src/groups/basics.rs`
 
