@@ -221,6 +221,20 @@ impl Launcher {
 		}
 	}
 
+	#[track_caller]
+	pub fn problems_until(&mut self, what: &str, wanted: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+		let deadline = Instant::now() + TIMEOUT;
+		loop {
+			let Some(event) = self.event_within("auxtoolsReload", deadline.saturating_duration_since(Instant::now())) else {
+				panic!("no hot reload problems {}; output:\n{}", what, self.output)
+			};
+			let problems = event["body"]["problems"].as_array().cloned().unwrap_or_default();
+			if wanted(&problems) {
+				return problems;
+			}
+		}
+	}
+
 	pub fn has_event(&mut self, name: &str) -> bool {
 		while let Some(message) = self.poll_message(Instant::now()) {
 			if message["type"] == "event" {

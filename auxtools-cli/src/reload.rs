@@ -442,13 +442,28 @@ pub fn refuse_hidden(old: &Snapshot, new: &Snapshot, changes: &mut Changes) {
 }
 
 pub fn refuse_other_maps(built: &Snapshot, new: &Snapshot, changes: &mut Changes) {
-	let listed = |maps: &[PathBuf], others: &[PathBuf]| {
-		maps.iter()
-			.filter(|map| !others.contains(map))
-			.map(|map| map.display().to_string())
+	refuse_other_files(built.maps(), new.maps(), changes, Id::MapsChanged, "compiled maps changed");
+}
+
+pub fn refuse_other_scripts(built: &Snapshot, new: &Snapshot, changes: &mut Changes) {
+	refuse_other_files(
+		built.scripts(),
+		new.scripts(),
+		changes,
+		Id::ScriptsChanged,
+		"included .dms scripts changed"
+	);
+}
+
+fn refuse_other_files(built: &[PathBuf], new: &[PathBuf], changes: &mut Changes, id: Id, what: &str) {
+	let listed = |files: &[PathBuf], others: &[PathBuf]| {
+		files
+			.iter()
+			.filter(|file| !others.contains(file))
+			.map(|file| file.display().to_string())
 			.collect::<Vec<_>>()
 	};
-	let (added, removed) = (listed(new.maps(), built.maps()), listed(built.maps(), new.maps()));
+	let (added, removed) = (listed(new, built), listed(built, new));
 	let mut changed = vec![];
 	if !added.is_empty() {
 		changed.push(format!("added {}", added.join(", ")));
@@ -457,11 +472,7 @@ pub fn refuse_other_maps(built: &Snapshot, new: &Snapshot, changes: &mut Changes
 		changed.push(format!("removed {}", removed.join(", ")));
 	}
 	if !changed.is_empty() {
-		changes.refused.push(Refusal::new(
-			Id::MapsChanged,
-			"",
-			format!("compiled maps changed: {}", changed.join("; "))
-		));
+		changes.refused.push(Refusal::new(id, "", format!("{}: {}", what, changed.join("; "))));
 	}
 }
 

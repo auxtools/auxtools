@@ -120,6 +120,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Detecting changed source files by modification time](cli/0030-detecting-changed-files.md)
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md)
 - [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md)
+- [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md)
 
 ## dmasm compiler and bytecode
 

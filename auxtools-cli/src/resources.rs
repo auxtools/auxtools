@@ -39,7 +39,7 @@ impl Resources {
 				continue;
 			}
 			for name in spellings {
-				if name.to_ascii_lowercase().ends_with(".dmf") {
+				if [".dmf", ".dms"].iter().any(|extension| name.to_ascii_lowercase().ends_with(extension)) {
 					continue;
 				}
 				let Some(path) = resolve(root, &dirs, name) else {

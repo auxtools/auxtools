@@ -40,8 +40,12 @@ sent to clients) keep it until they are recreated or resent, or until you rebuil
 Edits to the last `.dmf` file included by the `.dme` or to inline `client/script` text apply when
 clients log in and persist across reboots. To update connected clients, run `auxtools reconnect` on
 the CLI or **auxtools: Reconnect Clients** in VS Code, though both reboot the world instead when
-DreamSeeker hosts it. Edits to `.dms` files included by the `.dme` or to `client/script` text
-pointing to a resource file are not reloaded. Rebuild the `.dmb` to apply them.
+DreamSeeker hosts it.
+
+Hot reload does not apply edits to `.dms` files, changes to `.dms` includes, or `client/script`
+values that name a resource file, and reports each as requiring a rebuild. A reloaded skin that adds
+new images still applies, with those images reported the same way. Rebuild the `.dmb` to apply
+them.
 
 ## Reboots, rebuilds, and running code
 

@@ -148,6 +148,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `catch_up`, `restore_resources`, `reload_resources`, and the wait for `Command::Reloaded` in `reload`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Code::run`, `MOST_ALONE`, `give_back_memory`, `Code::changed_macros`, `Code::give_macros`
 - [Detecting changed source files by modification time](cli/0030-detecting-changed-files.md): `STAMP_LAG`, `Watched`, `unless_saved_since`, `listed_times`, `listed`
+- [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md): `Code::stand`, `Scripts`, `is_script`, `Code::outstanding`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `Code::give_globals`, `Code::reload`, `Event::SourceGlobals`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Code::reload`
 
@@ -197,6 +198,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/reload.rs`
 
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `unmatched_locals`, `shadowing_procs`, `without_existing_statics`, `removed_locals`, `owners_locals`
+- [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md): `refuse_other_scripts`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `shadowing_procs`, `source_globals`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `refuse_hidden`
 
@@ -208,6 +210,15 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `rsc_names`, `Resources::read`
 - [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `Resources::read`, `Resources::replaced`, `resolve`, `existing`
+- [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md): `Resources::read`
+
+### `auxtools-cli/src/script.rs`
+
+- [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md): `refusal`
+
+### `auxtools-cli/src/skin.rs`
+
+- [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md): `added_images`
 
 ### `auxtools-cli/tests/standin.rs`
 
