@@ -867,7 +867,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/bytecode/src/operands.rs`
 
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `GlobalVar`, `StaticScope`
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): the `Field` case of `Variable`'s assembly, `IsInParams`, `Value::Prefab`, and the `0x20` case of `Value`'s disassembly
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `DMString::disassemble_field`, the `Field` case of `Variable`'s assembly, `IsInParams`, `Value::Prefab`, and the `0x20` case of `Value`'s disassembly
 
 ### `dmasm/compiler/Cargo.toml`
 

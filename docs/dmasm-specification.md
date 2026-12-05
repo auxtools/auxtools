@@ -76,7 +76,7 @@ printed format follows four rules:
 | `u32` | 1 | Decimal | The word itself |
 | `i32` | 1 | Signed decimal | The word's bits interpreted as signed |
 | `Label` | 1 | `LAB_0012` or a name | Absolute word offset in the proc |
-| `DMString` | 1 | `"text"` | String-table ID. An ID in `0xFFCD..=0xFFEF` is stored with bit `0x1000_0000` set so it cannot be read as an access modifier |
+| `DMString` | 1 | `"text"` | String-table ID. When used as a field name in a `Variable` operand, an ID in `0xFFCD..=0xFFF1` is stored with bit `0x1000_0000` set so it cannot be read as an access modifier. Other string operands are stored as plain IDs |
 | `Proc` | 1 | The proc's path | Proc-table ID |
 | `Value` | 2, or 3 for a Number | See [Value](#value) | See [Value](#value) |
 | `Variable` | 1 or more | See [Variable](#variable) | See [Variable](#variable) |
@@ -118,9 +118,9 @@ error on any other tag:
 A `Variable` operand names a location to read, write, or call, with its first word selecting the
 form:
 
-- Any word outside `0xFFCD..=0xFFEF` is a string ID naming a field of the value in `cache`, printed
+- Any word outside `0xFFCD..=0xFFF1` is a string ID naming a field of the value in `cache`, printed
   as `cache["name"]`.
-- Any word inside `0xFFCD..=0xFFEF` is an access modifier, followed by its own operands.
+- Any word inside `0xFFCD..=0xFFF1` is an access modifier, followed by its own operands.
 
 | Word | Form | Extra operands | Refers to |
 | --- | --- | --- | --- |
@@ -145,6 +145,8 @@ form:
 | `0xFFE7` | `initial(var)` | A `Variable` | The variable's compile-time default |
 | `0xFFE8` | `issaved(var)` | A `Variable` | Whether the variable is saved |
 | `0xFFEF` | `&var` | A `Variable` | Pointer to the variable |
+| `0xFFF0` | `caller` | - | The built-in `caller` variable |
+| `0xFFF1` | `callee` | - | The built-in `callee` variable |
 
 Words `0xFFD1`–`0xFFD4`, `0xFFD6`, `0xFFD7`, `0xFFE1`, `0xFFE2`, and `0xFFE9`–`0xFFEE` fall inside
 the modifier range but have no form in dmasm, so disassembly stops on any of them.
