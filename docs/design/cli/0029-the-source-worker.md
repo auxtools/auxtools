@@ -28,9 +28,18 @@ the same way. Single-file parses carry no macros because a changed `#define` for
 a rebuilt `.dmb` at reboot, and an interrupted parse with no macro history, whose macros come from a
 separate preprocessor pass.
 
+## Checking for newer files without hot reload
+
+When hot reload is off, no source worker runs, yet the adapter still emits the same
+`auxtoolsOutdated` event for source files newer than the `.dmb`. Without it, breakpoints in files
+edited before launch would bind to the built line numbers with no warning. Because only the file
+list is needed, a one-off thread runs just the preprocessor over the `.dme` (collecting code files,
+the last skin, and `.dms` scripts) instead of a full parse. It runs once per launch after the world
+reports its BYOND build, which the preprocessor needs for `DM_VERSION`.
+
 ## Applies to
 
 - `auxtools-cli/src/code.rs`: `Code::run`, `MOST_ALONE`, `give_back_memory`, `Code::changed_macros`,
-  `Code::give_macros`
+  `Code::give_macros`, `look_for_later_edits`, `included_files`
 - `auxtools-cli/src/adapter/lifecycle.rs`: `same_code` check in `start`
 - `auxtools-cli/src/adapter.rs`: `Adapter::take_macros`

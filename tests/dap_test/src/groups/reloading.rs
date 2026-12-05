@@ -352,6 +352,23 @@ fn behind_the_clients_back() {
 	world.end();
 }
 
+fn edited_before_a_launch_without_reloading() {
+	let dir = copy_of_the_world("edited_before_launch");
+	let now = std::time::SystemTime::now();
+	for (file, later) in [("dap_test_host.dmb", 10), ("stepping.dm", 20)] {
+		let file = std::fs::File::options().append(true).open(dir.join(file)).unwrap();
+		file.set_modified(now + Duration::from_secs(later)).unwrap();
+	}
+	let mut world = World::launch_in(dir.to_path_buf(), json!({ "hotReload": false }));
+	world.catch_runtimes(false);
+	world.configure();
+	let told = world.event("auxtoolsOutdated");
+	assert_eq!(told["body"], json!({ "files": ["stepping.dm"] }), "{}", told);
+	world.wait_output("(hot reload is off): stepping.dm");
+	ok("edits before launch without hot reload");
+	world.end();
+}
+
 fn saved_without_reloading() {
 	let mut world = World::launch(json!({ "hotReload": false }));
 	world.catch_runtimes(false);
@@ -1849,6 +1866,7 @@ fn reboot_refusing_the_edits() {
 
 pub fn edits() {
 	saved_without_reloading();
+	edited_before_a_launch_without_reloading();
 	behind_the_clients_back();
 	starting_at_world_new();
 	globals_beside_statics();

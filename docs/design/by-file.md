@@ -146,7 +146,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/code.rs`
 
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `catch_up`, `restore_resources`, `reload_resources`, and the wait for `Command::Reloaded` in `reload`
-- [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Code::run`, `MOST_ALONE`, `give_back_memory`, `Code::changed_macros`, `Code::give_macros`
+- [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Code::run`, `MOST_ALONE`, `give_back_memory`, `Code::changed_macros`, `Code::give_macros`, `look_for_later_edits`, `included_files`
 - [Detecting changed source files by modification time](cli/0030-detecting-changed-files.md): `STAMP_LAG`, `Watched`, `unless_saved_since`, `listed_times`, `listed`
 - [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md): `Code::stand`, `Scripts`, `is_script`, `Code::outstanding`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `Code::give_globals`, `Code::reload`, `Event::SourceGlobals`

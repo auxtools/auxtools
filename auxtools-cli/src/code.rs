@@ -699,25 +699,8 @@ impl Code {
 	}
 
 	fn warn_of_later_edits(&self, files: &[PathBuf], resources: &Resources, built: Option<SystemTime>) -> AdapterConnected {
-		let mut later: Vec<String> = resources
-			.edited_since_built(&self.root)
-			.into_iter()
-			.map(|(path, _)| path.display().to_string())
-			.collect();
-		if let Some(built) = built {
-			later.extend(
-				files
-					.iter()
-					.filter(|file| modified_time(&self.root, file).is_some_and(|time| time > built))
-					.map(|file| file.display().to_string())
-			);
-		}
-		if later.is_empty() {
-			return true;
-		}
-		later.sort();
-		later.dedup();
-		self.send(Event::Outdated(later))
+		let later = later_edits(&self.root, files, resources, built);
+		later.is_empty() || self.send(Event::Outdated(later))
 	}
 
 	fn ready(&self) -> AdapterConnected {
@@ -1200,6 +1183,51 @@ fn files(snapshot: &Snapshot, dme: &Path) -> Vec<PathBuf> {
 	files
 }
 
+fn later_edits(root: &Path, files: &[PathBuf], resources: &Resources, built: Option<SystemTime>) -> Vec<String> {
+	let mut later: Vec<String> = resources
+		.edited_since_built(root)
+		.into_iter()
+		.map(|(path, _)| path.display().to_string())
+		.collect();
+	if let Some(built) = built {
+		later.extend(
+			files
+				.iter()
+				.filter(|file| modified_time(root, file).is_some_and(|time| time > built))
+				.map(|file| file.display().to_string())
+		);
+	}
+	later.sort();
+	later.dedup();
+	later
+}
+
+pub fn look_for_later_edits(options: Options, byond: (u32, u32), inputs: mpsc::Sender<Input>, worker: u64) {
+	std::thread::Builder::new()
+		.name("later edits".to_owned())
+		.spawn(move || {
+			let dme = std::path::absolute(&options.dme).unwrap_or(options.dme);
+			let root = dme.parent().map(Path::to_owned).unwrap_or_default();
+			let built = std::fs::metadata(&options.dmb).and_then(|m| m.modified()).ok();
+			let parse = ParseOptions {
+				defines: options.defines,
+				byond: Some(byond)
+			};
+			let Ok(files) = included_files(&dme, &parse) else {
+				return;
+			};
+			let resources = Resources::read(&root, &options.dmb, &files).unwrap_or_default();
+			let later = later_edits(&root, &files, &resources, built);
+			if !later.is_empty() {
+				let _ = inputs.send(Input::Code {
+					worker,
+					event: Event::Outdated(later)
+				});
+			}
+		})
+		.expect("could not start a thread");
+}
+
 fn is_script(file: &Path) -> bool {
 	file.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("dms"))
 }
@@ -1347,9 +1375,36 @@ fn listed(name: &OsStr) -> OsString {
 
 const BUILT_IN_MACROS: [&str; 4] = ["DM_VERSION", "DM_BUILD", "FILE_DIR", "SPACEMAN_DMM"];
 
+const DEFINES_FILE: &str = "<auxtools defines>";
+
 fn preprocessed_macros(dme: &Path, options: &ParseOptions) -> Result<Vec<Macro>, String> {
 	let ctx = dreammaker::Context::default();
-	let mut pp = dreammaker::Preprocessor::new(&ctx, dme.to_owned()).map_err(|e| format!("could not read {}: {}", dme.display(), e))?;
+	let mut pp = preprocessor(&ctx, dme, options)?;
+	pp.by_ref().for_each(drop);
+	Ok(source_macros(&pp.finalize()))
+}
+
+fn included_files(dme: &Path, options: &ParseOptions) -> Result<Vec<PathBuf>, String> {
+	let ctx = dreammaker::Context::default();
+	let mut pp = preprocessor(&ctx, dme, options)?;
+	pp.by_ref().for_each(drop);
+	let mut files = vec![dme.to_owned()];
+	ctx.files().for_each(|file| {
+		if file != Path::new(DEFINES_FILE) {
+			files.push(file.to_owned());
+		}
+	});
+	files.extend(pp.skins().last().cloned());
+	files.extend(pp.scripts().iter().cloned());
+	let root = dme.parent().unwrap_or(Path::new(""));
+	Ok(files
+		.into_iter()
+		.map(|file| file.strip_prefix(root).map(Path::to_owned).unwrap_or(file))
+		.collect())
+}
+
+fn preprocessor<'ctx>(ctx: &'ctx dreammaker::Context, dme: &Path, options: &ParseOptions) -> Result<dreammaker::Preprocessor<'ctx>, String> {
+	let mut pp = dreammaker::Preprocessor::new(ctx, dme.to_owned()).map_err(|e| format!("could not read {}: {}", dme.display(), e))?;
 	let mut prelude = String::from("#undef SPACEMAN_DMM\n");
 	if let Some((version, build)) = options.byond {
 		prelude += &format!(
@@ -1360,10 +1415,9 @@ fn preprocessed_macros(dme: &Path, options: &ParseOptions) -> Result<Vec<Macro>,
 	for (name, value) in &options.defines {
 		prelude += &format!("#define {} {}\n", name, value.as_deref().unwrap_or(""));
 	}
-	pp.push_file(PathBuf::from("<auxtools defines>"), std::io::Cursor::new(prelude.into_bytes()))
+	pp.push_file(PathBuf::from(DEFINES_FILE), std::io::Cursor::new(prelude.into_bytes()))
 		.map_err(|e| e.to_string())?;
-	pp.by_ref().for_each(drop);
-	Ok(source_macros(&pp.finalize()))
+	Ok(pp)
 }
 
 fn source_macros(history: &dreammaker::preprocessor::DefineHistory) -> Vec<Macro> {
@@ -2199,5 +2253,45 @@ mod tests {
 		worker.project.write("world.dmb", "");
 		worker.reboot();
 		assert_eq!(refusals(&worker), []);
+	}
+
+	#[test]
+	fn files_edited_after_the_build_are_found_without_hot_reload() {
+		let project = Project::new("later", &[
+			(
+				"world.dme",
+				"#include \"code/a.dm\"\n#include \"code/b.dm\"\n#include \"ui/macros.dms\"\n"
+			),
+			("code/a.dm", &body("a", "return 1")),
+			("code/b.dm", &body("b", "return 1")),
+			("ui/macros.dms", "macro\n"),
+			("world.dmb", "")
+		]);
+		let now = SystemTime::now();
+		for (file, ago) in [
+			("world.dme", 60),
+			("code/a.dm", 0),
+			("code/b.dm", 60),
+			("ui/macros.dms", 0),
+			("world.dmb", 30)
+		] {
+			let file = std::fs::File::options().write(true).open(project.root.join(file)).unwrap();
+			file.set_modified(now - Duration::from_secs(ago)).unwrap();
+		}
+		let (inputs, events) = mpsc::channel();
+		let options = Options {
+			dme: project.dme(),
+			dmb: project.root.join("world.dmb"),
+			defines: vec![],
+			hot_reload: false
+		};
+		look_for_later_edits(options, BYOND, inputs, 7);
+		match events.recv_timeout(Duration::from_secs(30)) {
+			Ok(Input::Code {
+				worker: 7,
+				event: Event::Outdated(files)
+			}) => assert_eq!(files, ["code/a.dm", "ui/macros.dms"]),
+			_ => panic!("no files reported as edited after the build")
+		}
 	}
 }

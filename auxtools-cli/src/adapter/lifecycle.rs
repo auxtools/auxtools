@@ -349,7 +349,7 @@ impl Adapter {
 		}
 
 		match self.code_settings.take() {
-			Some(settings) => self.start_code(settings),
+			Some(settings) => self.start_code(settings, byond),
 			None => {
 				self.world_files(files::WorldFiles::forget);
 				self.out.console("Reconnected to the world");
