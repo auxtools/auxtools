@@ -479,6 +479,42 @@ pub fn statics(built: Built) {
 	reload(&mut watcher, &changes);
 	assert_eq!(eval(&mut client, "\"[st_hidden_global()] [st_hidden_static()]\""), "\"10 9\"");
 	println!("ok: a global const changes beside a static of its name whose proc's old code doesn't compile");
+
+	let built = eval(&mut client, "st_scoped_calls_built()");
+	assert!(built.contains("cleared"), "the place seen by `Del()` in DreamMaker's build, got {built}");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_scoped_calls()\n\treturn 0",
+		&[
+			"/proc/st_scoped_calls()",
+			"var/datum/st_scoped/a = new",
+			"a.st_scoped_next = new",
+			"a.st_scoped_next.st_scoped_next = new",
+			"var/datum/st_scoped/c = a.st_scoped_next.st_scoped_next",
+			"var/datum/st_scoped/none",
+			"st_scoped_steps = 0",
+			"a?.st_scoped_step().st_scoped_step()?.st_scoped_y = 1",
+			". = \"[a.st_scoped_y] [c.st_scoped_y]\"",
+			"a?.st_scoped_step().st_scoped_step()?.st_scoped_y++",
+			"a?.st_scoped_step().st_scoped_step()?.st_scoped_y += 3",
+			". += \" [c.st_scoped_y]\"",
+			"a?.st_scoped_step().st_scoped_step()?.st_scoped_y -= 2",
+			"none?.st_scoped_step().st_scoped_step()?.st_scoped_y = 9",
+			". += \" [c.st_scoped_y] [a.st_scoped_y] [a.st_scoped_next.st_scoped_y] [st_scoped_steps]\"",
+			"c.st_scoped_doomed = new",
+			"st_scoped_holder = c",
+			"del a?.st_scoped_step().st_scoped_step()?.st_scoped_doomed",
+			". += \" [st_scoped_seen] [st_scoped_steps]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_scoped_calls()"),
+		built,
+		"values, call count, and the place seen by `Del()` through a `?.` segment with two calls, reloaded and in DreamMaker's build"
+	);
+	println!("ok: writes and `del` through a `?.` segment with two calls reach the object and clear the place");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {

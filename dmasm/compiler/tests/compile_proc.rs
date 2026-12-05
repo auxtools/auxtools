@@ -4848,3 +4848,25 @@ fn issaved_and_initial_read_safe_chains_without_null_tests() {
         [dmasm_compiler::diagnostic::Id::ByondSafeInitialReceiver]
     );
 }
+
+#[test]
+fn assign_into_through_a_safe_segment_with_several_calls_warns() {
+    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n/datum/t/proc/n() as /datum/t\n\treturn src\n\
+               /proc/f(datum/t/a)\n\ta?.n().n()?.o.v := 1\n\
+               /proc/h(datum/t/a)\n\treturn a?.n().n()?.v := 1\n";
+    for name in ["f", "h"] {
+        let bugs: Vec<_> = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect();
+        assert_eq!(
+            bugs,
+            [dmasm_compiler::diagnostic::Id::ByondSafeAssignIntoTarget],
+            "{}",
+            name
+        );
+    }
+    let src = "/datum/t\n\tvar/v\n/datum/t/proc/n() as /datum/t\n\treturn src\n/proc/g(datum/t/a)\n\t*a?.n().n()?.v := 1\n";
+    assert!(compile_error(src).contains("expected an assignable expression"));
+}

@@ -1683,10 +1683,6 @@ pub(super) fn safe_chain(follow: &[Follow]) -> Option<SafeChain> {
         }
     }
     let last = segments.pop()?;
-    let calls = |s: &Vec<Follow>| s.iter().filter(|f| matches!(f, Follow::Call(..))).count();
-    if segments.iter().any(|s| calls(s) > 1) {
-        return None;
-    }
     Some(SafeChain {
         segments,
         last,
@@ -1710,7 +1706,24 @@ fn safe_place(expr: &Expression) -> Option<(Expression, SafeChain)> {
     Some((base, chain))
 }
 
+impl SafeWrite<'_> {
+    fn assigns_into(&self) -> bool {
+        match self {
+            SafeWrite::Change(write) => write(Variable::Cache)
+                .iter()
+                .any(|ins| matches!(ins, Instruction::AssignInto(_))),
+            _ => false,
+        }
+    }
+}
+
 impl SafeChain {
+    fn has_segment_with_several_calls(&self) -> bool {
+        self.segments
+            .iter()
+            .any(|s| s.iter().filter(|f| matches!(f, Follow::Call(..))).count() > 1)
+    }
+
     fn fields(&self) -> Option<Vec<String>> {
         self.last
             .iter()
@@ -2479,6 +2492,9 @@ pub(super) fn emit_safe_write(
     };
     if !chain.writable(&write) {
         return Ok(false);
+    }
+    if write.assigns_into() && chain.has_segment_with_several_calls() {
+        return Err(CompileError::ExpectedLValue);
     }
     emit_value(compiler, &base)?;
     let static_var = static_place(compiler, place, chain.index.is_some());
