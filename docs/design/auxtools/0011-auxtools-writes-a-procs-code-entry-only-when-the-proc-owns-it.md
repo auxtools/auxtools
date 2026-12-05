@@ -23,9 +23,19 @@ one misc entry because `intern_misc` takes a reference that is never released.
 
 - **`own_code` vs. `copy_code` and `set_bytecode`:** `own_code` keeps the code at its address by
   having the proc's new entry take over the existing buffer while the old entry gets a copy, so the
-  proc's running frames execute later patches. Its caller vouches that no other library replaced the
-  proc's code, since that library would free the buffer at shutdown. `copy_code` and `set_bytecode`
-  give the proc a buffer at a new address instead.
+  proc's running frames execute later patches. Taking over a buffer allocated by another library
+  would cause a use-after-free when that library frees it at shutdown, so `own_code` refuses unless
+  the proc's current entry and buffer address match this library's known-code map (populated at
+  initialization, on newly interned entries with a reference count of `1`, and whenever this library
+  redirects an entry). Because entries this library created outlive a shutdown, the map is kept
+  across shutdown (after recording the addresses of entries pointed back at their original code),
+  and the next initialization in the process starts from it, keeping only entries that still exist
+  and still point at the recorded buffer before adding every proc's current entry. Two deliberate
+  limits remain. Replacements made by another library before this library initializes cannot be told
+  apart from BYOND's own code, so `own_code` remains `unsafe` for that case. Because records are per
+  library, an entry one auxtools library created, or a shared entry whose buffer it swapped for a
+  copy, is refused by another. `copy_code` and `set_bytecode` copy words to a new buffer instead of
+  taking over the existing one, so they need no check.
 - **Allocation keys:** Allocations are keyed by proc and the words the buffer was created with, not
   its current words, because breakpoints patch buffers in place.
 - **Old code and shutdown:** `retired_by_address` and the original-code map stay alive until
@@ -37,5 +47,7 @@ one misc entry because `intern_misc` takes a reference that is never released.
 
 ## Applies to
 
-- `auxtools/src/bytecode_manager.rs`: `State`, `new_entry`, `owned_entry`, `give_own_entry`,
-  `own_code`, `copy_code`, `set_bytecode`, `remember_bytecode`, `bytecode_at`, `shutdown`
+- `auxtools/src/bytecode_manager.rs`: `State`, `State::point_at`, `State::knows_code`, `interned`,
+  `new_entry`, `owned_entry`, `give_own_entry`, `own_code`, `copy_code`, `set_bytecode`,
+  `remember_bytecode`, `bytecode_at`, `shutdown`
+- `auxtools/src/runtime_tables.rs`: `intern_misc`

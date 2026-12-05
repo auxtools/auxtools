@@ -176,6 +176,35 @@ impl DMString {
             .get_string_index(&self.0)
             .ok_or_else(|| AssembleError::StringNotFound(self.0.clone()))
     }
+
+    fn from_id<E: DisassembleEnv>(
+        dism: &mut Disassembler<E>,
+        id: u32,
+    ) -> Result<Self, DisassembleError> {
+        dism.env
+            .get_string_data(id)
+            .map(DMString)
+            .ok_or(DisassembleError::InvalidString {
+                offset: dism.current_offset - 1,
+                id,
+            })
+    }
+
+    fn disassemble_field<E: DisassembleEnv>(
+        dism: &mut Disassembler<E>,
+    ) -> Result<Self, DisassembleError> {
+        use crate::access_modifiers::{is_access_modifier, STRING_NOT_MODIFIER_BIT};
+
+        let word = dism.read_u32()?;
+        let id = word & !STRING_NOT_MODIFIER_BIT;
+        if id != word && !is_access_modifier(id) {
+            return Err(DisassembleError::InvalidString {
+                offset: dism.current_offset - 1,
+                id: word,
+            });
+        }
+        DMString::from_id(dism, id)
+    }
 }
 
 impl Operand for DMString {
@@ -191,16 +220,8 @@ impl Operand for DMString {
     fn disassemble<E: DisassembleEnv>(
         dism: &mut Disassembler<E>,
     ) -> Result<Self, DisassembleError> {
-        let id = dism.read_u32()? & !crate::access_modifiers::STRING_NOT_MODIFIER_BIT;
-        let data = dism
-            .env
-            .get_string_data(id)
-            .ok_or(DisassembleError::InvalidString {
-                offset: dism.current_offset - 1,
-                id,
-            })?;
-
-        Ok(DMString(data))
+        let id = dism.read_u32()?;
+        DMString::from_id(dism, id)
     }
 
     fn serialize(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -958,7 +979,7 @@ impl Operand for Variable {
         let param = dism.peek_u32().ok_or(DisassembleError::UnexpectedEnd)?;
 
         if !access_modifiers::is_access_modifier(param) {
-            return Ok(Variable::Field(DMString::disassemble(dism)?));
+            return Ok(Variable::Field(DMString::disassemble_field(dism)?));
         }
 
         let var = match dism.read_u32()? {

@@ -557,6 +557,7 @@ pub unsafe fn intern_misc(words: &[u32]) -> Result<u32, String> {
 		return Err("BYOND could not create the misc entry".to_owned());
 	}
 	misc::add_ref(&misc::MiscId::from_raw(id));
+	crate::bytecode_manager::interned(id);
 	Ok(id)
 }
 

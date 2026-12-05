@@ -327,6 +327,42 @@ mod tests {
         assert_eq!(disassembled, nodes);
     }
 
+    #[test]
+    fn rejects_the_not_modifier_bit_outside_access_modifier_fields() {
+        use crate::access_modifiers;
+        use crate::disassembler::{disassemble, DisassembleError};
+
+        let marked_normal = 0x1000_0000 | 1337;
+        let (_, error) = disassemble(
+            &[crate::Opcode::GetVar.word(), marked_normal],
+            &mut ModifierRangeStringEnv,
+        );
+        assert_eq!(
+            error,
+            Some(DisassembleError::InvalidString {
+                offset: 1,
+                id: marked_normal,
+            })
+        );
+
+        let marked_in_range = 0x1000_0000 | access_modifiers::StaticVerb;
+        let (_, error) = disassemble(
+            &[
+                crate::Opcode::GetVar.word(),
+                access_modifiers::DynamicProc,
+                marked_in_range,
+            ],
+            &mut ModifierRangeStringEnv,
+        );
+        assert_eq!(
+            error,
+            Some(DisassembleError::InvalidString {
+                offset: 2,
+                id: marked_in_range,
+            })
+        );
+    }
+
     struct OperandEnv;
 
     impl AssembleEnv for OperandEnv {

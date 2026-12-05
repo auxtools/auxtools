@@ -156,6 +156,25 @@ fn test_entry_users(byond: Byond) {
 		failures.push("own_code gave a proc a new entry although it had one of its own".to_owned());
 	}
 
+	let g = find(byond, "/proc/auxtest_code_g")?;
+	let g_entry = entry_of(&g);
+	let theirs: &'static mut [u32] = Box::leak(code_of(&g).into_boxed_slice());
+	let refused = unsafe {
+		let id = (*g.entry()).metadata.bytecode;
+		let (byond_code, len) = raw_types::misc::get_bytecode(id);
+		raw_types::misc::set_bytecode(id, theirs.as_mut_ptr(), len);
+		let refused = own_code(&g).is_err();
+		raw_types::misc::set_bytecode(id, byond_code, len);
+		refused
+	};
+	if !refused || entry_of(&g) != g_entry {
+		failures.push("own_code took over code that another library put in a proc's entry".to_owned());
+	}
+	unsafe { own_code(&g) }.map_err(fail)?;
+	if entry_of(&g) == g_entry {
+		failures.push("own_code refused a proc whose entry has its code from when the world loaded".to_owned());
+	}
+
 	if !failures.is_empty() {
 		return Err(runtime!("test_entry_users: {}", failures.join("; ")));
 	}
@@ -170,7 +189,8 @@ struct Entry {
 struct BeforeShutdown {
 	replaced: Entry,
 	reloaded: Entry,
-	foreign: (raw_types::procs::ProcId, Vec<u32>)
+	foreign: (raw_types::procs::ProcId, Vec<u32>),
+	interned: Entry
 }
 
 static BEFORE_SHUTDOWN: Mutex<Option<BeforeShutdown>> = Mutex::new(None);
@@ -204,7 +224,19 @@ fn code_before_shutdown(byond: Byond) {
 	}
 	theirs.fill(0xDEAD_DEAD);
 
-	*BEFORE_SHUTDOWN.lock().unwrap() = Some(BeforeShutdown { replaced, reloaded, foreign });
+	let mut words = code_of(&find(byond, "/proc/auxtest_code_z")?);
+	words.push(0x00A0_7E57);
+	let interned = Entry {
+		id: unsafe { runtime_tables::intern_misc(&words) }.map_err(fail)?,
+		words
+	};
+
+	*BEFORE_SHUTDOWN.lock().unwrap() = Some(BeforeShutdown {
+		replaced,
+		reloaded,
+		foreign,
+		interned
+	});
 	byond.value(true)
 }
 
@@ -225,12 +257,29 @@ byond_ffi_fn! {
 	if now.as_ref() != Some(&words) {
 		changed.push(format!("a proc whose code another library had replaced has {:?}, not {:?}", now, words));
 	}
+	if let Err(why) = own_interned_code_again(&saved.interned) {
+		changed.push(why);
+	}
 	if changed.is_empty() {
 		"SUCCESS".to_owned()
 	} else {
 		format!("shutdown didn't give back the code it replaced: {}", changed.join(", "))
 	}
 	}
+}
+
+fn own_interned_code_again(interned: &Entry) -> Result<(), String> {
+	let byond = Byond::try_new().map_err(|e| e.to_string())?;
+	let z = byond.proc("/proc/auxtest_code_z").ok_or("/proc/auxtest_code_z is not defined")?;
+	let again = unsafe { runtime_tables::intern_misc(&interned.words) }?;
+	if again != interned.id {
+		return Err(format!("interning the same words again gave entry {}, not {}", again, interned.id));
+	}
+	let before = entry_of(&z);
+	unsafe { runtime_tables::set_proc_entry_word(z.id(), ProcEntryWords::BYTECODE, again) };
+	let owned = unsafe { own_code(&z) };
+	unsafe { runtime_tables::set_proc_entry_word(z.id(), ProcEntryWords::BYTECODE, before) };
+	owned.map_err(|e| format!("own_code refused an entry interned before the shutdown: {}", e))
 }
 
 fn ignore_instruction(_: Byond, _: *mut raw_types::procs::ExecutionContext) {}

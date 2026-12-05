@@ -243,17 +243,19 @@ impl Dmb {
         };
         let mut names: HashMap<u32, Vec<String>> = HashMap::new();
         let mut pos = 0;
-        while pos + 4 <= rsc.len() {
+        while pos + 5 <= rsc.len() {
             let len = u32::from_le_bytes(rsc[pos..pos + 4].try_into().unwrap()) as usize;
             let entry = &rsc[pos + 4..(pos + 5 + len).min(rsc.len())];
             pos += 5 + len;
-            if entry.len() < 18 {
+            if entry.len() < 19 || entry[0] == 0 {
                 continue;
             }
             let crc = u32::from_le_bytes(entry[2..6].try_into().unwrap());
             if let Some(end) = entry[18..].iter().position(|&b| b == 0) {
                 let name = String::from_utf8_lossy(&entry[18..18 + end]).into_owned();
-                names.entry(crc).or_default().push(name);
+                if !name.is_empty() {
+                    names.entry(crc).or_default().push(name);
+                }
             }
         }
         self.resource_names = crcs
