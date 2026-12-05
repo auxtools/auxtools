@@ -137,9 +137,16 @@ pub fn run() {
 		(None, "nothing_of_the_kind", "")
 	] {
 		let answer = info(&mut world, container, name);
-		assert!(answer["dataId"].is_null(), "{} can be watched: {}", name, answer);
-		let said = answer["description"].as_str().unwrap();
-		assert!(!said.is_empty() && (why.is_empty() || said == why), "{}: {}", name, said);
+		assert!(answer["dataId"].is_string() && answer["description"] == name, "{}: {}", name, answer);
+		let set = watch(&mut world, &[(&answer["dataId"], "", "")]);
+		let said = set[0]["message"].as_str().unwrap_or_default();
+		assert!(
+			set[0]["verified"] == false && !said.is_empty() && (why.is_empty() || said == why),
+			"{}: {:?}",
+			name,
+			set
+		);
+		world.wait_output(&format!("Cannot break when {} changes: {}", name, said));
 	}
 	ok("invalid watch target diagnostics");
 

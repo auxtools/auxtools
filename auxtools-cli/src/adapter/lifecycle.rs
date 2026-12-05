@@ -5,6 +5,16 @@ const TERMINATE_GRACE: Duration = Duration::from_secs(5);
 const EXIT_INTERVAL: Duration = Duration::from_millis(100);
 const REBOOT_PATIENCE: Duration = Duration::from_secs(60);
 
+#[derive(serde::Serialize)]
+struct UnavailableEvent<'a> {
+	reason: &'a str,
+	detached: bool
+}
+
+impl Event for UnavailableEvent<'_> {
+	const EVENT: &'static str = "auxtoolsUnavailable";
+}
+
 #[derive(Deserialize)]
 pub(super) struct RestartArguments {
 	arguments: Option<Value>
@@ -488,7 +498,9 @@ impl Adapter {
 		let process = self.world_process().unwrap_or_default();
 		self.out
 			.console(format!("Debugger initialization failed for process {}: {}", process, reason));
-		if self.world.game.is_none() {
+		let detached = self.world.game.is_none();
+		self.out.event(UnavailableEvent { reason, detached });
+		if detached {
 			self.out.console("The world is running without debugging. Detaching from this session.");
 			self.world.pid = None;
 			self.out.event(TerminatedEvent::default());

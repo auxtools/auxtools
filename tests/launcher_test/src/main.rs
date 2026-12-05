@@ -179,6 +179,9 @@ fn launch(server: &str, library: &Path) {
 	check::checks();
 	another_version();
 	no_debugger();
+	if cfg!(target_os = "linux") {
+		no_debugger_launched(server);
+	}
 
 	let mut launcher = Launcher::start();
 	launcher.initialize();
@@ -816,6 +819,8 @@ fn no_debugger() {
 	let mut launcher = Launcher::start();
 	launcher.initialize();
 	launcher.request("attach", json!({ "processId": pid }));
+	let told = launcher.event("auxtoolsUnavailable");
+	assert_eq!(told["body"], json!({ "reason": WHY, "detached": true }), "{}", told);
 	launcher.event("terminated");
 	launcher_left
 		.recv_timeout(dap::TIMEOUT)
@@ -869,6 +874,40 @@ fn no_debugger() {
 		std::thread::sleep(Duration::from_millis(100));
 	}
 	println!("ok: stop without debugger");
+}
+
+fn no_debugger_launched(server: &str) {
+	use auxtools_cli::local;
+	use auxtools_protocol::{Hello, Response, ServerMessage};
+
+	const WHY: &str = "a stand-in for a debug library that could not start";
+	let (dir, dme) = attach_host_copy("no_debugger_launched");
+	let mut launcher = Launcher::start();
+	launcher.initialize();
+	launcher.request(
+		"launch",
+		json!({
+			"dme": dme,
+			"byondPath": paths::find_byond(),
+			"server": server,
+			"debugLibrary": dir.join("missing").join("libdebug_server.so"),
+			"args": test_args()
+		})
+	);
+	let pid = launcher.event("process")["body"]["systemProcessId"].as_u64().unwrap() as u32;
+	let stand_in = StandIn::listen(local::world_name(pid), |mut client| {
+		let _ = auxtools_protocol::write(&mut client, &Hello::new(env!("CARGO_PKG_VERSION")));
+		let _ = auxtools_protocol::write(&mut client, &ServerMessage::event(Response::Unavailable { reason: WHY.to_owned() }));
+		let _ = auxtools_protocol::write(&mut client, &ServerMessage::event(Response::Disconnect));
+		let _ = std::io::copy(&mut client, &mut std::io::sink());
+	});
+	let told = launcher.event("auxtoolsUnavailable");
+	assert_eq!(told["body"], json!({ "reason": WHY, "detached": false }), "{}", told);
+	launcher.request("terminate", json!({}));
+	launcher.event("terminated");
+	launcher.disconnect(json!({}));
+	drop(stand_in);
+	println!("ok: initialization failure notice for a launched world");
 }
 
 fn command_line_more(pid: u64, dir: &Path) {
