@@ -9,7 +9,7 @@ use std::{
 };
 
 use auxtools_cli::client::DEFAULT_RESPONSE_TIMEOUT;
-use auxtools_protocol::{BreakpointReason, InstructionRef, JournalEntry, JournalEvent, ProcRef, Request, Response, Stop};
+use auxtools_protocol::{BreakpointReason, EvalError, InstructionRef, JournalEntry, JournalEvent, ProcRef, Request, Response, Stop};
 use test_support::standin::{Answer, Answers, StandIn};
 
 const LATE: Duration = Duration::from_secs(DEFAULT_RESPONSE_TIMEOUT.as_secs() / 3);
@@ -373,5 +373,52 @@ fn a_wait_for_runtime_errors_says_it_catches_them_once_the_world_has_set_its_fil
 		"wait pause --runtimes --json gave {:?}: {}",
 		output.status.code(),
 		stdout
+	);
+}
+
+fn stop_answered_by(args: &[&str], failure: EvalError) -> (Output, Duration) {
+	let mut stand_in = StandIn::new(watchers_answered(0));
+	let pid = stand_in.spawn();
+	let started = Instant::now();
+	let stopping = command(pid, args);
+	let mut world = stand_in.world();
+	let ending = world.next(
+		"world.Del()",
+		|request| matches!(request, Request::Eval { command, ending: true, .. } if command == "world.Del()")
+	);
+	world.answer(&ending, Response::Eval(Err(failure)));
+	let output = stopping.wait_with_output().unwrap();
+	(output, started.elapsed())
+}
+
+#[test]
+fn a_stop_reports_an_evaluation_error_instead_of_waiting_for_its_timeout() {
+	let failure = EvalError {
+		message: "the debugger failed".to_owned(),
+		still_running: false
+	};
+	let (output, took) = stop_answered_by(&["stop", "--timeout", "30"], failure);
+	assert!(
+		output.status.code() == Some(1) && took < LATE && printed(&output).contains("the debugger failed"),
+		"stop ended after {:?} with {:?}: {}",
+		took,
+		output.status.code(),
+		printed(&output)
+	);
+}
+
+#[test]
+fn a_stop_with_kill_terminates_the_process_after_an_evaluation_error() {
+	let failure = EvalError {
+		message: "the debugger failed".to_owned(),
+		still_running: false
+	};
+	let (output, took) = stop_answered_by(&["stop", "--kill", "--timeout", "30"], failure);
+	assert!(
+		output.status.code() == Some(0) && took < LATE && printed(&output).contains("the debugger failed") && printed(&output).contains("(killed)"),
+		"stop --kill ended after {:?} with {:?}: {}",
+		took,
+		output.status.code(),
+		printed(&output)
 	);
 }

@@ -12,6 +12,7 @@ pub(super) struct RestartArguments {
 
 pub(super) struct Prepared {
 	program: PathBuf,
+	server: Server,
 	dmb: PathBuf,
 	dme: Option<PathBuf>,
 	library: PathBuf,
@@ -47,6 +48,7 @@ impl Prepared {
 		game_args.extend(args.args.clone().unwrap_or_else(|| default_args(server)));
 		Ok(Self {
 			program,
+			server,
 			dmb,
 			dme,
 			library,
@@ -150,6 +152,15 @@ impl Adapter {
 			self.wanted_defines = None;
 		}
 
+		let warned = self.world.launched.as_ref().is_some_and(|old| old.server == args.server);
+		if !prepared.server.passes_on_output() && !warned {
+			let note = format!(
+				"World output appears in the {} window and is not captured. Use the dreamdaemon server (dd.exe) to capture it.",
+				prepared.program.file_name().unwrap_or(prepared.program.as_os_str()).to_string_lossy()
+			);
+			self.out.console(&note);
+			self.journal_output(vec![note]);
+		}
 		let launch = Launch {
 			program: prepared.program,
 			dmb: &prepared.dmb,

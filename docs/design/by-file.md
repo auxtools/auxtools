@@ -83,10 +83,11 @@ file after adding a note or changing an `## Applies to` list.
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `same_code` check in `start`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `connected`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
+- [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): `Adapter::start`
 
 ### `auxtools-cli/src/byond.rs`
 
-- [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): `Server::program`
+- [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): `Server::program`, `Server::passes_on_output`
 
 ### `auxtools-cli/src/cli.rs`
 
