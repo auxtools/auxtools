@@ -81,6 +81,7 @@ pub fn run() {
 		&world.marks.file("dap_test_host.dme"),
 		json!({ "port": port, "env": { "AUXTOOLS_RESTART_TEST": "1" } })
 	);
+	world.request("auxtoolsProfile", json!({ "action": "start" }));
 	world.request("restart", json!({ "arguments": changed }));
 	let again = process_id(&world.event("process"));
 	assert_ne!(again, pid, "restart did not replace the process");
@@ -90,5 +91,14 @@ pub fn run() {
 	announced(&mut world, &address, true);
 	breaks_at_leaf(&mut world);
 	ok("relaunch after configuration changes");
+	let ended = world.event("auxtoolsProfileEnded");
+	assert_eq!(ended["body"], json!({ "reason": "the world restarted" }), "{}", ended);
+	ok("a relaunch ends a running profile");
+
+	world.request("auxtoolsProfile", json!({ "action": "start" }));
+	world.request("terminate", json!({}));
+	world.event("terminated");
+	assert!(!world.has_event("auxtoolsProfileEnded"), "stopping the world reported the profile's end");
+	ok("stopping the world ends a profile quietly");
 	world.end();
 }

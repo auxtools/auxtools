@@ -341,7 +341,8 @@ pub struct Adapter {
 	set: SetBreakpoints,
 	sleeping_threads: u32,
 	said_more_sleep: bool,
-	data: data::DataBreakpoints
+	data: data::DataBreakpoints,
+	profiling: profile::Profiling
 }
 
 pub fn run() {
@@ -427,7 +428,8 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		set: SetBreakpoints::default(),
 		sleeping_threads: aux::DEFAULT_SLEEPING_STACKS,
 		said_more_sleep: false,
-		data: data::DataBreakpoints::default()
+		data: data::DataBreakpoints::default(),
+		profiling: profile::Profiling::default()
 	};
 
 	while let Ok(input) = receiver.recv() {

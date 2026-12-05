@@ -85,6 +85,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
 - [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): `Adapter::start`
 
+### `auxtools-cli/src/adapter/profile.rs`
+
+- [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `ProfileEnd`, `profile_ended`
+
 ### `auxtools-cli/src/byond.rs`
 
 - [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): `Server::program`, `Server::passes_on_output`

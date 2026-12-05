@@ -388,6 +388,14 @@ class Profiles {
 			vscode.window.showErrorMessage(`Could not load profile: ${e.message}`);
 		}
 	}
+
+	ended(event) {
+		if (!this.running.delete(event.session.id)) {
+			return;
+		}
+		this.show();
+		vscode.window.showWarningMessage(`Profiling stopped because ${event.body.reason}. The profile was discarded.`);
+	}
 }
 
 function showProfile(session, report) {
@@ -705,6 +713,8 @@ function activate(context) {
 				status.changed(event);
 			} else if (event.session.type === DEBUG_TYPE && event.event === "auxtoolsOutdated") {
 				outdated(event);
+			} else if (event.session.type === DEBUG_TYPE && event.event === "auxtoolsProfileEnded") {
+				profiles.ended(event);
 			}
 		}),
 		vscode.commands.registerCommand("auxtools.pickWorld", () => pickWorld(context)),

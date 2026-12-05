@@ -452,6 +452,17 @@ impl Adapter {
 		}
 		self.world.waiting_for_code = false;
 		self.set.lock().unwrap().clear();
+		if self.world.relaunching.is_some() {
+			self.profile_ended(profile::ProfileEnd::Restarted);
+		} else if self.world.ending {
+			self.profile_stopped_with_the_world();
+		} else if self.world.shutting_down {
+			self.profile_ended(profile::ProfileEnd::ShutDown);
+		} else if self.world.rebooting {
+			self.profile_ended(profile::ProfileEnd::Rebooted);
+		} else {
+			self.profile_ended(profile::ProfileEnd::Disconnected);
+		}
 
 		if self.world.pid.is_some() && !self.world.ending && !self.outliving_its_world() {
 			if !self.world.shutting_down && !self.world.rebooting {
@@ -621,6 +632,7 @@ impl Adapter {
 		if let Some(mut debuggee) = self.debuggee.take() {
 			debuggee.gone();
 		}
+		self.profile_ended(profile::ProfileEnd::Restarted);
 		self.joined.world_ended();
 		self.world.pid = None;
 		self.world.ending = false;
