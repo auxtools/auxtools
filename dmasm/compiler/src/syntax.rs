@@ -1,5 +1,5 @@
 use dreammaker::ast::{
-    AbsolutePath, Case, Expression, Follow, ForKeyValueStatement, ForListStatement,
+    AbsolutePath, Case, Expression, Follow, ForKeyValueStatement, ForListStatement, ForListVar,
     ForRangeStatement, Ident, MiniExpr, Parameter, Prefab, Spanned, Statement, Term, VarStatement,
     VarType, VarTypeBuilder,
 };
@@ -89,7 +89,7 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
         Statement::ForList(for_list) => {
             let ForListStatement {
                 var_type,
-                name,
+                var,
                 input_type: _,
                 in_list,
                 block,
@@ -97,7 +97,10 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             if let Some(var_type) = var_type {
                 type_names(var_type, each);
             }
-            each(Node::Name(name.as_str()));
+            match var {
+                ForListVar::Name(name) => each(Node::Name(name.as_str())),
+                ForListVar::Place(place) => walk_expression(place, each),
+            }
             optional(in_list, each);
             walk_block(block, each);
         }

@@ -146,7 +146,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Compiling built-in proc calls to match DreamMaker's arguments](compiler/0021-builtin-proc-calls.md)
 - [Copying BYOND's shared scratch list after `range()` and `orange()`](compiler/0022-shared-scratch-list.md)
 - [Named arguments and list keys from source shape](compiler/0023-named-arguments-and-list-keys.md)
-- [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md)
+- [Type filters and place variables in `for (x in L)` loops](compiler/0024-for-list-loops.md)
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md)
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md)
 - [Proc names, references, and definition order](compiler/0027-proc-names-references-and-definition-order.md)

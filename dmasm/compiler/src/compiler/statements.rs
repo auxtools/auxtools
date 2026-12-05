@@ -1,5 +1,6 @@
 use dreammaker::ast::{
-    AssignOp, Block, Expression, Follow, Spanned, Statement, Term, UnaryOp, VarStatement,
+    AssignOp, Block, Expression, Follow, ForListVar, Spanned, Statement, Term, UnaryOp,
+    VarStatement,
 };
 
 use super::chain_builder::Field;
@@ -546,9 +547,14 @@ fn emit_statement_inner(
                 rhs,
             }) = &for_list.in_list
             {
+                let ForListVar::Name(name) = &for_list.var else {
+                    return Err(CompileError::UnsupportedStatement(
+                        "`for` loop over a `to` range whose variable is not a single variable name",
+                    ));
+                };
                 let range = dreammaker::ast::ForRangeStatement {
                     var_type: for_list.var_type.clone(),
-                    name: for_list.name.clone(),
+                    name: name.clone(),
                     start: (**lhs).clone(),
                     end: (**rhs).clone(),
                     step: None,
@@ -556,20 +562,40 @@ fn emit_statement_inner(
                 };
                 return emit_statement(compiler, &Statement::ForRange(Box::new(range)), line);
             }
+            if let ForListVar::Place(place) = &for_list.var {
+                if for_list.in_list.is_none()
+                    && for_list.input_type.is_none()
+                    && !is_var_chain(&unparenthesised(place))
+                {
+                    return Ok(());
+                }
+            }
             ctx(compiler).scopes.push(vec![]);
-            let (var, declared) = if let Some(var_type) = &for_list.var_type {
-                let ty = var_type.type_path.to_string();
-                refuse_visible_name(compiler, for_list.name.as_str())?;
-                let slot = ctx(compiler).declare_typed_local(for_list.name.as_str(), ty.clone());
-                compiler.emit_ins(Instruction::PushVal(Value::Null));
-                compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
-                (EvalKind::Var(Variable::Local(slot)), ty)
-            } else {
-                let name_expr = Expression::from(Term::Ident(for_list.name.clone()));
-                let ty = super::procs::declared_type_path(compiler, &name_expr).unwrap_or_default();
-                (compiler.emit_find_var(for_list.name.clone())?, ty)
+            let (var, declared) = match (&for_list.var, &for_list.var_type) {
+                (ForListVar::Name(name), Some(var_type)) => {
+                    let ty = var_type.type_path.to_string();
+                    refuse_visible_name(compiler, name.as_str())?;
+                    let slot = ctx(compiler).declare_typed_local(name.as_str(), ty.clone());
+                    compiler.emit_ins(Instruction::PushVal(Value::Null));
+                    compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
+                    (LoopVar::Var(EvalKind::Var(Variable::Local(slot))), ty)
+                }
+                (ForListVar::Name(name), None) => {
+                    let name_expr = Expression::from(Term::Ident(name.clone()));
+                    let ty =
+                        super::procs::declared_type_path(compiler, &name_expr).unwrap_or_default();
+                    (LoopVar::Var(compiler.emit_find_var(name.clone())?), ty)
+                }
+                (ForListVar::Place(place), _) => {
+                    let place = unparenthesised(place);
+                    let ty = super::procs::declared_type_path(compiler, &place).unwrap_or_default();
+                    (LoopVar::Place(place), ty)
+                }
             };
-            let var = lvalue_var(compiler, var)?;
+            let var = match var {
+                LoopVar::Var(kind) => LoopVar::Var(lvalue_var(compiler, kind)?),
+                LoopVar::Place(place) => LoopVar::Place(place),
+            };
             compiler.cache = None;
             let kind = match &for_list.in_list {
                 Some(list) => match iterator_kind(list) {
@@ -619,10 +645,19 @@ fn emit_statement_inner(
             let end = compiler.new_label();
             compiler.emit_loop_label(head.clone());
             compiler.emit_ins(Instruction::IterNext);
-            compiler.emit_ins(Instruction::SetVar(var.clone()));
+            match &var {
+                LoopVar::Var(var) => compiler.emit_ins(Instruction::SetVar(var.clone())),
+                LoopVar::Place(place) => emit_store(compiler, place)?,
+            }
             compiler.emit_ins(Instruction::Jz(Label::Named(end.clone())));
             if let Some(path) = check {
-                compiler.emit_ins(Instruction::GetVar(var));
+                match var {
+                    LoopVar::Var(var) => compiler.emit_ins(Instruction::GetVar(var)),
+                    LoopVar::Place(place) => {
+                        emit_value(compiler, &place)?;
+                        compiler.cache = None;
+                    }
+                }
                 compiler.emit_ins(Instruction::PushVal(Value::Path(path)));
                 compiler.emit_ins(Instruction::IsType);
                 compiler.emit_ins(Instruction::Test);
@@ -1478,6 +1513,43 @@ fn emit_catch_store(
     let kind = compiler.emit_place(AssignOp::Assign, target)?.kind;
     let var = lvalue_var(compiler, kind)?;
     compiler.emit_ins(Instruction::SetVar(var));
+    Ok(())
+}
+
+fn is_var_chain(expr: &Expression) -> bool {
+    use dreammaker::ast::PropertyAccessKind as K;
+    let Expression::Base { term, follow } = expr else {
+        return false;
+    };
+    matches!(
+        term.elem,
+        Term::Ident(_) | Term::GlobalIdent(_) | Term::Null
+    ) && follow
+        .iter()
+        .all(|f| matches!(f.elem, Follow::Field(K::Dot | K::Colon, _)))
+}
+
+enum LoopVar<V> {
+    Var(V),
+    Place(Expression),
+}
+
+fn emit_store(compiler: &mut Compiler, place: &Expression) -> Result<(), CompileError> {
+    if safe_place(place).is_some() {
+        return Err(CompileError::UnsupportedStatement(
+            "`for` loop variable with safe access (`?.`, `?:`, or `?[`)",
+        ));
+    }
+    warn_pointer_index(compiler, place);
+    compiler.place = false;
+    let kind = compiler.emit_inner_expr(place.clone())?;
+    if kind == EvalKind::ListRef {
+        compiler.emit_ins(Instruction::ListSet);
+        return Ok(());
+    }
+    let var = lvalue_var(compiler, kind)?;
+    compiler.emit_ins(Instruction::SetVar(var));
+    compiler.end_assignment_statement();
     Ok(())
 }
 

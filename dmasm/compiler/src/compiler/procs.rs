@@ -1059,6 +1059,20 @@ pub(super) fn declared_type_path(
         return None;
     };
     let ctx = &compiler.proc;
+    let global_var = |name: &str| {
+        let decl = ctx.tree.root().get_var_declaration(name)?;
+        Some(decl.get().var_type.type_path.to_string())
+    };
+    match (&term.elem, &follow[..]) {
+        (Term::GlobalIdent(name), []) => return global_var(name.as_str()),
+        (Term::Ident(global), [field]) if global.as_str() == "global" => {
+            return match &field.elem {
+                Follow::Field(_, name) => global_var(name.as_str()),
+                _ => None,
+            };
+        }
+        _ => {}
+    }
     match follow.last().map(|f| &f.elem) {
         None => {
             let Term::Ident(name) = &term.elem else {

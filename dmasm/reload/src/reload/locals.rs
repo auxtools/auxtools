@@ -1,4 +1,4 @@
-use dreammaker::ast::{Case, Expression, Spanned, Statement, VarType};
+use dreammaker::ast::{Case, Expression, ForListVar, Spanned, Statement, VarType};
 
 use crate::syntax::{catch_parameter, CatchParameter};
 
@@ -23,7 +23,7 @@ enum Step<'a> {
         Option<&'a Expression>,
         Option<&'a Statement>,
     ),
-    ForList(&'a str, Option<&'a Expression>),
+    ForList(&'a ForListVar, Option<&'a Expression>),
     ForKeyValue(&'a str, &'a str, Option<&'a Expression>),
     ForRange(
         &'a str,
@@ -110,10 +110,9 @@ impl<'a> Walk<'a> {
             Statement::ForInfinite { block } => self.nested(Step::ForInfinite, block),
             Statement::Spawn { delay, block } => self.nested(Step::Spawn(delay.as_ref()), block),
             Statement::Label { name, block } => self.nested(Step::Label(name.as_str()), block),
-            Statement::ForList(each) => self.nested(
-                Step::ForList(each.name.as_str(), each.in_list.as_ref()),
-                &each.block,
-            ),
+            Statement::ForList(each) => {
+                self.nested(Step::ForList(&each.var, each.in_list.as_ref()), &each.block)
+            }
             Statement::ForKeyValue(each) => self.nested(
                 Step::ForKeyValue(
                     each.key.as_str(),
