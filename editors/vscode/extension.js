@@ -388,6 +388,14 @@ class Profiles {
 			vscode.window.showErrorMessage(`Could not load profile: ${e.message}`);
 		}
 	}
+
+	ended(event) {
+		if (!this.running.delete(event.session.id)) {
+			return;
+		}
+		this.show();
+		vscode.window.showWarningMessage(`Profiling stopped because ${event.body.reason}. The profile was discarded.`);
+	}
 }
 
 function showProfile(session, report) {
@@ -614,6 +622,18 @@ async function outdated(event) {
 	}
 }
 
+async function unavailable(event) {
+	const { reason, detached } = event.body;
+	if (detached) {
+		vscode.window.showErrorMessage(`Debugger initialization failed: ${reason}. The world is running without debugging, and the debug session has detached.`);
+		return;
+	}
+	const message = `Debugger initialization failed: ${reason}. The world is running without debugging or hot reload.`;
+	if ((await vscode.window.showErrorMessage(message, "Stop")) === "Stop") {
+		await vscode.debug.stopDebugging(event.session);
+	}
+}
+
 async function worldMenu(status, profiles) {
 	const session = vscode.debug.activeDebugSession;
 	if (!session || session.type !== DEBUG_TYPE) {
@@ -705,6 +725,10 @@ function activate(context) {
 				status.changed(event);
 			} else if (event.session.type === DEBUG_TYPE && event.event === "auxtoolsOutdated") {
 				outdated(event);
+			} else if (event.session.type === DEBUG_TYPE && event.event === "auxtoolsProfileEnded") {
+				profiles.ended(event);
+			} else if (event.session.type === DEBUG_TYPE && event.event === "auxtoolsUnavailable") {
+				unavailable(event);
 			}
 		}),
 		vscode.commands.registerCommand("auxtools.pickWorld", () => pickWorld(context)),

@@ -94,6 +94,10 @@ pub enum Id {
     AmbiguousGlobal,
     StaticNotFound,
     ConstantWrite,
+    ScriptsChanged,
+    ScriptEdited,
+    SkinImagesAdded,
+    ClientScriptNotReloadable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

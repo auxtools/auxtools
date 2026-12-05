@@ -639,6 +639,7 @@ pub struct Snapshot {
     built_defaults: Vec<MovedDefault>,
     skin: Option<PathBuf>,
     maps: Vec<PathBuf>,
+    scripts: Vec<PathBuf>,
     resource_index: std::sync::OnceLock<resources::Index>,
     default_scope_reads: std::sync::OnceLock<Vec<(String, Vec<String>)>>,
 }
@@ -728,6 +729,7 @@ impl Snapshot {
         };
         let skin = pp.skins().last().cloned();
         let maps = pp.maps().to_vec();
+        let scripts = pp.scripts().to_vec();
         let defines = pp.finalize();
         let mut snapshot = Self::from_tree(ctx, tree);
         snapshot.defines = Some(defines);
@@ -740,6 +742,7 @@ impl Snapshot {
         };
         snapshot.skin = skin.map(relative);
         snapshot.maps = maps.into_iter().map(relative).collect();
+        snapshot.scripts = scripts.into_iter().map(relative).collect();
         if snapshot.root.is_some() {
             let read: HashSet<PathBuf> = snapshot
                 .files()
@@ -1191,6 +1194,7 @@ impl Snapshot {
             built_defaults: vec![],
             skin: None,
             maps: vec![],
+            scripts: vec![],
             resource_index: Default::default(),
             default_scope_reads: Default::default(),
         }
@@ -1284,6 +1288,10 @@ impl Snapshot {
 
     pub fn maps(&self) -> &[PathBuf] {
         &self.maps
+    }
+
+    pub fn scripts(&self) -> &[PathBuf] {
+        &self.scripts
     }
 
     pub fn client_script(&self) -> Result<Option<ClientScript>, String> {

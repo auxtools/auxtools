@@ -5,6 +5,16 @@ const TERMINATE_GRACE: Duration = Duration::from_secs(5);
 const EXIT_INTERVAL: Duration = Duration::from_millis(100);
 const REBOOT_PATIENCE: Duration = Duration::from_secs(60);
 
+#[derive(serde::Serialize)]
+struct UnavailableEvent<'a> {
+	reason: &'a str,
+	detached: bool
+}
+
+impl Event for UnavailableEvent<'_> {
+	const EVENT: &'static str = "auxtoolsUnavailable";
+}
+
 #[derive(Deserialize)]
 pub(super) struct RestartArguments {
 	arguments: Option<Value>
@@ -339,7 +349,7 @@ impl Adapter {
 		}
 
 		match self.code_settings.take() {
-			Some(settings) => self.start_code(settings),
+			Some(settings) => self.start_code(settings, byond),
 			None => {
 				self.world_files(files::WorldFiles::forget);
 				self.out.console("Reconnected to the world");
@@ -452,6 +462,17 @@ impl Adapter {
 		}
 		self.world.waiting_for_code = false;
 		self.set.lock().unwrap().clear();
+		if self.world.relaunching.is_some() {
+			self.profile_ended(profile::ProfileEnd::Restarted);
+		} else if self.world.ending {
+			self.profile_stopped_with_the_world();
+		} else if self.world.shutting_down {
+			self.profile_ended(profile::ProfileEnd::ShutDown);
+		} else if self.world.rebooting {
+			self.profile_ended(profile::ProfileEnd::Rebooted);
+		} else {
+			self.profile_ended(profile::ProfileEnd::Disconnected);
+		}
 
 		if self.world.pid.is_some() && !self.world.ending && !self.outliving_its_world() {
 			if !self.world.shutting_down && !self.world.rebooting {
@@ -477,7 +498,9 @@ impl Adapter {
 		let process = self.world_process().unwrap_or_default();
 		self.out
 			.console(format!("Debugger initialization failed for process {}: {}", process, reason));
-		if self.world.game.is_none() {
+		let detached = self.world.game.is_none();
+		self.out.event(UnavailableEvent { reason, detached });
+		if detached {
 			self.out.console("The world is running without debugging. Detaching from this session.");
 			self.world.pid = None;
 			self.out.event(TerminatedEvent::default());
@@ -621,6 +644,7 @@ impl Adapter {
 		if let Some(mut debuggee) = self.debuggee.take() {
 			debuggee.gone();
 		}
+		self.profile_ended(profile::ProfileEnd::Restarted);
 		self.joined.world_ended();
 		self.world.pid = None;
 		self.world.ending = false;

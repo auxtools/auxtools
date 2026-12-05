@@ -341,7 +341,8 @@ pub struct Adapter {
 	set: SetBreakpoints,
 	sleeping_threads: u32,
 	said_more_sleep: bool,
-	data: data::DataBreakpoints
+	data: data::DataBreakpoints,
+	profiling: profile::Profiling
 }
 
 pub fn run() {
@@ -427,7 +428,8 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		set: SetBreakpoints::default(),
 		sleeping_threads: aux::DEFAULT_SLEEPING_STACKS,
 		said_more_sleep: false,
-		data: data::DataBreakpoints::default()
+		data: data::DataBreakpoints::default(),
+		profiling: profile::Profiling::default()
 	};
 
 	while let Ok(input) = receiver.recv() {
@@ -710,7 +712,7 @@ impl Adapter {
 		self.forget_refusals();
 	}
 
-	fn start_code(&mut self, settings: CodeSettings) {
+	fn start_code(&mut self, settings: CodeSettings, byond: (u32, u32)) {
 		let dmb = match self.request(&AuxRequest::WorldInfo) {
 			Ok(AuxResponse::WorldInfo { args, cwd, .. }) => local::world_dmb(&args, &cwd),
 			_ => None
@@ -718,8 +720,18 @@ impl Adapter {
 		let dme = settings.dme.or_else(|| Some(dmb.as_ref()?.with_extension("dme")));
 		*self.files.lock().unwrap() = files::WorldFiles::new(dme.as_ref().and_then(|dme| std::path::absolute(dme).ok()));
 		self.hot_reload = settings.hot_reload;
+		let options = |dme: PathBuf| code::Options {
+			dmb: dmb.filter(|dmb| dmb.exists()).unwrap_or_else(|| dme.with_extension("dmb")),
+			dme,
+			defines: settings.defines.iter().map(|define| code::parse_define(define)).collect(),
+			hot_reload: settings.hot_reload
+		};
 		if !settings.hot_reload {
 			self.code_read = true;
+			if let Some(dme) = dme.filter(|dme| dme.is_file()) {
+				self.code_worker += 1;
+				code::look_for_later_edits(options(dme), byond, self.inputs.clone(), self.code_worker);
+			}
 			return;
 		}
 		let Some(dme) = dme.filter(|dme| dme.is_file()) else {
@@ -729,12 +741,7 @@ impl Adapter {
 			return;
 		};
 
-		let options = code::Options {
-			dmb: dmb.filter(|dmb| dmb.exists()).unwrap_or_else(|| dme.with_extension("dmb")),
-			dme,
-			defines: settings.defines.iter().map(|define| code::parse_define(define)).collect(),
-			hot_reload: settings.hot_reload
-		};
+		let options = options(dme);
 		self.progress_start(READING, "Reading source for hot reload".to_owned());
 		self.reload_state("reading", None);
 		self.code_worker += 1;

@@ -32,6 +32,18 @@ tell the two apart.
   separate flags rather than one enum because they overlap (a world asked to stop can also be
   unavailable). `ending` stays set after the world stops until a relaunch clears it, refusing
   `restart` and `reboot` and keeping a closed connection from triggering reconnects.
+- **Running profiles:** The debug server discards a running profile when the client that started it
+  disconnects or when the world ends or reboots. Because a reboot gives the launcher a new
+  connection, the debug server sees a new client and cannot notify the reconnected launcher that the
+  earlier profile was discarded. The adapter therefore tracks the profile it started. When the user
+  stops the world from the debug session, the adapter drops the profile quietly, with no event or
+  notification, because the user ended it. Otherwise, when the world restarts (relaunches), shuts
+  down on its own, or closes the connection (for an adapter-requested reboot or any other reason),
+  it marks the profile ended, emits `auxtoolsProfileEnded` with the reason (so the VS Code extension
+  clears its Profiling state and reports why), and fails any later stop request with that reason.
+  The closed-connection reason is intentionally ambiguous because DM-initiated `world.Reboot()`
+  sends no `ShuttingDown`, leaving the adapter unable to distinguish it from a lost connection. Only
+  a reboot initiated by the adapter itself is reported specifically as a reboot.
 
 ## CLI `stop`
 
@@ -50,6 +62,7 @@ leaves it running unless `--kill` is passed.
 - `auxtools-cli/src/adapter/lifecycle.rs`: `Lifecycle`, `terminate`, `terminate_overdue`,
   `world_shutting_down`, `exit_overdue`, `outliving_its_world`, `reboot`, `reboot_overdue`,
   `restart`, `relaunched`, `connection_closed`, `TERMINATE_GRACE`, `rebooting`
+- `auxtools-cli/src/adapter/profile.rs`: `ProfileEnd`, `profile_ended`
 - `auxtools-cli/src/cli/stop.rs`: `ended_by`, `stop`
 - `debug_server/src/server/sessions.rs`: `world_shutting_down`
 - `debug_server/src/launched.rs`: `world_del`

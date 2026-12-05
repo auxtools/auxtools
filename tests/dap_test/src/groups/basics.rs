@@ -382,9 +382,16 @@ fn without_debugging() {
 	let why = world.refused("pause", json!({ "threadId": 0 }));
 	assert_eq!(why, "debugging is disabled");
 	let watched = world.request("dataBreakpointInfo", json!({ "name": "global_number" }));
+	assert!(watched["dataId"].is_string() && watched["description"] == "global_number", "{}", watched);
+	let set = world.request(
+		"setDataBreakpoints",
+		json!({ "breakpoints": [{ "dataId": watched["dataId"], "accessType": "write" }] })
+	);
 	assert_eq!(
-		(&watched["dataId"], &watched["description"]),
-		(&json!(null), &json!("debugging is disabled"))
+		(&set["breakpoints"][0]["verified"], &set["breakpoints"][0]["message"]),
+		(&json!(false), &json!("debugging is disabled")),
+		"{}",
+		set
 	);
 	world.run_through("middle");
 	ok("noDebug rejects pause and watch requests");

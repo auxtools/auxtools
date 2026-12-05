@@ -110,7 +110,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Joining threads and skipping the pipe linger thread under Wine](cli/0020-avoid-threads-ending-as-the-process-exits-under-wine.md)
 - [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md)
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md)
-- [DAP and VS Code display rules for frames, variables, and disassembly](cli/0023-dap-and-vs-code-display-rules.md)
+- [DAP and VS Code display rules](cli/0023-dap-and-vs-code-display-rules.md)
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md)
 - [The detached launcher reports one status line and outlives its parent](cli/0025-the-detached-launcher.md)
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md)
@@ -120,6 +120,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Detecting changed source files by modification time](cli/0030-detecting-changed-files.md)
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md)
 - [Catching and reporting panics in `auxtools check`](cli/0034-catching-panics-in-auxtools-check.md)
+- [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md)
 
 ## dmasm compiler and bytecode
 

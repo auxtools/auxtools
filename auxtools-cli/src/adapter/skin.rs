@@ -35,7 +35,7 @@ impl Adapter {
 		let mut notes: Vec<String> = self.waiting_clients(reloaded.clients, reloaded.hosted, "skin").into_iter().collect();
 		if !images.is_empty() {
 			notes.push(format!(
-				"{} {} new to the skin and need{} a rebuild.",
+				"{} {} not in the built skin and require{} a rebuild.",
 				images.iter().map(|name| format!("'{}'", name)).collect::<Vec<_>>().join(", "),
 				if images.len() == 1 { "is" } else { "are" },
 				if images.len() == 1 { "s" } else { "" }

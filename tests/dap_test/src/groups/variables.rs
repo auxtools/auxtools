@@ -488,11 +488,20 @@ pub fn run() {
 		let entries = variable("image_vars")["variablesReference"].clone();
 		assert!(cannot_set(&mut world, &entries, "[1]", "1").contains(IMAGE_VARS_BY_POSITION));
 		let watched = world.request("dataBreakpointInfo", json!({ "variablesReference": entries, "name": "[1]" }));
-		assert!(
-			!watched["dataId"].is_string() && watched["description"].as_str().is_some_and(|why| why.contains(IMAGE_VARS_BY_POSITION)),
-			"{}",
-			watched
+		let set = world.request(
+			"setDataBreakpoints",
+			json!({ "breakpoints": [{ "dataId": watched["dataId"], "accessType": "write" }] })
 		);
+		assert!(
+			set["breakpoints"][0]["verified"] == false
+				&& set["breakpoints"][0]["message"]
+					.as_str()
+					.is_some_and(|why| why.contains(IMAGE_VARS_BY_POSITION)),
+			"{} {}",
+			watched,
+			set
+		);
+		world.request("setDataBreakpoints", json!({ "breakpoints": [] }));
 	}
 	assert_eq!(value_of(&world.children(&variable("tasted")), "flavour"), "\"sweet\"");
 	let tasted_vars = world.children(&variable("tasted_vars"));

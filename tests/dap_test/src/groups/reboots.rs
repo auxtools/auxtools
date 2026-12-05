@@ -194,10 +194,28 @@ pub fn run() {
 	a.resume_through("middle");
 	ok("reboot from paused evaluation");
 
+	a.request("auxtoolsProfile", json!({ "action": "start" }));
 	a.run("reboot");
 	rebooted(&mut a, 4);
-	a.run("reboot");
+	let ended = a.event("auxtoolsProfileEnded");
+	assert_eq!(
+		ended["body"],
+		json!({ "reason": "the world rebooted or the debugger lost its connection" }),
+		"{}",
+		ended
+	);
+	assert_eq!(
+		a.refused("auxtoolsProfile", json!({ "action": "stop" })),
+		"the profile was discarded when the world rebooted or the debugger lost its connection"
+	);
+	a.request("auxtoolsProfile", json!({ "action": "start" }));
+	a.request("auxtoolsReboot", json!({}));
 	rebooted(&mut a, 5);
+	let ended = a.event("auxtoolsProfileEnded");
+	assert_eq!(ended["body"], json!({ "reason": "the world rebooted" }), "{}", ended);
+	ok("profile ended by a reboot");
+	a.run("reboot");
+	rebooted(&mut a, 6);
 	a.run("middle");
 	a.stop_on("breakpoint", "/leaf", "leaf_1");
 	a.break_on(&[]);
