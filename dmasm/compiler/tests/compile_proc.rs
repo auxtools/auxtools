@@ -4749,6 +4749,86 @@ fn deleting_a_field_after_a_call_clears_it_by_evaluating_the_chain_again() {
 }
 
 #[test]
+fn assigning_into_a_safe_chain_skips_the_null_tests() {
+    let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\tvar/list/l\n\
+               /datum/t/proc/g() as /datum/t\n\treturn src\n\
+               /proc/f(datum/t/a)\n\ta?.x := 1\n\
+               /proc/g(datum/t/a)\n\treturn (a?.o.x := 1)\n\
+               /proc/h(datum/t/a)\n\ta?.g()?.x := 1\n\
+               /proc/i(datum/t/a)\n\ta?.o::s := 1\n\
+               /proc/j(list/l)\n\tl?[1] := 1\n";
+    let code = |name| compile(src, "", name).replace('\n', ";");
+    assert_eq!(
+        code("f"),
+        "PushInt 1;GetVar arg(0);SetVar cache;AssignInto cache[\"x\"];End"
+    );
+    assert_eq!(
+        code("g"),
+        "PushInt 1;GetVar arg(0);SetVar cache;AssignInto cache = cache[\"o\"]; cache[\"x\"];PushEval;Ret;End"
+    );
+    assert_eq!(
+        code("h"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;PopCache;Call dynamic_proc(\"g\") 0;SetVar cache;AssignInto cache[\"x\"];End"
+    );
+    assert_eq!(
+        code("i"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"o\"];SetVar cache;PopCache;AssignInto global(\"s\");End"
+    );
+    assert_eq!(
+        code("j"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache;PushInt 1;SetVar cache_key;SetVar cache;PopCache;AssignInto cache[cache_key];End"
+    );
+    for name in ["f", "g", "h", "i", "j"] {
+        let bugs = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST).byond_bugs;
+        assert!(bugs.is_empty(), "{}", name);
+    }
+}
+
+#[test]
+fn assigning_into_a_safe_chain_writes_its_own_target_after_another_object() {
+    let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\tvar/list/l\n\
+               /datum/t/proc/m() as /datum/t\n\treturn o\n\
+               /proc/f(datum/t/a)\n\ta?.o?.x := 1\n\
+               /proc/g(datum/t/a)\n\ta?.o::s.x := 1\n\
+               /proc/h(datum/t/a)\n\ta?.l[1] := 1\n\
+               /proc/i(datum/t/a)\n\ta?.m().m().x := 1\n\
+               /proc/j(datum/t/a)\n\ta?.l[1].m().x := 1\n";
+    let code = |name| compile(src, "", name).replace('\n', ";");
+    assert_eq!(
+        code("f"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"o\"];SetVar cache;AssignInto cache[\"x\"];PopCache;End"
+    );
+    assert_eq!(
+        code("g"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar global(\"s\");SetVar cache;AssignInto cache[\"x\"];PopCache;End"
+    );
+    assert_eq!(
+        code("h"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"l\"];PushInt 1;SetVar cache_key;SetVar cache;AssignInto cache[cache_key];PopCache;End"
+    );
+    assert_eq!(
+        code("i"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;Call dynamic_proc(\"m\") 0;SetVar cache;PushCache;PopCache;Call dynamic_proc(\"m\") 0;SetVar cache;AssignInto cache[\"x\"];PopCache;End"
+    );
+    assert_eq!(
+        code("j"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"l\"];PushInt 1;ListGet;SetVar cache;PushCache;PopCache;Call dynamic_proc(\"m\") 0;SetVar cache;AssignInto cache[\"x\"];PopCache;End"
+    );
+    for name in ["f", "g", "h", "i", "j"] {
+        let bugs: Vec<_> = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect();
+        assert_eq!(
+            bugs,
+            [dmasm_compiler::diagnostic::Id::ByondSafeAssignIntoTarget],
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn issaved_and_initial_read_safe_chains_without_null_tests() {
     let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\
                /proc/f(datum/t/a)\n\treturn issaved(a?.x)\n\

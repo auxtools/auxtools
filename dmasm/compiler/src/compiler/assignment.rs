@@ -205,6 +205,12 @@ fn emit_assignment(
             _ => break,
         }
     }
+    if op == AssignOp::AssignInto
+        && peek_is_conditional(&lhs)
+        && super::statements::emit_safe_assign_into(compiler, &lhs, &rhs, true)?
+    {
+        return Ok(EvalKind::Stack);
+    }
     if peek_is_conditional(&lhs) && !matches!(op, AssignOp::AndAssign | AssignOp::OrAssign) {
         use super::statements::SafeWrite;
         let to_field = move |var: Variable| {
