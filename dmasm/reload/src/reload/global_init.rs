@@ -54,6 +54,7 @@ struct Initializer<'a> {
     proc_path: Option<String>,
     proc_static_names: Vec<String>,
     visible: Vec<(String, u32, String)>,
+    later: Vec<String>,
     sized_list: bool,
     params: Vec<(String, String)>,
     scoped_late: bool,
@@ -185,6 +186,7 @@ impl Snapshot {
                         proc_path: Some(proc_path.clone()),
                         proc_static_names: proc_static_names.clone(),
                         visible: super::visible_statics(&declared, name, number as u32),
+                        later: super::later_statics(&declared, name, number as u32),
                         sized_list: false,
                         params: params.clone(),
                         scoped_late: false,
@@ -405,6 +407,7 @@ fn compiled(s: &Snapshot, init: &Initializer<'_>) -> Option<ProcReload> {
         value_location(expression, init.location),
         init.proc_path.as_deref(),
         &init.visible,
+        &init.later,
     )
     .ok()
 }
@@ -808,6 +811,7 @@ impl<'a> Walk<'a> {
                             proc_path: None,
                             proc_static_names: vec![],
                             visible: vec![],
+                            later: vec![],
                             sized_list: false,
                             params: vec![],
                             scoped_late: false,
@@ -949,6 +953,7 @@ impl<'a> Walk<'a> {
             proc_path: None,
             proc_static_names: vec![],
             visible: vec![],
+            later: vec![],
             sized_list: false,
             params: vec![],
             scoped_late: false,
@@ -1735,6 +1740,7 @@ where
             location,
             init.proc_path.as_deref(),
             &init.visible,
+            &init.later,
         ) {
             Ok(code) => code,
             Err(e) => {

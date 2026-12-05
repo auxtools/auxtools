@@ -680,6 +680,7 @@ type FunctionMacro = (String, Vec<String>, bool, Vec<dreammaker::lexer::Token>);
 struct ValueOf<'a> {
     proc_path: Option<&'a str>,
     statics: &'a [(String, u32, String)],
+    later: &'a [String],
     declared: &'a str,
 }
 
@@ -1346,6 +1347,7 @@ impl Snapshot {
                     value_location(expression, value.location),
                     static_proc_path(&s.scope),
                     &visible_statics(&declared, &s.name, static_number(&s.scope)),
+                    &later_statics(&declared, &s.name, static_number(&s.scope)),
                 )?)),
                 _ => None,
             };
@@ -1417,6 +1419,7 @@ impl Snapshot {
         self.compile_synthetic(ty, "(in list)", block, location, true, None)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn compile_value(
         &self,
         ty: TypeRef,
@@ -1425,6 +1428,7 @@ impl Snapshot {
         location: dreammaker::Location,
         proc_path: Option<&str>,
         statics: &[(String, u32, String)],
+        later: &[String],
     ) -> Result<ProcReload, Diagnostic> {
         use dreammaker::ast::{Expression, Ident, PathOp, Prefab, RelativePath, Spanned, Term};
         let mut expression = expression.clone();
@@ -1458,6 +1462,7 @@ impl Snapshot {
             Some(ValueOf {
                 proc_path,
                 statics,
+                later,
                 declared,
             }),
         )
@@ -1503,9 +1508,9 @@ impl Snapshot {
         debug_info: bool,
         value_of: Option<ValueOf<'_>>,
     ) -> Result<ProcReload, Diagnostic> {
-        let (proc_path, statics, value_type) = match value_of {
-            Some(of) => (of.proc_path, of.statics, Some(of.declared)),
-            None => (None, &[][..], None),
+        let (proc_path, statics, later, value_type) = match value_of {
+            Some(of) => (of.proc_path, of.statics, of.later, Some(of.declared)),
+            None => (None, &[][..], &[][..], None),
         };
         let value = ProcValue {
             location,
@@ -1534,7 +1539,7 @@ impl Snapshot {
         };
         let path = format!("{}/{}", ty.get().path, name);
         let compiled = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            crate::compiler::compile_proc_as(&source, proc_path, statics, value_type)
+            crate::compiler::compile_static_value(&source, proc_path, statics, later, value_type)
         })) {
             Ok(Ok(compiled)) => compiled,
             Ok(Err(e)) => return Err(e.diagnostic()),
@@ -4279,6 +4284,14 @@ fn visible_statics(
         .unwrap_or_default()
 }
 
+fn later_statics(declared: &[locals::Declared], name: &str, nth: u32) -> Vec<String> {
+    declared
+        .iter()
+        .position(|local| local.name == name && local.nth == nth)
+        .map(|at| locals::later_at(declared, at))
+        .unwrap_or_default()
+}
+
 fn static_number(scope: &StaticScope) -> u32 {
     match scope {
         StaticScope::Proc { nth, .. } => *nth,
@@ -4304,7 +4317,7 @@ fn static_initial(
         .map(|d| d.var_type.type_path.to_string())
         .unwrap_or_default();
     let code = snapshot
-        .compile_value(n, expression, &declared, location, None, &[])
+        .compile_value(n, expression, &declared, location, None, &[], &[])
         .map_err(|e| e.to_string())?;
     Ok((ConstValue::Null, Some(Box::new(code))))
 }

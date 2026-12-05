@@ -336,6 +336,7 @@ fn emit_statement(
     stmt: &Statement,
     line: u32,
 ) -> Result<(), CompileError> {
+    compiler.unchecked_fields = false;
     if let Statement::Expr(expr) = stmt {
         if let Some(name) = bare_name(expr) {
             if ctx(compiler).bare_labels.remove(name) {
@@ -1901,16 +1902,18 @@ fn check_written_fields<'a>(
     fields: &[Follow],
     written: bool,
 ) -> Result<(), CompileError> {
-    let (mut ty, mut after) = (ty, after);
+    let (mut ty, mut after, mut named) = (ty, after, false);
     for (at, f) in fields.iter().enumerate() {
         let Follow::Field(kind, name) = f else {
             unreachable!("only fields")
         };
         let decl = super::procs::field_var(compiler, ty, *kind, name.as_str(), after);
+        super::procs::check_field(compiler, after, named, *kind, name.as_str(), decl.is_some())?;
         let field = super::procs::field_of((ty, after), name.to_string());
         if written && at + 1 == fields.len() {
             compiler.writable_field(field)?;
         }
+        named = super::procs::names_declared((ty, after), name.as_str());
         ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
         after = super::procs::After::Typed;
     }
@@ -3303,7 +3306,9 @@ pub(super) fn emit_safe_logical_assign(
             ", whereas dmasm keeps the `null` checks",
         );
     }
-    let var = match static_place(compiler, place, false) {
+    let static_var = static_place(compiler, place, false);
+    emit_value(compiler, &base)?;
+    let var = match static_var {
         Some(var) => var,
         None => {
             let (ty, after) = safe_start(compiler, &base);
@@ -3311,7 +3316,6 @@ pub(super) fn emit_safe_logical_assign(
             fields_var(compiler, ty, after, &chain.last)
         }
     };
-    emit_value(compiler, &base)?;
     let end = compiler.new_label();
     compiler.emit_ins(Instruction::SetCacheJmpIfNull(Label::Named(end.clone())));
     compiler.emit_ins(Instruction::PushCache);

@@ -38,7 +38,7 @@ const CODE: &str = "\
 \ta = max(1, -*L[3])
 \ta = (*p)[1]
 \treturn \"[*L[4]]\"
-/datum/num/proc/weighted(a, b = a.len/10)
+/datum/num/proc/weighted(list/a, b = a.len/10)
 \treturn pick(1; a, 0; b)
 /proc/refused()
 \treturn &5

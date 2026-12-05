@@ -16,7 +16,9 @@ mod known_bugs;
 mod procs;
 mod statements;
 
-pub use procs::{call_name, compile_proc_as, labels_mut, proc_path, VisitingOrder};
+pub use procs::{
+    call_name, compile_proc_as, compile_static_value, labels_mut, proc_path, VisitingOrder,
+};
 pub use procs::{compile_proc, ByondBug, CompiledProc, ProcSource, StaticLocal};
 pub use procs::{
     definition_order, definition_order_at, type_proc_path, unfold_unsupported_proc_references,
@@ -840,6 +842,7 @@ struct Compiler<'a> {
     byond_bugs: std::cell::RefCell<Vec<ByondBug>>,
     list_elem_type: Option<dreammaker::objtree::TypeRef<'a>>,
     safe_place: bool,
+    unchecked_fields: bool,
 }
 
 impl<'a> Compiler<'a> {
@@ -882,6 +885,7 @@ impl<'a> Compiler<'a> {
             live_only: false,
             list_elem_type: None,
             safe_place: false,
+            unchecked_fields: false,
         }
     }
 
@@ -1062,6 +1066,11 @@ impl<'a> Compiler<'a> {
 
     fn emit_find_var(&mut self, ident: dreammaker::ast::Ident) -> Result<EvalKind, CompileError> {
         if let Some(kind) = procs::find_var(self, ident.as_str()) {
+            if matches!(&kind, EvalKind::Var(Variable::Global(g)) if g.scope == Some(StaticScope::Global))
+                && procs::later_static(self, ident.as_str()).is_some()
+            {
+                self.unchecked_fields = true;
+            }
             return Ok(kind);
         }
 
@@ -1093,7 +1102,10 @@ impl<'a> Compiler<'a> {
                     return self.emit_global_by_name(name);
                 }
 
-                None => EvalKind::Var(Variable::Global(GlobalVar::named(name.as_bytes(), None))),
+                None if self.debugger => {
+                    EvalKind::Var(Variable::Global(GlobalVar::named(name.as_bytes(), None)))
+                }
+                None => return Err(CompileError::UndefinedVar(name.to_owned())),
             },
         })
     }

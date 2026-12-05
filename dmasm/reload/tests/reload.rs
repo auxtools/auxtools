@@ -5281,7 +5281,7 @@ fn uncompiled_code_folding_a_changed_const_is_refused() {
          /datum/c\n\tvar/const/CAP = 3\n\n\
          /datum/c/proc/capped(x)\n{uncompiled}\treturn CAP * 2\n\n\
          /proc/scoped(x)\n{uncompiled}\treturn /datum/c::CAP * 2\n\n\
-         /proc/compiled()\n\treturn LIMIT + CAP\n"
+         /proc/compiled()\n\treturn LIMIT + /datum/c::CAP\n"
     );
     for (name, after, refused) in [
         (
@@ -5884,4 +5884,34 @@ fn a_multiline_macro_call_gets_its_closing_line_without_a_byond_version() {
     let changes = changes("macro-closing-line", before, after);
     let code = dmasm_bytecode::format(&changes.plan.reloads[0].nodes);
     assert!(code.contains("DbgLine 3\nDbgLine 4\n"), "{}", code);
+}
+
+#[test]
+fn a_static_named_before_its_declaration_reloads_without_field_checks() {
+    let types = "/datum/w\n\tvar/x\n";
+    let before = format!("{types}/proc/f()\n\treturn 1\n");
+    for (name, body) in [
+        (
+            "later-init-untyped",
+            "\tvar/static/a = S.x\n\tvar/static/S\n\treturn a\n",
+        ),
+        (
+            "later-init-typed",
+            "\tvar/static/a = S.nonexistent\n\tvar/static/datum/w/S\n\treturn a\n",
+        ),
+        ("later-body-untyped", "\t. = S.x\n\tvar/static/S\n"),
+        (
+            "later-body-typed",
+            "\t. = S.len\n\tvar/static/list/S = list()\n",
+        ),
+    ] {
+        let changes = changes_of(name, &before, &format!("{types}/proc/f()\n{body}"));
+        assert!(changes.refused.is_empty(), "{name}: {:?}", changes.refused);
+    }
+    let changes = changes_of(
+        "safe-into-undefined",
+        &format!("{types}/proc/f(datum/w/a)\n\treturn 1\n"),
+        &format!("{types}/proc/f(datum/w/a)\n\ta?.nonexistent := 1\n"),
+    );
+    assert_eq!(changes.refused.len(), 1, "{:?}", changes.refused);
 }

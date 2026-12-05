@@ -3009,7 +3009,7 @@ fn after_a_default_the_next_compound_term_records_its_line() {
         "{code:?}"
     );
     let code = compile_with_lines(
-        "/proc/f(a)\n\ta = list(/datum/u::x, a, a.type)\n/datum/u\n\tvar/x = 3\n",
+        "/proc/f(a)\n\ta = list(/datum/u::x, a, a:type)\n/datum/u\n\tvar/x = 3\n",
     );
     assert_eq!(
         code.iter().filter(|l| l.starts_with("DbgLine")).count(),
@@ -3374,7 +3374,7 @@ fn warnings_about_byonds_bugs_are_told_from_the_rest() {
         bugs(weights, 1688),
         ["`pick()` ends with a zero-weight entry, for which DreamMaker generates a jump out of the proc"]
     );
-    let divided = "/datum/proc/f(a, b = a.len/10)\n\treturn b\n";
+    let divided = "/datum/proc/f(list/a, b = a.len/10)\n\treturn b\n";
     let compiled = compiled_of(
         divided,
         "/datum",
@@ -3620,7 +3620,7 @@ fn deliberate_differences_and_copied_quirks_are_warned_about() {
             "(`b`), whereas dmasm uses `a`",
         );
     }
-    for line in ["a?.g().n = b", "return a?.g(b.n)", "return a?.g(b).n"] {
+    for line in ["a?.g().n = b", "return a?.g(b:n)", "return a?.g(b).n"] {
         quiet(&format!("{types}/proc/f(datum/t/a, b)\n\t{line}\n"), latest);
     }
     warned(
@@ -4853,6 +4853,156 @@ fn issaved_and_initial_read_safe_chains_without_null_tests() {
 }
 
 #[test]
+fn a_bare_name_that_resolves_to_nothing_is_refused() {
+    let types = "var/gv\n/datum/w\n\tvar/x\n\tvar/static/n\n\tvar/global/q\n";
+    for (ty, body, name) in [
+        ("", "\treturn undefinedthing\n", "undefinedthing"),
+        ("", "\tundefinedthing = 1\n", "undefinedthing"),
+        ("", "\tworld.log << undefinedthing\n", "undefinedthing"),
+        ("", "\treturn undefinedthing.x\n", "undefinedthing"),
+        ("/datum/w", "\treturn nonexistent\n", "nonexistent"),
+        ("", "\treturn n\n", "n"),
+        ("", "\treturn q\n", "q"),
+        ("", "\treturn x\n", "x"),
+        ("", "\treturn type\n", "type"),
+    ] {
+        let code = format!("{types}{ty}/proc/g()\n{body}");
+        assert_eq!(
+            compile_error_in(&code, ty),
+            format!("line 7: undefined variable: {name}"),
+            "{ty}{body}"
+        );
+    }
+    for (ty, body, want) in [
+        ("", "\treturn gv\n", "GetVar global(\"gv\")"),
+        ("", "\treturn vars\n", "GetVar global(\"vars\")"),
+        ("", "\treturn NORTH\n", "PushInt 1"),
+        (
+            "/datum/w",
+            "\treturn x\n",
+            "GetVar cache = src; cache[\"x\"]",
+        ),
+        ("/datum/w", "\treturn n\n", "GetVar global(\"n\")"),
+        ("/datum/w", "\treturn q\n", "GetVar global(\"q\")"),
+        (
+            "/datum/w",
+            "\treturn type\n",
+            "GetVar cache = src; cache[\"type\"]",
+        ),
+        ("", "\tvar/static/s\n\treturn s\n", "GetVar global(\"s\")"),
+        (
+            "",
+            "\t. = later\n\tvar/static/later\n",
+            "GetVar global(\"later\")",
+        ),
+        (
+            "",
+            "\t. = later.len\n\tvar/static/list/later = list()\n",
+            "cache = global(\"later\"); cache[\"len\"]",
+        ),
+        (
+            "",
+            "\tfor(var/i in 1 to 2)\n\t\t. = later.x\n\t\tvar/static/datum/w/later\n",
+            "cache = global(\"later\"); cache[\"x\"]",
+        ),
+        ("", "\t. = S.x\n\tvar/static/S\n", "cache[\"x\"]"),
+        ("", "\tS.x = 1\n\tvar/static/S\n", "cache[\"x\"]"),
+        ("", "\t. = S.next.zz\n\tvar/static/S\n", "cache[\"zz\"]"),
+        (
+            "",
+            "\t. = S.nonexistent\n\tvar/static/datum/w/S\n",
+            "cache[\"nonexistent\"]",
+        ),
+        ("", "\t. = K.x\n\tvar/const/K = 3\n", "cache[\"x\"]"),
+        (
+            "",
+            "\t. = S.x\n\tif(gv)\n\t\tvar/static/list/S = list()\n\tvar/static/datum/w/S\n",
+            "cache[\"x\"]",
+        ),
+    ] {
+        let code = compile(&format!("{types}{ty}/proc/f()\n{body}"), ty, "f");
+        assert!(
+            code.replace('\n', "; ").contains(want),
+            "{}{}: {}",
+            ty,
+            body,
+            code
+        );
+    }
+}
+
+#[test]
+fn a_field_no_declaration_allows_is_refused() {
+    let types = "var/datum/w/gw\n/datum/w\n\tvar/x\n\tvar/u\n\tvar/list/l\n/datum/w/proc/m()\n";
+    for (ty, body, name) in [
+        ("", "\treturn a.nonexistent\n", ".nonexistent"),
+        ("", "\ta.nonexistent = 1\n", ".nonexistent"),
+        ("", "\treturn a?.nonexistent\n", ".nonexistent"),
+        ("", "\ta?.nonexistent = 1\n", ".nonexistent"),
+        ("", "\ta?.nonexistent := 1\n", ".nonexistent"),
+        ("", "\treturn a:nonexistent\n", ":nonexistent"),
+        ("", "\treturn L.nonexistent\n", ".nonexistent"),
+        ("", "\treturn gw.nonexistent\n", ".nonexistent"),
+        ("", "\treturn a.l.nonexistent\n", ".nonexistent"),
+        ("", "\treturn a.m().nonexistent\n", ".nonexistent"),
+        ("", "\treturn L[1].nonexistent\n", ".nonexistent"),
+        ("", "\treturn get_step(a, 1).nonexistent\n", ".nonexistent"),
+        ("/datum/w", "\treturn src.nonexistent\n", ".nonexistent"),
+        ("", "\treturn u.type\n", ".type"),
+        ("", "\treturn u.x\n", ".x"),
+        ("", "\tu.nonexistent = 1\n", ".nonexistent"),
+        ("", "\treturn u:nonexistent\n", ":nonexistent"),
+        ("", "\treturn a.u.x\n", ".x"),
+        ("", "\treturn a:u.x\n", ".x"),
+        ("", "\treturn src.x\n", ".x"),
+        ("", "\treturn vars.len\n", ".len"),
+        ("", "\treturn global.vars.len\n", ".len"),
+        ("", "\tglobal.vars.len = 0\n", ".len"),
+        ("", "\treturn global.vars.nonexistent\n", ".nonexistent"),
+        ("", "\treturn callee.nonexistent\n", ".nonexistent"),
+    ] {
+        let code = format!("{types}{ty}/proc/g(datum/w/a, list/L, u)\n{body}");
+        assert_eq!(
+            compile_error_in(&code, ty),
+            format!("line 8: undefined variable: {name}"),
+            "{ty}{body}"
+        );
+    }
+    for (ty, body) in [
+        ("", "\treturn u:x\n"),
+        ("", "\treturn u:type\n"),
+        ("", "\treturn u?:x\n"),
+        ("", "\treturn a:x\n"),
+        ("", "\treturn global.vars:len\n"),
+        ("", "\tvar/list/G = global.vars\n\treturn G.len\n"),
+        ("", "\tvar/G[5]\n\treturn G.len\n"),
+        ("", "\treturn a.l.len\n"),
+        ("", "\treturn L[1].x\n"),
+        ("", "\treturn a.m().x\n"),
+        ("", "\treturn args.len\n"),
+        ("", "\treturn callee.args.len\n"),
+        ("", "\treturn callee.proc.name\n"),
+        ("", "\treturn callee.caller.name\n"),
+        ("", "\treturn world.contents.len\n"),
+        ("", "\treturn usr.ckey\n"),
+        ("", "\treturn get_step(usr, 1).x\n"),
+        ("", "\treturn (a || u).x\n"),
+        ("", "\treturn new /datum/w().x\n"),
+        ("", "\treturn \"abc\".len\n"),
+        ("", "\t. = a\n\treturn (.).x\n"),
+        ("/datum/w", "\treturn vars.len\n"),
+        ("/datum/w", "\treturn src.x\n"),
+        ("/atom", "\treturn appearance.loc\n"),
+    ] {
+        compile(
+            &format!("{types}{ty}/proc/f(datum/w/a, list/L, u)\n{body}"),
+            ty,
+            "f",
+        );
+    }
+}
+
+#[test]
 fn assign_into_through_a_safe_segment_with_several_calls_warns() {
     let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n/datum/t/proc/n() as /datum/t\n\treturn src\n\
                /proc/f(datum/t/a)\n\ta?.n().n()?.o.v := 1\n\
@@ -5043,6 +5193,50 @@ fn a_for_loop_over_a_constant_field_is_refused() {
     ] {
         compile(
             &format!("{types}/proc/f(datum/w/a, list/l)\n{body}"),
+            "",
+            "f",
+        );
+    }
+}
+
+#[test]
+fn a_for_loop_over_an_undefined_field_is_refused() {
+    let types = "var/gm\n/datum/w\n\tvar/y\n\tvar/datum/w/next\n";
+    for (body, name) in [
+        (
+            "\tfor(a.nonexistent in l)\n\t\tworld.log << 1\n",
+            ".nonexistent",
+        ),
+        (
+            "\tfor(a.next.nonexistent in l)\n\t\tworld.log << 1\n",
+            ".nonexistent",
+        ),
+        (
+            "\tfor(a:nonexistent in l)\n\t\tworld.log << 1\n",
+            ":nonexistent",
+        ),
+        ("\tfor(u.y in l)\n\t\tworld.log << 1\n", ".y"),
+        (
+            "\tfor(undefinedthing in l)\n\t\tworld.log << 1\n",
+            "undefinedthing",
+        ),
+    ] {
+        let code = format!("{types}/proc/g(datum/w/a, u, list/l)\n{body}");
+        assert_eq!(
+            compile_error_in(&code, ""),
+            format!("line 6: undefined variable: {name}"),
+            "{body}"
+        );
+    }
+    for body in [
+        "\tfor(a.y in l)\n\t\tworld.log << 1\n",
+        "\tfor(u:y in l)\n\t\tworld.log << 1\n",
+        "\tfor(global.gm in world)\n\t\tworld.log << 1\n",
+        "\tfor(S in l)\n\t\tworld.log << 1\n\tvar/static/S\n",
+        "\tfor(S.x in l)\n\t\tworld.log << 1\n\tvar/static/S\n",
+    ] {
+        compile(
+            &format!("{types}/proc/f(datum/w/a, u, list/l)\n{body}"),
             "",
             "f",
         );

@@ -13,6 +13,14 @@ with their heading code, then by block kinds alone. Locals of one name in blocks
 that cannot be paired one to one are not guessed and are returned as `Unmatched`. A new local with
 no old local of that kind is new.
 
+DreamMaker builds a static's initializer that names another static of the same proc declared later
+in the same block (such as `var/static/count = length(letters)` followed by
+`var/static/list/letters = list(1, 2)`). `visible_at` lists only the statics and consts declared
+before the static, while `later_at` collects the statics and consts in the same or enclosing blocks
+declared after it so they can be passed separately to the compiler as names the initializer may read
+before their declaration.
+
 ## Applies to
 
-- `dmasm/reload/src/reload/locals.rs`: `Declared`, `Step`, `declared`, `visible_at`, `matched`
+- `dmasm/reload/src/reload/locals.rs`: `Declared`, `Step`, `declared`, `visible_at`, `later_at`,
+  `matched`

@@ -717,3 +717,16 @@ fn an_expression_records_no_lines_and_names_no_line_in_an_error() {
         "`.()` and `..()` calls are not supported in debugger expressions"
     );
 }
+
+#[test]
+fn debugger_code_finds_names_in_the_running_world() {
+    for code in [
+        "undefinedthing",
+        "x.nonexistent",
+        "x:nonexistent",
+        "x.nonexistent = 1",
+        "global.vars.len",
+    ] {
+        instructions(code, &["x"]);
+    }
+}
