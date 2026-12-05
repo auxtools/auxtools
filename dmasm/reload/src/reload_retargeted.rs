@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use dreammaker::ast::{
-    Case, Expression, Follow, Ident, PathOp, Prefab, Spanned, Statement, Term, VarStatement,
-    VarType,
+    Case, Expression, Follow, ForListVar, Ident, PathOp, Prefab, Spanned, Statement, Term,
+    VarStatement, VarType,
 };
 
 use super::*;
@@ -709,7 +709,10 @@ pub(super) fn walk_scopes<'a>(
                 Statement::ForList(f) => {
                     self.scopes.push(vec![]);
                     self.optional(&f.in_list);
-                    self.target(at, f.var_type.as_ref(), &f.name);
+                    match &f.var {
+                        ForListVar::Name(name) => self.target(at, f.var_type.as_ref(), name),
+                        ForListVar::Place(place) => self.expression(place),
+                    }
                     self.block(&f.block);
                     self.scopes.pop();
                 }
@@ -809,7 +812,7 @@ fn assigned_names(statement: &Statement) -> impl Iterator<Item = &str> {
             Some(CatchParameter::Named(name)) => [Some(name), None],
             _ => [None, None],
         },
-        Statement::ForList(f) if f.var_type.is_none() => [Some(&f.name), None],
+        Statement::ForList(f) if f.var_type.is_none() => [f.var.name(), None],
         Statement::ForRange(f) if f.var_type.is_none() => [Some(&f.name), None],
         Statement::ForKeyValue(f) if f.var_type.is_none() => [Some(&f.key), Some(&f.value)],
         _ => [None, None],

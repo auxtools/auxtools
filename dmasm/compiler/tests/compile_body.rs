@@ -902,3 +902,13 @@ fn a_call_on_the_globals_list_compiles() {
         ]
     );
 }
+
+#[test]
+fn a_loop_over_a_place_reached_by_safe_access_is_refused() {
+    let error = body("for (by?.hp in list(1))\n\tby = 1").unwrap_err();
+    assert!(
+        matches!(error, CompileError::AtLine(1, ref inner) if matches!(**inner, CompileError::UnsupportedStatement(_))),
+        "{:?}",
+        error
+    );
+}

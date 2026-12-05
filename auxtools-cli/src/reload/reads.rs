@@ -3,7 +3,7 @@ use dmasm::{
 	reload::locals,
 	syntax::{catch_parameter, walk_expression, CatchParameter, Node}
 };
-use dreammaker::ast::{Case, Expression, Follow, Parameter, Spanned, Statement, Term, VarStatement};
+use dreammaker::ast::{Case, Expression, Follow, ForListVar, Parameter, Spanned, Statement, Term, VarStatement};
 
 pub fn parsed_reads(params: &[Parameter], block: &[Spanned<Statement>], name: &str) -> Vec<ParsedRead> {
 	let declared = locals::declared(block)
@@ -235,7 +235,10 @@ impl<'a> Scan<'_, 'a> {
 					self.expression(list);
 				}
 				self.scoped(|scan| {
-					scan.loop_var(each.name.as_str(), each.var_type.is_some());
+					match &each.var {
+						ForListVar::Name(name) => scan.loop_var(name.as_str(), each.var_type.is_some()),
+						ForListVar::Place(place) => scan.expression(place)
+					}
 					scan.block(&each.block);
 				});
 			}
