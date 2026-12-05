@@ -211,9 +211,10 @@ The Debug Console, Watch expressions, and breakpoint conditions accept DM expres
 arguments, then variables of `src`, then globals. A bare call `f()` calls `src.f()` if `src` has
 that proc, or a global proc otherwise. While running, only globals are in scope.
 
-`/obj/item::force` reads the initial value of a type's variable. In launched worlds,
-`auxtools_kept()` returns a persistent list for keeping values across evaluations until the world
-reboots (for example, `auxtools_kept()["m"] = m`).
+`/obj/item::force` reads the initial value of a type's variable. In a paused frame, `__FILE__` and
+`__LINE__` give the frame's file and line. In launched worlds, `auxtools_kept()` returns a
+persistent list for keeping values across evaluations until the world reboots (for example,
+`auxtools_kept()["m"] = m`).
 
 Expressions can mutate variables and call procs. Because watch expressions re-run at every pause,
 side effects in a watch expression change world state.

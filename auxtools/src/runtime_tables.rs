@@ -393,6 +393,17 @@ pub fn available() -> Result<(), String> {
 	functions().map(|_| ())
 }
 
+/// Returns `true` if [`add_proc`] and [`add_type`] can update cached misses in
+/// BYOND's `text2path` cache on the running build.
+///
+/// Returns `false` if the cache cannot be located or the runtime table
+/// functions cannot be resolved. When this returns `false`, a `text2path`
+/// lookup that missed before a proc or type was added keeps returning `null`
+/// for that path.
+pub fn recaches_paths() -> bool {
+	functions().is_ok_and(|functions| functions.path_cache.is_some())
+}
+
 pub fn types_available() -> Result<(), String> {
 	functions()?.register_typepath.as_ref().map(|_| ()).map_err(Clone::clone)
 }

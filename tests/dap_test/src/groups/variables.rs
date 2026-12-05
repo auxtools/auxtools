@@ -469,6 +469,8 @@ pub fn run() {
 	let inside = world.children(&variable("error"));
 	assert_eq!((value_of(&inside, "file"), value_of(&inside, "line")), ("\"file.dm\"", "3"));
 	assert_eq!(local("img"), "/image");
+	assert_eq!(local("drawn"), "/mutable_appearance");
+	assert_eq!(local("tasted"), "/image/tasted");
 	let image_vars_by_name = BUILDS_WITH_UNREADABLE_IMAGE_VARS.contains(&build);
 	for (image, kind) in [("img", "/image"), ("drawn", "/mutable_appearance")] {
 		let inside = world.children(&variable(image));

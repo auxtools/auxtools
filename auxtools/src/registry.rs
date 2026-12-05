@@ -38,6 +38,31 @@ pub fn accepts(version: u32, build: u32) -> bool {
 	builds::SUPPORTED.iter().any(|&(major, first)| major == version && build >= first)
 }
 
+/// Checks that the registry supports the given BYOND `version` and `build`.
+///
+/// Returns `Ok(())` when [`accepts`] returns `true` for the same arguments.
+///
+/// # Errors
+///
+/// Returns an error message naming the unsupported build and the supported
+/// BYOND builds when [`accepts`] returns `false`.
+pub fn check_supported(version: u32, build: u32) -> Result<(), String> {
+	if accepts(version, build) {
+		return Ok(());
+	}
+	let entries: Vec<String> = builds::SUPPORTED
+		.iter()
+		.map(|&(major, first)| format!("{major} from {major}.{first}"))
+		.collect();
+	let supported = match entries.split_last() {
+		Some((last, [])) => last.clone(),
+		Some((last, [only])) => format!("{only} and {last}"),
+		Some((last, earlier)) => format!("{}, and {last}", earlier.join(", ")),
+		None => String::new()
+	};
+	Err(format!("unsupported BYOND build {version}.{build}: auxtools supports BYOND {supported}"))
+}
+
 /// Returns the recipe for `name` on `platform` matching `build`.
 ///
 /// If no recipe's range contains `build`, falls back to the newest recipe
@@ -83,11 +108,17 @@ pub fn resolve(module: &Module, platform: Platform, (version, build): (u32, u32)
 fn resolve_checked(module: &Module, platform: Platform, (version, build): (u32, u32), recipe: &Recipe) -> Result<usize, String> {
 	let name = recipe.name;
 
-	if !accepts(version, build) || build < recipe.versions.min {
-		let last = recipe.versions.max.min(builds::NEWEST_CHECKED);
+	check_supported(version, build)?;
+	if build < recipe.versions.min {
+		let first = platform
+			.recipes()
+			.iter()
+			.filter(|other| other.name == name)
+			.map(|other| other.versions.min)
+			.min();
 		return Err(format!(
-			"could not find {name} (unsupported BYOND build {version}.{build}, checked builds {} to {last})",
-			recipe.versions.min
+			"could not find {name} (available from build {}, not on BYOND build {version}.{build})",
+			first.unwrap_or(recipe.versions.min)
 		));
 	}
 
@@ -237,22 +268,31 @@ mod tests {
 	}
 
 	#[test]
-	fn an_unsupported_build_is_refused_by_name() {
+	fn an_unsupported_build_is_refused_before_any_lookup() {
 		let module = Module::from_parts(0, 0x1000, &[0x90]);
-		let refused = |platform, version| resolve(&module, platform, version, "current_execution_context").unwrap_err();
+		let unsupported = "unsupported BYOND build 514.1589: auxtools supports BYOND 515 from 515.1637 and 516 from 516.1648";
+		assert_eq!(check_supported(514, 1589).unwrap_err(), unsupported);
+		for (platform, version) in [
+			(Platform::Linux, (514, 1589)),
+			(Platform::Windows, (515, 1636)),
+			(Platform::Linux, (515, 1636)),
+			(Platform::Windows, (516, 1640)),
+			(Platform::Linux, (517, 1700))
+		] {
+			let refused = resolve(&module, platform, version, "current_execution_context").unwrap_err();
+			assert_eq!(refused, check_supported(version.0, version.1).unwrap_err());
+		}
+		assert!(check_supported(515, 1637).is_ok() && check_supported(516, 1648).is_ok());
+		assert!(check_supported(516, builds::NEWEST_CHECKED + 100).is_ok());
+	}
+
+	#[test]
+	fn a_supported_build_reports_the_name_it_could_not_find() {
+		let module = Module::from_parts(0, 0x1000, &[0x90]);
 		assert_eq!(
-			refused(Platform::Windows, (515, 1636)),
-			format!(
-				"could not find current_execution_context (unsupported BYOND build 515.1636, checked builds 1637 to {})",
-				builds::NEWEST_CHECKED
-			)
+			resolve(&module, Platform::Linux, (515, 1637), "register_typepath").unwrap_err(),
+			"could not find register_typepath (available from build 1641, not on BYOND build 515.1637)"
 		);
-		assert_eq!(
-			resolve(&module, Platform::Linux, (515, 1636), "misc_intern").unwrap_err(),
-			"could not find misc_intern (unsupported BYOND build 515.1636, checked builds 1637 to 1643)"
-		);
-		assert!(refused(Platform::Windows, (516, 1640)).contains("unsupported BYOND build 516.1640, checked builds"));
-		assert!(refused(Platform::Linux, (517, 1700)).contains("unsupported BYOND build 517.1700, checked builds"));
 		assert_eq!(
 			resolve(&module, Platform::Linux, (516, 1689), "get_variable").unwrap_err(),
 			"could not find get_variable (no match for: get_variable)"

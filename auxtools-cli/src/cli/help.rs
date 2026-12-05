@@ -207,7 +207,8 @@ auxtools [--pid PID] eval - [OPTIONS]",
   multiple statements with newlines or ';' to form a proc body, which returns
   its explicit return value or last expression.
 
-  Expressions can use the project's #define macros. Evaluation can mutate
+  Expressions can use the project's #define macros. In a paused frame,
+  __FILE__ and __LINE__ give the frame's file and line. Evaluation can mutate
   world state through assignments and proc calls.
 
   Pass --spawn to run code that sleeps or moves to the background. Spawned

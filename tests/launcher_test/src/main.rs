@@ -791,7 +791,7 @@ fn no_debugger() {
 	use auxtools_cli::local;
 	use auxtools_protocol::{Hello, Response, ServerMessage};
 
-	const WHY: &str = "could not find current_execution_context (unsupported BYOND build 516.1600, checked builds 1637 to 1688)";
+	const WHY: &str = "unsupported BYOND build 517.1600: auxtools supports BYOND 515 from 515.1637 and 516 from 516.1648";
 	let (_dir, dme) = attach_host_copy("no_debugger");
 	let mut plain = KilledOnDrop(
 		Command::new(paths::find_dreamdaemon())
@@ -2330,7 +2330,10 @@ fn stops(server: &str) {
 	let cli = Cli::new(&pid_text);
 	let printed = cli.run(&["eval", "DOUBLE_IT(1)"], 1);
 	assert!(
-		printed.starts_with("error: proc not found: /proc/DOUBLE_IT. #define macros can be used only after"),
+		printed.starts_with(
+			"error: proc not found: /proc/DOUBLE_IT. If DOUBLE_IT is a #define macro, it is available only after auxtools has parsed the project \
+			 for hot reload"
+		),
 		"unexpected eval output: {}",
 		printed
 	);

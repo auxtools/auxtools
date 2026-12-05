@@ -1,7 +1,8 @@
 # What an evaluation caches and returns
 
-Evaluated expressions are compiled, assembled, and run in the evaluation stub. Caching, sleep and
-background detection, and expansion paths follow what BYOND does and what can change between runs.
+Evaluated expressions are compiled, assembled, and run in the evaluation stub. Caching, macro
+expansion, sleep and background detection, and expansion paths follow what BYOND does and what can
+change between runs.
 
 - **Compilation cache:** Compiled bytecode and compile errors are cached under `EvalCodeKey`, which
   includes the code generation advanced by every hot reload (including `add_types` within a reload)
@@ -27,9 +28,29 @@ background detection, and expansion paths follow what BYOND does and what can ch
   BYOND 516, the reply cannot tell sleeping from backgrounded.
 - **Expansion paths:** Only plain expressions get Variables-view expansion paths. A statement body
   gets none, because expanding re-evaluates the path and the body has side effects.
+- **Macro expansion and `__FILE__`/`__LINE__`:** `__FILE__` and `__LINE__` come from the paused
+  frame's file and line (`frame_place`), the same location the stack trace shows. DreamMaker's
+  `__FILE__` equals its debug file name as is, without normalization: a path relative to the `.dme`
+  directory (for example, `code/sub/a.dm`), keeping `..` components for files included through `..`
+  (for example, `code/sub/../other/b.dm`). The frame's debug file name can therefore be used
+  directly. When the frame has no file for `__FILE__` or no line for `__LINE__`, `macros::expand`
+  refuses the expression (including when a macro body names either one) before compilation on every
+  evaluation path, because the statement-body compiler would otherwise substitute its own value
+  instead of reporting an error.
+- **Unknown-name macro hint:** Debug Console, Watch, `auxtools eval`, and similar evaluations pass
+  unknown-name compile errors through `Evaluation::unknown_name`, for both single expressions and
+  statement bodies (such as `line 1: undefined variable: NOTHERE`). While the project's macros have
+  not been sent yet, `Evaluation::unknown_name` appends the macro hint to every unknown name
+  regardless of letter case, because without the macro table a macro cannot be told from any other
+  unknown name. Once the project's macros have been sent, no macro hint is added because any
+  project macro would already have been expanded. Two paths bypass `Evaluation::unknown_name` by
+  design and do not get the macro hint: hover reads (`read_expr`) and logpoint message expressions
+  (`eval_expr_plain`).
 
 ## Applies to
 
 - `debug_server/src/server/eval.rs`: `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`,
-  `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`
+  `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`,
+  `Evaluation::unknown_name`, `frame_place`
 - `debug_server/src/hot_reload.rs`: `code_changed`, `add_types`
+- `debug_server/src/macros.rs`: `expand`, `located`, `Place`

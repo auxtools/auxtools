@@ -46,7 +46,10 @@ impl Breakpoints {
 		names.extend(proc.parameter_names().iter().map(String::from));
 		names.extend(proc.local_names().iter().map(String::from));
 		let names: Vec<&str> = names.iter().map(String::as_str).collect();
-		let condition = match crate::macros::expand(condition) {
+		let condition = match crate::macros::expand(condition, crate::macros::Place {
+			file: Some(""),
+			line: Some(0)
+		}) {
 			Ok(condition) => condition,
 			Err(e) => return Some(e)
 		};

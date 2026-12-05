@@ -209,7 +209,9 @@ pub(super) fn stringify(value: &Value) -> String {
 			Ok(v) if v.is_empty() => match value.raw().tag {
 				ValueTag::World => "world".to_owned(),
 				ValueTag::Pointer => "pointer (target no longer exists)".to_owned(),
-				ValueTag::Image => "/image".to_owned(),
+				ValueTag::Image => value
+					.get(byond_string!("type"))
+					.map_or_else(|_| "/image".to_owned(), |path| stringify(&path)),
 				ValueTag::Appearance => "appearance".to_owned(),
 				_ => value.raw().to_string()
 			},

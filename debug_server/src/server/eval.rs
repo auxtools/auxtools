@@ -67,7 +67,11 @@ pub(super) struct CodeError {
 impl CodeError {
 	fn compiled(error: dmasm::compiler::CompileError) -> Self {
 		use dmasm::compiler::CompileError;
-		let unknown = match &error {
+		let mut innermost = &error;
+		while let CompileError::AtLine(_, inner) = innermost {
+			innermost = inner;
+		}
+		let unknown = match innermost {
 			CompileError::UndefinedVar(name) => Some(name.clone()),
 			_ => None
 		};
@@ -244,14 +248,10 @@ impl Evaluation {
 	}
 
 	pub(super) fn unknown_name(error: String, name: &str) -> String {
-		let capitals = name.chars().any(|c| c.is_ascii_uppercase()) && !name.chars().any(|c| c.is_ascii_lowercase());
-		if !capitals || crate::macros::given() {
+		if crate::macros::given() {
 			return error;
 		}
-		format!(
-			"{}. #define macros can be used only after the launcher or debugger has parsed the project for hot reload",
-			error
-		)
+		format!("{error}. If {name} is a #define macro, it is available only after auxtools has parsed the project for hot reload")
 	}
 
 	pub(super) fn assemble_error(error: dmasm::assembler::AssembleError) -> String {
@@ -489,6 +489,11 @@ impl Server {
 		}
 	}
 
+	pub(super) fn frame_place(&self, frame_id: Option<u32>) -> (Option<String>, Option<u32>) {
+		let frame = frame_id.and_then(|frame_id| Some((self.pause.get_stack_frame(frame_id)?, self.pause.frame_asleep(frame_id))));
+		frame.map_or((None, None), |(frame, asleep)| self.codes.frame_place(frame, asleep))
+	}
+
 	pub(super) fn eval_expr(&mut self, request: EvalRequest) -> EvalOutcome {
 		let mut outcome = self.eval_expr_plain(request);
 		if let Some(name) = outcome.unknown.take() {
@@ -544,7 +549,8 @@ impl Server {
 			mode
 		} = request;
 
-		let command = &*crate::macros::expand(command)?;
+		let (file, line) = self.frame_place(frame_id);
+		let command = &*crate::macros::expand(command, crate::macros::Place { file: file.as_deref(), line })?;
 
 		let globals = unsafe { Value::new(ValueTag::GlobalVars, ValueData { id: 0 }) };
 		let mut src = None;

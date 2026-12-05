@@ -12,6 +12,7 @@ inventory::collect!(VersionedInit);
 
 pub(crate) fn init() -> Result<(), String> {
 	let (major, minor) = byond_scan::version().map_err(|err| format!("could not read the BYOND version ({err})"))?;
+	crate::registry::check_supported(major, minor)?;
 
 	BYOND_VERSION_MAJOR.store(major, Ordering::Relaxed);
 	BYOND_VERSION_MINOR.store(minor, Ordering::Relaxed);
