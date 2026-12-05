@@ -383,6 +383,29 @@ var/datum/st_scoped/st_scoped_holder
 /proc/st_scoped_deref()
 	return 0
 
+/proc/st_scoped_update_built()
+	var/datum/st_scoped/a = new
+	var/datum/st_scoped/b = new
+	a.st_scoped_y = 10
+	. = "[a::st_scoped_y]"
+	a::st_scoped_y++
+	. += " [a.st_scoped_y] [a::st_scoped_y]"
+	var/r = a::st_scoped_y++
+	. += " [r] [a.st_scoped_y]"
+	a::st_scoped_y += 5
+	. += " [a.st_scoped_y]"
+	a.st_scoped_y = 0
+	a::st_scoped_y ||= 3
+	. += " [a.st_scoped_y]"
+	b.st_scoped_next = a
+	b?.st_scoped_next::st_scoped_y++
+	. += " [a.st_scoped_y] [b.st_scoped_y]"
+	var/datum/st_scoped/c = new
+	. += " [c.st_scoped_y]"
+
+/proc/st_scoped_update()
+	return 0
+
 /proc/st_scoped_calls_built()
 	var/datum/st_scoped/a = new
 	a.st_scoped_next = new

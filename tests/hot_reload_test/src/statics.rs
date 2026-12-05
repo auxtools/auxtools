@@ -506,6 +506,42 @@ pub fn statics(built: Built) {
 	);
 	println!("ok: `*` on a non-static `::` variable reads what DreamMaker's build reads");
 
+	let built = eval(&mut client, "st_scoped_update_built()");
+	assert_eq!(built, "\"5 11 5 11 12 17 3 4 5 5\"", "values after updates in DreamMaker's build");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_scoped_update()\n\treturn 0",
+		&[
+			"/proc/st_scoped_update()",
+			"var/datum/st_scoped/a = new",
+			"var/datum/st_scoped/b = new",
+			"a.st_scoped_y = 10",
+			". = \"[a::st_scoped_y]\"",
+			"a::st_scoped_y++",
+			". += \" [a.st_scoped_y] [a::st_scoped_y]\"",
+			"var/r = a::st_scoped_y++",
+			". += \" [r] [a.st_scoped_y]\"",
+			"a::st_scoped_y += 5",
+			". += \" [a.st_scoped_y]\"",
+			"a.st_scoped_y = 0",
+			"a::st_scoped_y ||= 3",
+			". += \" [a.st_scoped_y]\"",
+			"b.st_scoped_next = a",
+			"b?.st_scoped_next::st_scoped_y++",
+			". += \" [a.st_scoped_y] [b.st_scoped_y]\"",
+			"var/datum/st_scoped/c = new",
+			". += \" [c.st_scoped_y]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_scoped_update()"),
+		built,
+		"values after updates, reloaded and in DreamMaker's build"
+	);
+	println!("ok: `++`, `+=`, and `||=` on a non-static `::` variable update the object's own variable");
+
 	let built = eval(&mut client, "st_scoped_calls_built()");
 	assert!(built.contains("cleared"), "the place seen by `Del()` in DreamMaker's build, got {built}");
 	let changes = source.edit(

@@ -1977,7 +1977,7 @@ pub(super) fn emit_safe_chain_write<'a>(
         if static_target {
             match (&static_var, computed.pop()) {
                 (Some(global), _) => var = Some(global.clone()),
-                (None, Some(Follow::StaticField(name))) if deref => {
+                (None, Some(Follow::StaticField(name))) if deref || !stores => {
                     let field = Variable::Field(crate::operands::DMString(name.as_str().into()));
                     scoped_variable = Some(match restores_after_deref {
                         true => Variable::Initial(Box::new(field)),
@@ -2021,8 +2021,12 @@ pub(super) fn emit_safe_chain_write<'a>(
             var = Some(last_var);
         }
         if scoped_variable.is_some() {
-            if !restores_after_deref {
-                super::follow::warn_scoped_variable_deref(compiler);
+            match deref {
+                true if !restores_after_deref => {
+                    super::follow::warn_scoped_variable_deref(compiler)
+                }
+                true => {}
+                false => super::follow::warn_scoped_variable_update(compiler),
             }
             var = scoped_variable;
         }
@@ -2571,6 +2575,13 @@ pub(super) fn emit_safe_assign_into(
         return Err(CompileError::ExpectedLValue);
     }
     let static_var = static_place(compiler, place, chain.index.is_some());
+    if chain.index.is_none()
+        && static_var.is_none()
+        && matches!(chain.last.last(), Some(Follow::StaticField(_)))
+        && !declares_scoped_variable(compiler, place)
+    {
+        return Err(CompileError::ExpectedLValue);
+    }
     let mut at = safe_start(compiler, &base);
     emit_value(compiler, value)?;
     emit_value(compiler, &base)?;
@@ -2598,8 +2609,14 @@ pub(super) fn emit_safe_assign_into(
             let static_target =
                 fields.is_empty() && matches!(computed.last(), Some(Follow::StaticField(_)));
             let var = if static_target {
-                computed.pop();
-                static_var.ok_or(CompileError::ExpectedLValue)?
+                match (static_var, computed.pop()) {
+                    (Some(var), _) => var,
+                    (None, Some(Follow::StaticField(name))) => {
+                        super::follow::warn_scoped_variable_update(compiler);
+                        Variable::Field(crate::operands::DMString(name.as_str().into()))
+                    }
+                    _ => return Err(CompileError::ExpectedLValue),
+                }
             } else {
                 match static_var {
                     Some(var) => var,

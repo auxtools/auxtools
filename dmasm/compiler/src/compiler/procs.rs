@@ -1289,6 +1289,21 @@ pub(super) fn scope_head_type<'a>(
     }
 }
 
+pub(super) fn updates_type_scope_variable(
+    compiler: &Compiler,
+    ty: Option<TypeRef>,
+    follows: &[dreammaker::ast::Follow],
+    place: bool,
+) -> bool {
+    use dreammaker::ast::Follow;
+    let (Some(ty), Some((Follow::StaticField(name), rest))) = (ty, follows.split_first()) else {
+        return false;
+    };
+    !["type", "parent_type"].contains(&name.as_str())
+        && member_var(ty, name.as_str()).is_some_and(|decl| !is_global_member(&decl))
+        && super::follow::updates_scoped_variable(compiler, place, rest)
+}
+
 pub(super) fn emit_type_scope(
     compiler: &mut Compiler,
     ty: Option<TypeRef>,

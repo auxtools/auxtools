@@ -39,6 +39,18 @@ same way a read does. Before BYOND build 516.1668, dereferencing a `::` static w
 the expression before `::` the same way (see [compiling `&` and `*` pointers](0028-pointers.md) for
 the 516.1668 change).
 
+For a non-static `::` variable, in-place updates (`++`, `--`, augmented assignments, `||=`, `&&=`,
+and `:=`) modify the receiver's own variable (`Inc cache["v"]`, `AssignInto cache["v"]`, and the
+like) whether written on a variable, after `.`, through `?.`, after a `::` static (`a::s::v++`
+loads `global("s")` into the cache first), or after a type path (`/datum/w::v++` loads `/datum/w`
+into the cache first), even though a plain read (`a::v`, `/datum/w::v`) returns its declared default
+value. dmasm reproduces this behavior and warns with `ByondScopedVariableUpdate` for every such
+update. For `:=` through `?.` (`a?.o::v := 1`), DreamMaker also restores the cache to an earlier
+object and writes `a.v`, while dmasm writes the target in the source (`a.o.v`) and additionally
+warns with `ByondSafeAssignIntoTarget` (see
+[cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md)). Both DreamMaker and
+dmasm refuse plain `=` (`a::v = 1`, `a?.o::v = 1`) on a non-static `::` variable.
+
 ## Unfolded const reads and defaults
 
 - A bare const chosen by `&&`, `||`, or `? :` is read from its global slot (`7 && CONST` reads
@@ -78,7 +90,7 @@ not declare them const, so dmasm still compiles those writes.
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
   `unfold_unsupported_proc_references`, `is_const_global`, `is_builtin_const_var`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain, `rewrites_scoped_static`,
-  `scoped_static_receiver`
+  `scoped_static_receiver`, `updates_scoped_variable`, `warn_scoped_variable_update`
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
   `Compiler::is_writable`, `Compiler::is_writable_field`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`

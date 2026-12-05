@@ -65,6 +65,7 @@ pub(super) fn emit_after<'a>(
     let mut elem_ty = compiler.list_elem_type.take();
     let safe_place = std::mem::take(&mut compiler.safe_place);
     let value_discarded = std::mem::take(&mut compiler.value_discarded);
+    let place = std::mem::take(&mut compiler.place);
 
     let mut field_buffer = vec![];
 
@@ -402,13 +403,9 @@ pub(super) fn emit_after<'a>(
                         static_scope.as_deref().map(StaticScope::of_type),
                     )));
                 } else if decl.is_some()
-                    && matches!(
-                        follow.as_slice().first(),
-                        Some(Follow::Unary(UnaryOp::Dereference))
-                    )
-                    && !compiler.byond.derefs_computed_place_value()
+                    && updates_scoped_variable(compiler, place, follow.as_slice())
                 {
-                    warn_scoped_variable_deref(compiler);
+                    warn_scoped_variable_change(compiler, follow.as_slice());
                     compiler.emit_move_to_stack(kind)?;
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     kind = EvalKind::Field(
@@ -503,6 +500,30 @@ pub(super) fn rewrites_scoped_static(compiler: &Compiler, place: bool, rest: &[F
         }
         Some(_) => false,
     }
+}
+
+const SCOPED_UPDATE_BUG: &str =
+    "in-place update of a non-static `::` variable (such as `a::v++`): DreamMaker modifies the object's own variable even though `a::v` reads the default value";
+const SCOPED_UPDATE_OURS: &str = ", and dmasm reproduces this behavior";
+
+pub(super) fn warn_scoped_variable_update(compiler: &Compiler) {
+    compiler.warn_bug(
+        crate::diagnostic::Id::ByondScopedVariableUpdate,
+        SCOPED_UPDATE_BUG,
+        SCOPED_UPDATE_OURS,
+    );
+}
+
+pub(super) fn warn_scoped_variable_change(compiler: &Compiler, rest: &[Follow]) {
+    match rest.first() {
+        Some(Follow::Unary(UnaryOp::Dereference)) => warn_scoped_variable_deref(compiler),
+        _ => warn_scoped_variable_update(compiler),
+    }
+}
+
+pub(super) fn updates_scoped_variable(compiler: &Compiler, place: bool, rest: &[Follow]) -> bool {
+    !matches!(rest.first(), Some(Follow::Unary(UnaryOp::Reference)))
+        && rewrites_scoped_static(compiler, place, rest)
 }
 
 pub(super) fn scoped_static_receiver(

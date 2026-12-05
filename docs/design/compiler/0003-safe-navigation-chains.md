@@ -114,9 +114,15 @@ datum), whereas a chain starting with a call that restored its save writes to a 
 dmasm matches DreamMaker's no-`null`-test, value-first code wherever DreamMaker writes the intended
 target. Deliberate difference: where DreamMaker restores the cache to an earlier object before
 `AssignInto`, dmasm emits `AssignInto` before the `PopCache` instructions so it writes the target
-in the source, and emits the BYOND bug warning `ByondSafeAssignIntoTarget`.
+in the source, and emits the BYOND bug warning `ByondSafeAssignIntoTarget`. When the target is a
+non-static `::` variable after `?.` (`a?.o::v := 1`, `a?.o::s::v := 1`), DreamMaker also restores
+the cache before `AssignInto` (writing `a.v` in `a?.o::v := 1`), while dmasm emits `AssignInto`
+before `PopCache` (writing `a.o.v`) and warns with both `ByondSafeAssignIntoTarget` and
+`ByondScopedVariableUpdate`. `a::o?.g()::y := 1` matches DreamMaker.
 
-Deliberate limit: `:=` through a dereferenced safe chain (such as `*a?.o := 1`) keeps `null` tests.
+Deliberate limit: `:=` through a dereferenced safe chain (such as `*a?.o := 1`) keeps `null` tests,
+and dmasm refuses dereferenced safe `:=` when an earlier segment has several calls
+(`*a?.g().g()?.v := 1`) or the chain ends in a non-static `::` variable (`*a?.o::v := 1`).
 DreamMaker compiles dereferenced forms differently (for example, `PushInt 1; GetVar arg(0); SetVar
 cache; PushCache; PopCache; AssignInto *cache["o"]`).
 

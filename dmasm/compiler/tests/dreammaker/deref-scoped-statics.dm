@@ -44,6 +44,8 @@ var/list/gl
 	return *mk()::v
 /proc/t14(datum/w/a, datum/w/b, list/l, p, i)
 	return *a?.o::v
+/proc/t15(datum/w/a, datum/w/b, list/l, p, i)
+	return */datum/w::v
 // Guards: `*` assigning `::` statics, non-static `::` variables, and fields of call results before 516.1668
 // Builds: -516.1667
 /datum/w
@@ -79,6 +81,8 @@ var/list/gl
 	return *a?.o::v = 2
 /proc/t08(datum/w/a, datum/w/b, list/l, p, i)
 	*a?.g().g()?.o::v = 1
+/proc/t09(datum/w/a, datum/w/b, list/l, p, i)
+	*/datum/w::v = 1
 // Guards: `*` updating `::` statics, non-static `::` variables, and fields of call results with `+=` and `++` from 516.1668
 // Builds: 516.1668-
 // Known -516.1672: /proc/t09  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them
@@ -158,3 +162,5 @@ var/list/gl
 	return *a?.o::v = 2
 /proc/t11(datum/w/a, datum/w/b, list/l, p, i)
 	*a?.g().g()?.o::v = 1
+/proc/t12(datum/w/a, datum/w/b, list/l, p, i)
+	*/datum/w::v = 1
