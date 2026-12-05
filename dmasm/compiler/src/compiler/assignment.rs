@@ -54,7 +54,8 @@ fn emit_conditional(
     compiler.place = op != AssignOp::Assign;
     compiler.safe_place = compiler.debugger;
     let var = match compiler.emit_inner_expr(lhs)? {
-        EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
+        EvalKind::Field(builder, field) => {
+            let field = compiler.writable_field(field)?;
             let holder = builder.get();
             compiler.emit_ins(Instruction::GetVar(holder));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -266,9 +267,7 @@ fn emit_assignment(
     compiler.emit_move_to_stack(rhs)?;
     let var = match compiler.emit_place(op, lhs)?.kind {
         EvalKind::Var(var) if compiler.is_writable(&var) => var,
-        EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
-            builder.get_field(field)
-        }
+        EvalKind::Field(builder, field) => builder.get_field(compiler.writable_field(field)?),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -314,9 +313,7 @@ fn emit_value_assignment(
         let place = compiler.emit_place(op, lhs.clone())?;
         let var = match place.kind {
             EvalKind::Var(var) if compiler.is_writable(&var) => var,
-            EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
-                builder.get_field(field)
-            }
+            EvalKind::Field(builder, field) => builder.get_field(compiler.writable_field(field)?),
             EvalKind::ListRef => {
                 compiler.emit_ins(Instruction::ListSet);
                 return Ok(());
@@ -344,8 +341,8 @@ fn emit_value_assignment(
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     (Variable::CacheIndex, true)
                 }
-                EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
-                    (builder.get_field(field), true)
+                EvalKind::Field(builder, field) => {
+                    (builder.get_field(compiler.writable_field(field)?), true)
                 }
                 EvalKind::Var(var) if compiler.is_writable(&var) => {
                     let held = super::follow::holds_scoped_static(compiler, lhs)
@@ -398,8 +395,8 @@ fn emit_value_assignment(
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     Variable::CacheIndex
                 }
-                EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
-                    builder.get_field(field)
+                EvalKind::Field(builder, field) => {
+                    builder.get_field(compiler.writable_field(field)?)
                 }
                 EvalKind::Var(var) if compiler.is_writable(&var) => var,
                 _ => return Err(CompileError::ExpectedLValue),

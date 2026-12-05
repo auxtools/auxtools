@@ -80,6 +80,7 @@ pub(super) struct ProcCtx<'a> {
     pub file_id: dreammaker::FileId,
     pub file_names: Option<&'a dyn Fn(dreammaker::FileId) -> String>,
     pub header_line: u32,
+    pub body_statics: Vec<(String, String)>,
 }
 
 #[derive(Clone)]
@@ -168,6 +169,16 @@ pub fn compile_proc_as(
     statics: &[(String, u32, String)],
     value_type: Option<&str>,
 ) -> Result<CompiledProc, CompileError> {
+    compile_static_value(source, proc_path, statics, &[], value_type)
+}
+
+pub fn compile_static_value(
+    source: &ProcSource,
+    proc_path: Option<&str>,
+    statics: &[(String, u32, String)],
+    later_statics: &[String],
+    value_type: Option<&str>,
+) -> Result<CompiledProc, CompileError> {
     let declared: Vec<&dreammaker::ast::Parameter> = source
         .value
         .parameters
@@ -184,6 +195,11 @@ pub fn compile_proc_as(
         .collect();
 
     let mut ctx = proc_ctx(source, param_types);
+    ctx.body_statics.extend(
+        later_statics
+            .iter()
+            .map(|name| (name.clone(), String::new())),
+    );
     if let Some(path) = proc_path {
         ctx.proc_path = path.to_owned();
     }
@@ -275,7 +291,35 @@ pub(super) fn proc_ctx<'a>(source: &ProcSource<'a>, param_types: Vec<String>) ->
         file_id: source.value.location.file,
         file_names: source.file_names,
         header_line: source.value.location.line,
+        body_statics: body_statics(source.value),
     }
+}
+
+fn body_statics(value: &ProcValue) -> Vec<(String, String)> {
+    use dreammaker::ast::Statement;
+    let mut names = vec![];
+    let mut add = |var: &dreammaker::ast::VarStatement| {
+        if var.var_type.flags.is_static() || var.var_type.flags.is_const() {
+            names.push((var.name.to_string(), var.var_type.type_path.to_string()));
+        }
+    };
+    crate::syntax::walk_proc(value, &mut |node| match node {
+        crate::syntax::Node::Statement(Statement::Var(var)) => add(var),
+        crate::syntax::Node::Statement(Statement::Vars(vars)) => vars.iter().for_each(&mut add),
+        _ => {}
+    });
+    names
+}
+
+pub(super) fn later_static<'c>(compiler: &'c Compiler, name: &str) -> Option<&'c str> {
+    let ctx = &compiler.proc;
+    if !ctx.ty.is_root() && member_var(ctx.ty, name).is_some() || is_root_global(compiler, name) {
+        return None;
+    }
+    ctx.body_statics
+        .iter()
+        .find(|(declared, _)| declared == name)
+        .map(|(_, ty)| ty.as_str())
 }
 
 pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
@@ -309,11 +353,15 @@ pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
             if !is_global_member(&decl) {
                 return Some(EvalKind::Field(
                     super::chain_builder::ChainBuilder::begin(Variable::Src),
-                    super::chain_builder::Field::Named(name.to_owned()),
+                    field_of((Some(ctx.ty), After::Typed), name.to_owned()),
                 ));
             }
             scope = decl.ty().get().path.clone();
         }
+    }
+    if scope.is_empty() && !is_root_global(compiler, name) && later_static(compiler, name).is_none()
+    {
+        return None;
     }
     Some(EvalKind::Var(Variable::Global(GlobalVar::named(
         name.as_bytes(),
@@ -451,6 +499,92 @@ pub(super) fn field_var<'a>(
             ty.and_then(|t| member_var(t, name))
         }
     }
+}
+
+pub(super) fn names_variable(compiler: &Compiler, kind: &EvalKind) -> bool {
+    use super::chain_builder::Field;
+    if let EvalKind::Field(_, Field::Named(name) | Field::Constant(name)) = kind {
+        return member_var(compiler.proc.ty, name).is_none_or(|decl| fixes_type(&decl));
+    }
+    matches!(
+        kind,
+        EvalKind::Global
+            | EvalKind::Field(..)
+            | EvalKind::Var(
+                Variable::Local(_)
+                    | Variable::Arg(_)
+                    | Variable::Global(_)
+                    | Variable::Src
+                    | Variable::Usr
+                    | Variable::World
+                    | Variable::Args
+                    | Variable::Caller
+                    | Variable::Callee
+            )
+    )
+}
+
+pub(super) fn check_field(
+    compiler: &Compiler,
+    after: After,
+    named: bool,
+    kind: dreammaker::ast::PropertyAccessKind,
+    name: &str,
+    found: bool,
+) -> Result<(), CompileError> {
+    use dreammaker::ast::PropertyAccessKind;
+    if found || compiler.debugger || compiler.unchecked_fields {
+        return Ok(());
+    }
+    let undefined = match kind {
+        PropertyAccessKind::Scope => false,
+        PropertyAccessKind::Dot | PropertyAccessKind::SafeDot
+            if after == After::Typed && !named =>
+        {
+            colon_var(compiler, None, name).is_none()
+        }
+        _ => true,
+    };
+    let access = match kind {
+        PropertyAccessKind::Colon | PropertyAccessKind::SafeColon => ":",
+        _ => ".",
+    };
+    match undefined {
+        true => Err(CompileError::UndefinedVar(format!("{access}{name}"))),
+        false => Ok(()),
+    }
+}
+
+pub(super) fn declared_on<'a>(
+    (ty, after): (Option<TypeRef<'a>>, After),
+    name: &str,
+) -> Option<dreammaker::objtree::VarDeclarationRef<'a>> {
+    ty.filter(|_| after != After::Index)
+        .and_then(|t| member_var(t, name))
+}
+
+pub(super) fn names_declared(receiver: (Option<TypeRef>, After), name: &str) -> bool {
+    declared_on(receiver, name).is_some_and(|decl| fixes_type(&decl))
+}
+
+fn fixes_type(decl: &dreammaker::objtree::VarDeclarationRef) -> bool {
+    decl.get().location.file != dreammaker::FileId::BUILTINS
+        || !decl.get().var_type.type_path.is_empty()
+}
+
+pub(super) fn field_of(
+    receiver: (Option<TypeRef>, After),
+    name: String,
+) -> super::chain_builder::Field {
+    let constant = declared_on(receiver, &name).is_some_and(|decl| is_builtin_const_decl(&decl));
+    match constant {
+        true => super::chain_builder::Field::Constant(name),
+        false => super::chain_builder::Field::Named(name),
+    }
+}
+
+pub(super) fn is_builtin_const_decl(decl: &dreammaker::objtree::VarDeclarationRef) -> bool {
+    decl.get().var_type.flags.is_const() && decl.get().location.file == dreammaker::FileId::BUILTINS
 }
 
 pub(super) fn call_result<'a>(
@@ -643,10 +777,7 @@ pub(super) fn is_builtin_const_var(compiler: &Compiler, name: &str) -> bool {
         .tree
         .find("/datum")
         .and_then(|datum| member_var(datum, name))
-        .is_some_and(|decl| {
-            decl.get().var_type.flags.is_const()
-                && decl.get().location.file == dreammaker::FileId::BUILTINS
-        })
+        .is_some_and(|decl| is_builtin_const_decl(&decl))
 }
 
 pub(super) fn list_elem_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
@@ -788,6 +919,8 @@ pub(super) fn term_type<'a>(
         "src" => return if ctx.ty.is_root() { None } else { Some(ctx.ty) },
         "usr" => return ctx.tree.find("/mob"),
         "world" => return ctx.tree.find("/world"),
+        "args" => return ctx.tree.find("/list"),
+        "callee" | "caller" => return ctx.tree.find("/callee"),
         "global" => return None,
         _ => {}
     }

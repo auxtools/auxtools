@@ -336,6 +336,7 @@ fn emit_statement(
     stmt: &Statement,
     line: u32,
 ) -> Result<(), CompileError> {
+    compiler.unchecked_fields = false;
     if let Statement::Expr(expr) = stmt {
         if let Some(name) = bare_name(expr) {
             if ctx(compiler).bare_labels.remove(name) {
@@ -1556,9 +1557,7 @@ fn emit_store(compiler: &mut Compiler, place: &Expression) -> Result<(), Compile
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
     match kind {
         EvalKind::Var(var) if compiler.is_writable(&var) => Ok(var),
-        EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
-            Ok(builder.get_field(field))
-        }
+        EvalKind::Field(builder, field) => Ok(builder.get_field(compiler.writable_field(field)?)),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -1896,6 +1895,31 @@ fn chain_type<'a>(
     (ty, after)
 }
 
+fn check_written_fields<'a>(
+    compiler: &Compiler<'a>,
+    ty: Option<dreammaker::objtree::TypeRef<'a>>,
+    after: super::procs::After,
+    fields: &[Follow],
+    written: bool,
+) -> Result<(), CompileError> {
+    let (mut ty, mut after, mut named) = (ty, after, false);
+    for (at, f) in fields.iter().enumerate() {
+        let Follow::Field(kind, name) = f else {
+            unreachable!("only fields")
+        };
+        let decl = super::procs::field_var(compiler, ty, *kind, name.as_str(), after);
+        super::procs::check_field(compiler, after, named, *kind, name.as_str(), decl.is_some())?;
+        let field = super::procs::field_of((ty, after), name.to_string());
+        if written && at + 1 == fields.len() {
+            compiler.writable_field(field)?;
+        }
+        named = super::procs::names_declared((ty, after), name.as_str());
+        ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
+        after = super::procs::After::Typed;
+    }
+    Ok(())
+}
+
 fn fields_var<'a>(
     compiler: &Compiler<'a>,
     ty: Option<dreammaker::objtree::TypeRef<'a>>,
@@ -1981,10 +2005,10 @@ pub(super) fn emit_safe_chain_write<'a>(
     write: SafeWrite,
     value_form: bool,
 ) -> Result<(), CompileError> {
-    if chain.index.is_none()
-        && matches!(chain.last.last(), Some(Follow::Field(_, name)) if super::procs::is_builtin_const_var(compiler, name.as_str()))
-    {
-        return Err(CompileError::ExpectedLValue);
+    if let (None, Some(Follow::Field(_, name))) = (&chain.index, chain.last.last()) {
+        if super::procs::is_builtin_const_var(compiler, name.as_str()) {
+            return Err(CompileError::ConstantWrite(name.to_string()));
+        }
     }
     let deref = chain.deref;
     let place = |var: Variable| match deref {
@@ -2017,6 +2041,13 @@ pub(super) fn emit_safe_chain_write<'a>(
     compiler.emit_ins(Instruction::PushCache);
     ends.push(end);
     let (ty, after) = chain_type(compiler, computed_type.0, computed_type.1, &computed.0);
+    check_written_fields(
+        compiler,
+        ty,
+        after,
+        &computed.1,
+        chain.index.is_none() && !deref,
+    )?;
     let last_var = match &static_var {
         Some(var) => var.clone(),
         None => fields_var(compiler, ty, after, &computed.1),
@@ -2476,6 +2507,21 @@ fn declares_scoped_variable(compiler: &Compiler, place: &Expression) -> bool {
             .is_some_and(|(_, decl)| !super::procs::is_global_member(&decl))
 }
 
+fn scoped_constant(compiler: &Compiler, place: &Expression) -> Option<String> {
+    let Expression::Base { term, follow } = place else {
+        return None;
+    };
+    let mut follow: Vec<Follow> = follow.iter().map(|f| f.elem.clone()).collect();
+    if matches!(follow.last(), Some(Follow::Unary(UnaryOp::Dereference))) {
+        follow.pop();
+    }
+    let (ty, after) = place_start(compiler, term);
+    let (name, decl) = last_member(compiler, ty, &follow, false, after)?;
+    let constant = super::procs::is_builtin_const_var(compiler, name.as_str())
+        || super::procs::is_builtin_const_decl(&decl);
+    constant.then(|| name.to_string())
+}
+
 fn last_member<'a, 'f>(
     compiler: &Compiler<'a>,
     ty: Option<dreammaker::objtree::TypeRef<'a>>,
@@ -2623,6 +2669,12 @@ pub(super) fn emit_safe_write(
     if scoped_variable_target && !declares_scoped_variable(compiler, place) {
         return Err(CompileError::ExpectedLValue);
     }
+    if let Some(name) = scoped_variable_target
+        .then(|| scoped_constant(compiler, place))
+        .flatten()
+    {
+        return Err(CompileError::ConstantWrite(name));
+    }
     emit_value(compiler, &base)?;
     let start = safe_start(compiler, &base);
     emit_safe_chain_write(compiler, chain, start, static_var, value, write, value_form)?;
@@ -2641,18 +2693,22 @@ pub(super) fn emit_safe_assign_into(
     if chain.deref || !chain.writable(&SafeWrite::Change(&|_| vec![])) {
         return Ok(false);
     }
-    if chain.index.is_none()
-        && matches!(chain.last.last(), Some(Follow::Field(_, name)) if super::procs::is_builtin_const_var(compiler, name.as_str()))
-    {
-        return Err(CompileError::ExpectedLValue);
+    if let (None, Some(Follow::Field(_, name))) = (&chain.index, chain.last.last()) {
+        if super::procs::is_builtin_const_var(compiler, name.as_str()) {
+            return Err(CompileError::ConstantWrite(name.to_string()));
+        }
     }
     let static_var = static_place(compiler, place, chain.index.is_some());
     if chain.index.is_none()
         && static_var.is_none()
         && matches!(chain.last.last(), Some(Follow::StaticField(_)))
-        && !declares_scoped_variable(compiler, place)
     {
-        return Err(CompileError::ExpectedLValue);
+        if !declares_scoped_variable(compiler, place) {
+            return Err(CompileError::ExpectedLValue);
+        }
+        if let Some(name) = scoped_constant(compiler, place) {
+            return Err(CompileError::ConstantWrite(name));
+        }
     }
     let mut at = safe_start(compiler, &base);
     emit_value(compiler, value)?;
@@ -2694,6 +2750,7 @@ pub(super) fn emit_safe_assign_into(
                     Some(var) => var,
                     None => {
                         let (ty, after) = chain_type(compiler, at.0, at.1, &computed);
+                        check_written_fields(compiler, ty, after, &fields, true)?;
                         fields_var(compiler, ty, after, &fields)
                     }
                 }
@@ -3249,14 +3306,16 @@ pub(super) fn emit_safe_logical_assign(
             ", whereas dmasm keeps the `null` checks",
         );
     }
-    let var = match static_place(compiler, place, false) {
+    let static_var = static_place(compiler, place, false);
+    emit_value(compiler, &base)?;
+    let var = match static_var {
         Some(var) => var,
         None => {
             let (ty, after) = safe_start(compiler, &base);
+            check_written_fields(compiler, ty, after, &chain.last, true)?;
             fields_var(compiler, ty, after, &chain.last)
         }
     };
-    emit_value(compiler, &base)?;
     let end = compiler.new_label();
     compiler.emit_ins(Instruction::SetCacheJmpIfNull(Label::Named(end.clone())));
     compiler.emit_ins(Instruction::PushCache);

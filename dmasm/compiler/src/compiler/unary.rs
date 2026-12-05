@@ -57,8 +57,8 @@ fn emit_single(
                     Variable::CacheKey
                 }
 
-                EvalKind::Field(builder, field) if compiler.is_writable_field(&field) => {
-                    let var = builder.get_field(field);
+                EvalKind::Field(builder, field) => {
+                    let var = builder.get_field(compiler.writable_field(field)?);
                     if op == UnaryOp::Dereference
                         && compiler.byond.derefs_computed_place_value()
                         && super::follow::receiver_in_cache(&var)

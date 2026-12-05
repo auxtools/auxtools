@@ -16,7 +16,9 @@ mod known_bugs;
 mod procs;
 mod statements;
 
-pub use procs::{call_name, compile_proc_as, labels_mut, proc_path, VisitingOrder};
+pub use procs::{
+    call_name, compile_proc_as, compile_static_value, labels_mut, proc_path, VisitingOrder,
+};
 pub use procs::{compile_proc, ByondBug, CompiledProc, ProcSource, StaticLocal};
 pub use procs::{
     definition_order, definition_order_at, type_proc_path, unfold_unsupported_proc_references,
@@ -141,6 +143,7 @@ pub enum CompileError {
     UnsupportedCompilerMacro { name: String },
     UnsupportedStatement(&'static str),
     UndefinedVar(String),
+    ConstantWrite(String),
     AmbiguousGlobal { name: String, slots: usize },
     StaticNotFound(String),
     UntypedDestination(String),
@@ -181,6 +184,7 @@ impl CompileError {
             CompileError::UnsupportedCompilerMacro { .. } => Id::UnsupportedCompilerMacro,
             CompileError::UnsupportedStatement(_) => Id::UnsupportedStatement,
             CompileError::UndefinedVar(_) => Id::UndefinedVar,
+            CompileError::ConstantWrite(_) => Id::ConstantWrite,
             CompileError::AmbiguousGlobal { .. } => Id::AmbiguousGlobal,
             CompileError::StaticNotFound(_) => Id::StaticNotFound,
             CompileError::UntypedDestination(_) => Id::ImplicitNewUntyped,
@@ -237,6 +241,9 @@ impl fmt::Display for CompileError {
             }
 
             CompileError::UndefinedVar(name) => write!(f, "undefined variable: {}", name),
+            CompileError::ConstantWrite(name) => {
+                write!(f, "cannot change constant variable: {}", name)
+            }
             CompileError::AmbiguousGlobal { name, slots } => write!(
                 f,
                 "ambiguous global variable `{}`: cannot distinguish the global from static variables among {} candidates in the running world",
@@ -835,6 +842,7 @@ struct Compiler<'a> {
     byond_bugs: std::cell::RefCell<Vec<ByondBug>>,
     list_elem_type: Option<dreammaker::objtree::TypeRef<'a>>,
     safe_place: bool,
+    unchecked_fields: bool,
 }
 
 impl<'a> Compiler<'a> {
@@ -877,6 +885,7 @@ impl<'a> Compiler<'a> {
             live_only: false,
             list_elem_type: None,
             safe_place: false,
+            unchecked_fields: false,
         }
     }
 
@@ -1057,6 +1066,11 @@ impl<'a> Compiler<'a> {
 
     fn emit_find_var(&mut self, ident: dreammaker::ast::Ident) -> Result<EvalKind, CompileError> {
         if let Some(kind) = procs::find_var(self, ident.as_str()) {
+            if matches!(&kind, EvalKind::Var(Variable::Global(g)) if g.scope == Some(StaticScope::Global))
+                && procs::later_static(self, ident.as_str()).is_some()
+            {
+                self.unchecked_fields = true;
+            }
             return Ok(kind);
         }
 
@@ -1088,7 +1102,10 @@ impl<'a> Compiler<'a> {
                     return self.emit_global_by_name(name);
                 }
 
-                None => EvalKind::Var(Variable::Global(GlobalVar::named(name.as_bytes(), None))),
+                None if self.debugger => {
+                    EvalKind::Var(Variable::Global(GlobalVar::named(name.as_bytes(), None)))
+                }
+                None => return Err(CompileError::UndefinedVar(name.to_owned())),
             },
         })
     }
@@ -1150,8 +1167,14 @@ impl<'a> Compiler<'a> {
             && !matches!(var, Variable::Global(global) if procs::is_const_global(self, global))
     }
 
-    fn is_writable_field(&self, field: &Field) -> bool {
-        !matches!(field, Field::Named(name) if procs::is_builtin_const_var(self, name))
+    fn writable_field(&self, field: Field) -> Result<Field, CompileError> {
+        match field {
+            Field::Constant(name) => Err(CompileError::ConstantWrite(name)),
+            Field::Named(name) if procs::is_builtin_const_var(self, &name) => {
+                Err(CompileError::ConstantWrite(name))
+            }
+            field => Ok(field),
+        }
     }
 
     fn emit_move_to_stack_or_flag(&mut self, kind: EvalKind) -> Result<EvalKind, CompileError> {
