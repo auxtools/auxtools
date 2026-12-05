@@ -32,24 +32,34 @@ safe navigation chain, see
 - Dereferencing a value on the stack, or a variable that cannot be written (such as the `&x` in
   `*(&x)`), first stores it in `cache_key` and reads through `cache_key`.
 
-## Computed places and `::` statics
+## Computed places and `::` variables
 
-For `*` on a `::` static (`*a::sv`, `*a.o::sv`, `*/datum/w::sv`, `*mk()::sv`) or a field reached
-through a call, list element, or `::` static (`*a.g().v`, `*mk().v`, `*a.l[1].v`, `*a::s.v`,
-`*a.o::s.v`, `-*a.g().v`), compilation follows the target BYOND build:
+For `*` on a `::` static (`*a::sv`, `*a.o::sv`, `*/datum/w::sv`, `*mk()::sv`), a non-static `::`
+variable (`*a::v`, `*a.o::v`, `*mk()::v`, `*/datum/w::v`, `*a?.o::v`), or a field reached through a
+call, list element, or `::` static (`*a.g().v`, `*mk().v`, `*a.l[1].v`, `*a::s.v`, `*a.o::s.v`,
+`-*a.g().v`), compilation follows the target BYOND build:
 
 - From BYOND build 516.1668, DreamMaker reads the place as a value, stores it in `cache_key`, and
   dereferences through `cache_key` (`GetVar ...; SetVar cache_key; GetVar *cache_key`, and
-  `SetVar *cache_key`, `AugAdd *cache_key`, or `Inc *cache_key` for writes).
+  `SetVar *cache_key`, `AugAdd *cache_key`, or `Inc *cache_key` for writes). For a non-static `::`
+  variable, that read uses `initial()` to get the default value (restoring the cache before
+  dereferencing `cache_key` in `*a?.o::v`), and dmasm emits no warning.
 - Before 516.1668, DreamMaker compiles a `::` static by evaluating the expression before `::` into
   the cache first (`GetVar arg(0); SetVar cache; GetVar *global("sv")`), following the rule under
   "Changing statics" in
   [reading static and const variables from global slots](0004-statics-and-consts-are-read-from-global-slots.md).
-  Fields reached through a computed receiver are dereferenced in place.
+  For a non-static `::` variable, DreamMaker dereferences the object's or type's own variable
+  instead of its default (`GetVar *cache["v"]` or `SetVar *cache["v"]`, calling `mk()` first in
+  `*mk()::v` and loading `/datum/w` into the cache in `*/datum/w::v`). dmasm reproduces this
+  behavior for reads and writes (`*a::v = 1`, `*/datum/w::v = 1`, `*a?.o::v = 1`) and emits the
+  BYOND bug warning `ByondScopedVariableDeref`. Fields reached through a computed receiver are
+  dereferenced in place.
 
-DreamMaker refuses `*a::sv += 1`, `(*a::sv)++`, `*a.g().v += 3`, and `(*a.g().v)++` before
-516.1668, refuses `*a::sv = 1`, `*a.g().v = 3`, and `*mk().v = 1` in 516.1668–516.1672, and refuses
-`*a::s.v = 1`, `*a.l[1].v = 3`, and `*a::s.o.v = 1` before 516.1673.
+DreamMaker refuses `*a::sv += 1`, `(*a::sv)++`, `*a::v += 1`, `(*a::v)++`, `*a?.o::v += 1`,
+`(*a?.o::v)++`, `*a?.o::v ||= 1`, `*a.g().v += 3`, and `(*a.g().v)++` before 516.1668, refuses
+`*a::sv = 1`, `*a::v = 1`, `*/datum/w::v = 1`, `*a?.o::v = 1`, `*a.g().v = 3`, and `*mk().v = 1` in
+516.1668–516.1672, and refuses `*a::s.v = 1`, `*a.l[1].v = 3`, and `*a::s.o.v = 1` before 516.1673.
+Both DreamMaker and dmasm refuse `&a::v` on a non-static `::` variable on every build.
 
 ## Unary operators under `*`
 

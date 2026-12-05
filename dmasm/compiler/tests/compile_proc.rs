@@ -4848,3 +4848,120 @@ fn issaved_and_initial_read_safe_chains_without_null_tests() {
         [dmasm_compiler::diagnostic::Id::ByondSafeInitialReceiver]
     );
 }
+
+#[test]
+fn assign_into_through_a_safe_segment_with_several_calls_warns() {
+    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n/datum/t/proc/n() as /datum/t\n\treturn src\n\
+               /proc/f(datum/t/a)\n\ta?.n().n()?.o.v := 1\n\
+               /proc/h(datum/t/a)\n\treturn a?.n().n()?.v := 1\n";
+    for name in ["f", "h"] {
+        let bugs: Vec<_> = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect();
+        assert_eq!(
+            bugs,
+            [dmasm_compiler::diagnostic::Id::ByondSafeAssignIntoTarget],
+            "{}",
+            name
+        );
+    }
+    let src = "/datum/t\n\tvar/v\n/datum/t/proc/n() as /datum/t\n\treturn src\n/proc/g(datum/t/a)\n\t*a?.n().n()?.v := 1\n";
+    assert!(compile_error(src).contains("expected an assignable expression"));
+}
+
+#[test]
+fn dereferences_of_non_static_scoped_variables_warn_before_516_1668() {
+    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n\
+               /proc/f(datum/t/a)\n\treturn *a::v\n\
+               /proc/g(datum/t/a)\n\treturn *a?.o::v\n\
+               /proc/h(datum/t/a)\n\t*a::v = 1\n\
+               /proc/r(datum/t/a)\n\treturn a::v\n";
+    let bugs = |name: &str, byond| -> Vec<_> {
+        compiled_of(src, "", name, byond)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    let old = dmasm_compiler::ByondVersion::new(515, 1637);
+    let deref = [dmasm_compiler::diagnostic::Id::ByondScopedVariableDeref];
+    for name in ["f", "g", "h"] {
+        assert_eq!(bugs(name, old), deref, "{name}");
+        assert!(
+            bugs(name, dmasm_compiler::ByondVersion::LATEST).is_empty(),
+            "{}",
+            name
+        );
+    }
+    assert!(bugs("r", old).is_empty());
+}
+
+#[test]
+fn updates_of_non_static_scoped_variables_warn() {
+    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n\tvar/static/datum/t/s\n\
+               /proc/f(datum/t/a)\n\ta::v++\n\
+               /proc/g(datum/t/a)\n\ta?.o::v += 1\n\
+               /proc/i(datum/t/a)\n\ta::v := 1\n\
+               /proc/j(datum/t/a)\n\ta::s::v++\n\
+               /proc/k(datum/t/a)\n\t/datum/t::v++\n\
+               /proc/h(datum/t/a)\n\treturn *a::v\n\
+               /proc/r(datum/t/a)\n\treturn a::v\n";
+    let update = dmasm_compiler::diagnostic::Id::ByondScopedVariableUpdate;
+    for byond in [
+        dmasm_compiler::ByondVersion::new(515, 1637),
+        dmasm_compiler::ByondVersion::new(516, 1689),
+    ] {
+        let bugs = |name: &str| -> Vec<_> {
+            compiled_of(src, "", name, byond)
+                .byond_bugs
+                .into_iter()
+                .map(|bug| bug.id)
+                .collect()
+        };
+        for name in ["f", "g", "i", "j", "k"] {
+            assert_eq!(bugs(name), [update], "{name} on {byond}");
+        }
+        assert!(!bugs("h").contains(&update), "h on {}", byond);
+        assert!(bugs("r").is_empty(), "r on {}", byond);
+    }
+}
+
+#[test]
+fn plain_assignments_to_non_static_scoped_variables_are_refused() {
+    for body in ["a::v = 1", "a?.o::v = 1", "return &a::v"] {
+        let src = format!("/datum/t\n\tvar/v\n\tvar/datum/t/o\n/proc/g(datum/t/a)\n\t{body}\n");
+        assert!(
+            compile_error(&src).contains("expected an assignable expression"),
+            "{body}: {}",
+            compile_error(&src)
+        );
+    }
+}
+
+#[test]
+fn assign_into_non_static_scoped_variables_through_safe_chains_warns() {
+    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n\tvar/static/datum/t/s\n\
+               /proc/f(datum/t/a)\n\ta?.o::v := 1\n\
+               /proc/h(datum/t/a)\n\ta?.o::s::v := 1\n\
+               /proc/i(datum/t/a)\n\treturn a?.o::v := 1\n";
+    for name in ["f", "h", "i"] {
+        let bugs: Vec<_> = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect();
+        assert_eq!(
+            bugs,
+            [
+                dmasm_compiler::diagnostic::Id::ByondScopedVariableUpdate,
+                dmasm_compiler::diagnostic::Id::ByondSafeAssignIntoTarget
+            ],
+            "{}",
+            name
+        );
+    }
+    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n/proc/g(datum/t/a)\n\t*a?.o::v := 1\n";
+    assert!(compile_error(src).contains("expected an assignable expression"));
+}

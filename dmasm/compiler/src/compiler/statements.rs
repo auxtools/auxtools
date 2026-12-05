@@ -1683,10 +1683,6 @@ pub(super) fn safe_chain(follow: &[Follow]) -> Option<SafeChain> {
         }
     }
     let last = segments.pop()?;
-    let calls = |s: &Vec<Follow>| s.iter().filter(|f| matches!(f, Follow::Call(..))).count();
-    if segments.iter().any(|s| calls(s) > 1) {
-        return None;
-    }
     Some(SafeChain {
         segments,
         last,
@@ -1710,7 +1706,24 @@ fn safe_place(expr: &Expression) -> Option<(Expression, SafeChain)> {
     Some((base, chain))
 }
 
+impl SafeWrite<'_> {
+    fn assigns_into(&self) -> bool {
+        match self {
+            SafeWrite::Change(write) => write(Variable::Cache)
+                .iter()
+                .any(|ins| matches!(ins, Instruction::AssignInto(_))),
+            _ => false,
+        }
+    }
+}
+
 impl SafeChain {
+    fn has_segment_with_several_calls(&self) -> bool {
+        self.segments
+            .iter()
+            .any(|s| s.iter().filter(|f| matches!(f, Follow::Call(..))).count() > 1)
+    }
+
     fn fields(&self) -> Option<Vec<String>> {
         self.last
             .iter()
@@ -1960,14 +1973,25 @@ pub(super) fn emit_safe_chain_write<'a>(
             compiler.emit_ins(Instruction::PushTop);
         }
         let mut var = None;
+        let mut scoped_variable = None;
         if static_target {
-            var = Some(static_var.clone().ok_or(CompileError::ExpectedLValue)?);
-            computed.pop();
+            match (&static_var, computed.pop()) {
+                (Some(global), _) => var = Some(global.clone()),
+                (None, Some(Follow::StaticField(name))) if deref || !stores => {
+                    let field = Variable::Field(crate::operands::DMString(name.as_str().into()));
+                    scoped_variable = Some(match restores_after_deref {
+                        true => Variable::Initial(Box::new(field)),
+                        false => field,
+                    })
+                }
+                _ => return Err(CompileError::ExpectedLValue),
+            }
         }
-        let skips_computed = match deref {
-            true => static_target && restores_after_deref,
-            false => static_target && stores,
-        };
+        let skips_computed = static_var.is_some()
+            && match deref {
+                true => static_target && restores_after_deref,
+                false => static_target && stores,
+            };
         let reads_cache = !skips_computed
             && super::follow::last_scoped_static_after(compiler, computed_type, &computed)
                 .is_none();
@@ -1995,6 +2019,16 @@ pub(super) fn emit_safe_chain_write<'a>(
         if !fields.is_empty() {
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
             var = Some(last_var);
+        }
+        if scoped_variable.is_some() {
+            match deref {
+                true if !restores_after_deref => {
+                    super::follow::warn_scoped_variable_deref(compiler)
+                }
+                true => {}
+                false => super::follow::warn_scoped_variable_update(compiler),
+            }
+            var = scoped_variable;
         }
         let mut holder_saved = true;
         if deref && var.is_none() && chain.index.is_none() && !restores_after_deref {
@@ -2346,6 +2380,40 @@ pub(super) fn static_member(
     indexed: bool,
     after: super::procs::After,
 ) -> Option<Variable> {
+    let (name, decl) = last_member(compiler, ty, follow, indexed, after)?;
+    if !super::procs::is_global_member(&decl) {
+        return None;
+    }
+    Some(Variable::Global(crate::operands::GlobalVar::named(
+        name.as_str().as_bytes(),
+        Some(crate::operands::StaticScope::of_type(&decl.ty().get().path)),
+    )))
+}
+
+fn declares_scoped_variable(compiler: &Compiler, place: &Expression) -> bool {
+    let Expression::Base { term, follow } = place else {
+        return false;
+    };
+    let mut follow: Vec<Follow> = follow.iter().map(|f| f.elem.clone()).collect();
+    if matches!(follow.last(), Some(Follow::Unary(UnaryOp::Dereference))) {
+        follow.pop();
+    }
+    let (ty, after) = place_start(compiler, term);
+    matches!(follow.last(), Some(Follow::StaticField(_)))
+        && last_member(compiler, ty, &follow, false, after)
+            .is_some_and(|(_, decl)| !super::procs::is_global_member(&decl))
+}
+
+fn last_member<'a, 'f>(
+    compiler: &Compiler<'a>,
+    ty: Option<dreammaker::objtree::TypeRef<'a>>,
+    follow: &'f [Follow],
+    indexed: bool,
+    after: super::procs::After,
+) -> Option<(
+    &'f dreammaker::ast::Ident,
+    dreammaker::objtree::VarDeclarationRef<'a>,
+)> {
     if matches!(
         follow.last(),
         Some(Follow::Index(dreammaker::ast::ListAccessKind::Safe, _))
@@ -2378,14 +2446,7 @@ pub(super) fn static_member(
             _ => return None,
         }
     }
-    let (name, decl) = decl?;
-    if !super::procs::is_global_member(&decl) {
-        return None;
-    }
-    Some(Variable::Global(crate::operands::GlobalVar::named(
-        name.as_str().as_bytes(),
-        Some(crate::operands::StaticScope::of_type(&decl.ty().get().path)),
-    )))
+    decl
 }
 
 fn emit_safe_clear(
@@ -2480,8 +2541,17 @@ pub(super) fn emit_safe_write(
     if !chain.writable(&write) {
         return Ok(false);
     }
-    emit_value(compiler, &base)?;
     let static_var = static_place(compiler, place, chain.index.is_some());
+    let scoped_variable_target = chain.index.is_none()
+        && static_var.is_none()
+        && matches!(chain.last.last(), Some(Follow::StaticField(_)));
+    if write.assigns_into() && (chain.has_segment_with_several_calls() || scoped_variable_target) {
+        return Err(CompileError::ExpectedLValue);
+    }
+    if scoped_variable_target && !declares_scoped_variable(compiler, place) {
+        return Err(CompileError::ExpectedLValue);
+    }
+    emit_value(compiler, &base)?;
     let start = safe_start(compiler, &base);
     emit_safe_chain_write(compiler, chain, start, static_var, value, write, value_form)?;
     Ok(true)
@@ -2505,6 +2575,13 @@ pub(super) fn emit_safe_assign_into(
         return Err(CompileError::ExpectedLValue);
     }
     let static_var = static_place(compiler, place, chain.index.is_some());
+    if chain.index.is_none()
+        && static_var.is_none()
+        && matches!(chain.last.last(), Some(Follow::StaticField(_)))
+        && !declares_scoped_variable(compiler, place)
+    {
+        return Err(CompileError::ExpectedLValue);
+    }
     let mut at = safe_start(compiler, &base);
     emit_value(compiler, value)?;
     emit_value(compiler, &base)?;
@@ -2532,8 +2609,14 @@ pub(super) fn emit_safe_assign_into(
             let static_target =
                 fields.is_empty() && matches!(computed.last(), Some(Follow::StaticField(_)));
             let var = if static_target {
-                computed.pop();
-                static_var.ok_or(CompileError::ExpectedLValue)?
+                match (static_var, computed.pop()) {
+                    (Some(var), _) => var,
+                    (None, Some(Follow::StaticField(name))) => {
+                        super::follow::warn_scoped_variable_update(compiler);
+                        Variable::Field(crate::operands::DMString(name.as_str().into()))
+                    }
+                    _ => return Err(CompileError::ExpectedLValue),
+                }
             } else {
                 match static_var {
                     Some(var) => var,

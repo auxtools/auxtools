@@ -479,6 +479,104 @@ pub fn statics(built: Built) {
 	reload(&mut watcher, &changes);
 	assert_eq!(eval(&mut client, "\"[st_hidden_global()] [st_hidden_static()]\""), "\"10 9\"");
 	println!("ok: a global const changes beside a static of its name whose proc's old code doesn't compile");
+
+	let built = eval(&mut client, "st_scoped_deref_built()");
+	if eval(&mut client, "world.byond_build").parse::<u32>().expect("a build number") < 1668 {
+		assert_eq!(built, "7", "`*a::v` in DreamMaker's build before 516.1668");
+	}
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_scoped_deref()\n\treturn 0",
+		&[
+			"/proc/st_scoped_deref()",
+			"var/datum/st_scoped/a = new",
+			"a.st_scoped_pointer = &st_scoped_target",
+			"try",
+			"\treturn *a::st_scoped_pointer",
+			"catch",
+			"\treturn \"error\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_scoped_deref()"),
+		built,
+		"`*a::v` reloaded and in DreamMaker's build"
+	);
+	println!("ok: `*` on a non-static `::` variable reads what DreamMaker's build reads");
+
+	let built = eval(&mut client, "st_scoped_update_built()");
+	assert_eq!(built, "\"5 11 5 11 12 17 3 4 5 5\"", "values after updates in DreamMaker's build");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_scoped_update()\n\treturn 0",
+		&[
+			"/proc/st_scoped_update()",
+			"var/datum/st_scoped/a = new",
+			"var/datum/st_scoped/b = new",
+			"a.st_scoped_y = 10",
+			". = \"[a::st_scoped_y]\"",
+			"a::st_scoped_y++",
+			". += \" [a.st_scoped_y] [a::st_scoped_y]\"",
+			"var/r = a::st_scoped_y++",
+			". += \" [r] [a.st_scoped_y]\"",
+			"a::st_scoped_y += 5",
+			". += \" [a.st_scoped_y]\"",
+			"a.st_scoped_y = 0",
+			"a::st_scoped_y ||= 3",
+			". += \" [a.st_scoped_y]\"",
+			"b.st_scoped_next = a",
+			"b?.st_scoped_next::st_scoped_y++",
+			". += \" [a.st_scoped_y] [b.st_scoped_y]\"",
+			"var/datum/st_scoped/c = new",
+			". += \" [c.st_scoped_y]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_scoped_update()"),
+		built,
+		"values after updates, reloaded and in DreamMaker's build"
+	);
+	println!("ok: `++`, `+=`, and `||=` on a non-static `::` variable update the object's own variable");
+
+	let built = eval(&mut client, "st_scoped_calls_built()");
+	assert!(built.contains("cleared"), "the place seen by `Del()` in DreamMaker's build, got {built}");
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_scoped_calls()\n\treturn 0",
+		&[
+			"/proc/st_scoped_calls()",
+			"var/datum/st_scoped/a = new",
+			"a.st_scoped_next = new",
+			"a.st_scoped_next.st_scoped_next = new",
+			"var/datum/st_scoped/c = a.st_scoped_next.st_scoped_next",
+			"var/datum/st_scoped/none",
+			"st_scoped_steps = 0",
+			"a?.st_scoped_step().st_scoped_step()?.st_scoped_y = 1",
+			". = \"[a.st_scoped_y] [c.st_scoped_y]\"",
+			"a?.st_scoped_step().st_scoped_step()?.st_scoped_y++",
+			"a?.st_scoped_step().st_scoped_step()?.st_scoped_y += 3",
+			". += \" [c.st_scoped_y]\"",
+			"a?.st_scoped_step().st_scoped_step()?.st_scoped_y -= 2",
+			"none?.st_scoped_step().st_scoped_step()?.st_scoped_y = 9",
+			". += \" [c.st_scoped_y] [a.st_scoped_y] [a.st_scoped_next.st_scoped_y] [st_scoped_steps]\"",
+			"c.st_scoped_doomed = new",
+			"st_scoped_holder = c",
+			"del a?.st_scoped_step().st_scoped_step()?.st_scoped_doomed",
+			". += \" [st_scoped_seen] [st_scoped_steps]\""
+		]
+		.join("\n\t")
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "st_scoped_calls()"),
+		built,
+		"values, call count, and the place seen by `Del()` through a `?.` segment with two calls, reloaded and in DreamMaker's build"
+	);
+	println!("ok: writes and `del` through a `?.` segment with two calls reach the object and clear the place");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {

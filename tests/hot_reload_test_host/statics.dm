@@ -352,3 +352,79 @@ var/st_counted = 30
 
 /proc/st_counted_global()
 	return st_counted
+
+var/st_scoped_target = 7
+var/st_scoped_seen = ""
+var/st_scoped_steps = 0
+var/datum/st_scoped/st_scoped_holder
+
+/datum/st_scoped
+	var/st_scoped_y = 5
+	var/st_scoped_pointer
+	var/datum/st_scoped/st_scoped_next
+	var/datum/st_scoped_doomed/st_scoped_doomed
+
+/datum/st_scoped/proc/st_scoped_step() as /datum/st_scoped
+	st_scoped_steps++
+	return st_scoped_next
+
+/datum/st_scoped_doomed/Del()
+	st_scoped_seen = st_scoped_holder.st_scoped_doomed ? "held" : "cleared"
+	..()
+
+/proc/st_scoped_deref_built()
+	var/datum/st_scoped/a = new
+	a.st_scoped_pointer = &st_scoped_target
+	try
+		return *a::st_scoped_pointer
+	catch
+		return "error"
+
+/proc/st_scoped_deref()
+	return 0
+
+/proc/st_scoped_update_built()
+	var/datum/st_scoped/a = new
+	var/datum/st_scoped/b = new
+	a.st_scoped_y = 10
+	. = "[a::st_scoped_y]"
+	a::st_scoped_y++
+	. += " [a.st_scoped_y] [a::st_scoped_y]"
+	var/r = a::st_scoped_y++
+	. += " [r] [a.st_scoped_y]"
+	a::st_scoped_y += 5
+	. += " [a.st_scoped_y]"
+	a.st_scoped_y = 0
+	a::st_scoped_y ||= 3
+	. += " [a.st_scoped_y]"
+	b.st_scoped_next = a
+	b?.st_scoped_next::st_scoped_y++
+	. += " [a.st_scoped_y] [b.st_scoped_y]"
+	var/datum/st_scoped/c = new
+	. += " [c.st_scoped_y]"
+
+/proc/st_scoped_update()
+	return 0
+
+/proc/st_scoped_calls_built()
+	var/datum/st_scoped/a = new
+	a.st_scoped_next = new
+	a.st_scoped_next.st_scoped_next = new
+	var/datum/st_scoped/c = a.st_scoped_next.st_scoped_next
+	var/datum/st_scoped/none
+	st_scoped_steps = 0
+	a?.st_scoped_step().st_scoped_step()?.st_scoped_y = 1
+	. = "[a.st_scoped_y] [c.st_scoped_y]"
+	a?.st_scoped_step().st_scoped_step()?.st_scoped_y++
+	a?.st_scoped_step().st_scoped_step()?.st_scoped_y += 3
+	. += " [c.st_scoped_y]"
+	a?.st_scoped_step().st_scoped_step()?.st_scoped_y -= 2
+	none?.st_scoped_step().st_scoped_step()?.st_scoped_y = 9
+	. += " [c.st_scoped_y] [a.st_scoped_y] [a.st_scoped_next.st_scoped_y] [st_scoped_steps]"
+	c.st_scoped_doomed = new
+	st_scoped_holder = c
+	del a?.st_scoped_step().st_scoped_step()?.st_scoped_doomed
+	. += " [st_scoped_seen] [st_scoped_steps]"
+
+/proc/st_scoped_calls()
+	return 0

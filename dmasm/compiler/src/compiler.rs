@@ -1406,6 +1406,7 @@ impl<'a> Compiler<'a> {
                         self.global_field = true;
                         let kind = follow::scoped_static_receiver(self, kind, &rest)?;
                         self.value_discarded = value_discarded;
+                        self.place = place;
                         return follow::emit_typed(self, rest, kind, ty);
                     }
                 }
@@ -1444,6 +1445,26 @@ impl<'a> Compiler<'a> {
                             });
                         let kind = match leads_to_static {
                             true => EvalKind::Global,
+                            false
+                                if procs::updates_type_scope_variable(
+                                    self,
+                                    ty,
+                                    &unspanned_follows,
+                                    place,
+                                ) =>
+                            {
+                                follow::warn_scoped_variable_change(self, &unspanned_follows[1..]);
+                                let path = ty.map(|t| t.get().path.clone()).unwrap_or_default();
+                                self.emit_ins(Instruction::PushVal(operands::Value::Path(path)));
+                                self.emit_ins(Instruction::SetVar(Variable::Cache));
+                                let Follow::StaticField(name) = &unspanned_follows[0] else {
+                                    unreachable!()
+                                };
+                                EvalKind::Field(
+                                    ChainBuilder::begin(Variable::Cache),
+                                    Field::Named(name.as_str().to_owned()),
+                                )
+                            }
                             false => procs::emit_type_scope(self, ty, &unspanned_follows[0])?,
                         };
                         let ty = match &unspanned_follows[0] {
@@ -1547,6 +1568,7 @@ impl<'a> Compiler<'a> {
                 }
                 self.list_elem_type = elem_ty;
                 self.safe_place = safe_place;
+                self.place = place;
                 self.value_discarded = value_discarded;
                 let kind = follow::emit_after(self, unspanned_follows, kind, ty, after)?;
                 Ok(kind)

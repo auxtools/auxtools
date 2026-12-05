@@ -139,9 +139,10 @@ Specifically, the compiler warns on division in parameter defaults, safe-call ob
 assignment before 516.1673, `:=` through safe chains where DreamMaker writes to the first object,
 indexed pointer assignment from 516.1668, `*(&x)` and related `&` forms before 516.1668, unary
 operators under `*` that DreamMaker omits, multi-segment safe chains ending in a field or a
-non-static `::` variable inside `initial()` or `issaved()`, out-of-range bit operands, `pick()`
-ending in a zero weight before 516.1689, angles that fold differently on glibc 2.41, colors that
-fold differently on Windows, and the other copied quirks below.
+non-static `::` variable inside `initial()` or `issaved()`, in-place updates of non-static `::`
+variables, `*` dereferences of non-static `::` variables before 516.1668, out-of-range bit
+operands, `pick()` ending in a zero weight before 516.1689, angles that fold differently on
+glibc 2.41, colors that fold differently on Windows, and the other copied quirks below.
 
 Differences only in debug locations or encoding do not emit warnings. Across the validation
 codebases, most warnings come from divisions in tgstation's parameter defaults, while older builds
@@ -177,6 +178,20 @@ dmasm replicates and warns on these DreamMaker quirks:
   before the final read, reading that variable from the object before the first `?.`. Chains ending
   in a `::` static or a static reached with `.` do not warn because their default is the static's
   own.
+- In-place updates of non-static `::` variables (`ByondScopedVariableUpdate`): `++`, `--`, augmented
+  assignments (such as `+=`), `||=`, `&&=`, and `:=` on a non-static `::` variable (on a variable,
+  after `.`, through `?.`, after a `::` static, or after a type path, as in `a::v++`, `a::v += 1`,
+  `a::v := 1`, `a?.o::v++`, `a::s::v++`, or `/datum/w::v++`) modify the receiver's own variable even
+  though reading `a::v` or `/datum/w::v` returns its declared default value. Plain `=` is refused,
+  and plain reads do not warn. For `:=` through `?.` where DreamMaker restores the cache to an
+  earlier object (`a?.o::v := 1`, `a?.o::s::v := 1`), dmasm writes the target in the source and also
+  emits `ByondSafeAssignIntoTarget`.
+- Dereferencing non-static `::` variables before 516.1668 (`ByondScopedVariableDeref`): before
+  516.1668, `*` on a non-static `::` variable (for reads and writes such as `*a::v`, `*a.o::v`,
+  `*mk()::v`, `*/datum/w::v`, `*a?.o::v`, `*a::v = 1`, `*/datum/w::v = 1`, and `*a?.o::v = 1`)
+  dereferences the object's or type's own variable even though `a::v` reads its declared default
+  value. From 516.1668, DreamMaker dereferences the default value through `cache_key`, so dmasm
+  emits no warning.
 
 One quirk is copied without a warning: after `a.b.f()`, DreamMaker keeps `a.b` in the cache, so a
 later `a.b.x` in the same control-flow path uses the old object even if `f()` assigned another
