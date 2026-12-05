@@ -2323,7 +2323,10 @@ fn stops(server: &str) {
 	let cli = Cli::new(&pid_text);
 	let printed = cli.run(&["eval", "DOUBLE_IT(1)"], 1);
 	assert!(
-		printed.starts_with("error: proc not found: /proc/DOUBLE_IT. #define macros can be used only after"),
+		printed.starts_with(
+			"error: proc not found: /proc/DOUBLE_IT. If DOUBLE_IT is a #define macro, it is available only after auxtools has parsed the project \
+			 for hot reload"
+		),
 		"unexpected eval output: {}",
 		printed
 	);

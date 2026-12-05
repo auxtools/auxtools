@@ -162,6 +162,11 @@ impl Pausing {
 			.filter(|found| found.instance as usize == frame.instance)
 	}
 
+	pub(super) fn frame_asleep(&self, frame_index: u32) -> bool {
+		let sleeping = self.state.as_ref().and_then(|state| state.sleeping_frame(frame_index));
+		sleeping.is_some_and(|frame| frame.depth == 0)
+	}
+
 	pub(super) fn ending(&self) -> bool {
 		self.ending.is_some_and(|since| since.elapsed() < ENDING_LIMIT)
 	}

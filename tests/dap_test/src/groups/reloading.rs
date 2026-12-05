@@ -374,8 +374,14 @@ fn saved_without_reloading() {
 	world.set_breakpoints(&file, json!([]));
 	world.resume_through("middle");
 	ok("changed-source warning without hot reload");
-	let said = world.refused("evaluate", json!({ "expression": "TWICE(21)", "context": "repl" }));
-	assert!(said.contains("#define macros can be used only after"), "{}", said);
+	for (expression, error) in [
+		("TWICE(21)", "proc not found: /proc/TWICE"),
+		("twice_or_not", "undefined variable: twice_or_not")
+	] {
+		let said = world.refused("evaluate", json!({ "expression": expression, "context": "repl" }));
+		let name = expression.trim_end_matches("(21)");
+		assert_eq!(said, crate::without_macros(error, name));
+	}
 	ok("missing-macro diagnostic without hot reload");
 	world.end();
 }

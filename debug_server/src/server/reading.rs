@@ -6,7 +6,8 @@ const RUNS_CODE: &str = "expression may run code, so it must be evaluated explic
 
 impl Server {
 	pub(super) fn read_expr(&mut self, frame_id: Option<u32>, expression: &str) -> Result<Value, String> {
-		let expanded = crate::macros::expand(expression)?;
+		let (file, line) = self.frame_place(frame_id);
+		let expanded = crate::macros::expand(expression, crate::macros::Place { file: file.as_deref(), line })?;
 		let parsed = dmasm::compiler::parse_expr(&expanded, crate::world_byond()).map_err(|e| e.to_string())?;
 		let frame = match frame_id {
 			Some(id) => Some(self.pause.get_stack_frame(id).ok_or_else(|| format!("frame {} does not exist", id))?),
