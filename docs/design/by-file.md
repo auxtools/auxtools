@@ -919,7 +919,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `Compiler::emit_ins`, `emit_label`, `emit_loop_label`, `end_assignment_statement`, and the folded-logic check in `Compiler::emit_inner_expr`
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `global_field` flag on `Compiler`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `Compiler::is_writable`, `Compiler::is_writable_field`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `Compiler::is_writable`, `Compiler::writable_field`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `implicit_type` field, `assignment_destination`, `destination_type`, `place_type_name`, `implied_type`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): line handling at the start of `Compiler::emit_expr`
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `Compiler::emit_ins`, `Compiler::emit_inner_expr`, `names_other_file`
@@ -980,7 +980,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): the method call arms of the chain
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_safe`, `emit_safe_inner`, `emit_from_cache`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `Field` arm of the chain, `rewrites_scoped_static`, `scoped_static_receiver`, `updates_scoped_variable`, `warn_scoped_variable_update`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `Field` and `StaticField` arms of the chain, `rewrites_scoped_static`, `scoped_static_receiver`, `updates_scoped_variable`, `warn_scoped_variable_update`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): the `Field` arm of the chain
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `Global` arm
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the method call arms of the chain
@@ -994,7 +994,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/procs.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `track_cache`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `is_global_member`, `last_scoped_static`, `const_lookup`, `unfold_unsupported_proc_references`, `is_const_global`, `is_builtin_const_var`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `is_global_member`, `last_scoped_static`, `const_lookup`, `unfold_unsupported_proc_references`, `is_const_global`, `is_builtin_const_var`, `field_of`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `proc_path`, `compile_proc_as`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`, `VisitingOrder`, `is_root_global`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `expr_type`, `place_typed`
@@ -1010,7 +1010,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, and the `ForList` arm
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `safe_chain` (the `deref` field of `SafeChain`), `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_expr_statement`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`, `check_written_fields`, `scoped_constant`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Type filters and place variables in `for (x in L)` loops](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`, `is_var_chain`, `emit_store`

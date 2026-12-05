@@ -309,7 +309,7 @@ pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
             if !is_global_member(&decl) {
                 return Some(EvalKind::Field(
                     super::chain_builder::ChainBuilder::begin(Variable::Src),
-                    super::chain_builder::Field::Named(name.to_owned()),
+                    field_of((Some(ctx.ty), After::Typed), name.to_owned()),
                 ));
             }
             scope = decl.ty().get().path.clone();
@@ -451,6 +451,29 @@ pub(super) fn field_var<'a>(
             ty.and_then(|t| member_var(t, name))
         }
     }
+}
+
+pub(super) fn declared_on<'a>(
+    (ty, after): (Option<TypeRef<'a>>, After),
+    name: &str,
+) -> Option<dreammaker::objtree::VarDeclarationRef<'a>> {
+    ty.filter(|_| after != After::Index)
+        .and_then(|t| member_var(t, name))
+}
+
+pub(super) fn field_of(
+    receiver: (Option<TypeRef>, After),
+    name: String,
+) -> super::chain_builder::Field {
+    let constant = declared_on(receiver, &name).is_some_and(|decl| is_builtin_const_decl(&decl));
+    match constant {
+        true => super::chain_builder::Field::Constant(name),
+        false => super::chain_builder::Field::Named(name),
+    }
+}
+
+pub(super) fn is_builtin_const_decl(decl: &dreammaker::objtree::VarDeclarationRef) -> bool {
+    decl.get().var_type.flags.is_const() && decl.get().location.file == dreammaker::FileId::BUILTINS
 }
 
 pub(super) fn call_result<'a>(
@@ -643,10 +666,7 @@ pub(super) fn is_builtin_const_var(compiler: &Compiler, name: &str) -> bool {
         .tree
         .find("/datum")
         .and_then(|datum| member_var(datum, name))
-        .is_some_and(|decl| {
-            decl.get().var_type.flags.is_const()
-                && decl.get().location.file == dreammaker::FileId::BUILTINS
-        })
+        .is_some_and(|decl| is_builtin_const_decl(&decl))
 }
 
 pub(super) fn list_elem_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
@@ -788,6 +808,7 @@ pub(super) fn term_type<'a>(
         "src" => return if ctx.ty.is_root() { None } else { Some(ctx.ty) },
         "usr" => return ctx.tree.find("/mob"),
         "world" => return ctx.tree.find("/world"),
+        "callee" | "caller" => return ctx.tree.find("/callee"),
         "global" => return None,
         _ => {}
     }

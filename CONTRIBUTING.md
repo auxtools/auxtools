@@ -39,7 +39,7 @@ Minimum supported Rust versions (verified in CI):
 - **`1.95`** for the full workspace (`Cargo.toml`)
 - **`1.88`** for `auxtools`, `auxtools-impl`, and `dmasm-bytecode`
 
-Cargo fetches `dreammaker` and `dap-types` from the `auxtools-4` branch of
+Cargo fetches `dreammaker` and `dap-types` from the `auxtools-integration` branch of
 [auxtools/SpacemanDMM](https://github.com/auxtools/SpacemanDMM), and `Cargo.lock` records the exact
 commit.
 

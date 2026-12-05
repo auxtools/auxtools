@@ -75,24 +75,48 @@ type or global, a local const, a `var/static/const` local, and `global.vars`), r
 an assignable expression". The check matches the exact slot by name and its number in the proc, so
 a static local and a const local with the same name in sibling blocks both compile.
 
-An object's built-in consts (`type`, `parent_type`, and `vars`) are fields rather than global slots.
-DreamMaker refuses the same write operations on these three regardless of object type, both through
+An object's built-in consts are fields rather than global slots, and writes to them report
+`CompileError::ConstantWrite` instead of "expected an assignable expression". DreamMaker refuses the
+same write operations on `type`, `parent_type`, and `vars` regardless of object type, both through
 `.`, `:`, `?.`, and `?:` and when named bare in a type's proc. dmasm refuses writes to any field
 that `/datum` declares as a built-in const, checking by name because no type can declare another
-variable with any of those names. DreamMaker also refuses writes to built-in variables of specific
-types, such as `world.cpu`, `world.contents`, and `client.address`, but SpacemanDMM's built-ins do
-not declare them const, so dmasm still compiles those writes.
+variable with any of those names. Indexing such a field (`a.vars["x"] = 1`) and writing a field of
+it (`a.vars.len = 0`) remain allowed.
+
+dmasm also refuses writes to a field whose declaration on the receiver's declared type is a built-in
+const, provided the receiver has a declared type and the field does not immediately follow a list
+index. This covers the seven `/callee` variables declared const in SpacemanDMM's built-ins (`name`,
+`line`, `file`, `desc`, `category`, `caller`, and `type`). DreamMaker 516.1689 refuses writes to
+those seven through `callee`, `caller`, or a `var/callee` variable (including `++`, `?.`, and `:`,
+such as `callee:name = 1`), while allowing writes to `args`, `src`, `proc`, and `usr`. DreamMaker
+515.1637 has no `/callee` type and refuses `callee`, `caller`, and `var/callee` as undefined. The
+declaration check skips untyped receivers because DreamMaker builds `u:name = 1` and `u:line = 1` on
+an untyped `var/u` (and refuses `u:proc` as undefined), meaning its untyped `:` search does not
+reach `/callee`. Since `/callee` is a late built-in type, dmasm's untyped search can end there, so
+checking untyped receivers by declaration would reject valid code. Writes such as `u:type = 1` are
+still refused by the `/datum` name check. In-place writes through a non-static `::` variable,
+including after `?.` (such as `a::type++`, `a?.o::type := 1`, and `callee::name++`), are refused
+the same way under both checks, matching DreamMaker 516.1689. Both built-in const checks also apply
+to debugger expressions, refusing writes such as `a.type = 1`, `callee.name = 1`, and
+`callee:name = 1` at compile time.
+
+DreamMaker 515.1637 and 516.1689 also refuse writes in proc code to 22 built-in variables of
+`/world` and 14 of `/client` with "cannot change constant value", though several of them (such as
+`view`, `icon_size`, and `turf` on `/world`) can still be set in a `/world` definition.
+SpacemanDMM's built-ins do not declare those variables const, so dmasm still compiles those writes.
 
 ## Applies to
 
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_static_field` and the `initial()` and
   `issaved()` arms of `emit_code`
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
-  `unfold_unsupported_proc_references`, `is_const_global`, `is_builtin_const_var`
-- `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain, `rewrites_scoped_static`,
-  `scoped_static_receiver`, `updates_scoped_variable`, `warn_scoped_variable_update`
+  `unfold_unsupported_proc_references`, `is_const_global`, `is_builtin_const_var`, `field_of`
+- `dmasm/compiler/src/compiler/follow.rs`: the `Field` and `StaticField` arms of the chain,
+  `rewrites_scoped_static`, `scoped_static_receiver`, `updates_scoped_variable`,
+  `warn_scoped_variable_update`
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
-  `Compiler::is_writable`, `Compiler::is_writable_field`
+  `Compiler::is_writable`, `Compiler::writable_field`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`
-- `dmasm/compiler/src/compiler/statements.rs`: the `var` statement, `emit_safe_chain_write`
+- `dmasm/compiler/src/compiler/statements.rs`: the `var` statement, `emit_safe_chain_write`,
+  `check_written_fields`, `scoped_constant`
 - `dmasm/compiler/src/compiler/chain_builder.rs`: `Field`

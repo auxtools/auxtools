@@ -3,13 +3,16 @@ use crate::operands::{DMString, GlobalVar, Variable};
 #[derive(Debug, PartialEq, Clone)]
 pub enum Field {
     Named(String),
+    Constant(String),
     Static(GlobalVar),
 }
 
 impl Field {
     pub fn var(self) -> Variable {
         match self {
-            Field::Named(name) => Variable::Field(DMString(name.into_bytes())),
+            Field::Named(name) | Field::Constant(name) => {
+                Variable::Field(DMString(name.into_bytes()))
+            }
             Field::Static(global) => Variable::Global(global),
         }
     }

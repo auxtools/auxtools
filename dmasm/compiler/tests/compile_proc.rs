@@ -4294,40 +4294,43 @@ fn global_names_only_a_global_declared_at_the_root() {
 #[test]
 fn a_write_to_a_builtin_const_var_is_refused() {
     let types = "/datum/q\n\tvar/plain\n\tvar/static/datum/q/held\n";
-    for (ty, body) in [
-        ("/datum/q", "\tsrc.type = 1\n"),
-        ("/datum/q", "\ttype = 1\n"),
-        ("/datum/q", "\tparent_type = 1\n"),
-        ("/datum/q", "\tvars = 1\n"),
-        ("/datum/q", "\tsrc.vars = 1\n"),
-        ("", "\ta.type = 1\n"),
-        ("", "\ta.vars = 1\n"),
-        ("", "\ta.parent_type = 1\n"),
-        ("", "\tl.type = 1\n"),
-        ("", "\tl.vars = 1\n"),
-        ("", "\tworld.vars = 1\n"),
-        ("", "\tu:type = 1\n"),
-        ("", "\ta:type = 1\n"),
-        ("", "\ta.type++\n"),
-        ("", "\t--a.type\n"),
-        ("", "\ta.type += 1\n"),
-        ("", "\ta.vars += 1\n"),
-        ("", "\ta.type ||= 1\n"),
-        ("", "\treturn &a.type\n"),
-        ("", "\treturn *a.type\n"),
-        ("", "\ta?.type = 1\n"),
-        ("", "\ta?.vars = 1\n"),
-        ("", "\ta?:type = 1\n"),
-        ("", "\treturn a?.type++\n"),
-        ("", "\tu = ++a?.type\n"),
-        ("", "\tu = a?.type--\n"),
-        ("", "\treturn a::held?.type++\n"),
+    for (ty, body, name) in [
+        ("/datum/q", "\tsrc.type = 1\n", "type"),
+        ("/datum/q", "\ttype = 1\n", "type"),
+        ("/datum/q", "\tparent_type = 1\n", "parent_type"),
+        ("/datum/q", "\tvars = 1\n", "vars"),
+        ("/datum/q", "\tsrc.vars = 1\n", "vars"),
+        ("", "\ta.type = 1\n", "type"),
+        ("", "\ta.vars = 1\n", "vars"),
+        ("", "\ta.parent_type = 1\n", "parent_type"),
+        ("", "\tl.type = 1\n", "type"),
+        ("", "\tl.vars = 1\n", "vars"),
+        ("", "\tworld.vars = 1\n", "vars"),
+        ("", "\tu:type = 1\n", "type"),
+        ("", "\ta:type = 1\n", "type"),
+        ("", "\ta.type++\n", "type"),
+        ("", "\t--a.type\n", "type"),
+        ("", "\ta.type += 1\n", "type"),
+        ("", "\ta.vars += 1\n", "vars"),
+        ("", "\ta.type ||= 1\n", "type"),
+        ("", "\treturn &a.type\n", "type"),
+        ("", "\treturn *a.type\n", "type"),
+        ("", "\ta?.type = 1\n", "type"),
+        ("", "\ta?.type := 1\n", "type"),
+        ("", "\ta::type++\n", "type"),
+        ("", "\ta::vars += 1\n", "vars"),
+        ("", "\ta?.vars = 1\n", "vars"),
+        ("", "\ta?:type = 1\n", "type"),
+        ("", "\treturn a?.type++\n", "type"),
+        ("", "\tu = ++a?.type\n", "type"),
+        ("", "\tu = a?.type--\n", "type"),
+        ("", "\treturn a::held?.type++\n", "type"),
     ] {
         let code = format!("{types}{ty}/proc/g(datum/q/a, list/l, u)\n{body}");
         let line = 5;
         assert_eq!(
             compile_error_in(&code, ty),
-            format!("line {line}: expected an assignable expression"),
+            format!("line {line}: cannot change constant variable: {name}"),
             "{body}"
         );
     }
@@ -4964,4 +4967,84 @@ fn assign_into_non_static_scoped_variables_through_safe_chains_warns() {
     }
     let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n/proc/g(datum/t/a)\n\t*a?.o::v := 1\n";
     assert!(compile_error(src).contains("expected an assignable expression"));
+}
+
+#[test]
+fn a_write_to_a_builtin_const_callee_var_is_refused() {
+    for body in [
+        "\tcallee.X = 1\n",
+        "\tcaller.X = 1\n",
+        "\tc.X = 1\n",
+        "\tc.X++\n",
+        "\tcallee?.X = 1\n",
+        "\tcallee?.X := 1\n",
+        "\tcallee::X++\n",
+        "\tcallee:X = 1\n",
+    ] {
+        for name in ["name", "line", "file", "desc", "category", "caller", "type"] {
+            let code = format!(
+                "/proc/g()\n\tvar/callee/c = callee\n{}",
+                body.replace('X', name)
+            );
+            assert_eq!(
+                compile_error_in(&code, ""),
+                format!("line 3: cannot change constant variable: {name}"),
+                "{body} {name}"
+            );
+        }
+    }
+    for body in [
+        "\tc.args = null\n",
+        "\tc.src = null\n",
+        "\tc.proc = null\n",
+        "\tc.usr = null\n",
+        "\tcallee.args = null\n",
+        "\tcallee.usr = null\n",
+        "\tcaller.src = null\n",
+        "\tu:name = 1\n",
+        "\tu:line = 1\n",
+        "\to:name = 1\n",
+        "\to.name = 1\n",
+    ] {
+        compile(
+            &format!("/proc/f(obj/o, u)\n\tvar/callee/c = callee\n{body}"),
+            "",
+            "f",
+        );
+    }
+    for body in ["\ta?.o::type := 1\n", "\ta?.o::type += 1\n"] {
+        let code = format!("/datum/t\n\tvar/v\n\tvar/datum/t/o\n/proc/g(datum/t/a)\n{body}");
+        assert_eq!(
+            compile_error_in(&code, ""),
+            "line 5: cannot change constant variable: type",
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn a_for_loop_over_a_constant_field_is_refused() {
+    let types = "/datum/w\n\tvar/y\n";
+    for (body, name) in [
+        ("\tfor(a.type in l)\n\t\tworld.log << 1\n", "type"),
+        ("\tfor(a.vars in l)\n\t\tworld.log << 1\n", "vars"),
+        ("\tfor(callee.name in l)\n\t\tworld.log << 1\n", "name"),
+    ] {
+        let code = format!("{types}/proc/g(datum/w/a, list/l)\n{body}");
+        assert_eq!(
+            compile_error_in(&code, ""),
+            format!("line 4: cannot change constant variable: {name}"),
+            "{body}"
+        );
+    }
+    for body in [
+        "\tfor(a.y in l)\n\t\tworld.log << 1\n",
+        "\tfor(callee.args in l)\n\t\tworld.log << 1\n",
+    ] {
+        compile(
+            &format!("{types}/proc/f(datum/w/a, list/l)\n{body}"),
+            "",
+            "f",
+        );
+    }
 }

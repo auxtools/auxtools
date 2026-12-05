@@ -109,6 +109,7 @@ pub(super) fn emit_after<'a>(
                 }
                 let field_ty =
                     super::procs::field_var(compiler, ty, access_kind, ident.as_str(), before);
+                let receiver = (ty, before);
                 ty =
                     field_ty.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
                 elem_ty = field_ty.and_then(|d| {
@@ -166,7 +167,7 @@ pub(super) fn emit_after<'a>(
                     PropertyAccessKind::Dot
                     | PropertyAccessKind::Colon
                     | PropertyAccessKind::Scope => {
-                        field_buffer.push(Field::Named(ident.into_owned()));
+                        field_buffer.push(super::procs::field_of(receiver, ident.into_owned()));
                     }
 
                     PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon => {
@@ -179,7 +180,7 @@ pub(super) fn emit_after<'a>(
 
                         kind = EvalKind::Field(
                             ChainBuilder::begin(Variable::Cache),
-                            Field::Named(ident.into_owned()),
+                            super::procs::field_of(receiver, ident.into_owned()),
                         );
                     }
                 }
@@ -410,7 +411,7 @@ pub(super) fn emit_after<'a>(
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     kind = EvalKind::Field(
                         ChainBuilder::begin(Variable::Cache),
-                        Field::Named(ident.as_str().to_owned()),
+                        super::procs::field_of((ty, After::Typed), ident.as_str().to_owned()),
                     );
                 } else {
                     compiler.emit_move_to_stack(kind)?;
@@ -571,7 +572,7 @@ fn commit_field_buffer(
 
         EvalKind::Global => {
             let name = match field_chain.remove(0) {
-                Field::Named(name) => name,
+                Field::Named(name) | Field::Constant(name) => name,
                 Field::Static(global) => {
                     return commit_field_buffer(
                         compiler,
