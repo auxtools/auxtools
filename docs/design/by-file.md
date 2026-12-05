@@ -931,7 +931,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/assignment.rs`
 
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_value_assignment`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_assignment`, `emit_value_assignment`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `emit_value_assignment`
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_value_assignment`
 
@@ -1003,13 +1003,13 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, and the `ForList` arm
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `safe_chain` (the `deref` field of `SafeChain`), `emit_safe_chain_write`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_expr_statement`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `safe_chain` (the `deref` field of `SafeChain`), `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_expr_statement`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Filtering `for (x in L)` loops by `as` types and declared types](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
-- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, folded `If`, `Switch`, `TryCatch` and `Del` arms, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, `refuse_visible_name`, folded `If`, `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
 

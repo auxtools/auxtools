@@ -4457,6 +4457,103 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
 }
 
 #[test]
+fn a_local_declared_again_while_its_name_is_visible_is_refused() {
+    let list = "\tvar/list/L = list(1)\n";
+    for (body, error) in [
+        (
+            "\tvar/e = 1\n\tvar/e = 2\n".to_owned(),
+            "line 3: duplicate definition of `e`",
+        ),
+        (
+            "\tvar/e = 1\n\tif (e)\n\t\tvar/e = 2\n".to_owned(),
+            "line 4: duplicate definition of `e`",
+        ),
+        (
+            "\tvar/static/e = 1\n\tvar/e = 2\n".to_owned(),
+            "line 3: duplicate definition of `e`",
+        ),
+        (
+            "\tvar/e = 1\n\tvar/static/e = 2\n".to_owned(),
+            "line 3: duplicate definition of `e`",
+        ),
+        (
+            "\tvar/e = 1\n\tvar/const/e = 2\n".to_owned(),
+            "line 3: duplicate definition of `e`",
+        ),
+        (
+            "\tvar/a = 1, a = 2\n".to_owned(),
+            "line 2: duplicate definition of `a`",
+        ),
+        (
+            "\tvar/e = 1\n\tspawn()\n\t\tvar/e = 2\n".to_owned(),
+            "line 4: duplicate definition of `e`",
+        ),
+        (
+            "\tvar/e = 1\n\tswitch (e)\n\t\tif (1)\n\t\t\tvar/e = 2\n".to_owned(),
+            "line 5: duplicate definition of `e`",
+        ),
+        (
+            "\ttry\n\t\tthrow 1\n\tcatch(var/e)\n\tvar/e = 2\n".to_owned(),
+            "line 5: duplicate definition of `e`",
+        ),
+        (
+            "\ttry\n\t\tthrow 1\n\tcatch(var/e)\n\t\tvar/e = 2\n".to_owned(),
+            "line 5: duplicate definition of `e`",
+        ),
+        (
+            format!("{list}\tvar/i = 1\n\tfor (var/i in L)\n\t\tbreak\n"),
+            "line 4: duplicate definition of `i`",
+        ),
+        (
+            "\tvar/i = 1\n\tfor (var/i = 0, i < 2, i++)\n\t\tbreak\n".to_owned(),
+            "line 3: duplicate definition of `i`",
+        ),
+        (
+            "\tvar/i = 1\n\tfor (var/i in 1 to 2)\n\t\tbreak\n".to_owned(),
+            "line 3: duplicate definition of `i`",
+        ),
+        (
+            format!("{list}\tfor (var/i in L)\n\t\tvar/i = 2\n"),
+            "line 4: duplicate definition of `i`",
+        ),
+        (
+            format!("{list}\tvar/k = 1\n\tfor (var/k, v in L)\n\t\tbreak\n"),
+            "line 4: duplicate definition of `k`",
+        ),
+        (
+            format!("{list}\tvar/v = 1\n\tfor (var/k, v in L)\n\t\tbreak\n"),
+            "line 4: duplicate definition of `v`",
+        ),
+    ] {
+        let body: &str = &body;
+        let code = format!("/proc/g()\n{body}");
+        assert_eq!(compile_error(&code), error, "{body}");
+    }
+    assert_eq!(
+        compile_error("/proc/g(e)\n\tvar/e = 2\n"),
+        "line 2: duplicate definition of `e`"
+    );
+    assert_eq!(
+        compile_error("/proc/g(i)\n\tfor (var/i in 1 to 2)\n\t\tbreak\n"),
+        "line 2: duplicate definition of `i`"
+    );
+}
+
+#[test]
+fn a_local_may_reuse_the_name_of_one_whose_block_has_ended() {
+    for body in [
+        "\tif (gv)\n\t\tvar/e = 1\n\t\tgv = e\n\tvar/e = 2\n\treturn e\n",
+        "\tif (gv) var/e = 1\n\tvar/e = 2\n\treturn e\n",
+        "\tfor (var/i in 1 to 2)\n\t\tgv = i\n\tfor (var/i in 1 to 2)\n\t\tgv = i\n\tvar/i = 3\n\treturn i\n",
+        "\tif (gv)\n\t\tvar/e = 1\n\t\tgv = e\n\telse\n\t\tvar/e = 2\n\t\tgv = e\n",
+        "\tif (gv)\n\t\tvar/e = 1\n\t\tgv = e\n\tif (gv)\n\t\tvar/static/e = 2\n\t\tgv = e\n",
+    ] {
+        let code = format!("var/gv\n/proc/f()\n{body}");
+        compile(&code, "", "f");
+    }
+}
+
+#[test]
 fn changing_a_scoped_static_in_place_first_evaluates_the_expression_before_it() {
     let types = "/datum/t\n\tvar/static/n\n/proc/mk() as /datum/t\n";
     for (body, want) in [
@@ -4649,6 +4746,86 @@ fn deleting_a_field_after_a_call_clears_it_by_evaluating_the_chain_again() {
         compile(src, "", "f").replace('\n', ";"),
         "Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;GetVar cache[\"d\"];PushVal null;Call cache = arg(0); dynamic_proc(\"g\") 0;SetVar cache;SetVar cache[\"d\"];Del;End"
     );
+}
+
+#[test]
+fn assigning_into_a_safe_chain_skips_the_null_tests() {
+    let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\tvar/list/l\n\
+               /datum/t/proc/g() as /datum/t\n\treturn src\n\
+               /proc/f(datum/t/a)\n\ta?.x := 1\n\
+               /proc/g(datum/t/a)\n\treturn (a?.o.x := 1)\n\
+               /proc/h(datum/t/a)\n\ta?.g()?.x := 1\n\
+               /proc/i(datum/t/a)\n\ta?.o::s := 1\n\
+               /proc/j(list/l)\n\tl?[1] := 1\n";
+    let code = |name| compile(src, "", name).replace('\n', ";");
+    assert_eq!(
+        code("f"),
+        "PushInt 1;GetVar arg(0);SetVar cache;AssignInto cache[\"x\"];End"
+    );
+    assert_eq!(
+        code("g"),
+        "PushInt 1;GetVar arg(0);SetVar cache;AssignInto cache = cache[\"o\"]; cache[\"x\"];PushEval;Ret;End"
+    );
+    assert_eq!(
+        code("h"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;PopCache;Call dynamic_proc(\"g\") 0;SetVar cache;AssignInto cache[\"x\"];End"
+    );
+    assert_eq!(
+        code("i"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"o\"];SetVar cache;PopCache;AssignInto global(\"s\");End"
+    );
+    assert_eq!(
+        code("j"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache;PushInt 1;SetVar cache_key;SetVar cache;PopCache;AssignInto cache[cache_key];End"
+    );
+    for name in ["f", "g", "h", "i", "j"] {
+        let bugs = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST).byond_bugs;
+        assert!(bugs.is_empty(), "{}", name);
+    }
+}
+
+#[test]
+fn assigning_into_a_safe_chain_writes_its_own_target_after_another_object() {
+    let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\tvar/list/l\n\
+               /datum/t/proc/m() as /datum/t\n\treturn o\n\
+               /proc/f(datum/t/a)\n\ta?.o?.x := 1\n\
+               /proc/g(datum/t/a)\n\ta?.o::s.x := 1\n\
+               /proc/h(datum/t/a)\n\ta?.l[1] := 1\n\
+               /proc/i(datum/t/a)\n\ta?.m().m().x := 1\n\
+               /proc/j(datum/t/a)\n\ta?.l[1].m().x := 1\n";
+    let code = |name| compile(src, "", name).replace('\n', ";");
+    assert_eq!(
+        code("f"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"o\"];SetVar cache;AssignInto cache[\"x\"];PopCache;End"
+    );
+    assert_eq!(
+        code("g"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar global(\"s\");SetVar cache;AssignInto cache[\"x\"];PopCache;End"
+    );
+    assert_eq!(
+        code("h"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"l\"];PushInt 1;SetVar cache_key;SetVar cache;AssignInto cache[cache_key];PopCache;End"
+    );
+    assert_eq!(
+        code("i"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;Call dynamic_proc(\"m\") 0;SetVar cache;PushCache;PopCache;Call dynamic_proc(\"m\") 0;SetVar cache;AssignInto cache[\"x\"];PopCache;End"
+    );
+    assert_eq!(
+        code("j"),
+        "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"l\"];PushInt 1;ListGet;SetVar cache;PushCache;PopCache;Call dynamic_proc(\"m\") 0;SetVar cache;AssignInto cache[\"x\"];PopCache;End"
+    );
+    for name in ["f", "g", "h", "i", "j"] {
+        let bugs: Vec<_> = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect();
+        assert_eq!(
+            bugs,
+            [dmasm_compiler::diagnostic::Id::ByondSafeAssignIntoTarget],
+            "{name}"
+        );
+    }
 }
 
 #[test]

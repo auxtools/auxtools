@@ -1161,7 +1161,7 @@ fn removing_an_override_goes_back_to_the_inherited_default() {
 #[test]
 fn static_locals_come_with_their_initial_values() {
     let before = "/datum/a/proc/f()\n\treturn 1\n";
-    let after = "/datum/a/proc/f()\n\tvar/static/n = 3\n\tvar/static/list/l = list()\n\tif (n)\n\t\tvar/static/n = \"x\"\n\t\treturn n\n\treturn l\n";
+    let after = "/datum/a/proc/f()\n\tif (1)\n\t\tvar/static/n = 3\n\t\t. = n\n\tvar/static/list/l = list()\n\tif (l)\n\t\tvar/static/n = \"x\"\n\t\treturn n\n\treturn l\n";
     let changes = changes("statics", before, after);
     let in_f = |nth| dmasm_bytecode::StaticScope::Proc {
         path: "/datum/a/proc/f".to_owned(),

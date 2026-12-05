@@ -5,7 +5,14 @@ on these details, except for the two deliberate divergences and one deliberate l
 
 - **Local declarations:** Locals without a value are initialized to `null` only after the first
   `for` loop with a head, label, `switch`, or `pick()` in the proc. A `for ()` with no head does
-  not count.
+  not count. DreamMaker refuses any local declaration whose name is already visible at that point
+  (a visible local, proc static, or parameter) with "duplicate definition", including in nested
+  blocks, `var/static` and `var/const`, repeated names in one statement (`var/a = 1, a = 2`),
+  `catch(var/...)`, and variables declared in `for` heads (`for (var/i = ...)`, `for (var/i in L)`,
+  `for (var/i in A to B)`, and both names of `for (var/k, v in L)`). Reusing a name after the
+  earlier declaration's block has ended (such as after an `if` or `for`, or in separate `if` and
+  `else` branches or `switch` cases) is allowed. dmasm applies the same rule
+  (`Id::DuplicateDefinition`).
 - **Assignment operator overloads:** An assignment operator overload (such as `operator+=`) begins
   with `. = src` at the header's line, so an overload that returns nothing leaves the variable
   unchanged.
@@ -46,18 +53,16 @@ on these details, except for the two deliberate divergences and one deliberate l
   With `var/`, it declares the variable in the block enclosing the `try` so it remains visible after
   the `catch` block, and treats `catch(var/static/s)` and `catch(var/global/s)` as proc statics
   numbered in source order with the proc's other statics. It refuses `const` anywhere in the path
-  ("cannot change constant value") and refuses any declaration whose name is already visible at that
-  point (a local, static, parameter, or earlier catch variable in the same block) with "duplicate
-  definition", while allowing reuse of a name from an ended block. Without `var/`, DreamMaker treats
-  the parameter as an assignment target: it accepts any assignable expression (`catch(x)` for an
-  existing local, parameter, global, or variable of `src`, as well as `catch(a.n)`,
-  `catch(global.gv)`, and `catch(L[1])`), refuses writes to constants ("cannot change constant
-  value"), and refuses paths without `var/` such as `catch(obj/o)` or `catch(src/n)` ("bad catch").
-  Deliberate limit: dmasm compiles only a valid `var/` declaration or a single name and refuses
-  every other catch parameter, because the parser stores the parameter as a path of names without
-  separators (making accepted `catch(a.n)` and refused `catch(a/n)` indistinguishable) and does not
-  parse `catch(L[1])`. Refusing prevents hot reload from compiling code that differs from
-  DreamMaker.
+  ("cannot change constant value"), and its duplicate-name check follows the local-declaration rule
+  above. Without `var/`, DreamMaker treats the parameter as an assignment target: it accepts any
+  assignable expression (`catch(x)` for an existing local, parameter, global, or variable of `src`,
+  as well as `catch(a.n)`, `catch(global.gv)`, and `catch(L[1])`), refuses writes to constants
+  ("cannot change constant value"), and refuses paths without `var/` such as `catch(obj/o)` or
+  `catch(src/n)` ("bad catch"). Deliberate limit: dmasm compiles only a valid `var/` declaration or
+  a single name and refuses every other catch parameter, because the parser stores the parameter as
+  a path of names without separators (making accepted `catch(a.n)` and refused `catch(a/n)`
+  indistinguishable) and does not parse `catch(L[1])`. Refusing prevents hot reload from compiling
+  code that differs from DreamMaker.
 - **Parameter defaults:** DreamMaker reads a parameter default that is a variable, or a `.` field
   chain of one, divided by a number without spaces (`a/2`, `a.b/10`) as a path, dropping the
   division. Deliberate divergence: dmasm performs the division and warns
@@ -72,8 +77,8 @@ on these details, except for the two deliberate divergences and one deliberate l
 - `dmasm/compiler/src/compiler/procs.rs`: `clear_new_vars` in `ProcCtx` (set in
   `Compiler::emit_ins` and `emit_statement`)
 - `dmasm/compiler/src/syntax.rs`: `catch_parameter`
-- `dmasm/compiler/src/compiler/statements.rs`: overload start, folded `If`, `Switch`, `TryCatch`
-  and `Del` arms, `is_deletable_place`, `constant_value`, `in` case and fallback arm of
-  `emit_expr_statement_inner`, `path_division`
+- `dmasm/compiler/src/compiler/statements.rs`: overload start, `refuse_visible_name`, folded `If`,
+  `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `is_deletable_place`,
+  `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
 - `dmasm/reload/src/reload/global_init.rs`: `static_statements`
 - `dmasm/reload/src/reload/locals.rs`: `declared`

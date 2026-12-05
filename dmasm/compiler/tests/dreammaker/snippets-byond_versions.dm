@@ -20,6 +20,15 @@
 // Guards: a_colour_or_style_macro_again_ends_it (byond_versions.rs)
 /proc/f(a)
 	return "\red x \red y"
+// Guards: a_macro_that_ends_a_colour_drops_greens_code_byte_before_it (byond_versions.rs)
+/proc/f(a)
+	return "\green \red x"
+// Guards: a_macro_that_ends_a_colour_drops_greens_code_byte_before_it (byond_versions.rs)
+/proc/f(a)
+	return "\green \green x"
+// Guards: a_macro_that_ends_a_colour_drops_greens_code_byte_before_it (byond_versions.rs)
+/proc/f(a)
+	return "\green \red[a]"
 // Guards: a_comparison_a_logical_operator_folds_to_is_tested_as_a_value (byond_versions.rs)
 /proc/f(a, b)
 	if ((a == b))

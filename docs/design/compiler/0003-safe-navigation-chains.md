@@ -88,6 +88,38 @@ different in bytecode: `del *a?.v++`, and `del` through a dereferenced safe chai
 field, a `::` static, or a call (`del *a?.g().v`, `del *a?.o::sv`, `del *a?.g()`, differing in
 cache-restore order).
 
+## `:=` through a safe chain
+
+DreamMaker compiles `:=` through a safe chain (`?.`, `?:`, or `?[]`) without `null` tests and
+evaluates the right-hand value before the receiver. For example, `a?.x := 1` emits `PushInt 1;
+GetVar arg(0); SetVar cache; AssignInto cache["x"]`, so a `null` receiver raises a runtime error at
+the `:=`.
+
+After storing the receiver in the cache, DreamMaker saves the cache with `PushCache` before each
+later step (another `?.` segment, a call, a list element, or a `::` static). A call step reached
+from the step's object only through plain fields (`a?.g()`, `a?.o.g()`) restores its save right
+before the call (`PushCache; PopCache; Call ...`) so the call runs on the right object. Every other
+save, including a call step that follows a list element, a `::` static, or another call in its
+segment (`a?.g().g().x`, `a?.l[1].g().x`, `a?.o::s.g().x`), is restored with `PopCache` only just
+before `AssignInto`. Whenever a step changes the cache after one of those deferred saves, the
+restores return the cache to the object it held at the earliest save not restored before a call, so
+DreamMaker writes to that object instead of the target in the source. For most forms that is the
+object before the first `?.` (`a?.o?.x := 1`, `a?.g().g().x := 1`, `a?.o::s.x := 1`, and
+`a?.l[1].x := 7` write `a.x`, and `a?.l[1] := 5` writes `a[1]`, which raises a runtime error on a
+datum), whereas a chain starting with a call that restored its save writes to a later object
+(`a?.g()?.o?.x := 1` writes `a.g().x`). Chains with no cache-changing step after a deferred save
+(such as `a?.x`, `a?.o.x`, `a?.g()?.x`, or `l?[1]`), or ending in a `::` static (`a?.o::s := 1`,
+`a?.o?.o::s := 1`), write the intended target.
+
+dmasm matches DreamMaker's no-`null`-test, value-first code wherever DreamMaker writes the intended
+target. Deliberate difference: where DreamMaker restores the cache to an earlier object before
+`AssignInto`, dmasm emits `AssignInto` before the `PopCache` instructions so it writes the target
+in the source, and emits the BYOND bug warning `ByondSafeAssignIntoTarget`.
+
+Deliberate limit: `:=` through a dereferenced safe chain (such as `*a?.o := 1`) keeps `null` tests.
+DreamMaker compiles dereferenced forms differently (for example, `PushInt 1; GetVar arg(0); SetVar
+cache; PushCache; PopCache; AssignInto *cache["o"]`).
+
 ## `initial()` and `issaved()`
 
 DreamMaker compiles the argument of `initial()` and `issaved()` without the `null` tests of its safe
@@ -120,12 +152,12 @@ same forms with `issaved()`. It refuses them even though DreamMaker compiles the
 
 ## Applies to
 
-- `dmasm/compiler/src/compiler/assignment.rs`: `emit_value_assignment`
+- `dmasm/compiler/src/compiler/assignment.rs`: `emit_assignment`, `emit_value_assignment`
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_safe`, `safe_initial_place`, and the
   `initial()` and `issaved()` arms of `emit_code`
 - `dmasm/compiler/src/compiler/follow.rs`: `emit_safe`, `emit_safe_inner`, `emit_from_cache`
 - `dmasm/compiler/src/compiler/statements.rs`: `safe_chain` (the `deref` field of `SafeChain`),
-  `emit_safe_chain_write`, `emit_safe_logical_assign`, the `untyped` field of the safe write
-  segments, `emit_safe_clear`, `emit_expr_statement`
+  `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`, `emit_safe_logical_assign`,
+  the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_expr_statement`
 - `dmasm/compiler/src/target.rs`: `derefs_safe_chain_before_restoring_cache`,
   `restores_cache_for_safe_element`

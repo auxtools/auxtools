@@ -21,9 +21,11 @@ runtime text.
 - In DreamMaker (515.1637 and 516.1689), a closing style or color macro deletes the preceding byte
   whenever that byte is `0x20`, even when it is the code byte of `\green` (code `32`, `0x20`). So
   `"\green \red["` compiles to `FF FF 1F 5B`, dropping `\green`'s code byte and leaving `0xFF`
-  followed directly by `0xFF`. dmasm's encoder keeps the code byte and differs from DreamMaker
-  there, while auxtools' renderer reads `0xFF` followed by `0xFF` as `\green` followed by the next
-  macro.
+  followed directly by `0xFF`. dmasm drops the byte the same way, and auxtools' renderer reads
+  `0xFF` followed by `0xFF` as `\green` followed by the next macro.
+- DreamMaker (515.1637 and 516.1689) refuses `\strike` with
+  `undefined text macro or escape sequence: \strike`, and dmasm refuses it too. Whether any BYOND
+  build accepts `\strike` is not known.
 - In `\ref [x]`, the space goes before the macro, and the macro consumes the value right after it.
 - `\th` immediately after an embedded value turns it into an ordinal, replacing the value's embed
   code.
