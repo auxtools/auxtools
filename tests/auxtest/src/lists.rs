@@ -1,4 +1,7 @@
-use auxtools::*;
+use auxtools::{
+	internals::raw_types::{funcs, lists},
+	*
+};
 
 fn at(index: u32) -> ListIndex {
 	ListIndex::new(index).unwrap()
@@ -129,5 +132,38 @@ fn test_lists(byond: Byond) {
 		return Err(runtime!("test_lists: alist_pairs accepted a plain list"));
 	}
 
+	find_keys(byond)?;
+
 	byond.value(true)
+}
+
+fn find_keys(byond: Byond) -> DMResult<()> {
+	let tree = byond.proc("/proc/auxtest_alist_tree").unwrap().call(())?;
+	let alist = tree.as_list()?;
+	let root = unsafe {
+		let record = *(*funcs::ALIST_TABLE).add(tree.raw().data.id as usize);
+		(*record).root
+	};
+
+	let keys: Vec<Value> = alist.iter().collect();
+	if keys.len() != 14 {
+		return Err(runtime!("test_lists: auxtest_alist_tree gave {} keys, not 14", keys.len()));
+	}
+	for key in keys {
+		let node = unsafe { lists::find_key(root, key.raw()) };
+		if node.is_null() {
+			return Err(runtime!("test_lists: find_key missed {:?}", key));
+		}
+		let value = unsafe { Value::from_raw_borrowed((*node).value) };
+		if value != alist.get_key(&key)? {
+			return Err(runtime!("test_lists: find_key found {:?} under {:?}, not alist[key]", value, key));
+		}
+	}
+
+	for absent in [byond.value(7)?, byond.value(-1)?, byond.value("zz")?] {
+		if !unsafe { lists::find_key(root, absent.raw()) }.is_null() {
+			return Err(runtime!("test_lists: find_key found {:?}, which is not a key", absent));
+		}
+	}
+	Ok(())
 }

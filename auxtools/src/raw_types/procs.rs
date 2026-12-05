@@ -34,7 +34,7 @@ pub struct ProcEntry {
 	pub desc: strings::StringId,
 	pub category: strings::StringId,
 	path_basename: strings::StringId,
-	flags: u32,
+	pub flags: u32,
 	pub metadata: ProcMetadata
 }
 
@@ -47,7 +47,7 @@ pub struct ProcMetadata {
 	pub bytecode: misc::BytecodeId,
 	pub locals: misc::LocalsId,
 	pub parameters: misc::ParametersId,
-	next_override: ProcId
+	pub(crate) next_override: ProcId
 }
 
 #[doc(hidden)]

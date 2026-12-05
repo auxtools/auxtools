@@ -1,81 +1,41 @@
-#include <stdint.h>
-#include "hooks.h"
+#include "funcs.h"
 
 #ifdef USE_SJLJ
 jmp_buf *current_jmp;
 #endif
 
-#define DEFINE_byond(name, ret_type, params)     \
-	using Fn##name##_byond = ret_type(*) params; \
-	Fn##name##_byond name##_byond = nullptr;
-
-#define DEFINE_byond_REGPARM2(name, ret_type, params)           \
-	using Fn##name##_byond = ret_type(LINUX_REGPARM2 *) params; \
-	Fn##name##_byond name##_byond = nullptr;
-
-#define DEFINE_byond_REGPARM3(name, ret_type, params)           \
-	using Fn##name##_byond = ret_type(LINUX_REGPARM3 *) params; \
-	Fn##name##_byond name##_byond = nullptr;
-
-#ifdef __MINGW32__
-
-struct RestoreJmpBuf
-{
-	jmp_buf *to_restore;
-
-	RestoreJmpBuf() : to_restore(current_jmp) {}
-	~RestoreJmpBuf() { current_jmp = to_restore; }
-	RestoreJmpBuf(const RestoreJmpBuf &) = delete;
-	RestoreJmpBuf(RestoreJmpBuf &&) = delete;
-	RestoreJmpBuf &operator=(const RestoreJmpBuf &) = delete;
-	RestoreJmpBuf &operator=(RestoreJmpBuf &&) = delete;
-};
-
-#define BYOND_TRY              \
-	RestoreJmpBuf restore;     \
-	jmp_buf jmp;               \
-	current_jmp = &jmp;        \
-	int jmp_val = setjmp(jmp); \
-	if (jmp_val == 0)
-#define BYOND_CATCH \
-	else
-
-#else
-
-#define BYOND_TRY try
-#define BYOND_CATCH catch (AuxtoolsException _)
-
-#endif
-
 extern "C"
 {
-	DEFINE_byond(call_proc_by_id, Value, (Value, uint32_t, uint32_t, uint32_t, Value, const Value *, uint32_t, uint32_t, uint32_t));
-	DEFINE_byond(call_datum_proc_by_name, Value, (Value, uint32_t, uint32_t, Value, const Value *, uint32_t, uint32_t, uint32_t));
-	DEFINE_byond(get_proc_array_entry, void *, (uint32_t));
-	DEFINE_byond_REGPARM3(get_string_id, uint32_t, (const char *, uint8_t, uint8_t, uint8_t));
-	DEFINE_byond(get_variable, Value, (Value, uint32_t));
-	DEFINE_byond(read_pointer, bool, (const Value *, Value *));
-	DEFINE_byond(set_variable, void, (Value, uint32_t, Value));
-	DEFINE_byond(get_string_table_entry, void *, (uint32_t));
-	DEFINE_byond(inc_ref_count, void, (Value));
-	DEFINE_byond(dec_ref_count, void, (Value));
-	DEFINE_byond(get_assoc_element, Value, (Value, Value));
-	DEFINE_byond(set_assoc_element, void, (Value, Value, Value));
-	DEFINE_byond(create_list, uint32_t, (uint32_t));
-	DEFINE_byond_REGPARM2(append_to_list, void, (Value, Value));
-	DEFINE_byond(remove_from_list, bool, (Value, Value));
+	Fncall_proc_by_id_byond call_proc_by_id_byond = nullptr;
+	Fncall_datum_proc_by_name_byond call_datum_proc_by_name_byond = nullptr;
+	Fnget_proc_array_entry_byond get_proc_array_entry_byond = nullptr;
+	Fnget_string_id_byond get_string_id_byond = nullptr;
+	Fnget_variable_byond get_variable_byond = nullptr;
+	Fnread_pointer_byond read_pointer_byond = nullptr;
+	Fnset_variable_byond set_variable_byond = nullptr;
+	Fnget_string_table_entry_byond get_string_table_entry_byond = nullptr;
+	Fninc_ref_count_byond inc_ref_count_byond = nullptr;
+	Fndec_ref_count_byond dec_ref_count_byond = nullptr;
+	Fnget_assoc_element_byond get_assoc_element_byond = nullptr;
+	Fnset_assoc_element_byond set_assoc_element_byond = nullptr;
+	Fncreate_list_byond create_list_byond = nullptr;
+	Fnappend_to_list_byond append_to_list_byond = nullptr;
+	Fnvalue_is_list_byond value_is_list_byond = nullptr;
+	Fnget_misc_by_id_byond get_misc_by_id_byond = nullptr;
+	Fnto_string_byond to_string_byond = nullptr;
+
+	using Fnremove_from_list_byond = bool (*)(Value, Value);
+	Fnremove_from_list_byond remove_from_list_byond = nullptr;
 	using Fnremove_from_list_regparm_byond = bool(LINUX_REGPARM2 *)(Value, Value);
 	bool remove_from_list_in_registers = false;
 	using Fnget_length_count_byond = uint32_t (*)(Value);
 	bool get_length_returns_count = false;
 #ifdef _WIN32
-	DEFINE_byond(get_length, uint32_t, (Value));
+	using Fnget_length_byond = uint32_t (*)(Value);
 #else
-	DEFINE_byond(get_length, Value, (Value));
+	using Fnget_length_byond = Value (*)(Value);
 #endif
-	DEFINE_byond(value_is_list, bool, (Value, uint8_t pointer_to_list_is_list));
-	DEFINE_byond(get_misc_by_id, void *, (uint32_t));
-	DEFINE_byond(to_string, uint32_t, (Value));
+	Fnget_length_byond get_length_byond = nullptr;
 }
 
 static constexpr uint8_t VALUE_TAG_NUMBER = 0x2A;

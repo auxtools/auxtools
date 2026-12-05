@@ -66,11 +66,12 @@ with a partial shutdown.
   `#[init(library)]` callbacks can call hooked procs whose hooks read the frame. Picking the layout
   later would leave those reads using the newest layout and reading wrong offsets on BYOND 515, on
   Linux, and on Windows builds before 516.1668.
-- **Lifecycle transitions.** Only one lifecycle transition runs at a time. `auxtools_init`,
-  `auxtools_shutdown`, `auxtools_full_shutdown`, the world-load initialization,
-  `init_on_world_load`, and the `Byond` shutdown methods acquire a transition flag (released by a
-  drop guard when they return). While the flag is held, the DM entry points return `FAILED (...)`,
-  `init_on_world_load` returns an error, and the `Byond` shutdown methods do nothing. These
+- **Lifecycle transitions.** Only one lifecycle transition runs at a time. `auxtools_init` and
+  `internals::init_auxtools` (which it calls), `auxtools_shutdown`, `auxtools_full_shutdown`, the
+  world-load initialization, `init_on_world_load`, and the `Byond` shutdown methods acquire a
+  transition flag (released by a drop guard when they return). While the flag is held, the DM entry
+  points return `FAILED (...)`, `internals::init_auxtools` and `init_on_world_load` return an error,
+  and the `Byond` shutdown methods do nothing. These
   transitions run library callbacks (`WorldLoad::prepare`, `#[init]`, and `#[shutdown]`) with a
   token before the initialization stage reflects the transition. Without the guard, a callback
   starting another transition would re-enter: a `#[shutdown(world)]` callback that shuts the world
@@ -87,11 +88,12 @@ with a partial shutdown.
 - `auxtools/src/lib.rs`: `init_with`, `try_init_with`, `init_full`, `FAIL_NEXT_PROCESS_INIT`,
   `unpin_dll`, `init_on_world_load`, `shut_down_until_next_world_load`,
   `LIBRARY_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`,
-  `shutdown_partial`, `roll_back_world`, `auxtools_init`, `Transition`, `IN_TRANSITION`,
-  `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
+  `shutdown_partial`, `roll_back_world`, `auxtools_init`, `init_auxtools`, `Transition`,
+  `IN_TRANSITION`, `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
+- `auxtools/src/internals.rs`: `init_auxtools`
 - `auxtools/src/hooks.rs`: `remove_failed_detours`, `detours_stuck`
 - `auxtools/src/byond.rs`: `Byond::entered_by_byond`
 - `tests/auxtest_host/auxtest_host.dm`: `do_tests`, `auxtest_failed_init`,
-  `auxtest_failed_library_init`
+  `auxtest_failed_library_init`, `auxtest_shut_down`
 - `tests/auxtest/src/lib.rs`: `auxtest_fail_next_init`, `auxtest_fail_next_library_init`,
-  `count_library_init`
+  `count_library_init`, `auxtest_init_from_rust`

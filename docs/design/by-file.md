@@ -274,6 +274,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/Cargo.toml`
 
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `links`
 - [Rust toolchains, formatting, and minimum Rust versions](reload/0022-build-and-release-rust-toolchains-and-formatting.md): `rust-version` field
 - [Dependencies and the dev build profile](reload/0028-build-and-release-dependency-pins-and-dev-profile.md): `byond-scan`
 - [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `include`, `[package.metadata.docs.rs]`, `auxtools-impl` requirement
@@ -281,6 +282,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/build.rs`
 
 - [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): assembly compilation
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `CARGO_FEATURE_INTERNALS`
 - [Publishing `auxtools` and `auxtools-impl` to crates.io](reload/0031-build-and-release-publishing-the-crates.md): `DOCS_RS`
 
 ### `auxtools/examples/check_recipes.rs`
@@ -338,9 +340,10 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/hooks.h`
 
-- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `RuntimeContext`, `runtime_intercepted`, `clean`
+- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `RuntimeContext`, `runtime_intercepted`, `clean`, `BYOND_TRY`, `BYOND_CATCH`
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `LINUX_REGPARM2`, `LINUX_REGPARM3`, `clean`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `INTERCEPT_RUNTIMES`
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `Value`, `clean`, `AuxtoolsException`, `RuntimeContext`, `INTERCEPT_RUNTIMES`, `BYOND_TRY`, `BYOND_CATCH`, `RestoreJmpBuf`
 
 ### `auxtools/src/hooks.rs`
 
@@ -377,13 +380,15 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/internals.rs`
 
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_auxtools`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `ctor`
+- [The parent link and the waitfor bit in a proc entry](auxtools/0031-the-parent-link-and-the-waitfor-bit-in-a-proc-entry.md): `ProcInternals::parent`
 
 ### `auxtools/src/lib.rs`
 
 - [Calling BYOND's original `call_proc_by_id` from the detour](auxtools/0003-how-the-call-proc-by-id-detour-calls-byonds-original.md): `init_with`, `init_on_world_load`
 - [Running proc hooks and per-call work without holding locks](auxtools/0004-proc-hooks-and-per-call-work-run-without-holding-a-borrow-or-lock.md): `on_proc_call`, `run_on_byond_thread`, `PROC_CALL_WORK`, `PROC_CALL_WORK_PENDING`, `PROC_CALLS`, `proc_calls`
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `try_init_with`, `init_full`, `FAIL_NEXT_PROCESS_INIT`, `unpin_dll`, `init_on_world_load`, `shut_down_until_next_world_load`, `LIBRARY_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `roll_back_world`, `auxtools_init`, `Transition`, `IN_TRANSITION`, `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `init_with`, `try_init_with`, `init_full`, `FAIL_NEXT_PROCESS_INIT`, `unpin_dll`, `init_on_world_load`, `shut_down_until_next_world_load`, `LIBRARY_INIT_FUNCS_PENDING`, `WORLD_LOAD_PENDING`, `ENDING_WORLD`, `on_proc_call`, `shutdown_partial`, `roll_back_world`, `auxtools_init`, `init_auxtools`, `Transition`, `IN_TRANSITION`, `auxtools_shutdown`, `auxtools_full_shutdown`, `shut_down_with_world`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `pin_dll`, `unpin_dll`, `FREE_AT_FULL_SHUTDOWN`, `__macro_support`
 - [State that ends with a world](auxtools/0028-state-that-ends-with-a-world.md): `shutdown_partial`, `forget_world`, `roll_back_world`
 
@@ -401,15 +406,25 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/raw_types/funcs.cpp`
 
-- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): `BYOND_TRY`, `BYOND_CATCH`, and the BYOND wrappers (in particular `call_proc_by_id`, `call_datum_proc_by_name`, and `read_pointer`)
-- [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): the `DEFINE_byond*` macros, `remove_from_list`, `get_length`, `length_value_to_count`
+- [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): the BYOND wrappers (in particular `call_proc_by_id`, `call_datum_proc_by_name`, and `read_pointer`)
+- [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `remove_from_list`, `get_length`, `length_value_to_count`
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `value_is_list`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `INTERCEPT_RUNTIMES`, `call_proc_by_id`
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `current_jmp`, `remove_from_list_byond`, `get_length_byond`
+
+### `auxtools/src/raw_types/funcs.h`
+
+- [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `DECLARE_byond_REGPARM2`, `DECLARE_byond_REGPARM3`
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `DECLARE_byond`, `get_string_id`, `inc_ref_count`, `dec_ref_count`, `get_string_table_entry`
 
 ### `auxtools/src/raw_types/funcs.rs`
 
 - [Catching BYOND runtime errors in C++](auxtools/0001-byond-runtime-errors-are-caught-in-c-and-never-unwind-through-rust.md): the `*_byond` statics
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ALIST_TABLE`, `ALIST_TABLE_COUNT`
+
+### `auxtools/src/raw_types/lists.rs`
+
+- [Looking up a key in an associative tree](auxtools/0030-looking-up-a-key-in-an-associative-tree.md): `find_key`, `compare`
 
 ### `auxtools/src/raw_types/misc.rs`
 
@@ -418,6 +433,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/raw_types/procs.rs`
 
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `layout_tests`
+- [The parent link and the waitfor bit in a proc entry](auxtools/0031-the-parent-link-and-the-waitfor-bit-in-a-proc-entry.md): `ProcEntry`, `ProcMetadata`
 
 ### `auxtools/src/raw_types/strings.rs`
 
@@ -425,7 +441,9 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/raw_types/values.rs`
 
+- [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `tag_eq_int`
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `Value`
+- [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md): `ErasedDatum`
 
 ### `auxtools/src/registry/builds.rs`
 
@@ -1122,14 +1140,31 @@ file after adding a note or changing an `## Applies to` list.
 
 ## `tests/`
 
+### `tests/auxtest/build.rs`
+
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `DEP_AUXTOOLS_INCLUDE`
+
+### `tests/auxtest/src/erased.rs`
+
+- [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md): `erased_check`, `auxtest_erased_verdict`
+
+### `tests/auxtest/src/header.cpp`
+
+- [Dependent crates compile against auxtools' C++ headers](auxtools/0032-dependent-crates-compile-against-auxtools-c-headers.md): `auxtest_header_string_id`, `auxtest_header_call`
+
 ### `tests/auxtest/src/lib.rs`
 
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `auxtest_fail_next_init`, `auxtest_fail_next_library_init`, `count_library_init`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `auxtest_fail_next_init`, `auxtest_fail_next_library_init`, `count_library_init`, `auxtest_init_from_rust`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
 - [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `fail_init_on_request`
 
+### `tests/auxtest/src/lists.rs`
+
+- [Looking up a key in an associative tree](auxtools/0030-looking-up-a-key-in-an-associative-tree.md): `find_keys`
+
 ### `tests/auxtest/src/procs.rs`
 
+- [The parent link and the waitfor bit in a proc entry](auxtools/0031-the-parent-link-and-the-waitfor-bit-in-a-proc-entry.md): `test_proc_internals`
 - [Constructing a verb with a new name appends to BYOND's proc table](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `test_procs`
 
 ### `tests/auxtest/src/raw_hooks.rs`
@@ -1142,13 +1177,16 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/auxtest_host/auxtest_host.dm`
 
-- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `do_tests`, `auxtest_failed_init`, `auxtest_failed_library_init`
+- [Two-stage initialization, world-load deferral, and failed initialization](auxtools/0020-when-each-init-stage-runs-and-what-the-world-load-init-waits-for.md): `do_tests`, `auxtest_failed_init`, `auxtest_failed_library_init`, `auxtest_shut_down`
 - [Weak value IDs are namespaced text](auxtools/0021-weak-value-ids-are-namespaced-text.md): `create_datum_for_weak`
+- [Looking up a key in an associative tree](auxtools/0030-looking-up-a-key-in-an-associative-tree.md): `auxtest_alist_tree`
+- [The parent link and the waitfor bit in a proc entry](auxtools/0031-the-parent-link-and-the-waitfor-bit-in-a-proc-entry.md): `auxtest_does_not_wait`
 - [Reporting `auxtest` results through stderr](tests/0015-auxtest-reports-through-stderr.md): `auxtest_out`
 - [Temporary savefiles clash under Wine when worlds start in the same second](tests/0018-byond-fact-temporary-savefiles-clash-under-wine.md): `auxtest_open_savefile`, `auxtest_close_savefile`
 - [Constructing a verb with a new name appends to BYOND's proc table](tests/0020-byond-fact-the-proc-table-moves-as-it-grows.md): `auxtest_grow_proc_table`
 - [Building maximum-size 65,535-word test procs from macros](tests/0021-procs-of-the-most-words-are-built-from-macros.md): `BIG1` to `BIG_MAX`, `BIG_TWINS`
 - [The raw hook test leaves a hook for the next world to find](tests/0054-raw-hook-test-leaves-a-hook-for-the-next-world.md): `auxtest_raw_left_over`, `auxtest_failed_init`
+- [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md): `outer`, `auxtest_erase`
 
 ### `tests/dap_test/src/groups/basics.rs`
 

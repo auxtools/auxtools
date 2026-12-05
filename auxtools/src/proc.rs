@@ -174,6 +174,24 @@ impl Proc {
 		unsafe { raw_types::misc::get_locals((*entry).metadata.locals).1 }
 	}
 
+	/// Returns the number of parameters this proc declares.
+	///
+	/// Returns 0 if the proc no longer exists or has no parameter table (such
+	/// as a type initializer).
+	pub fn parameters_count(&self) -> usize {
+		let entry = self.entry();
+		if entry.is_null() {
+			return 0;
+		}
+		unsafe {
+			let parameters = (*entry).metadata.parameters;
+			if parameters.as_misc_id().raw() == crate::runtime_tables::NONE {
+				return 0;
+			}
+			raw_types::misc::get_parameters(parameters).1
+		}
+	}
+
 	/// Replaces this proc's bytecode for subsequent calls.
 	///
 	/// Already-running frames continue executing their existing bytecode. The

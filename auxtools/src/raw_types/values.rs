@@ -81,6 +81,7 @@ value_tags! {
 
 	DatumTypepath = 0x20,
 	Datum = 0x21,
+	ErasedDatum = 0x22,
 	SaveFile = 0x23,
 	SaveFileTypepath = 0x24,
 	ProcRef = 0x26,
@@ -136,6 +137,28 @@ value_tags! {
 	Callee = 0x58,
 	BuiltinTypepath = 0x59
 }
+
+#[cfg(feature = "internals")]
+macro_rules! tag_eq_int {
+	($($int:ty),*) => {$(
+		/// Compares the whole integer, so mask a tag read from a dword with `& 0xFF` first.
+		impl PartialEq<ValueTag> for $int {
+			fn eq(&self, other: &ValueTag) -> bool {
+				*self == other.0 as $int
+			}
+		}
+
+		/// Compares the whole integer, so mask a tag read from a dword with `& 0xFF` first.
+		impl PartialEq<$int> for ValueTag {
+			fn eq(&self, other: &$int) -> bool {
+				self.0 as $int == *other
+			}
+		}
+	)*};
+}
+
+#[cfg(feature = "internals")]
+tag_eq_int!(u8, u32);
 
 impl fmt::Display for Value {
 	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

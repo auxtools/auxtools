@@ -115,6 +115,15 @@ var/savefile/auxtest_savefile
 /proc/auxtest_alist_sample()
 	return alist("a" = 1, 7 = "seven", "n" = null)
 
+/proc/auxtest_alist_tree()
+	var/alist/A = alist()
+	for (var/n in list(-5, -0.5, 0, 1.5, 2, 3, 10, 100))
+		A[n] = "n[n]"
+	for (var/s in list("a", "b", "c", "d", "e"))
+		A[s] = "s[s]"
+	A[/datum] = "type"
+	return A
+
 /proc/auxtest_alist_keys(alist/A)
 	var/list/keys = list()
 	for (var/k in A)
@@ -217,6 +226,22 @@ var/savefile/auxtest_savefile
 	CRASH()
 
 /proc/auxtest_names_an_arg_args(first, second)
+	CRASH()
+
+/proc/auxtest_does_not_wait()
+	set waitfor = 0
+
+/proc/auxtest_proc_internals()
+	CRASH()
+
+/datum/auxtest_erased/proc/outer()
+	auxtest_erase(src)
+
+/proc/auxtest_erase(datum/D)
+	del D
+	auxtest_erased_check()
+
+/proc/auxtest_erased_check()
 	CRASH()
 
 /proc/auxtest_panics()
@@ -329,6 +354,12 @@ var/savefile/auxtest_savefile
 /datum/auxtest_typed/proc/describe(first)
 	CRASH()
 
+/datum/auxtest_header/proc/present()
+	return 7
+
+/proc/auxtest_header(datum)
+	CRASH()
+
 /proc/auxtest_typed_nothing(x)
 	CRASH()
 
@@ -431,6 +462,12 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	ASSERT(auxtest_lists() == TRUE)
 	auxtest_close_savefile()
 	ASSERT(auxtest_procs() == TRUE)
+	ASSERT(auxtest_proc_internals() == TRUE)
+	var/datum/auxtest_erased/erased = new
+	erased.outer()
+	var/erased_verdict = call_ext(auxtest_dll, "auxtest_erased_verdict")()
+	if (erased_verdict != "SUCCESS")
+		auxtest_out("FAILED: [erased_verdict ? erased_verdict : "the erased datum check gave an empty string"]")
 	ASSERT(auxtest_strings() == TRUE)
 	ASSERT(auxtest_tables() == TRUE)
 	ASSERT(auxtest_value_from() == TRUE)
@@ -439,6 +476,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	world.maxz = 2
 	ASSERT(auxtest_turfs(locate(1, 1, 1), locate(world.maxx, world.maxy, world.maxz)) == TRUE)
 	auxtest_typed()
+	ASSERT(auxtest_header(new /datum/auxtest_header) == TRUE)
 	ASSERT(auxtest_code_before_shutdown() == TRUE)
 	ASSERT(auxtest_shared_code() == TRUE)
 	ASSERT(auxtest_entry_users() == TRUE)
@@ -484,13 +522,15 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	var/between = call_ext(auxtest_dll, "auxtest_between_worlds")()
 	if (between != "SUCCESS")
 		auxtest_out("FAILED: [between ? between : "the check between worlds gave an empty string"]")
-	var/init_again = call_ext(auxtest_dll, "auxtools_init")()
+	var/init_again = call_ext(auxtest_dll, "auxtest_init_from_rust")()
 	if (init_again != "SUCCESS")
-		auxtest_out("FAILED: auxtools_init after a shutdown gave [init_again ? init_again : "an empty string"], expected SUCCESS")
+		auxtest_out("FAILED: init_auxtools after a shutdown gave [init_again ? init_again : "an empty string"], expected SUCCESS")
 	var/restored = call_ext(auxtest_dll, "auxtest_code_after_shutdown")()
 	if (restored != "SUCCESS")
 		auxtest_out("FAILED: [restored ? restored : "the check of the code after shutdown gave an empty string"]")
-	call_ext(auxtest_dll, "auxtools_shutdown")()
+	var/shut_down_again = call_ext(auxtest_dll, "auxtools_shutdown")()
+	if (shut_down_again != "SUCCESS")
+		auxtest_out("FAILED: auxtools_shutdown after init_auxtools gave [shut_down_again ? shut_down_again : "an empty string"], expected SUCCESS")
 
 /world/New()
 	do_tests()

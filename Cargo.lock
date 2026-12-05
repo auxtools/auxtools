@@ -47,6 +47,7 @@ name = "auxtest"
 version = "0.1.0"
 dependencies = [
  "auxtools",
+ "cc",
 ]
 
 [[package]]

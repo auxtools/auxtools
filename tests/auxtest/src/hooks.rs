@@ -80,7 +80,12 @@ fn nested_lifecycle(byond: Byond, during: &str, entry_points: &[&str]) {
 
 #[init(world)]
 fn nested_init(byond: Byond) -> Result<(), String> {
-	nested_lifecycle(byond, "#[init(world)]", &["auxtools_init", "auxtools_shutdown", "auxtools_full_shutdown"]);
+	nested_lifecycle(byond, "#[init(world)]", &[
+		"auxtools_init",
+		"auxtest_init_from_rust",
+		"auxtools_shutdown",
+		"auxtools_full_shutdown"
+	]);
 	Ok(())
 }
 
@@ -88,6 +93,7 @@ fn nested_init(byond: Byond) -> Result<(), String> {
 fn nested_shutdown(byond: Byond) {
 	nested_lifecycle(byond, "#[shutdown(world)]", &[
 		"auxtools_init",
+		"auxtest_init_from_rust",
 		"auxtools_shutdown",
 		"auxtools_full_shutdown"
 	]);

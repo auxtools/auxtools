@@ -9,6 +9,8 @@ use std::{
 use auxtools::*;
 
 mod bytecode;
+mod erased;
+mod header;
 mod hooks;
 mod lists;
 mod procs;
@@ -120,6 +122,15 @@ fn init_off_thread(byond: Byond) {
 	.join()
 	.map_err(|_| runtime!("auxtest_init_off_thread: the thread panicked"))?;
 	byond.value(returned)
+}
+
+byond_ffi_fn! {
+	fn auxtest_init_from_rust() -> String {
+		match unsafe { internals::init_auxtools() } {
+			Ok(()) => "SUCCESS".to_owned(),
+			Err(e) => format!("FAILED ({})", e)
+		}
+	}
 }
 
 static LIBRARY_SHUTDOWN: Mutex<Option<String>> = Mutex::new(None);

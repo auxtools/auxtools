@@ -102,7 +102,11 @@
 //! The non-default `internals` feature exposes `auxtools::internals` for the
 //! debug server and similar tools. That module is not covered by semver (it may
 //! change in any release) or by the guarantee above: some of its functions are
-//! `unsafe`, and the rest still give direct access to BYOND's raw state.
+//! `unsafe`, and the rest still give direct access to BYOND's raw state. With
+//! the feature on, a crate that depends on `auxtools` directly can also compile
+//! C++ against the headers `hooks.h` and `raw_types/funcs.h`: its build script
+//! reads their directory from `DEP_AUXTOOLS_INCLUDE`, and they carry the same
+//! lack of a semver promise.
 //!
 //! # Lifecycle
 //!
@@ -566,15 +570,18 @@ impl Drop for Transition {
 
 byond_ffi_fn! {
 	fn auxtools_init() -> String {
-		let Some(_transition) = Transition::begin() else {
-			return format!("FAILED ({})", IN_TRANSITION_MESSAGE);
-		};
-
-		match try_init_with(None) {
+		match init_auxtools() {
 			Ok(()) => "SUCCESS".to_owned(),
 			Err(e) => format!("FAILED ({})", e)
 		}
 	}
+}
+
+fn init_auxtools() -> Result<(), String> {
+	let Some(_transition) = Transition::begin() else {
+		return Err(IN_TRANSITION_MESSAGE.to_owned());
+	};
+	try_init_with(None)
 }
 
 fn try_init_with(prepare: Option<fn(Byond) -> Result<(), String>>) -> Result<(), String> {
