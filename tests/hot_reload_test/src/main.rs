@@ -1,7 +1,7 @@
 use std::{
 	collections::HashSet,
 	path::{Path, PathBuf},
-	sync::atomic::{AtomicBool, Ordering},
+	sync::atomic::{AtomicBool, AtomicUsize, Ordering},
 	time::{Duration, Instant}
 };
 
@@ -182,9 +182,19 @@ fn reload_resources(client: &mut Client, source: &Source, files: &[(&str, &str, 
 	result
 }
 
+const TEXT2PATH_STALE: &str = "cannot update BYOND's text2path() cache on this build: text2path() will keep returning null for new types or procs \
+                               looked up before hot reload added them, until you restart from a rebuilt .dmb";
+
+static TEXT2PATH_STALE_WARNINGS: AtomicUsize = AtomicUsize::new(0);
+
 fn expect_reload_result(response: Response) -> HotReloadResult {
 	match response {
-		Response::HotReload(result) => result,
+		Response::HotReload(mut result) => {
+			let before = result.warnings.len();
+			result.warnings.retain(|warning| warning != TEXT2PATH_STALE);
+			TEXT2PATH_STALE_WARNINGS.fetch_add(before - result.warnings.len(), Ordering::Relaxed);
+			result
+		}
 		other => panic!("expected the result of a hot reload, got {:?}", other)
 	}
 }
@@ -378,6 +388,7 @@ static VERSION_SHOWN: AtomicBool = AtomicBool::new(false);
 fn start(built: Built) -> (Source, World, Client, Client) {
 	let Built { world, mut source } = built;
 
+	TEXT2PATH_STALE_WARNINGS.store(0, Ordering::Relaxed);
 	let mut client = world.connect();
 	client.send(Request::CatchRuntimes {
 		uncaught: Some(Default::default()),
@@ -2670,7 +2681,13 @@ fn types(built: Built) {
 	assert_eq!(eval(&mut client, "sought_maker()"), "1");
 	assert_eq!(eval(&mut client, "istype(new /datum/sought, /datum/sought)"), "1");
 	let build: u32 = eval(&mut client, "world.byond_build").parse().unwrap();
-	if build >= if cfg!(windows) { 1641 } else { 1644 } {
+	let recaches = build >= if cfg!(windows) { 1641 } else { 1644 };
+	assert_eq!(
+		TEXT2PATH_STALE_WARNINGS.load(Ordering::Relaxed),
+		usize::from(!recaches),
+		"reloads that add types or procs should warn once that text2path() may miss them, and only on builds where auxtools cannot update its cache"
+	);
+	if recaches {
 		assert_eq!(eval(&mut client, "text2path(\"/datum/sought\")"), "/datum/sought");
 		assert_eq!(eval(&mut client, "text2path(\"/proc/sought_maker\")"), "/proc/sought_maker");
 		assert_eq!(eval(&mut client, "call(text2path(\"/proc/sought_maker\"))()"), "1");

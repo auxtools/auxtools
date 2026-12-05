@@ -456,7 +456,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/registry/builds.rs`
 
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `LINUX_FRAMELESS`, `LINUX_REMOVE_FROM_LIST_ON_STACK`
-- [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `TYPEPATHS`
+- [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `TYPEPATHS`, `NEWEST_CHECKED`
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `LINUX_CALLS_REACH_DETOUR`
 
 ### `auxtools/src/registry/linux.rs`
@@ -478,7 +478,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [BYOND misc entry layout and interning](auxtools/0012-byond-misc-entry-layout-and-how-auxtools-interns-one.md): `MiscIntern`, `misc_intern`, `intern_misc`, `misc_words`
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of `functions.crt_realloc`, `functions`, `LeakedCache`, `reset`
-- [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `add_type`, `copy_type_matrix`, `forget_type_appearance`, `add_mob_type`, `NONE`
+- [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `add_type`, `copy_type_matrix`, `forget_type_appearance`, `add_mob_type`, `NONE`, `path_cache`, `recache_path`, `recaches_paths`
 - [Global variable defaults and the sorted global variable list](auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md): `global_values`, `global_vars`, `set_global_value`, `set_global_words`, `global_value`, `add_global_vars`, `global_var_ids`, `add_variable`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): `add_proc`, `append_proc`
 - [The world's proc name map](debug-server/0039-the-worlds-proc-name-map.md): `set_named_procs`, `world_names_built`
@@ -612,6 +612,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/hot_reload.rs`
 
 - [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
+- [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `stale_text2path_warning`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `ProcGlobals::told_apart_by_line`, `GlobalUses::lines_of`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `evaluated_global`, `frame_static`, `WorldGlobals::own_static`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `restore_breakpoints` loop in `apply`

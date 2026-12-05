@@ -2,7 +2,10 @@ use std::{
 	collections::{btree_map::Entry, BTreeMap, BTreeSet, HashMap, HashSet},
 	ops::ControlFlow,
 	rc::Rc,
-	sync::Mutex
+	sync::{
+		atomic::{AtomicBool, Ordering},
+		Mutex
+	}
 };
 
 use auxtools::{
@@ -1988,6 +1991,8 @@ pub fn add_types(new_types: &[NewType]) -> Result<AddedTypes, Vec<String>> {
 
 static UNSETTLED_TYPES: Mutex<BTreeMap<String, String>> = Mutex::new(BTreeMap::new());
 
+static TEXT2PATH_STALE_REPORTED: AtomicBool = AtomicBool::new(false);
+
 fn is_mob_type(type_id: u32) -> bool {
 	unsafe { runtime_tables::set_mob_type(type_id, |_| ()) }.is_ok()
 }
@@ -2916,6 +2921,16 @@ fn append_entries(prepared: &Prepared, added: &mut Added) -> Result<Vec<u32>, St
 		unsafe { runtime_tables::add_global_vars(&pairs) }.map_err(|e| format!("could not add new global variables to global.vars: {}", e))?;
 	}
 	Ok(init_procs)
+}
+
+pub fn stale_text2path_warning(appended: &Appended) -> Option<String> {
+	let adds_paths = !(appended.prepared.new_types.is_empty() && appended.prepared.new_procs.is_empty());
+	let stale = adds_paths && !runtime_tables::recaches_paths();
+	(stale && !TEXT2PATH_STALE_REPORTED.swap(true, Ordering::Relaxed)).then(|| {
+		"cannot update BYOND's text2path() cache on this build: text2path() will keep returning null for new types or procs looked up before hot \
+		 reload added them, until you restart from a rebuilt .dmb"
+			.to_owned()
+	})
 }
 
 pub fn apply<K: Claimant, T>(

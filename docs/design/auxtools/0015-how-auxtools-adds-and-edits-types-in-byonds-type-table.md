@@ -15,8 +15,15 @@ types must be registered for `text2path`. A parent with no typepath yet is regis
 tag can be read, and a type is a mob type if its parent's typepath tag is the mob tag. Before
 `515.1641`, mob types are found through the mob table.
 
+BYOND caches failed `text2path()` lookups and does not refresh them when types or procs are added,
+and auxtools can locate and update that miss cache only on Windows from `515.1641` and Linux from
+`515.1644`, through `516.1689` (`NEWEST_CHECKED`), because no newer BYOND build has been released
+to check. On other builds, the first hot reload that adds types or procs warns once per world
+process.
+
 ## Applies to
 
 - `auxtools/src/runtime_tables.rs`: `add_type`, `copy_type_matrix`, `forget_type_appearance`,
-  `add_mob_type`, `NONE`
-- `auxtools/src/registry/builds.rs`: `TYPEPATHS`
+  `add_mob_type`, `NONE`, `path_cache`, `recache_path`, `recaches_paths`
+- `auxtools/src/registry/builds.rs`: `TYPEPATHS`, `NEWEST_CHECKED`
+- `debug_server/src/hot_reload.rs`: `stale_text2path_warning`

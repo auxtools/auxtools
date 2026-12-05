@@ -210,6 +210,7 @@ impl Server {
 		let prepared = Self::prepare_hot_reload(request, &mut warnings, &mut skipped);
 		let result = match prepared {
 			Ok((appended, applied)) => {
+				warnings.extend(hot_reload::stale_text2path_warning(&appended));
 				hot_reload::apply(appended, &mut self.breakpoints.claims, &mut warnings, &mut failures);
 				warnings.extend(applied.warnings);
 				let resent = if applied.appearances.is_empty() {
