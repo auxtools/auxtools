@@ -2435,6 +2435,7 @@ pub fn locals_references(path: &str) -> Result<(u32, u16, u32), String> {
 
 #[cfg(feature = "test-commands")]
 pub fn proc_entry_words(path: &str) -> Result<String, String> {
+	const SETTINGS_BYTES: u32 = 0x00FF_FFFF;
 	let proc = crate::byond().proc(path).ok_or_else(|| format!("proc not found: {}", path))?;
 	let words = unsafe { runtime_tables::proc_entry(proc.id()) }
 		.ok_or_else(|| format!("could not read proc table entry for {}", path))?
@@ -2446,7 +2447,7 @@ pub fn proc_entry_words(path: &str) -> Result<String, String> {
 	Ok(format!(
 		"flags={:#x} settings={:#x} locals={} params={} next={} name={} desc={} category={} basename={}",
 		words[ProcEntryWords::FLAGS],
-		words[ProcEntryWords::SETTINGS],
+		words[ProcEntryWords::SETTINGS] & SETTINGS_BYTES,
 		words[ProcEntryWords::LOCALS],
 		words[ProcEntryWords::PARAMETERS],
 		words[ProcEntryWords::NEXT_OVERRIDE],

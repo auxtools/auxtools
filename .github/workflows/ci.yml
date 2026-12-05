@@ -586,6 +586,14 @@ jobs:
       - name: Check registry patterns
         run: programs/check_recipes.exe windows "${{ matrix.byond }}" .byond/byond/bin/byondcore.dll
 
+      - name: Turn on full page heap for DreamDaemon
+        shell: pwsh
+        run: |
+          foreach ($view in @("64", "32")) {
+            reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\dd.exe" /v GlobalFlag /t REG_DWORD /d 0x02000000 /f /reg:$view
+            reg add "HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\dd.exe" /v PageHeapFlags /t REG_DWORD /d 0x3 /f /reg:$view
+          }
+
       - name: Run tests
         run: ci/run-tests.sh programs .byond/byond
 
