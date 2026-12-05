@@ -784,7 +784,7 @@ fn no_debugger() {
 	use auxtools_cli::local;
 	use auxtools_protocol::{Hello, Response, ServerMessage};
 
-	const WHY: &str = "could not find current_execution_context (unsupported BYOND build 516.1600, checked builds 1637 to 1688)";
+	const WHY: &str = "unsupported BYOND build 517.1600: auxtools supports BYOND 515 from 515.1637 and 516 from 516.1648";
 	let (_dir, dme) = attach_host_copy("no_debugger");
 	let mut plain = KilledOnDrop(
 		Command::new(paths::find_dreamdaemon())
