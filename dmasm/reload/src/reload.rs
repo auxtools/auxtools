@@ -1157,8 +1157,7 @@ impl Snapshot {
         Ok(contents)
     }
 
-    pub fn from_tree(ctx: Context, mut tree: ObjectTree) -> Snapshot {
-        crate::compiler::unfold_unsupported_proc_references(&mut tree);
+    pub fn from_tree(ctx: Context, tree: ObjectTree) -> Snapshot {
         let order = VisitingOrder::new(&tree);
         let mut procs = BTreeMap::new();
         for ty in tree.iter_types() {

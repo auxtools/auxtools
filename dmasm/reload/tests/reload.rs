@@ -4653,6 +4653,23 @@ fn a_default_read_from_a_later_override_reference_is_refused_with_it() {
 }
 
 #[test]
+fn a_later_override_reference_in_a_list_is_refused() {
+    let before =
+        "/datum/t/proc/f()\n\treturn 0\n\n/datum/t/f()\n\treturn 1\n\n/datum/t/f()\n\treturn 2\n\n\
+                  /datum/names\n\tvar/said = list(/datum/t::f())\n";
+    let removed = before.replace("/datum/t/f()\n\treturn 2\n\n", "");
+    let changes = changes_of("later-override-list", &removed, before);
+    let refused: Vec<String> = changes.refused.iter().map(|r| format!("{r:#}")).collect();
+    assert_eq!(
+        refused,
+        [
+            "/datum/names: failed to compile initializer: line 11: unsupported: `type::proc()` \
+          targeting a type's second or later override"
+        ]
+    );
+}
+
+#[test]
 fn uncompiled_code_naming_a_declaration_that_stays_is_not_refused() {
     let before = "/datum/t/proc/f()\n\treturn 0\n\n/datum/t/f()\n\treturn 1\n\n/datum/t/f()\n\treturn 2\n\n\
                   /proc/declared(x)\n\tswitch(x)\n\t\tif(x)\n\t\t\treturn call(new /datum/t, /datum/t/proc/f)()\n";

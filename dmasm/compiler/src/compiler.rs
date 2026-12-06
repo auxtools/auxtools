@@ -20,9 +20,7 @@ pub use procs::{
     call_name, compile_proc_as, compile_static_value, labels_mut, proc_path, VisitingOrder,
 };
 pub use procs::{compile_proc, ByondBug, CompiledProc, ProcSource, StaticLocal};
-pub use procs::{
-    definition_order, definition_order_at, type_proc_path, unfold_unsupported_proc_references,
-};
+pub use procs::{definition_order, definition_order_at, type_proc_path};
 
 mod args;
 mod binary_ops;
