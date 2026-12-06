@@ -642,7 +642,10 @@ pub struct Snapshot {
     scripts: Vec<PathBuf>,
     resource_index: std::sync::OnceLock<resources::Index>,
     default_scope_reads: std::sync::OnceLock<Vec<(String, Vec<String>)>>,
+    declarations: std::sync::OnceLock<Declarations>,
 }
+
+type Declarations = HashMap<(crate::compiler::Declared, String), Vec<(String, bool)>>;
 
 pub struct FileReload {
     pub changes: Changes,
@@ -756,7 +759,7 @@ impl Snapshot {
                 .collect();
         }
         if let Some((major, build)) = options.byond {
-            snapshot.byond = ByondVersion::new(major, build);
+            snapshot.set_byond(ByondVersion::new(major, build));
         }
         snapshot.fold_const_initializers();
         Ok(snapshot)
@@ -1196,6 +1199,7 @@ impl Snapshot {
             scripts: vec![],
             resource_index: Default::default(),
             default_scope_reads: Default::default(),
+            declarations: Default::default(),
         }
     }
 
@@ -1257,6 +1261,8 @@ impl Snapshot {
 
     pub fn set_byond(&mut self, byond: ByondVersion) {
         self.byond = byond;
+        self.order = VisitingOrder::for_build(&self.tree, byond);
+        self.declarations = Default::default();
     }
 
     pub fn tree(&self) -> &ObjectTree {
@@ -1876,6 +1882,11 @@ pub fn diff(old: &Snapshot, new: &Snapshot, changed_files: Option<&HashSet<PathB
 
     let mut realigned = Realigned::new();
     let new_procs = compare_types(old, new, &mut changes, &mut realigned);
+    for name in lookups_changed(old, new) {
+        if !changes.colon_names.contains(&name) {
+            changes.colon_names.push(name);
+        }
+    }
     let old_key = |key: &ProcKey| old_key(&realigned, key);
     let depth = |path: &str| {
         let mut depth = 0;
@@ -2054,6 +2065,23 @@ fn names_any(value: &ProcValue, names: &HashSet<&str>, defaults: &HashSet<&str>)
         }
     });
     found
+}
+
+fn declarations(s: &Snapshot) -> &Declarations {
+    s.declarations.get_or_init(|| s.order.declarations(&s.tree))
+}
+
+fn lookups_changed(old: &Snapshot, new: &Snapshot) -> Vec<String> {
+    let (old, new) = (declarations(old), declarations(new));
+    let mut changed: Vec<String> = old
+        .iter()
+        .filter(|(key, found)| new.get(*key) != Some(*found))
+        .chain(new.iter().filter(|(key, _)| !old.contains_key(*key)))
+        .map(|((_, name), _)| name.clone())
+        .collect();
+    changed.sort();
+    changed.dedup();
+    changed
 }
 
 fn default_scope_reads(tree: &ObjectTree) -> Vec<(String, Vec<String>)> {

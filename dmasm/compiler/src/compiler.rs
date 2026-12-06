@@ -17,7 +17,8 @@ mod procs;
 mod statements;
 
 pub use procs::{
-    call_name, compile_proc_as, compile_static_value, labels_mut, proc_path, VisitingOrder,
+    call_name, compile_proc_as, compile_static_value, labels_mut, proc_path, Declared,
+    VisitingOrder,
 };
 pub use procs::{compile_proc, ByondBug, CompiledProc, ProcSource, StaticLocal};
 pub use procs::{definition_order, definition_order_at, type_proc_path};
@@ -558,7 +559,7 @@ pub fn compile_body_in(
             .value[0]
             .clone()
     };
-    let order = VisitingOrder::new(&parsed);
+    let order = VisitingOrder::for_build(&parsed, byond);
     compile_statements(&value, &parsed, &order, params, scope, byond, true)
 }
 

@@ -5932,3 +5932,44 @@ fn a_static_named_before_its_declaration_reloads_without_field_checks() {
     );
     assert_eq!(changes.refused.len(), 1, "{:?}", changes.refused);
 }
+
+#[test]
+fn colon_readers_reload_when_the_type_order_changes() {
+    let reader = "/proc/p(x)\n\treturn x:v\n";
+    let before = format!("/obj/zo/var/static/v = 1\n/mob/zm/var/v = 2\n{reader}");
+    let named_earlier = format!("/mob/zq\n{before}");
+    let changes = changes_of("order-named-earlier", &before, &named_earlier);
+    assert_eq!(reloaded(&changes), [key("/p", 0)]);
+    let code = dmasm_bytecode::format(&changes.plan.reloads[0].nodes);
+    assert!(code.contains("cache[\"v\"]"), "{}", code);
+
+    let before = format!("/za/var/static/v = 1\n/zb/var/v = 2\n{reader}");
+    let swapped = format!("/zb/var/v = 2\n/za/var/static/v = 1\n{reader}");
+    let changes = changes_of("order-roots-swapped", &before, &swapped);
+    assert_eq!(reloaded(&changes), [key("/p", 0)]);
+    let code = dmasm_bytecode::format(&changes.plan.reloads[0].nodes);
+    assert!(code.contains("cache[\"v\"]"), "{}", code);
+}
+
+#[test]
+fn colon_readers_reload_when_a_type_is_reparented() {
+    let types = "/datum/a1\n/datum/a2\n/datum/a3\n/datum/a2/c/var/v = 2\n";
+    let reader = "/proc/p(datum/a2/x)\n\treturn x:v\n";
+    let under = |parent: &str| {
+        format!("{types}/datum/b\n\tparent_type = {parent}\n\tvar/static/v = 1\n{reader}")
+    };
+    let changes = changes_of(
+        "reparented-reader",
+        &under("/datum/a2"),
+        &under("/datum/a3"),
+    );
+    let reloads: Vec<_> = changes
+        .plan
+        .reloads
+        .iter()
+        .filter(|r| r.proc == key("/p", 0))
+        .collect();
+    assert_eq!(reloads.len(), 1, "{:?}", changes.refused);
+    let code = dmasm_bytecode::format(&reloads[0].nodes);
+    assert!(code.contains("cache[\"v\"]"), "{}", code);
+}

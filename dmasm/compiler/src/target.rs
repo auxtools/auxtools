@@ -115,6 +115,10 @@ impl ByondVersion {
         self.at_least(1643)
     }
 
+    pub const fn declares_sound_atom_and_transform(self) -> bool {
+        self.at_least(1648)
+    }
+
     pub const fn defers_list_proc_initializers(self) -> bool {
         self.at_least(1648)
     }

@@ -53,7 +53,7 @@ fn main() {
         .replace('\\', "/");
     let source = ProcSource {
         tree: &tree,
-        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
+        order: &dmasm_compiler::compiler::VisitingOrder::for_build(&tree, byond),
         ty,
         name: &a[3],
         value,
