@@ -390,11 +390,13 @@ pub fn compile_expr_warned(
         dreammaker::Location::BUILTINS,
         Statement::Return(Some(expr)),
     )]);
-    let compiled =
-        compile_statements(&value, params, scope, byond, false).map_err(|e| match e {
+    let (tree, order) = builtins_tree();
+    let compiled = compile_statements(&value, tree, order, params, scope, byond, false).map_err(
+        |e| match e {
             CompileError::AtLine(_, e) => *e,
             e => e,
-        })?;
+        },
+    )?;
     Ok((compiled.nodes, compiled.warnings))
 }
 
@@ -491,7 +493,8 @@ fn is_statement_builtin(expr: &Expression, byond: ByondVersion) -> bool {
         return false;
     }
     let value = proc_value(vec![]);
-    let source = stub_source(&value, byond);
+    let (tree, order) = builtins_tree();
+    let source = stub_source(&value, tree, order, byond);
     let mut compiler = debugger_compiler(&source, &[], None);
     if !matches!(
         builtin_procs::emit(&mut compiler, name.as_str(), args),
@@ -557,17 +560,20 @@ pub fn compile_body_in(
             .value[0]
             .clone()
     };
-    compile_statements(&value, params, scope, byond, true)
+    let order = VisitingOrder::new(&parsed);
+    compile_statements(&value, &parsed, &order, params, scope, byond, true)
 }
 
 fn compile_statements(
     value: &dreammaker::objtree::ProcValue,
+    tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     params: &[&str],
     scope: Option<&ExprScope>,
     byond: ByondVersion,
     lines: bool,
 ) -> Result<CompiledBody, CompileError> {
-    let source = stub_source(value, byond);
+    let source = stub_source(value, tree, order, byond);
     let mut compiler = debugger_compiler(&source, params, scope);
     compiler.emit_ins(Instruction::DbgFile(DMString(
         BODY_FILE.as_bytes().to_vec(),
@@ -633,11 +639,12 @@ fn compile_statements(
     })
 }
 
-fn stub_source(
-    value: &dreammaker::objtree::ProcValue,
+fn stub_source<'a>(
+    value: &'a dreammaker::objtree::ProcValue,
+    tree: &'a dreammaker::objtree::ObjectTree,
+    order: &'a VisitingOrder,
     byond: ByondVersion,
-) -> procs::ProcSource<'_> {
-    let (tree, order) = builtins_tree();
+) -> procs::ProcSource<'a> {
     procs::ProcSource {
         tree,
         order,
@@ -702,7 +709,7 @@ fn parse_body(
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, BODY_FILE.into(), text);
     let mut parser = dreammaker::Parser::new(&ctx, pp);
     parser.enable_procs();
-    let tree = parser.parse_object_tree_without_builtins();
+    let tree = parser.parse_object_tree();
     if let Some(err) = ctx
         .errors()
         .iter()
