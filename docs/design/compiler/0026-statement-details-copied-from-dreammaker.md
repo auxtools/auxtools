@@ -1,7 +1,7 @@
 # Statement compilation details matched to DreamMaker
 
 Several DM statements compile in ways the source syntax does not suggest. dmasm matches DreamMaker
-on these details, except for the two deliberate divergences and one deliberate limit noted below.
+on these details, except for the two deliberate divergences and two deliberate limits noted below.
 
 - **Local declarations:** Locals without a value are initialized to `null` only after the first
   `for` loop with a head, label, `switch`, or `pick()` in the proc. A `for ()` with no head does
@@ -13,6 +13,17 @@ on these details, except for the two deliberate divergences and one deliberate l
   earlier declaration's block has ended (such as after an `if` or `for`, or in separate `if` and
   `else` branches or `switch` cases) is allowed. dmasm applies the same rule
   (`Id::DuplicateDefinition`).
+- **Local declarations with list sizes:** `var/L[n]` evaluates `n` and creates the list with
+  `EmptyList`. With two or more sizes (`var/L[2][3]`), DreamMaker compiles `new /list(2, 3)` instead
+  (`PushVal /list`, the sizes, `New`). An empty size is skipped, so `var/L[][3]` compiles like
+  `var/L[3]`. Inside a loop, and wherever locals without a value are initialized to `null` (under
+  the **Local declarations** rule above), the variable is set to `null` first and then to the new
+  list. The parser provides these sizes as `Term::SizedList`, which dmasm compiles directly.
+  Deliberate limit: with both list sizes and an initializer (`var/L[f()] = list(1)`), DreamMaker
+  assigns the initializer and then evaluates the sizes to construct a list it never stores
+  (`CallGlob 0 /proc/f; EmptyList` after the assignment), so any side effects in the sizes run. The
+  parser keeps only the initializer, so dmasm compiles only the assignment: the variable holds the
+  same value, but `f()` never runs.
 - **Assignment operator overloads:** An assignment operator overload (such as `operator+=`) begins
   with `. = src` at the header's line, so an overload that returns nothing leaves the variable
   unchanged.
@@ -78,7 +89,9 @@ on these details, except for the two deliberate divergences and one deliberate l
   `Compiler::emit_ins` and `emit_statement`)
 - `dmasm/compiler/src/syntax.rs`: `catch_parameter`
 - `dmasm/compiler/src/compiler/statements.rs`: overload start, `refuse_visible_name`, folded `If`,
-  `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `is_deletable_place`,
-  `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
+  `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `emit_var_statement`,
+  `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`,
+  `path_division`
+- `dmasm/compiler/src/compiler/term.rs`: the `SizedList` term
 - `dmasm/reload/src/reload/global_init.rs`: `static_statements`
 - `dmasm/reload/src/reload/locals.rs`: `declared`

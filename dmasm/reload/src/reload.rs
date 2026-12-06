@@ -2470,7 +2470,7 @@ fn read_alone(s: &Snapshot, value: &ProcValue) -> HashSet<usize> {
                 let args: &[Expression] = match &term.elem {
                     Term::Call(name, args) if !builtin(name.as_str()) => args,
                     Term::ParentCall(args) | Term::SelfCall(args) => args,
-                    Term::List(args) | Term::Alist(args) => args,
+                    Term::List(args) | Term::Alist(args) | Term::SizedList(args) => args,
                     Term::NewImplicit { args: Some(args) }
                     | Term::NewPrefab {
                         args: Some(args), ..
@@ -3277,6 +3277,7 @@ fn type_macro_is(expression: &mut dreammaker::ast::Expression, path: &str) {
             | Term::ParentCall(args)
             | Term::List(args)
             | Term::Alist(args)
+            | Term::SizedList(args)
             | Term::GlobalCall(_, args) => all(args),
             Term::NewImplicit { args } | Term::NewMiniExpr { args, .. } => {
                 args.iter_mut().for_each(|args| all(args))

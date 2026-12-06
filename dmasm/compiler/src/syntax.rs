@@ -263,6 +263,7 @@ fn walk_term<'a>(term: &'a Term, each: &mut dyn FnMut(Node<'a>)) {
     each(Node::Term(term));
     match term {
         Term::Null
+        | Term::Omitted
         | Term::Int(_)
         | Term::Float(_)
         | Term::String(_)
@@ -283,9 +284,11 @@ fn walk_term<'a>(term: &'a Term, each: &mut dyn FnMut(Node<'a>)) {
             each(Node::Name(name.as_str()));
             all(args, each);
         }
-        Term::SelfCall(args) | Term::ParentCall(args) | Term::List(args) | Term::Alist(args) => {
-            all(args, each)
-        }
+        Term::SelfCall(args)
+        | Term::ParentCall(args)
+        | Term::List(args)
+        | Term::Alist(args)
+        | Term::SizedList(args) => all(args, each),
         Term::NewImplicit { args } => maybe_all(args, each),
         Term::NewPrefab { prefab, args } => {
             walk_prefab(prefab, each);

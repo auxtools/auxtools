@@ -1037,7 +1037,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Type filters and place variables in `for (x in L)` loops](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`, `is_var_chain`, `emit_store`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
-- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, `refuse_visible_name`, folded `If`, `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, `refuse_visible_name`, folded `If`, `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `emit_var_statement`, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
 - [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `check_written_fields`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
@@ -1048,7 +1048,8 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): the `call()` term and the `__PROC__` term
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): weighted `pick()` arm, `pick_weight`
-- [Compiling `null` literals as variable reads](compiler/0029-null-is-a-var.md): the `Null` term
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the `SizedList` term
+- [Compiling `null` literals as variable reads](compiler/0029-null-is-a-var.md): the `Null` term, the `Omitted` term
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `emit_input`, `input_source`
 
 ### `dmasm/compiler/src/compiler/ternary.rs`

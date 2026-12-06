@@ -1269,7 +1269,7 @@ fn emit_var_statement(
         return Ok(());
     }
     let sized_list = matches!(&var.value, Some(Expression::Base { term, .. })
-        if term.location.file == dreammaker::FileId::UNKNOWN && matches!(term.elem, Term::NewPrefab { .. }));
+        if matches!(term.elem, Term::SizedList(_)));
     match &var.value {
         Some(value)
             if sized_list && (!ctx(compiler).loops.is_empty() || ctx(compiler).clear_new_vars) =>

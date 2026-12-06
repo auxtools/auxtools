@@ -1533,29 +1533,6 @@ impl<'a> Compiler<'a> {
                     }
                     _ => None,
                 };
-                if matches!(term.elem, dreammaker::ast::Term::Null)
-                    && term.location.file == dreammaker::FileId::UNKNOWN
-                    && unspanned_follows.is_empty()
-                {
-                    self.emit_ins(Instruction::PushVal(operands::Value::Null));
-                    return Ok(EvalKind::Stack);
-                }
-                if let dreammaker::ast::Term::NewPrefab {
-                    prefab,
-                    args: Some(args),
-                } = &term.elem
-                {
-                    if term.location.file == dreammaker::FileId::UNKNOWN
-                        && args.len() == 1
-                        && prefab.path.to_string() == "/list"
-                    {
-                        let kind = self.emit_expr(args[0].clone())?;
-                        self.emit_move_to_stack(kind)?;
-                        self.emit_ins(Instruction::EmptyList);
-                        self.value_discarded = value_discarded;
-                        return follow::emit_typed(self, unspanned_follows, EvalKind::Stack, ty);
-                    }
-                }
                 let is_ident = matches!(term.elem, dreammaker::ast::Term::Ident(_));
                 self.value_discarded = value_discarded && unspanned_follows.is_empty();
                 let mut kind = term::emit(self, term.elem)?;
@@ -1833,6 +1810,7 @@ fn compound_line(expr: &Expression, ends: &[(dreammaker::Location, u32)]) -> Opt
             let number = matches!(term.elem, Term::Int(_) | Term::Float(_));
             let leaf_term = match &term.elem {
                 Term::Null
+                | Term::Omitted
                 | Term::Int(_)
                 | Term::Float(_)
                 | Term::Ident(_)
