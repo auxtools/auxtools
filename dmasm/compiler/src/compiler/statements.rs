@@ -1734,10 +1734,17 @@ fn emit_store(compiler: &mut Compiler, place: &Expression) -> Result<(), Compile
         compiler.emit_ins(Instruction::ListSet);
         return Ok(());
     }
-    let var = lvalue_var(compiler, kind)?;
+    let var = loop_var(compiler, kind)?;
     compiler.emit_ins(Instruction::SetVar(var));
     compiler.end_assignment_statement();
     Ok(())
+}
+
+fn loop_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
+    match kind {
+        EvalKind::Var(Variable::Null) => Ok(Variable::Null),
+        kind => lvalue_var(compiler, kind),
+    }
 }
 
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
