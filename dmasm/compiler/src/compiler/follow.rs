@@ -204,7 +204,11 @@ pub(super) fn emit_after<'a>(
                     PropertyAccessKind::Dot
                     | PropertyAccessKind::Colon
                     | PropertyAccessKind::Scope => {
-                        field_buffer.push(super::procs::field_of(receiver, ident.into_owned()));
+                        field_buffer.push(super::procs::field_of(
+                            compiler,
+                            receiver,
+                            ident.into_owned(),
+                        ));
                     }
 
                     PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon => {
@@ -217,7 +221,7 @@ pub(super) fn emit_after<'a>(
 
                         kind = EvalKind::Field(
                             ChainBuilder::begin(Variable::Cache),
-                            super::procs::field_of(receiver, ident.into_owned()),
+                            super::procs::field_of(compiler, receiver, ident.into_owned()),
                         );
                     }
                 }
@@ -450,7 +454,11 @@ pub(super) fn emit_after<'a>(
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
                     kind = EvalKind::Field(
                         ChainBuilder::begin(Variable::Cache),
-                        super::procs::field_of((ty, After::Typed), ident.as_str().to_owned()),
+                        super::procs::field_of(
+                            compiler,
+                            (ty, After::Typed),
+                            ident.as_str().to_owned(),
+                        ),
                     );
                 } else {
                     compiler.emit_move_to_stack(kind)?;

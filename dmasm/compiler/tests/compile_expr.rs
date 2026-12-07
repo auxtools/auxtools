@@ -21,6 +21,50 @@ fn calls_on_a_value_go_by_name_to_find_verbs_too() {
 }
 
 #[test]
+fn a_debugger_write_is_refused_by_name_only_for_datum_consts() {
+    for (code, name) in [
+        ("world.cpu = 1", "cpu"),
+        ("world.view++", "view"),
+        ("world?.view = 1", "view"),
+        ("world:contents += 1", "contents"),
+        ("x.type = 1", "type"),
+        ("x:vars = null", "vars"),
+    ] {
+        let error = compile_expr(code, &["x"]).expect_err(code);
+        assert_eq!(
+            error.to_string(),
+            format!("cannot change constant variable: {name}"),
+            "{code}"
+        );
+    }
+    for code in [
+        "world?:view = 1",
+        "world.fps = 1",
+        "x:x = 1",
+        "x?:view = 1",
+        "world.contents[1] = x",
+        "x.area = x",
+        "x.turf = null",
+        "x.b.turf = null",
+        "x.port = 1",
+        "x.host = \"h\"",
+        "x.url = \"u\"",
+        "x.process = 1",
+        "x.cpu = 1",
+        "x.connection = 1",
+        "x:locs = null",
+        "x?:cpu = 1",
+        "usr.loc.x = 5",
+        "usr.loc.loc = x",
+        "usr.loc.y++",
+        "usr.loc.loc.loc = null",
+        "usr.loc:x = 1",
+    ] {
+        compile_expr(code, &["x"]).expect(code);
+    }
+}
+
+#[test]
 fn what_follows_an_expression_is_an_error() {
     for code in [
         "x x",

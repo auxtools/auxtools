@@ -5172,6 +5172,169 @@ fn a_write_to_a_builtin_const_callee_var_is_refused() {
     }
 }
 
+const WORLD_CONSTANTS: [&str; 22] = [
+    "area",
+    "byond_build",
+    "byond_version",
+    "cache_lifespan",
+    "contents",
+    "cpu",
+    "host",
+    "icon_size",
+    "map_cpu",
+    "map_format",
+    "movement_mode",
+    "port",
+    "process",
+    "reachable",
+    "realtime",
+    "system_type",
+    "tick_usage",
+    "timeofday",
+    "timezone",
+    "turf",
+    "url",
+    "view",
+];
+
+const CLIENT_CONSTANTS: [&str; 14] = [
+    "address",
+    "authenticate",
+    "bound_height",
+    "bound_width",
+    "bound_x",
+    "bound_y",
+    "bounds",
+    "byond_build",
+    "byond_version",
+    "computer_id",
+    "connection",
+    "gender",
+    "inactivity",
+    "timezone",
+];
+
+#[test]
+fn a_write_to_a_builtin_const_world_or_client_var_is_refused() {
+    let mut cases = vec![];
+    for name in WORLD_CONSTANTS {
+        cases.push(("", format!("\tworld.{name} = 1\n"), name));
+        cases.push(("", format!("\tworld.{name}++\n"), name));
+        cases.push(("", format!("\tworld.{name} += 1\n"), name));
+        cases.push(("", format!("\tworld?.{name} = 1\n"), name));
+        cases.push(("", format!("\tworld:{name} = 1\n"), name));
+        cases.push(("/world", format!("\t{name} = 1\n"), name));
+    }
+    for name in CLIENT_CONSTANTS {
+        cases.push(("", format!("\tc.{name} = 1\n"), name));
+        cases.push(("", format!("\tc.{name} ||= 1\n"), name));
+        cases.push(("/client", format!("\t{name} = 1\n"), name));
+    }
+    for (ty, body, name) in [
+        ("", "\tm.locs = null\n".to_owned(), "locs"),
+        ("", "\tm.locs += 1\n".to_owned(), "locs"),
+        ("/atom/movable", "\tlocs = null\n".to_owned(), "locs"),
+        ("", "\tu:locs = 1\n".to_owned(), "locs"),
+        ("", "\tu:cpu = 1\n".to_owned(), "cpu"),
+        ("", "\tu:timezone = 1\n".to_owned(), "timezone"),
+        ("", "\tm:cpu = 1\n".to_owned(), "cpu"),
+        ("", "\tl[1].cpu = 1\n".to_owned(), "cpu"),
+        ("", "\tl[1]?.locs = 1\n".to_owned(), "locs"),
+        ("", "\tu?:cpu = 1\n".to_owned(), "cpu"),
+    ] {
+        cases.push((ty, body, name));
+    }
+    for (ty, body, name) in cases {
+        let code = format!("{ty}/proc/g(client/c, atom/movable/m, list/l, u)\n{body}");
+        assert_eq!(
+            compile_error_in(&code, ty),
+            format!("line 2: cannot change constant variable: {name}"),
+            "{ty} {body}"
+        );
+    }
+}
+
+#[test]
+fn a_builtin_const_name_another_type_declares_writable_is_written_through_colon() {
+    for body in [
+        "\tu:view = 1\n",
+        "\tu:contents = 1\n",
+        "\tu:gender = 1\n",
+        "\tu:bound_x = 1\n",
+        "\tu:x = 1\n",
+        "\tu:loc = null\n",
+        "\tu?:view = 1\n",
+        "\tl[1].x = 1\n",
+        "\tt:bound_x = 1\n",
+        "\tt?:x = 1\n",
+        "\tc?:bound_x = 1\n",
+        "\tcallee?:name = 1\n",
+        "\tc.view = 1\n",
+        "\tc.dir = 1\n",
+        "\tworld.fps = 1\n",
+        "\tworld.address = 1\n",
+        "\tworld.contents[1] = 1\n",
+        "\tworld.contents.len = 0\n",
+        "\tworld.contents.Add(1)\n",
+        "\treturn world.view + world.cpu\n",
+    ] {
+        compile(
+            &format!("/proc/f(client/c, turf/t, list/l, u)\n{body}"),
+            "",
+            "f",
+        );
+    }
+    for name in ["thing_view", "url", "port"] {
+        compile(
+            &format!("/datum/thing\n\tvar/{name}\n/proc/f(u)\n\tu:{name} = 1\n"),
+            "",
+            "f",
+        );
+    }
+}
+
+#[test]
+fn a_builtin_const_world_var_is_read_from_the_world_not_folded() {
+    let code = compile(
+        "/world\n\tview = 7\n\ticon_size = 64\n/proc/f()\n\treturn world.view + world.icon_size\n",
+        "",
+        "f",
+    );
+    assert_has(
+        &code,
+        &[
+            "GetVar cache = world; cache[\"view\"]",
+            "GetVar cache[\"icon_size\"]",
+            "Add",
+        ],
+    );
+    let code = compile(
+        "/world\n\tview = 7\n/world/proc/f()\n\treturn view\n",
+        "/world",
+        "f",
+    );
+    assert_has(&code, &["GetVar cache = src; cache[\"view\"]"]);
+}
+
+#[test]
+fn del_clears_a_builtin_field_only_where_it_is_writable() {
+    for (ty, body, clears) in [
+        ("", "\tdel world.contents\n", false),
+        ("", "\tdel m.locs\n", false),
+        ("", "\tdel u:locs\n", false),
+        ("", "\tdel m.loc\n", true),
+        ("", "\tdel t?:loc\n", true),
+        ("/obj", "\tdel loc\n", true),
+    ] {
+        let code = compile(
+            &format!("{ty}/proc/f(atom/a, turf/t, atom/movable/m, u)\n{body}"),
+            ty,
+            "f",
+        );
+        assert_eq!(code.contains("SetVar"), clears, "{ty} {body}\n{code}");
+    }
+}
+
 const LATER_TYPES: &str = "/datum/w\n\tvar/x\n\tvar/datum/w/ww\n\tproc/f()\n";
 
 #[test]
@@ -5187,6 +5350,8 @@ fn no_field_is_constant_on_a_static_named_before_its_declaration() {
         "\tS.type = 1\n\tvar/static/datum/w/S\n",
         "\tS.ww.type = D.ww\n\tvar/static/datum/w/S\n",
         "\tK.type = 1\n\tvar/const/K = 3\n",
+        "\tS.cpu = 1\n\tvar/static/world/S\n",
+        "\tS:locs = 1\n\tvar/static/S\n",
         "\tvar/p = &S.type\n\tvar/static/datum/w/S\n",
         "\tvar/p = &S:type\n\tvar/static/S\n",
         "\tvar/p = &S.ww.type\n\tvar/static/datum/w/S\n",
@@ -5195,6 +5360,7 @@ fn no_field_is_constant_on_a_static_named_before_its_declaration() {
         "\treturn &S.nope.l[1]\n\tvar/static/datum/w/S\n",
         "\treturn &S.ww.nope[1]\n\tvar/static/datum/w/S\n",
         "\treturn &S.nope[1].x\n\tvar/static/datum/w/S\n",
+        "\tvar/p = &S.locs\n\tvar/static/obj/S\n",
     ] {
         compile(
             &format!("{LATER_TYPES}/proc/f(datum/w/D, turf/T)\n{body}"),
@@ -5212,6 +5378,8 @@ fn no_field_is_constant_on_a_static_named_before_its_declaration() {
         ("\tS[1].type = 1\n\tvar/static/list/S\n", "type"),
         ("\tS.ww[1].type = 1\n\tvar/static/datum/w/S\n", "type"),
         ("\tS.f().type = 1\n\tvar/static/datum/w/S\n", "type"),
+        ("\tS?.view = 1\n\tvar/static/world/S\n", "view"),
+        ("\tworld.view = S\n\tvar/static/S\n", "view"),
     ] {
         assert_eq!(
             compile_error_in(
@@ -5243,6 +5411,13 @@ fn a_static_named_before_its_declaration_hides_a_global_or_variable() {
             ""
         ),
         "line 5: cannot use `.` on untyped local `GW` before its declaration here"
+    );
+    assert_eq!(
+        compile_error_in(
+            "/datum/w\n\tvar/x\n/proc/g(datum/w/D)\n\tS?.view = 1\n\tif(D)\n\t\tvar/static/datum/w/S\n\tvar/static/world/S\n",
+            ""
+        ),
+        "line 4: cannot change constant variable: view"
     );
 }
 
@@ -5415,6 +5590,19 @@ fn dreammaker_refuses_some_forms_of_a_dot_after_an_untyped_later_static() {
             later_static_error_on(body, old).as_deref(),
             Some(refused),
             "{body}"
+        );
+    }
+}
+
+#[test]
+fn a_user_const_leaves_a_builtin_const_name_constant() {
+    let types =
+        "/datum/q\n\tvar/const/locs = 3\n\tvar/const/tick_usage = 3\n\tvar/const/realtime = 3\n";
+    for name in ["locs", "tick_usage", "realtime"] {
+        assert_eq!(
+            compile_error_in(&format!("{types}/proc/g(u)\n\tu?:{name} = 1\n"), ""),
+            format!("line 6: cannot change constant variable: {name}"),
+            "{name}"
         );
     }
 }

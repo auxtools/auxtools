@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use dreammaker::ast::Block;
 use dreammaker::objtree::{ObjectTree, ProcValue, TypeIndex, TypeRef};
@@ -453,7 +453,7 @@ pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
             if !is_global_member(&decl) {
                 return Some(EvalKind::Field(
                     super::chain_builder::ChainBuilder::begin(Variable::Src),
-                    field_of((Some(ctx.ty), After::Typed), name.to_owned()),
+                    field_of(compiler, (Some(ctx.ty), After::Typed), name.to_owned()),
                 ));
             }
             scope = decl.ty().get().path.clone();
@@ -673,18 +673,30 @@ fn fixes_type(decl: &dreammaker::objtree::VarDeclarationRef) -> bool {
 }
 
 pub(super) fn field_of(
+    compiler: &Compiler,
     receiver: (Option<TypeRef>, After),
     name: String,
 ) -> super::chain_builder::Field {
-    let constant = declared_on(receiver, &name).is_some_and(|decl| is_builtin_const_decl(&decl));
+    let constant = declared_on(receiver, &name).is_some_and(|decl| {
+        is_builtin_const_decl(decl.get())
+            && (!compiler.debugger || receiver.0.is_some_and(|ty| constant_below(ty, &name)))
+    });
     match constant {
         true => super::chain_builder::Field::Constant(name),
         false => super::chain_builder::Field::Named(name),
     }
 }
 
-pub(super) fn is_builtin_const_decl(decl: &dreammaker::objtree::VarDeclarationRef) -> bool {
-    decl.get().var_type.flags.is_const() && decl.get().location.file == dreammaker::FileId::BUILTINS
+fn constant_below(ty: TypeRef, name: &str) -> bool {
+    ty.tree()
+        .iter_types()
+        .filter(|t| std::iter::successors(Some(*t), |t| t.parent_type()).any(|p| p == ty))
+        .filter_map(|t| t.get().vars.get(name)?.declaration.as_ref())
+        .all(is_builtin_const_decl)
+}
+
+pub(super) fn is_builtin_const_decl(decl: &dreammaker::objtree::VarDeclaration) -> bool {
+    decl.var_type.flags.is_const() && decl.location.file == dreammaker::FileId::BUILTINS
 }
 
 pub(super) fn call_result<'a>(
@@ -825,6 +837,7 @@ pub struct VisitingOrder {
     byond: crate::ByondVersion,
     last_var: HashMap<String, TypeIndex>,
     last_proc: HashMap<String, TypeIndex>,
+    constant_everywhere: HashSet<String>,
 }
 
 impl VisitingOrder {
@@ -858,6 +871,7 @@ impl VisitingOrder {
             byond,
             last_var: HashMap::new(),
             last_proc: HashMap::new(),
+            constant_everywhere: HashSet::new(),
         };
         for ty in tree.iter_types() {
             order.stddef[ty.index().index()] = kinds.defined_in_stddef(ty);
@@ -865,13 +879,23 @@ impl VisitingOrder {
         visit(tree.root(), &children, &mut order);
         let mut builtin_var = HashMap::new();
         let mut builtin_proc = HashMap::new();
+        let mut writable_somewhere = HashSet::new();
         for &i in &order.types[1..] {
             for (name, var) in tree[i].vars.iter() {
-                if let Some(declaration) = &var.declaration {
-                    match order.declared_in_code(tree, i, name, declaration.location) {
-                        true => order.last_var.insert(name.to_string(), i),
-                        false => builtin_var.insert(name.to_string(), i),
-                    };
+                let Some(declaration) = &var.declaration else {
+                    continue;
+                };
+                match order.declared_in_code(tree, i, name, declaration.location) {
+                    true => order.last_var.insert(name.to_string(), i),
+                    false => builtin_var.insert(name.to_string(), i),
+                };
+                if dreammaker::objtree::ispath(&tree[i].path, "/callee") {
+                    continue;
+                }
+                if is_builtin_const_decl(declaration) {
+                    order.constant_everywhere.insert(name.to_string());
+                } else if !declaration.var_type.flags.is_const() {
+                    writable_somewhere.insert(name.to_string());
                 }
             }
             for (name, proc) in tree[i].procs.iter() {
@@ -889,6 +913,9 @@ impl VisitingOrder {
         for (name, i) in builtin_proc {
             order.last_proc.entry(name).or_insert(i);
         }
+        order
+            .constant_everywhere
+            .retain(|name| !writable_somewhere.contains(name));
         order
     }
 
@@ -1176,12 +1203,15 @@ pub(super) fn is_root_global(compiler: &Compiler, name: &str) -> bool {
 }
 
 pub(super) fn is_builtin_const_var(compiler: &Compiler, name: &str) -> bool {
-    compiler
-        .proc
-        .tree
-        .find("/datum")
-        .and_then(|datum| member_var(datum, name))
-        .is_some_and(|decl| is_builtin_const_decl(&decl))
+    match compiler.debugger {
+        true => compiler
+            .proc
+            .tree
+            .find("/datum")
+            .and_then(|datum| member_var(datum, name))
+            .is_some_and(|decl| is_builtin_const_decl(decl.get())),
+        false => compiler.proc.order.constant_everywhere.contains(name),
+    }
 }
 
 pub(super) fn list_elem_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {

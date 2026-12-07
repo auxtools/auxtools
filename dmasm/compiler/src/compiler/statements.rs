@@ -1582,20 +1582,20 @@ fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, Compi
     }
 }
 
-const BUILTIN_CONSTS: [&[u8]; 3] = [b"type", b"parent_type", b"vars"];
-
 fn clears_place(compiler: &mut Compiler, place: &Expression) -> bool {
     compiler.speculate(
         |compiler, _| match compiler.emit_inner_expr(place.clone()) {
             Ok(EvalKind::Var(var)) => compiler.is_writable(&var),
             Ok(EvalKind::Field(builder, field)) => {
+                if compiler.is_constant_field(&field) {
+                    return false;
+                }
                 let mut var = builder.get_field(field);
                 while let Variable::SetCache(_, rest) = var {
                     var = *rest;
                 }
                 match &var {
                     Variable::Global(_) => compiler.is_writable(&var),
-                    Variable::Field(name) => !BUILTIN_CONSTS.contains(&name.0.as_slice()),
                     _ => true,
                 }
             }
@@ -1932,7 +1932,7 @@ fn check_written_fields<'a>(
             decl.is_some(),
             false,
         )?;
-        let field = super::procs::field_of((ty, after), name.to_string());
+        let field = super::procs::field_of(compiler, (ty, after), name.to_string());
         if written && at + 1 == fields.len() {
             compiler.refuse_constant(field)?;
         }
@@ -2530,6 +2530,28 @@ fn declares_scoped_variable(compiler: &Compiler, place: &Expression) -> bool {
             .is_some_and(|(_, decl)| !super::procs::is_global_member(&decl))
 }
 
+fn ends_at_constant_field(compiler: &Compiler, place: &Expression) -> bool {
+    let Expression::Base { term, follow } = place else {
+        return false;
+    };
+    let follow: Vec<Follow> = follow.iter().map(|f| f.elem.clone()).collect();
+    let Some((Follow::Field(kind, name), before)) = follow.split_last() else {
+        return false;
+    };
+    if super::procs::is_builtin_const_var(compiler, name.as_str()) {
+        return true;
+    }
+    if *kind == dreammaker::ast::PropertyAccessKind::SafeColon {
+        return false;
+    }
+    let (ty, after) = place_start(compiler, term);
+    let receiver = chain_type(compiler, ty, after, before);
+    matches!(
+        super::procs::field_of(compiler, receiver, name.to_string()),
+        Field::Constant(_)
+    )
+}
+
 fn scoped_constant(compiler: &Compiler, place: &Expression) -> Option<String> {
     let Expression::Base { term, follow } = place else {
         return None;
@@ -2541,7 +2563,7 @@ fn scoped_constant(compiler: &Compiler, place: &Expression) -> Option<String> {
     let (ty, after) = place_start(compiler, term);
     let (name, decl) = last_member(compiler, ty, &follow, false, after)?;
     let constant = super::procs::is_builtin_const_var(compiler, name.as_str())
-        || super::procs::is_builtin_const_decl(&decl);
+        || super::procs::is_builtin_const_decl(decl.get());
     constant.then(|| name.to_string())
 }
 
@@ -2601,9 +2623,7 @@ fn emit_safe_clear(
         .is_none_or(|var| compiler.is_writable(var));
     let clears = chain.index.is_some()
         || match chain.last.last() {
-            Some(Follow::Field(_, name)) => {
-                writable && !BUILTIN_CONSTS.contains(&name.as_str().as_bytes())
-            }
+            Some(Follow::Field(..)) => writable && !ends_at_constant_field(compiler, place),
             Some(Follow::StaticField(_)) => writable && static_var.is_some(),
             _ => false,
         };

@@ -1184,12 +1184,20 @@ impl<'a> Compiler<'a> {
     }
 
     fn refuse_constant(&self, field: Field) -> Result<Field, CompileError> {
+        if !self.is_constant_field(&field) {
+            return Ok(field);
+        }
         match field {
-            Field::Constant(name) => Err(CompileError::ConstantWrite(name)),
-            Field::Named(name) if procs::is_builtin_const_var(self, &name) => {
-                Err(CompileError::ConstantWrite(name))
-            }
+            Field::Named(name) | Field::Constant(name) => Err(CompileError::ConstantWrite(name)),
             field => Ok(field),
+        }
+    }
+
+    fn is_constant_field(&self, field: &Field) -> bool {
+        match field {
+            Field::Constant(_) => true,
+            Field::Named(name) => procs::is_builtin_const_var(self, name),
+            Field::Static(_) => false,
         }
     }
 

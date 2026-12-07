@@ -3475,6 +3475,35 @@ fn world_and_client_settings_apply_after_a_restart() {
 }
 
 #[test]
+fn builtin_const_settings_and_defaults_reload_as_settings_and_defaults() {
+    let procs = "/proc/f()\n\treturn /client::bound_x\n/proc/g()\n\treturn world.view\n";
+    let before = format!("/world\n\tview = 7\n/client\n\tbound_x = 1\n{procs}");
+    let after = format!("/world\n\tview = 9\n/client\n\tbound_x = 4\n{procs}");
+    let changes = changes("builtin-consts", &before, &after);
+    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
+    assert!(changes.consts.is_empty(), "{:?}", changes.consts);
+    assert_eq!(
+        deferred(&changes),
+        ["/world: view: changed setting (rebuild)"]
+    );
+    let defaults: Vec<(String, ConstValue, Vec<String>)> = changes
+        .plan
+        .builtin_defaults
+        .iter()
+        .map(|d| (d.var.clone(), d.value.clone(), d.types.clone()))
+        .collect();
+    assert_eq!(
+        defaults,
+        [(
+            "bound_x".to_owned(),
+            ConstValue::Number(4.0),
+            vec!["/client".to_owned()]
+        )]
+    );
+    assert_eq!(reloaded(&changes), [key("/f", 0)]);
+}
+
+#[test]
 fn built_ins_a_sound_keeps_in_its_var_table_are_var_defaults() {
     let before = "/sound/s\n\tvolume = 50\n/sound/s/sub\n/obj/o\n\tbounds = \"1,1 to 16,16\"\n/client\n\tfps = 20\n";
     let after = "/sound/s\n\tvolume = 60\n\trepeat = 1\n/sound/s/sub\n/sound/n\n\tchannel = 3\n/obj/o\n\tbounds = \"1,1 to 8,8\"\n/client\n\tfps = 40\n";
