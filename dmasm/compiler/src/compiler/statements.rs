@@ -1483,6 +1483,13 @@ const BUILTIN_LOOP_TYPES: [(&str, &str, &str, bool); 16] = [
     ("/pixloc", "loc", "/turf", false),
 ];
 
+const COLON_LOOP_TYPES: [(&str, &str); 4] = [
+    ("contents", "/list"),
+    ("dir", ""),
+    ("loc", "/atom"),
+    ("mob", "/mob"),
+];
+
 fn loop_type(compiler: &Compiler, place: &Expression) -> LoopType {
     if safe_place(place).is_some() || is_untyped_place(place) {
         return LoopType::default();
@@ -1500,10 +1507,25 @@ fn loop_type(compiler: &Compiler, place: &Expression) -> LoopType {
         Some("src") => return LoopType::declared(ctx.ty.get().path.clone()),
         _ => {}
     }
-    let Some(path) = super::procs::declared_type_path(compiler, place) else {
+    let colon = colon_declaration(compiler, place);
+    if let Some(colon) = colon.as_ref().filter(|c| c.untyped_receiver) {
+        let builtin = colon.decl.get().location.file == dreammaker::FileId::BUILTINS;
+        let found = place_name(place)
+            .and_then(|name| COLON_LOOP_TYPES.iter().find(|(var, _)| *var == name))
+            .filter(|_| builtin);
+        if let Some((_, path)) = found {
+            return LoopType::declared(*path);
+        }
+    }
+    let Some(path) = super::procs::declared_type_path(compiler, place).or_else(|| {
+        colon
+            .as_ref()
+            .map(|colon| colon.decl.get().var_type.type_path.to_string())
+    }) else {
         return LoopType::default();
     };
     let builtin = super::procs::declared_member(compiler, place)
+        .or(colon.map(|colon| colon.decl))
         .filter(|_| bare_name(place).is_none_or(|name| ctx.find_static(name).is_none()))
         .filter(|decl| decl.get().location.file == dreammaker::FileId::BUILTINS)
         .zip(place_name(place))
@@ -1536,6 +1558,37 @@ fn is_untyped_place(place: &Expression) -> bool {
         || receiver
             .iter()
             .any(|f| matches!(f.elem, Follow::Index(..) | Follow::StaticField(_)))
+}
+
+struct ColonDeclaration<'a> {
+    decl: dreammaker::objtree::VarDeclarationRef<'a>,
+    untyped_receiver: bool,
+}
+
+fn colon_declaration<'a>(
+    compiler: &Compiler<'a>,
+    place: &Expression,
+) -> Option<ColonDeclaration<'a>> {
+    use dreammaker::ast::PropertyAccessKind as K;
+    let Expression::Base { term, follow } = place else {
+        return None;
+    };
+    let (last, base) = follow.split_last()?;
+    let Follow::Field(K::Colon, name) = &last.elem else {
+        return None;
+    };
+    let base = Expression::Base {
+        term: term.clone(),
+        follow: base.to_vec().into_boxed_slice(),
+    };
+    let receiver = super::procs::expr_type(compiler, &base);
+    let decl = super::procs::colon_var(compiler, receiver, name.as_str())?;
+    let untyped_receiver =
+        receiver.is_none_or(|ty| super::procs::member_var(ty, name.as_str()).is_none());
+    Some(ColonDeclaration {
+        decl,
+        untyped_receiver,
+    })
 }
 
 fn place_name(place: &Expression) -> Option<&str> {

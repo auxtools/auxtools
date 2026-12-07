@@ -23,6 +23,15 @@ BYOND's list iterator accepts a type filter (`mob`, `obj`, `turf`, `area`), and 
   place whose chain before the last field has a proc call (`a.g().n.o`), list element (`q[1]:o`),
   leading parentheses (`(a).o`), `::` static (`a::sd.o`), or non-name start (`locate(/datum/d):o`)
   is untyped (`is_untyped_place`) and gets no filter or `istype()` check.
+- For a `:` field on an untyped receiver or a typed receiver lacking the field (`a:dir`,
+  `world:dir`), DreamMaker resolves a declaration of that name (checking subtypes of a typed
+  receiver first). dmasm resolves both the same way in `colon_declaration`, taking what its untyped
+  `:` lookup (`colon_var`) finds under DreamMaker's declaration order: user declarations beat
+  engine types (`/atom`, `/mob`, `/world`, `/client`, `/list`, and `/savefile`) but not types from
+  `stddef.dm`, and multiple declarations resolve in DreamMaker's type order. `COLON_LOOP_TYPES`
+  overrides the four built-in names where that lookup selects a different declaration than
+  DreamMaker's loop type: `contents` (`/list`), `dir` (untyped), `loc` (`/atom`), and `mob`
+  (`/mob`, where the lookup finds `world.mob`).
 
 Where DreamMaker's loop type for a built-in variable differs from SpacemanDMM's declaration (such as
 atom `contents` as `/list`, or untyped `icon`, `world.mob`, and `sound.atom`), `BUILTIN_LOOP_TYPES`
@@ -58,6 +67,7 @@ skipping the store when a receiver is `null`. They get no declared-type filter o
 ## Applies to
 
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList` arm of `emit_statement_inner`, `loop_type`,
-  `BUILTIN_LOOP_TYPES`, `is_untyped_place`, `loop_filter`, `element_filter`, `is_list_path`,
-  `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`
+  `BUILTIN_LOOP_TYPES`, `is_untyped_place`, `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`,
+  `element_filter`, `is_list_path`, `is_var_chain`, `emit_store`, `loop_var`,
+  `emit_safe_loop_store`, `emit_safe_store`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
