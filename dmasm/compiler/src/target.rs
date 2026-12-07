@@ -63,6 +63,10 @@ impl ByondVersion {
 }
 
 impl ByondVersion {
+    pub(crate) const fn derefs_untyped_later_static(self) -> bool {
+        self.at_least(1668)
+    }
+
     pub(crate) const fn drops_pointer_index(self) -> bool {
         self.at_least(1668)
     }

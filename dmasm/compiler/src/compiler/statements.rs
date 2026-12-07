@@ -35,6 +35,9 @@ pub(super) fn emit_proc_body(
     }
     ctx(compiler).label_iterators = scan.labels;
 
+    ctx(compiler)
+        .later_statics
+        .push(super::procs::LaterStatics::of_block(code));
     let params = source
         .value
         .parameters
@@ -82,6 +85,7 @@ pub(super) fn emit_proc_body(
         compiler.emit_ins(Instruction::SetVar(arg));
         compiler.emit_label(skip);
     }
+    ctx(compiler).later_statics.pop();
 
     let return_type = source
         .ty
@@ -227,8 +231,15 @@ fn emit_block_inner(
     skip_first_line: bool,
 ) -> Result<(), CompileError> {
     compiler.proc.scopes.push(vec![]);
+    compiler
+        .proc
+        .later_statics
+        .push(super::procs::LaterStatics::of_block(block));
     let mut skip_next = false;
     for (i, stmt) in block.iter().enumerate() {
+        if let Some(later) = compiler.proc.later_statics.last_mut() {
+            later.at = Some((i, 0));
+        }
         if skip_next {
             skip_next = false;
             continue;
@@ -284,6 +295,7 @@ fn emit_block_inner(
         })?;
     }
     compiler.proc.scopes.pop();
+    compiler.proc.later_statics.pop();
     Ok(())
 }
 
@@ -336,7 +348,6 @@ fn emit_statement(
     stmt: &Statement,
     line: u32,
 ) -> Result<(), CompileError> {
-    compiler.unchecked_fields = false;
     if let Statement::Expr(expr) = stmt {
         if let Some(name) = bare_name(expr) {
             if ctx(compiler).bare_labels.remove(name) {
@@ -732,6 +743,10 @@ fn emit_statement_inner(
         Statement::Vars(vars) => {
             let next_line = ctx(compiler).next_line;
             for (i, var) in vars.iter().enumerate() {
+                if let Some((at, _)) = ctx(compiler).later_statics.last().and_then(|l| l.at) {
+                    let later = ctx(compiler).later_statics.last_mut();
+                    later.expect("a block").at = Some((at, i));
+                }
                 let next = if i + 1 == vars.len() {
                     next_line
                 } else {
@@ -1557,7 +1572,7 @@ fn emit_store(compiler: &mut Compiler, place: &Expression) -> Result<(), Compile
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
     match kind {
         EvalKind::Var(var) if compiler.is_writable(&var) => Ok(var),
-        EvalKind::Field(builder, field) => Ok(builder.get_field(compiler.writable_field(field)?)),
+        EvalKind::Field(builder, field) => compiler.written_field(builder, field),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -1908,10 +1923,18 @@ fn check_written_fields<'a>(
             unreachable!("only fields")
         };
         let decl = super::procs::field_var(compiler, ty, *kind, name.as_str(), after);
-        super::procs::check_field(compiler, after, named, *kind, name.as_str(), decl.is_some())?;
+        super::procs::check_field(
+            compiler,
+            after,
+            named,
+            *kind,
+            name.as_str(),
+            decl.is_some(),
+            false,
+        )?;
         let field = super::procs::field_of((ty, after), name.to_string());
         if written && at + 1 == fields.len() {
-            compiler.writable_field(field)?;
+            compiler.refuse_constant(field)?;
         }
         named = super::procs::names_declared((ty, after), name.as_str());
         ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));

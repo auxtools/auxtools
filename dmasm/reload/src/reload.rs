@@ -684,7 +684,7 @@ type FunctionMacro = (String, Vec<String>, bool, Vec<dreammaker::lexer::Token>);
 struct ValueOf<'a> {
     proc_path: Option<&'a str>,
     statics: &'a [(String, u32, String)],
-    later: &'a [String],
+    later: &'a [(String, String)],
     declared: &'a str,
 }
 
@@ -1441,7 +1441,7 @@ impl Snapshot {
         location: dreammaker::Location,
         proc_path: Option<&str>,
         statics: &[(String, u32, String)],
-        later: &[String],
+        later: &[(String, String)],
     ) -> Result<ProcReload, Diagnostic> {
         use dreammaker::ast::{Expression, Ident, PathOp, Prefab, RelativePath, Spanned, Term};
         let mut expression = expression.clone();
@@ -4320,7 +4320,7 @@ fn visible_statics(
         .unwrap_or_default()
 }
 
-fn later_statics(declared: &[locals::Declared], name: &str, nth: u32) -> Vec<String> {
+fn later_statics(declared: &[locals::Declared], name: &str, nth: u32) -> Vec<(String, String)> {
     declared
         .iter()
         .position(|local| local.name == name && local.nth == nth)

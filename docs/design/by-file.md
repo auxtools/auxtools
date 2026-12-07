@@ -947,7 +947,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, `ExprGlobal`, `emit_global_by_name`, exit rewriting in `compile_statements`, `safe_place` field
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `Compiler::emit_place`, `cached_values` field
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `EvalKind::ListRef`, `is_variable`, and the parenthesis case in `Compiler::emit_expr`
-- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_find_var`, `Compiler::unchecked_fields`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_find_var`, `Compiler::writable_field`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `chain_targets_in_proc`
 
 ### `dmasm/compiler/src/compiler/args.rs`
@@ -1005,7 +1005,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `Global` arm
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the method call arms of the chain
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `rewrites_scoped_static`, `scoped_static_receiver`, `receiver_in_cache`
-- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): the `Field` arm of `emit_after`, `emit_safe_inner`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_after`, `emit_safe_inner`
 
 ### `dmasm/compiler/src/compiler/known_bugs.rs`
 
@@ -1025,7 +1025,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `clear_new_vars` in `ProcCtx` (set in `Compiler::emit_ins` and `emit_statement`)
 - [Proc names, references, and definition order](compiler/0027-proc-names-references-and-definition-order.md): `call_var`, `compile_proc_as`, `STDDEF_PROC_BLOCKS`, `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`, proc path lookup
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `track_cache_inner`
-- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `find_var`, `body_statics`, `later_static`, `term_type`, `names_variable`, `check_field`, `declared_on`, `names_declared`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `find_var`, `LaterStatics`, `later_static`, `is_later_static`, `starts_untyped_later_dot_chain`, `untyped_later_dot_chain`, `untyped_later_field_chain`, `is_field_chain`, `term_type`, `names_variable`, `check_field`, `declared_on`, `names_declared`
 
 ### `dmasm/compiler/src/compiler/statements.rs`
 
@@ -1038,7 +1038,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Type filters and place variables in `for (x in L)` loops](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`, `is_var_chain`, `emit_store`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, `refuse_visible_name`, folded `If`, `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `emit_var_statement`, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
-- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `check_written_fields`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_block_inner`, `check_written_fields`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
 
@@ -1085,6 +1085,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`, `derefs_computed_place_value`, `keeps_operators_under_deref`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `ByondVersion::derefs_untyped_later_static`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`
@@ -1126,6 +1127,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/reload/src/reload/locals.rs`
 
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `declared`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `later_at`
 - [Matching `static` and `const` locals by enclosing blocks](reload/0016-static-and-const-locals-are-matched-by-their-blocks.md): `Declared`, `Step`, `declared`, `visible_at`, `later_at`, `matched`
 
 ### `dmasm/reload/src/reload/resources.rs`

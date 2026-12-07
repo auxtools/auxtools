@@ -34,6 +34,13 @@ impl ChainBuilder {
         Self { var }
     }
 
+    pub fn base(&self) -> Option<&Variable> {
+        match &self.var {
+            Variable::SetCache(base, _) => Some(base),
+            _ => None,
+        }
+    }
+
     fn resolve(var: &mut Variable) {
         match var {
             Variable::Null => {

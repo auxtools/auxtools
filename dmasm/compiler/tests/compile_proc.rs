@@ -5172,6 +5172,253 @@ fn a_write_to_a_builtin_const_callee_var_is_refused() {
     }
 }
 
+const LATER_TYPES: &str = "/datum/w\n\tvar/x\n\tvar/datum/w/ww\n\tproc/f()\n";
+
+#[test]
+fn no_field_is_constant_on_a_static_named_before_its_declaration() {
+    for body in [
+        "\tS.type = 1\n\tvar/static/S\n",
+        "\tS.vars = 1\n\tvar/static/S\n",
+        "\tS.parent_type = 1\n\tvar/static/S\n",
+        "\tS.type++\n\tvar/static/S\n",
+        "\t--S.type\n\tvar/static/S\n",
+        "\tS.type := 1\n\tvar/static/S\n",
+        "\tS.type ||= 1\n\tvar/static/S\n",
+        "\tS.type = 1\n\tvar/static/datum/w/S\n",
+        "\tS.ww.type = D.ww\n\tvar/static/datum/w/S\n",
+        "\tK.type = 1\n\tvar/const/K = 3\n",
+        "\tvar/p = &S.type\n\tvar/static/datum/w/S\n",
+        "\tvar/p = &S:type\n\tvar/static/S\n",
+        "\tvar/p = &S.ww.type\n\tvar/static/datum/w/S\n",
+        "\treturn &S.l[1]\n\tvar/static/S\n",
+        "\tvar/p = &S.nope[1]\n\tvar/static/datum/w/S\n",
+        "\treturn &S.nope.l[1]\n\tvar/static/datum/w/S\n",
+        "\treturn &S.ww.nope[1]\n\tvar/static/datum/w/S\n",
+        "\treturn &S.nope[1].x\n\tvar/static/datum/w/S\n",
+    ] {
+        compile(
+            &format!("{LATER_TYPES}/proc/f(datum/w/D, turf/T)\n{body}"),
+            "",
+            "f",
+        );
+    }
+    for (body, name) in [
+        ("\tS?.type = 1\n\tvar/static/S\n", "type"),
+        ("\tS?.type := 1\n\tvar/static/S\n", "type"),
+        ("\tS?.vars += 1\n\tvar/static/S\n", "vars"),
+        ("\tD.type = K\n\tvar/const/K = 3\n", "type"),
+        ("\tD.type = S.type\n\tvar/static/S\n", "type"),
+        ("\tD.type = S\n\tvar/static/S\n", "type"),
+        ("\tS[1].type = 1\n\tvar/static/list/S\n", "type"),
+        ("\tS.ww[1].type = 1\n\tvar/static/datum/w/S\n", "type"),
+        ("\tS.f().type = 1\n\tvar/static/datum/w/S\n", "type"),
+    ] {
+        assert_eq!(
+            compile_error_in(
+                &format!("{LATER_TYPES}/proc/g(datum/w/D, turf/T)\n{body}"),
+                ""
+            ),
+            format!("line 6: cannot change constant variable: {name}"),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn a_static_named_before_its_declaration_hides_a_global_or_variable() {
+    compile(
+        "/var/turf/GT\n/proc/f()\n\tGT.loc = null\n\tvar/static/GT\n",
+        "",
+        "f",
+    );
+    let code = compile(
+        "/datum/w\n\tvar/x\n/datum/w/proc/f()\n\tx = 2\n\tvar/static/x = 1\n",
+        "/datum/w",
+        "f",
+    );
+    assert_has(&code, &["PushInt 2", "SetVar global(\"x\")"]);
+    assert_eq!(
+        compile_error_in(
+            "/datum/w\n\tvar/x\nvar/datum/w/GW\n/proc/g(datum/w/D)\n\tD.x = (GW.x = 1)\n\tvar/static/GW\n",
+            ""
+        ),
+        "line 5: cannot use `.` on untyped local `GW` before its declaration here"
+    );
+}
+
+#[test]
+fn a_later_static_is_visible_later_in_its_statement_and_in_defaults() {
+    let code = compile(
+        "/proc/f()\n\tvar/A = S, static/S = 2\n\treturn A\n",
+        "",
+        "f",
+    );
+    assert_has(&code, &["GetVar global(\"S\")", "SetVar local(0)"]);
+    for (code, ty) in [
+        ("/proc/f(a = S)\n\tvar/static/S = 1\n\treturn a\n", ""),
+        ("/proc/f(a = S)\n\tvar/const/S = 3\n\treturn a\n", ""),
+        (
+            "/proc/f(a = S, b = a)\n\tvar/static/S = 1\n\treturn b\n",
+            "",
+        ),
+        (
+            "/datum/w\n\tvar/x\n/proc/f(a = S.x)\n\tvar/static/S\n\treturn a\n",
+            "",
+        ),
+    ] {
+        compile(code, ty, "f");
+    }
+    let code = compile(
+        "/mob/t\n\tvar/mv = 1\n/mob/t/proc/f(a = mv)\n\tvar/static/mv = 3\n\treturn a\n",
+        "/mob/t",
+        "f",
+    );
+    assert_has(&code, &["GetVar global(\"mv\")", "SetVar arg(0)"]);
+    assert_eq!(
+        compile_error_in(
+            "/proc/g(a = S)\n\tif(a)\n\t\tvar/static/S = 1\n\treturn a\n",
+            ""
+        ),
+        "undefined variable: S"
+    );
+}
+
+#[test]
+fn fields_after_a_static_named_before_its_declaration_are_checked_elsewhere() {
+    for (body, name) in [
+        ("\tD.nope = S.x\n\tvar/static/S\n", ".nope"),
+        ("\tS[1].nope = 1\n\tvar/static/list/S\n", ".nope"),
+        ("\tS.f().nope = 1\n\tvar/static/datum/w/S\n", ".nope"),
+        ("\tvar/p = &S.x\n\tvar/static/S\n", ".x"),
+        ("\tvar/p = &S.nope\n\tvar/static/datum/w/S\n", ".nope"),
+        ("\tvar/p = &S.ww.nope\n\tvar/static/datum/w/S\n", ".nope"),
+        ("\tvar/p = &S.nope.x\n\tvar/static/datum/w/S\n", ".nope"),
+        ("\tvar/p = &K.x\n\tvar/const/K = 3\n", ".x"),
+    ] {
+        assert_eq!(
+            compile_error_in(
+                &format!("{LATER_TYPES}/proc/g(datum/w/D, turf/T)\n{body}"),
+                ""
+            ),
+            format!("line 6: undefined variable: {name}"),
+            "{body}"
+        );
+    }
+}
+
+fn later_static_error_on(body: &str, byond: dmasm_compiler::ByondVersion) -> Option<String> {
+    let code = format!("{LATER_TYPES}/proc/g(datum/w/D)\n{body}");
+    let ctx = dreammaker::Context::default();
+    byond.read_as(&ctx);
+    let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code);
+    let mut parser = dreammaker::Parser::new(&ctx, pp);
+    parser.enable_procs();
+    let tree = parser.parse_object_tree();
+    let source = ProcSource {
+        tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
+        ty: tree.root(),
+        name: "g",
+        value: &tree.root().get().procs["g"].value[0],
+        file: "test.dm",
+        debug_info: false,
+        index: None,
+        byond,
+        file_names: None,
+    };
+    compile_proc(&source).err().map(|e| e.to_string())
+}
+
+#[test]
+fn a_dot_after_an_untyped_static_named_before_its_declaration_is_a_byond_bug() {
+    let bug = dmasm_compiler::diagnostic::Id::ByondUntypedLaterStatic;
+    let bugs = |body: &str| -> Vec<dmasm_compiler::diagnostic::Id> {
+        compiled_of(
+            &format!("{LATER_TYPES}/proc/f(datum/w/D)\n{body}"),
+            "",
+            "f",
+            dmasm_compiler::ByondVersion::LATEST,
+        )
+        .byond_bugs
+        .into_iter()
+        .map(|b| b.id)
+        .collect()
+    };
+    for body in [
+        "\tS.type = 1\n\tvar/static/S\n",
+        "\treturn S.x\n\tvar/static/S\n",
+        "\tD.x = S.type\n\tvar/static/S\n",
+        "\tS.x++\n\tvar/static/S\n",
+        "\treturn K.x\n\tvar/const/K = 3\n",
+        "\tS.f()\n\tvar/static/S\n",
+        "\treturn S.f()\n\tvar/static/S\n",
+    ] {
+        assert_eq!(bugs(body), [bug], "{body}");
+    }
+    for body in [
+        "\tS.x = 1\n\tvar/static/datum/w/S\n",
+        "\tS:x = 1\n\tvar/static/S\n",
+        "\treturn S:x\n\tvar/static/S\n",
+        "\tS.x = 1\n\tif(D)\n\t\tvar/static/S\n\tvar/static/datum/w/S\n",
+    ] {
+        assert!(bugs(body).is_empty(), "{}", body);
+    }
+}
+
+#[test]
+fn dreammaker_refuses_some_forms_of_a_dot_after_an_untyped_later_static() {
+    let latest = dmasm_compiler::ByondVersion::LATEST;
+    let old = dmasm_compiler::ByondVersion::new(516, 1667);
+    let refused = "line 6: cannot use `.` on untyped local `S` before its declaration here";
+    for body in [
+        "\tD.x = (S.x = 1)\n\tvar/static/S\n",
+        "\treturn (S.x = 1)\n\tvar/static/S\n",
+        "\tD.x = (S.ww.x = 1)\n\tvar/static/S\n",
+        "\tD.x = (S.ww:x = 1)\n\tvar/static/S\n",
+        "\tD.x = (S.x.y = 1)\n\tvar/static/S\n",
+        "\tD.x = (S.x = 1)\n\tif(D)\n\t\tvar/static/datum/w/S\n\tvar/static/S\n",
+        "\tfor(var/i = 0; S.x = 1; i++)\n\t\treturn\n\tvar/static/S\n",
+    ] {
+        assert_eq!(
+            later_static_error_on(body, latest).as_deref(),
+            Some(refused),
+            "{body}"
+        );
+    }
+    for body in [
+        "\tD.x = (S:x = 1)\n\tvar/static/S\n",
+        "\tD.x = (S.x += 1)\n\tvar/static/S\n",
+        "\tD.x = (S.x = 1)\n\tvar/static/datum/w/S\n",
+        "\tD.x = (S.l[1] = 1)\n\tvar/static/S\n",
+        "\treturn (S.l[1] = 3)\n\tvar/static/S\n",
+        "\tD.x = (S.x[1] = 1)\n\tvar/static/S\n",
+        "\tD.x = (S.l[1].x = 1)\n\tvar/static/S\n",
+        "\tD.x = (S.vars[\"x\"] = 1)\n\tvar/static/S\n",
+        "\tD.x = (S.x = 1)\n\tif(D)\n\t\tvar/static/S\n\tvar/static/datum/w/S\n",
+        "\treturn (*S.x = 1)\n\tvar/static/S\n",
+    ] {
+        assert_eq!(later_static_error_on(body, latest), None, "{body}");
+    }
+    for body in [
+        "\t*S.l[1] = 1\n\tvar/static/S\n",
+        "\tvar/q = *S.l[1]\n\tvar/static/S\n",
+        "\treturn *S.l[1].x\n\tvar/static/S\n",
+    ] {
+        assert_eq!(later_static_error_on(body, old), None, "{body}");
+    }
+    for body in [
+        "\t*S.type = 1\n\tvar/static/S\n",
+        "\tvar/q = *S.type\n\tvar/static/S\n",
+    ] {
+        assert_eq!(later_static_error_on(body, latest), None, "{body}");
+        assert_eq!(
+            later_static_error_on(body, old).as_deref(),
+            Some(refused),
+            "{body}"
+        );
+    }
+}
+
 #[test]
 fn a_for_loop_over_a_constant_field_is_refused() {
     let types = "/datum/w\n\tvar/y\n";

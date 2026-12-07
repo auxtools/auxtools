@@ -58,7 +58,8 @@ fn emit_single(
                 }
 
                 EvalKind::Field(builder, field) => {
-                    let var = builder.get_field(compiler.writable_field(field)?);
+                    let field = compiler.writable_field(&builder, field)?;
+                    let var = builder.get_field(field);
                     if op == UnaryOp::Dereference
                         && compiler.byond.derefs_computed_place_value()
                         && super::follow::receiver_in_cache(&var)

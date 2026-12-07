@@ -98,6 +98,8 @@ pub enum Id {
     ScriptEdited,
     SkinImagesAdded,
     ClientScriptNotReloadable,
+    ByondUntypedLaterStatic,
+    UntypedLaterStaticRefused,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

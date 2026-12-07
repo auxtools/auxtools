@@ -158,6 +158,7 @@ pub enum CompileError {
     TooManyArguments { proc: String, expected: u32 },
     TooManyCatchParameters,
     DuplicateDefinition(String),
+    UntypedLaterStaticRefused(String),
 }
 
 impl CompileError {
@@ -197,6 +198,7 @@ impl CompileError {
             CompileError::TooManyArguments { .. } => Id::TooManyArguments,
             CompileError::TooManyCatchParameters => Id::TooManyCatchParameters,
             CompileError::DuplicateDefinition(_) => Id::DuplicateDefinition,
+            CompileError::UntypedLaterStaticRefused(_) => Id::UntypedLaterStaticRefused,
         }
     }
 
@@ -318,6 +320,9 @@ impl fmt::Display for CompileError {
             }
             CompileError::DuplicateDefinition(name) => {
                 write!(f, "duplicate definition of `{}`", name)
+            }
+            CompileError::UntypedLaterStaticRefused(name) => {
+                write!(f, "cannot use `.` on untyped local `{}` before its declaration here", name)
             }
             CompileError::AtLine(line, err) => write!(f, "line {}: {}", line, err),
             CompileError::UnsupportedStatement(what) => {
@@ -848,7 +853,6 @@ struct Compiler<'a> {
     byond_bugs: std::cell::RefCell<Vec<ByondBug>>,
     list_elem_type: Option<dreammaker::objtree::TypeRef<'a>>,
     safe_place: bool,
-    unchecked_fields: bool,
 }
 
 impl<'a> Compiler<'a> {
@@ -891,7 +895,6 @@ impl<'a> Compiler<'a> {
             live_only: false,
             list_elem_type: None,
             safe_place: false,
-            unchecked_fields: false,
         }
     }
 
@@ -1072,11 +1075,6 @@ impl<'a> Compiler<'a> {
 
     fn emit_find_var(&mut self, ident: dreammaker::ast::Ident) -> Result<EvalKind, CompileError> {
         if let Some(kind) = procs::find_var(self, ident.as_str()) {
-            if matches!(&kind, EvalKind::Var(Variable::Global(g)) if g.scope == Some(StaticScope::Global))
-                && procs::later_static(self, ident.as_str()).is_some()
-            {
-                self.unchecked_fields = true;
-            }
             return Ok(kind);
         }
 
@@ -1173,7 +1171,19 @@ impl<'a> Compiler<'a> {
             && !matches!(var, Variable::Global(global) if procs::is_const_global(self, global))
     }
 
-    fn writable_field(&self, field: Field) -> Result<Field, CompileError> {
+    fn writable_field(&self, builder: &ChainBuilder, field: Field) -> Result<Field, CompileError> {
+        match builder.base() {
+            Some(base) if procs::is_later_static(self, base) => Ok(field),
+            _ => self.refuse_constant(field),
+        }
+    }
+
+    fn written_field(&self, builder: ChainBuilder, field: Field) -> Result<Variable, CompileError> {
+        let field = self.writable_field(&builder, field)?;
+        Ok(builder.get_field(field))
+    }
+
+    fn refuse_constant(&self, field: Field) -> Result<Field, CompileError> {
         match field {
             Field::Constant(name) => Err(CompileError::ConstantWrite(name)),
             Field::Named(name) if procs::is_builtin_const_var(self, &name) => {
