@@ -13,8 +13,11 @@ BYOND's list iterator accepts a type filter (`mob`, `obj`, `turf`, `area`), and 
   give none).
 - When the filter comes from the declared type's kind, an `istype()` check also tests the declared
   type, except for `/mob`, `/turf`, and `/area` (DreamMaker keeps the check for `/obj`).
-- A variable whose type path has a `list` segment anywhere (`var/datum/d/list/x`) is a list.
-- `var/list/T/x` is checked as a `T` when `T` is a type, and as a list otherwise.
+- For a type path containing any `list` segment (`var/list/mob/x`, `var/mob/list/x`), the element
+  type is the path without `list`. The filter uses the element type, and the check tests it (or
+  `/list` when there is no element type or it is `/mob`, `/turf`, or `/area`). Without `in`,
+  `for (X)` iterates over instances of the check type (`PushVal TYPE; IterLoad 5`) even when the
+  element type gives a filter (`var/list/obj/x; for (x)` iterates over `/obj`).
 
 ## Place loop variables
 
@@ -41,6 +44,6 @@ skipping the store when a receiver is `null`. They get no declared-type filter o
 ## Applies to
 
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList` arm of `emit_statement_inner`,
-  `loop_filter`, `is_list_path`, `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`,
-  `emit_safe_store`
+  `loop_filter`, `element_filter`, `is_list_path`, `is_var_chain`, `emit_store`, `loop_var`,
+  `emit_safe_loop_store`, `emit_safe_store`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`

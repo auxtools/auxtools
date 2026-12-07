@@ -671,7 +671,10 @@ fn emit_statement_inner(
                 Some(input) => (crate::TypeFilter::from_bits_truncate(input.bits()), None),
                 _ => loop_filter(compiler, &declared),
             };
-            if for_list.in_list.is_none() && filter.is_empty() && input.is_none() {
+            if for_list.in_list.is_none()
+                && input.is_none()
+                && (filter.is_empty() || is_list_path(&declared))
+            {
                 if let Some(path) = check.take() {
                     compiler.emit_ins(Instruction::PushVal(Value::Path(path)));
                     filter = crate::TypeFilter::DATUM_INSTANCES;
@@ -1383,16 +1386,23 @@ fn loop_filter(compiler: &Compiler, ty: &str) -> (crate::TypeFilter, Option<Stri
     if ty.is_empty() {
         return (F::empty(), None);
     }
-    let ty = match ty.strip_prefix("/list") {
-        Some(rest) if rest.starts_with('/') => {
-            if compiler.proc.tree.find(rest).is_some() {
-                rest
-            } else {
-                "/list"
-            }
-        }
-        _ => ty,
-    };
+    if is_list_path(ty) {
+        let element: String = ty
+            .split('/')
+            .filter(|part| !part.is_empty() && *part != "list")
+            .map(|part| format!("/{part}"))
+            .collect();
+        let (filter, check) = match compiler.proc.tree.find(&element) {
+            Some(_) if !element.is_empty() => element_filter(compiler, &element),
+            _ => (F::empty(), None),
+        };
+        return (filter, check.or_else(|| Some("/list".to_owned())));
+    }
+    element_filter(compiler, ty)
+}
+
+fn element_filter(compiler: &Compiler, ty: &str) -> (crate::TypeFilter, Option<String>) {
+    use crate::TypeFilter as F;
     let path = compiler
         .proc
         .tree
