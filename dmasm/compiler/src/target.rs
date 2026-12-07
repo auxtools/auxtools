@@ -20,6 +20,7 @@ impl ByondVersion {
         ctx.set_clamp_integer_literals(self.clamps_integer_literals());
         ctx.set_expansions_at_closing_line(true);
         ctx.set_pre_516_builtins(!self.declares_516_builtins());
+        ctx.set_pre_1685_type_defaults(!self.compiles_parent_defaults_first());
     }
 }
 
@@ -130,6 +131,10 @@ impl ByondVersion {
 
     pub const fn declares_516_builtins(self) -> bool {
         self.at_least(1648)
+    }
+
+    pub const fn compiles_parent_defaults_first(self) -> bool {
+        self.at_least(1685)
     }
 
     pub const fn defers_list_proc_initializers(self) -> bool {

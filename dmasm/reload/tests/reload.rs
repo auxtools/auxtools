@@ -6172,3 +6172,27 @@ fn a_parent_type_cycle_is_a_parse_error() {
     assert_eq!(errors.len(), 1, "{:?}", errors);
     assert!(errors[0].starts_with("code/code.dm:2: "), "{:?}", errors);
 }
+
+#[test]
+fn a_default_reading_a_subtype_is_refused_from_516_1685() {
+    let world = World::new(
+        "subtype-default",
+        "/datum/a\n\tvar/v = /datum/a/b::w\n/datum/a/b\n\tvar/w = 1\n",
+    );
+    let errors = |build| {
+        let options = ParseOptions {
+            byond: Some((516, build)),
+            ..ParseOptions::default()
+        };
+        Snapshot::parse(&world.dir.join("world.dme"), &options)
+            .unwrap()
+            .parse_errors()
+            .iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(errors(1684), Vec::<String>::new());
+    let refused = errors(1685);
+    assert_eq!(refused.len(), 1, "{:?}", refused);
+    assert!(refused[0].starts_with("code/code.dm:2: "), "{:?}", refused);
+}

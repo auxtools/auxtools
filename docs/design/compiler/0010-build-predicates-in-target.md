@@ -30,6 +30,9 @@ options:
   built-in variables (`icon_w`, `icon_z`, `pixloc`, and `/sound`'s `atom` and `transform`), or the
   BYOND 516 global procs such as `lerp()`, so code can define them freely and those four types
   inherit from `/datum`.
+- **Parent-first type defaults (`compiles_parent_defaults_first`, 516.1685 onward):** Starting in
+  516.1685, DreamMaker compiles a parent type's variable defaults before a subtype's, turning a
+  default that reads a subtype's variable into a cross-reference loop that earlier builds accept.
 
 ## Applies to
 
