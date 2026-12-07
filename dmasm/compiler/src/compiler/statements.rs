@@ -1393,6 +1393,7 @@ fn loop_filter(compiler: &Compiler, ty: &str) -> (crate::TypeFilter, Option<Stri
             .map(|part| format!("/{part}"))
             .collect();
         let (filter, check) = match compiler.proc.tree.find(&element) {
+            _ if element == "/world" => return (F::empty(), None),
             Some(_) if !element.is_empty() => element_filter(compiler, &element),
             _ => (F::empty(), None),
         };
@@ -1425,8 +1426,8 @@ fn element_filter(compiler: &Compiler, ty: &str) -> (crate::TypeFilter, Option<S
     } else {
         F::empty()
     };
-    let exact = matches!(path.as_str(), "/mob" | "/turf" | "/area");
-    (filter, if exact { None } else { Some(path) })
+    let unchecked = matches!(path.as_str(), "/mob" | "/turf" | "/area" | "/world");
+    (filter, if unchecked { None } else { Some(path) })
 }
 
 pub(super) fn implied_for(compiler: &Compiler, ty: &str, name: &str) -> Option<super::Implied> {

@@ -121,3 +121,35 @@
 /proc/p33(list/l)
 	for (var/list/mob/x in l)
 		world << 1
+// Guards: `for` loops over variables declared `/world` or as lists of `/world`, which get no filter or check
+/mob
+	var/world/w
+	var/list/world/lw
+/proc/p01(mob/a, list/l)
+	for (a.w in l)
+		world << 1
+/proc/p02(mob/a, list/l)
+	for (a.w)
+		world << 1
+/proc/p03(mob/a, list/l)
+	for (a.lw in l)
+		world << 1
+/proc/p04(mob/a, list/l)
+	for (a.lw)
+		world << 1
+/proc/p05(list/l)
+	var/world/x
+	for (x)
+		world << 1
+/proc/p06(list/l)
+	var/world/x
+	for (x in l)
+		world << 1
+/proc/p07(list/l)
+	var/list/world/x
+	for (x)
+		world << 1
+/proc/p08(list/l)
+	var/list/world/x
+	for (x in l)
+		world << 1

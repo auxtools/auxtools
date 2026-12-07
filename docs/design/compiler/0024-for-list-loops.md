@@ -18,6 +18,7 @@ BYOND's list iterator accepts a type filter (`mob`, `obj`, `turf`, `area`), and 
   `/list` when there is no element type or it is `/mob`, `/turf`, or `/area`). Without `in`,
   `for (X)` iterates over instances of the check type (`PushVal TYPE; IterLoad 5`) even when the
   element type gives a filter (`var/list/obj/x; for (x)` iterates over `/obj`).
+- `/world` and lists of `/world` (`var/list/world/x`) get no filter and no `istype()` check.
 
 ## Place loop variables
 
