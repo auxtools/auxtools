@@ -940,3 +940,33 @@ fn an_unparsable_body_writes_nothing_to_stderr() {
     assert!(child.status.success(), "{}", stderr);
     assert!(stderr.is_empty(), "{}", stderr);
 }
+
+#[test]
+fn a_literal_loop_variable_is_a_parse_error() {
+    for code in [
+        "for ((1))\n\tby = 1",
+        "for (-1 in list(1))\n\tby = 1",
+        "for (\"s\" = 1 to 3)\n\tby = 1",
+    ] {
+        let error = body(code).unwrap_err();
+        assert!(
+            matches!(error, CompileError::ParseError(_)),
+            "{}: {:?}",
+            code,
+            error
+        );
+    }
+    for code in [
+        "for (- 1)\n\tby = 1",
+        "for (\"s[by]\")\n\tby = 1",
+        "#define N 1\nfor (-N)\n\tby = 1",
+        "#define M(x) x\nfor (M(-)1)\n\tby = 1",
+    ] {
+        let (code, _) = body(code).unwrap();
+        assert!(
+            !code.iter().any(|l| l.starts_with("IterLoad")),
+            "{:?}",
+            code
+        );
+    }
+}
