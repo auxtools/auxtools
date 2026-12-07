@@ -25,6 +25,14 @@ build numbers of its own, and its `Context` options name the older behavior and 
 the fork tracks current BYOND. `ByondVersion::read_as` translates `target.rs` predicates into those
 options:
 
+- **Ternary `:` inside parentheses (`ternary_waits_in_parentheses`, before 515.1646):** Before
+  515.1646, a ternary still waiting for its `:` keeps waiting inside parentheses: a parenthesized
+  expression and the arguments of a call, `list()`, `new`, `locate()`, `input()`, `call()()`, or a
+  field or safe call. While it waits, a `:` directly after a literal, a call, or a list index ends
+  the ternary's first branch, so those builds refuse `a ? max("x":len, 1) : 2` and
+  `a ? ("x":len) : 2` ("missing comma ',' or right-paren ')'"). From 515.1646 onward, they build. A
+  `:` after a name or `null` is a field access on every build. `ByondVersion::read_as` enables this
+  behavior through `Context::set_pre_1646_ternary_waits`.
 - **Pre-516 built-ins (`declares_516_builtins`, 516.1648 onward):** Before 516.1648, DreamMaker
   does not declare the BYOND 516 types (`/alist`, `/callee`, `/pixloc`, `/vector`), the new
   built-in variables (`icon_w`, `icon_z`, `pixloc`, and `/sound`'s `atom` and `transform`), or the
@@ -44,8 +52,9 @@ options:
 ## Applies to
 
 - `dmasm/compiler/src/target.rs`: `ByondVersion` and its predicates (including
-  `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `declares_516_builtins`,
-  `omits_empty_parens`, and `compiles_parent_defaults_first`), `ByondVersion::read_as`
+  `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `ternary_waits_in_parentheses`,
+  `declares_516_builtins`, `omits_empty_parens`, and `compiles_parent_defaults_first`),
+  `ByondVersion::read_as`
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `emit_tests` (for the `isnan()` and `isinf()`
   cases)
 - `dmasm/compiler/src/compiler/fold.rs`: `constant` (for the `isnan()` and `isinf()` cases)
