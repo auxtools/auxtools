@@ -727,29 +727,44 @@ fn emit_statement_inner(
                 }
             }
             ctx(compiler).scopes.push(vec![]);
-            let var = match (&for_range.var, &for_range.var_type) {
+            let (var, declared) = match (&for_range.var, &for_range.var_type) {
                 (ForListVar::Name(name), Some(var_type)) => {
                     let ty = var_type.type_path.to_string();
                     refuse_visible_name(compiler, name.as_str())?;
                     let slot = ctx(compiler).declare_typed_local(name.as_str(), ty.clone());
                     compiler.emit_ins(Instruction::PushVal(Value::Null));
                     compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
-                    StoredPlace::plain(Variable::Local(slot))
+                    (
+                        StoredPlace::plain(Variable::Local(slot)),
+                        LoopType::declared(ty),
+                    )
                 }
                 (ForListVar::Name(name), None) => {
+                    let ty = loop_type(compiler, &Expression::from(Term::Ident(name.clone())));
                     let var = compiler.emit_find_var(name.clone())?;
-                    StoredPlace::plain(lvalue_var(compiler, var)?)
+                    (StoredPlace::plain(lvalue_var(compiler, var)?), ty)
                 }
                 (ForListVar::Place(place), _) => {
                     let place = unparenthesised(place);
                     refuse_dereferenced_call(compiler, &place)?;
-                    match place_var_without_its_code(compiler, &place, false) {
+                    let ty = loop_type(compiler, &place);
+                    let stored = match place_var_without_its_code(compiler, &place, false) {
                         Err(CompileError::ExpectedLValue) if ends_in_scoped_variable(&place) => {
                             place_var_without_its_code(compiler, &place, true)?
                         }
                         stored => stored?,
-                    }
+                    };
+                    (stored, ty)
                 }
+            };
+            let typed = for_range.input_type.is_some_and(|i| !i.is_empty())
+                || for_range
+                    .var_type
+                    .as_ref()
+                    .is_some_and(|v| !v.input_type.is_empty());
+            let check = match typed {
+                true => None,
+                false => loop_filter(compiler, &declared.path).1,
             };
             emit_value(compiler, &for_range.start)?;
             emit_value(compiler, &for_range.end)?;
@@ -779,6 +794,16 @@ fn emit_statement_inner(
             compiler.emit_loop_label(head.clone());
             emit_store_to(compiler, store, cached_as, var.explicit_src);
             compiler.end_assignment_statement();
+            if let Some(path) = check {
+                match &for_range.var {
+                    ForListVar::Place(place) => emit_value(compiler, &unparenthesised(place))?,
+                    ForListVar::Name(_) => compiler.emit_ins(Instruction::GetVar(var.var)),
+                }
+                compiler.emit_ins(Instruction::PushVal(Value::Path(path)));
+                compiler.emit_ins(Instruction::IsType);
+                compiler.emit_ins(Instruction::Test);
+                compiler.emit_ins(Instruction::JzLoop(Label::Named(head.clone())));
+            }
             let n = if step.is_some() { 3 } else { 2 };
             ctx(compiler).cleanups.push(Instruction::PopN(n));
             let res = emit_loop_body(compiler, &for_range.block, &head, &end);

@@ -6123,7 +6123,10 @@ fn a_changed_const_in_a_loop_place_recompiles_the_loop() {
 fn a_retyped_field_recompiles_the_loops_it_types() {
     let retyped = LOOP_PLACES.replace("\tvar/datum/a/n\n", "\tvar/obj/n\n");
     let changes = changes("loop-place-retyped", LOOP_PLACES, &retyped);
-    assert_eq!(reloads_with_locals(&changes), ["/datum/t/typed_key b"]);
+    assert_eq!(
+        reloads_with_locals(&changes),
+        ["/datum/t/typed_key b", "/datum/t/typed_range "]
+    );
 }
 
 #[test]

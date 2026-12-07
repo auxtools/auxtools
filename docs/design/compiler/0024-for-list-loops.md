@@ -90,6 +90,10 @@ model still tracks the place as written (so before 516.1668, `a.z` in the body o
 516.1668 both compilers store through `*cache[cache_key]` while dmasm loads `a` for a following body
 read of `a`'s fields instead of reading from the stale cache.
 
+After storing each counter, DreamMaker runs an `istype()` check whenever the declared type needs one
+by the `for ... in` rule (with no filter), skipping `/mob`, `/turf`, `/area`, `::` statics
+(`a::sd`), and loops with an `as` type (`for (a.n as num in 1 to 3)`), and keeps the cache.
+
 Before 516.1668, range variables additionally refuse (`refuse_dereferenced_call`, "bad variable")
 any `*` place other than `*..()` that is not a name followed by fields with at most one trailing
 list element (such as built-in proc results, `*(a).g()`, `*(a.g())`, `*new`, `*list()`, or a call or
