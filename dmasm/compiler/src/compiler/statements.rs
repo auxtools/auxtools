@@ -738,7 +738,10 @@ fn emit_statement_inner(
             emit_value(compiler, &for_range.end)?;
             let head = compiler.new_label();
             let end = compiler.new_label();
-            match &for_range.step {
+            let step = for_range.step.as_ref().filter(|step| {
+                super::fold::value(compiler, step) != Some(super::fold::Constant::Number(1.0))
+            });
+            match step {
                 Some(step) => {
                     emit_value(compiler, step)?;
                     compiler.emit_ins(Instruction::Check3Numbers);
@@ -751,7 +754,7 @@ fn emit_statement_inner(
                     compiler.emit_ins(Instruction::ForRange(Label::Named(end.clone()), var));
                 }
             }
-            let n = if for_range.step.is_some() { 3 } else { 2 };
+            let n = if step.is_some() { 3 } else { 2 };
             ctx(compiler).cleanups.push(Instruction::PopN(n));
             let res = emit_loop_body(compiler, &for_range.block, &head, &end);
             ctx(compiler).cleanups.pop();

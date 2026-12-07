@@ -67,9 +67,15 @@ skipping the store when a receiver is `null`. They get no declared-type filter o
 (an explicit `as` type still sets the filter), and dmasm refuses them whenever it refuses
 `PLACE = null`.
 
+## Range loops
+
+DreamMaker omits a range loop's `step` when its constant value is `1` (`step 1`, `step 1.0`,
+`step (1)`, or a named constant equal to `1`), emitting `Check2Numbers` and `ForRange`, while
+keeping steps such as `0`, `-1`, and `2`.
+
 ## Applies to
 
-- `dmasm/compiler/src/compiler/statements.rs`: `ForList` and `ForKeyValue` arms of
+- `dmasm/compiler/src/compiler/statements.rs`: `ForList`, `ForRange`, and `ForKeyValue` arms of
   `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
   `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
   `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`
