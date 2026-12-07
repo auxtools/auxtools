@@ -81,3 +81,69 @@
 		SHOW_ITEM(l,
 		1)
 	return 2
+// Guards: list index line breaks in string embeds continued one level less, before a line indented less or the end of the proc, after `}` closing a braced block, before a directive, or with the string's line ending inside parentheses
+/proc/u01(list/l)
+	return "[l[
+1]]"
+/proc/u02(list/l)
+	if (l)
+		world.log << "[l[
+	1]]"
+	return 2
+/proc/u03(list/l)
+	if (l)
+		if (l)
+			world.log << "[l[
+		1]]"
+	return 2
+/proc/u04(list/l)
+	if (l)
+		world.log << "[l[1
+	]]" // comment
+
+	return 2
+/proc/u05(list/l)
+	if (l)
+		world.log << "[l[
+	1]]" /// doc
+	return 2
+/proc/u06(list/l)
+	if (l) {
+		world.log << "[l[
+	1]]" }
+	return 2
+#define U07 1
+/proc/u07(list/l)
+	if (l)
+		world.log << "[l[
+		1]]"
+#undef U07
+	return 2
+/proc/u08(list/l)
+	if (l)
+		world.log << max(1, "[l[
+1]]"
+			)
+	return 2
+/proc/u09(list/l)
+	if (l)
+		world.log << max("[l[
+			1]]",
+			2)
+	return 2
+/proc/u10(list/l)
+	if (l)
+		world.log << "[l["[l[
+	1]]"]]"
+	return 2
+/proc/u11(list/l)
+	if (l)
+		world.log << "[l[
+	1]][l[
+	1]]"
+	return 2
+/proc/u12(list/l)
+	world.log << "[l[
+1]]"
+/proc/u13(list/l)
+	return 1
