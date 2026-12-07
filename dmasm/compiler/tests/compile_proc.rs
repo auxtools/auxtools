@@ -4445,13 +4445,9 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
             format!("\tvar/const/L = 1\n{}", catch("L")),
             "line 4: expected an assignable expression",
         ),
-        (catch("obj/o"), "line 3: undefined variable: obj"),
+        (catch("obj/o"), "line 3: expected an assignable expression"),
         (catch("GC + 1"), "line 3: expected an assignable expression"),
         (catch("/GC"), "line 3: expected an assignable expression"),
-        (
-            catch("args?[1]"),
-            "line 3: unsupported: `catch` parameter other than a variable, a field chain on a variable, or `*` on a variable",
-        ),
         (
             "\ttry\n\t\tthrow 1\n\tcatch(var/a, var/b)\n".to_owned(),
             "line 3: `catch` takes at most one parameter",
@@ -4547,22 +4543,10 @@ fn skipped_catch_code_sees_only_locals_of_enclosing_blocks() {
 }
 
 #[test]
-fn a_catch_into_a_place_that_needs_evaluation_or_with_bad_skipped_code_is_refused() {
+fn a_catch_with_undefined_names_in_skipped_code_is_refused() {
     let globals =
         "var/datum/t/gt\nvar/const/GC = 1\n/datum/t\n\tvar/n\n\tvar/list/l\n\tvar/datum/t/p\n/datum/t/proc/g()\n\treturn src\n";
-    let unsupported = "line 10: unsupported: `catch` parameter other than a variable, a field chain on a variable, or `*` on a variable";
     for (target, error) in [
-        ("a.l[1]", unsupported),
-        ("L[1]", unsupported),
-        ("a.g().n", unsupported),
-        ("(a).n", unsupported),
-        ("a?.n", unsupported),
-        ("L?[1]", unsupported),
-        ("*a.n", unsupported),
-        ("*L[1]", unsupported),
-        ("L[1] = 2", unsupported),
-        ("::gt.n", unsupported),
-        ("-::gt.n", unsupported),
         ("a = nosuch", "line 10: undefined variable: nosuch"),
         ("a.n = a.nosuch", "line 10: undefined variable: .nosuch"),
         ("-(a.n = nosuch)", "line 10: undefined variable: nosuch"),
@@ -4579,10 +4563,42 @@ fn a_catch_into_a_place_that_needs_evaluation_or_with_bad_skipped_code_is_refuse
             "var/e = list(GC++, a.nosuch)",
             "line 10: undefined variable: .nosuch",
         ),
+        ("L[nosuch]", "line 10: undefined variable: nosuch"),
+        ("global", "line 10: unsupported: `catch(global)`, `catch(var/global)`, or `catch(list(global))`, because DreamMaker generates malformed bytecode for them"),
+        ("var/global", "line 10: unsupported: `catch(global)`, `catch(var/global)`, or `catch(list(global))`, because DreamMaker generates malformed bytecode for them"),
+        ("list(global)", "line 10: unsupported: `catch(global)`, `catch(var/global)`, or `catch(list(global))`, because DreamMaker generates malformed bytecode for them"),
     ] {
         let code =
             format!("{globals}/proc/g(datum/t/a, list/L)\n\ttry\n\t\tthrow 1\n\tcatch({target})\n");
         assert_eq!(compile_error(&code), error, "{}", target);
+    }
+}
+
+#[test]
+fn a_catch_into_a_place_that_needs_evaluation_stores_through_the_cache() {
+    let globals = "var/datum/t/gt\n/datum/t\n\tvar/n\n\tvar/list/l\n\tproc/g()\n\t\treturn src\n";
+    let stale = [dmasm_compiler::diagnostic::Id::ByondCatchStoresThroughCache];
+    for target in [
+        "L[1]",
+        "a.g().n",
+        "(a).n",
+        "a?.n",
+        "::gt.n",
+        "null",
+        "..()",
+        "var/list/e[3]",
+    ] {
+        let code =
+            format!("{globals}/proc/f(datum/t/a, list/L)\n\ttry\n\t\tthrow 1\n\tcatch({target})\n");
+        let compiled = compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST);
+        let ids: Vec<_> = compiled.warnings.iter().map(|w| w.id).collect();
+        assert_eq!(ids, stale, "{}", target);
+    }
+    for target in ["a.n", "a:n", "*a", "list(a)"] {
+        let code =
+            format!("{globals}/proc/f(datum/t/a, list/L)\n\ttry\n\t\tthrow 1\n\tcatch({target})\n");
+        let compiled = compile_f_on(&code, dmasm_compiler::ByondVersion::LATEST).expect(&code);
+        assert!(!compiled.contains("cache_key"), "{}", target);
     }
 }
 

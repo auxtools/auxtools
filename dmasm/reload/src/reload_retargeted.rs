@@ -7,7 +7,6 @@ use dreammaker::ast::{
 
 use super::*;
 use crate::operands::{Proc, Value};
-use crate::syntax::CatchParameter;
 
 #[derive(Debug, PartialEq)]
 enum Named<'a> {
@@ -772,18 +771,14 @@ pub(super) fn walk_scopes<'a>(
                     catch_block,
                 } => {
                     self.block(try_block);
-                    match syntax::catch_parameter(catch_params) {
-                        Some(CatchParameter::Declared { name, var_type, .. }) => {
-                            self.declare(name, Some(&var_type), None)
+                    for var in syntax::catch_declarations(catch_params) {
+                        self.declare(&var.name, Some(&var.var_type), None);
+                    }
+                    for param in catch_params.iter() {
+                        if let Some(name) = syntax::catch_stored_name(param) {
+                            self.read(at, name);
                         }
-                        Some(CatchParameter::Named(name)) => self.read(at, name),
-                        Some(CatchParameter::Place(place)) => {
-                            if let Some(name) = syntax::catch_stored_name(place) {
-                                self.read(at, name);
-                            }
-                            self.expression(place)
-                        }
-                        _ => {}
+                        self.expression(param);
                     }
                     self.block(catch_block);
                 }
@@ -818,9 +813,8 @@ pub(super) fn walk_scopes<'a>(
 
 fn assigned_names(statement: &Statement) -> impl Iterator<Item = &str> {
     let names: [Option<&Ident>; 2] = match statement {
-        Statement::TryCatch { catch_params, .. } => match syntax::catch_parameter(catch_params) {
-            Some(CatchParameter::Named(name)) => [Some(name), None],
-            Some(CatchParameter::Place(place)) => [syntax::catch_stored_name(place), None],
+        Statement::TryCatch { catch_params, .. } => match &catch_params[..] {
+            [param] => [syntax::catch_stored_name(param), None],
             _ => [None, None],
         },
         Statement::ForList(f) if f.var_type.is_none() => [f.var.name(), None],

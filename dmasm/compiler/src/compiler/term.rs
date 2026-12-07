@@ -29,6 +29,7 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
         }
 
         Term::Null => Ok(EvalKind::Var(Variable::Null)),
+        Term::CatchVar(var) => emit(compiler, Term::Ident(var.name)),
         Term::Omitted => {
             compiler.emit_ins(Instruction::PushVal(Value::Null));
             Ok(EvalKind::Stack)

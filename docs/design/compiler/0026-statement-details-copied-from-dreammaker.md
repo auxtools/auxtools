@@ -71,49 +71,47 @@ on these details, except for the two deliberate divergences and the deliberate l
 
 ## `catch` parameters
 
-DreamMaker refuses a `catch` with more than one parameter ("bad catch").
+DreamMaker refuses a `catch` with more than one parameter ("bad catch") and ignores a `;` before
+the closing `)` (`catch(e;)` and parameterless `catch(;)`).
 
-With `var/`, DreamMaker declares the variable in the block enclosing the `try` so it remains
-visible after the `catch` block, and treats `catch(var/static/s)` and `catch(var/global/s)` as proc
-statics numbered in source order with the proc's other statics. It refuses `const` anywhere in the
-path ("cannot change constant value"), and its duplicate-name check follows the local-declaration
-rule above.
+DreamMaker reduces a parameter to a single store by stripping from the outside in: parentheses,
+unary operators other than `*`, assignments (dropping their right-hand side), and calls to built-in
+procs with exactly one positional argument (`list(a)`, `length(a)`, `initial(a.n)`, `call(a)()`,
+`new a`), which store into that argument. DreamMaker refuses built-in calls with any other
+arguments, user proc calls, literals, binary operators, and ternary expressions. In the code it
+skips, DreamMaker still refuses undefined variables, undefined fields, and `alist()` before BYOND
+516, though it does not refuse writes to constants or check argument counts or named-argument
+names. A name there resolves to the declaration in the innermost block, starting from the
+`catch`'s, that declares it directly, whether earlier or later in the block (a later declaration
+has no type for field checks). dmasm applies the same checks, except that DreamMaker also refuses
+undefined procs and type paths there, which dmasm does not refuse anywhere.
 
-For any `catch` parameter, DreamMaker stores the exception with a single `SetVar` to the place's
-final operand, leaving out every instruction that would evaluate the place, every unary operator
-other than `*`, the right-hand side of an assignment, and a `var/` declaration's initializer. It
-still refuses undefined variables and fields in the code it leaves out ("undefined var"), though it
-does not refuse writes to constants there.
+A `var/` declaration can appear anywhere a term can in a parameter (`catch((var/e))`,
+`catch(-(var/e))`, `catch(list(var/e))`). DreamMaker declares the variable in the block enclosing
+the `try`, so it remains visible after the `catch` block, and treats `catch(var/static/s)` and
+`catch(var/global/s)` as proc statics numbered in source order with the proc's other statics. It
+refuses `const` anywhere in the path ("cannot change constant value"), and its duplicate-name check
+follows the local-declaration rule above. `catch(var/e.)` stores into `.`, and list sizes
+(`catch(var/list/e[3])`) cause the `catch` to store into `cache[cache_key]`. A trailing separator
+after a field chain is ignored (`catch(a.n.)`), and `catch(a..)` stores into `.` through the chain.
 
-That single `SetVar` is correct only for places that need nothing evaluated first: a variable, a
-global or static (`gv`, `::gv`, `::gt::s`), `.`, a parenthesized form of any of those, a chain of
-`.` or `:` fields starting from a variable, `src`, `usr`, `world`, or `global.` (`a.n`, `src.n`,
-`global.gt.n`, `usr.name`), and `*` on a simple target (`*q`, `*gv`, `*::gv`, and in DreamMaker
-also `*.`, `*global.gv`, and from 516.1668 `*n` on a field of `src`). For any other place,
-including a field chain on a `::` global (`::gt.n`), DreamMaker's store writes through whatever the
-cache and `cache_key` last held. A list item typically fails at run time with "bad index", raised
-inside the handler, and `::gt.n` writes into another object's `n` or fails with "Cannot modify
-null.n.".
+The store names the place's variable without emitting the instructions that would evaluate the
+place. That is correct for places that need nothing evaluated first: a variable, a global or
+static, `.`, a chain of `.` or `:` fields from a variable, `src`, `usr`, `world`, or `global.`, and
+`*` on those (from BYOND 516.1668, also on a field chain). For any other place, DreamMaker's store
+writes through whatever the cache and `cache_key` last held. The fields after the last part it
+would evaluate (a call, a list item, a parenthesized term, a `::` global, or the target of the last
+safe access) form the stored chain (`catch(a?.p.n)` stores `cache["p"]` then `cache["n"]`), and a
+place ending in a list item stores `cache[cache_key]`. At run time, a list item typically fails
+with "bad index" (raised inside the handler), `catch(::gt.n)` writes into another object's `n` or
+fails with "Cannot modify null.n.", and `catch(null)` fails with "writing to read-only variable".
+dmasm emits the same store and warns with `ByondCatchStoresThroughCache`, matching DreamMaker's
+behavior whenever the `try` block leaves the cache in the same state. Parameters with code that
+DreamMaker skips warn with `ByondCatchSkipsEvaluation`.
 
-dmasm compiles places that need nothing evaluated first, restricting `*` to a local, a parameter,
-or a global named without `global.` or with `::` (`*q`, `*gv`, `*::gv`), and emits the same
-`SetVar` store. When a parameter contains code that DreamMaker leaves out (a unary operator other
-than `*`, an assignment, or a `var/` initializer), dmasm warns with `ByondCatchSkipsEvaluation` and
-checks each term of that code on its own without keeping its instructions. For a `var/`
-declaration, the variable is declared first and its initializer is checked the same way. The check
-refuses only undefined variables and fields (named-argument names are not variables) and ignores
-every other error. It treats a local of any kind (including `var/static`, `var/const`, and
-`var/global`) as defined if it is declared directly in the `catch`'s block or an enclosing block,
-earlier or later. DreamMaker also refuses undefined procs and type paths in that code, which dmasm
-does not refuse anywhere.
-
-Deliberate limit: dmasm refuses every other place DreamMaker accepts, mainly because DreamMaker's
-code for places that need evaluating fails at run time or writes to an unrelated object. This
-covers places that need evaluating, field chains on a `::` global (`::gt.n`), safe access, `*` on
-anything other than a local, parameter, or bare or `::` global (including `*.`, `*n` for a field of
-`src`, and `*global.gv`), `null`, `global`, `..()`, `(var/e)`, and `initial()`, `nameof()`,
-`istype()`, `length()`, `arglist()`, `list()`, and `locate()` around a place (which DreamMaker
-stores into their argument).
+Deliberate limit: dmasm refuses `catch(global)`, `catch(list(global))`, and `catch(var/global)`.
+For these, DreamMaker writes a `SetVar` whose operand is the next instruction's opcode, so the rest
+of the proc runs misaligned.
 
 ## Applies to
 
@@ -122,11 +120,12 @@ stores into their argument).
 - `dmasm/compiler/src/compiler/follow.rs`: the method call arms of the chain
 - `dmasm/compiler/src/compiler/procs.rs`: `clear_new_vars` in `ProcCtx` (set in
   `Compiler::emit_ins` and `emit_statement`)
-- `dmasm/compiler/src/syntax.rs`: `catch_parameter`
+- `dmasm/compiler/src/syntax.rs`: `catch_declarations`, `catch_stored_name`
 - `dmasm/compiler/src/compiler/statements.rs`: overload start, `refuse_visible_name`, folded `If`,
   `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `emit_var_statement`,
   `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`,
-  `path_division`, `emit_catch_store`, `catch_target`, `is_catch_place`, `check_skipped_catch_code`
+  `path_division`, `emit_catch_store`, `catch_place`, `only_argument`, `catch_place_var`,
+  `evaluated_as_dreammaker_does`, `check_skipped_catch_code`, `declared_later`
 - `dmasm/compiler/src/compiler/term.rs`: the `SizedList` term
 - `dmasm/reload/src/reload/global_init.rs`: `static_statements`
 - `dmasm/reload/src/reload/locals.rs`: `declared`

@@ -184,12 +184,7 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             catch_block,
         } => {
             walk_block(try_block, each);
-            for param in catch_params.iter() {
-                match param {
-                    ast::CatchParameter::Var(var) => declared(var, each),
-                    ast::CatchParameter::Place(place) => walk_expression(place, each),
-                }
-            }
+            all(catch_params, each);
             walk_block(catch_block, each);
         }
         Statement::Continue(label) | Statement::Break(label) => {
@@ -205,34 +200,16 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
     }
 }
 
-pub enum CatchParameter<'a> {
-    Declared {
-        name: &'a Ident,
-        var_type: VarType,
-        value: Option<&'a Expression>,
-    },
-    Named(&'a Ident),
-    Place(&'a Expression),
-    Several,
-}
-
-pub fn catch_parameter(params: &[ast::CatchParameter]) -> Option<CatchParameter<'_>> {
-    match params {
-        [] => None,
-        [ast::CatchParameter::Var(var)] => Some(CatchParameter::Declared {
-            name: &var.name,
-            var_type: var.var_type.clone(),
-            value: var.value.as_ref(),
-        }),
-        [ast::CatchParameter::Place(place)] => Some(match place {
-            Expression::Base { term, follow } if follow.is_empty() => match &term.elem {
-                Term::Ident(name) => CatchParameter::Named(name),
-                _ => CatchParameter::Place(place),
-            },
-            _ => CatchParameter::Place(place),
-        }),
-        _ => Some(CatchParameter::Several),
+pub fn catch_declarations(params: &[Expression]) -> Vec<&ast::CatchVar> {
+    let mut found = vec![];
+    for param in params {
+        walk_expression(param, &mut |node| {
+            if let Node::Term(Term::CatchVar(var)) = node {
+                found.push(&**var);
+            }
+        });
     }
+    found
 }
 
 pub fn catch_stored_name(place: &Expression) -> Option<&Ident> {
@@ -299,6 +276,13 @@ fn walk_term<'a>(term: &'a Term, each: &mut dyn FnMut(Node<'a>)) {
         | Term::__TYPE__
         | Term::__IMPLIED_TYPE__ => {}
         Term::Ident(name) | Term::GlobalIdent(name) => each(Node::Name(name.as_str())),
+        Term::CatchVar(var) => {
+            type_names(&var.var_type, each);
+            each(Node::Name(var.name.as_str()));
+            for size in var.sizes.iter().flatten() {
+                walk_expression(size, each);
+            }
+        }
         Term::Expr(inner) => walk_expression(inner, each),
         Term::Prefab(prefab) => walk_prefab(prefab, each),
         Term::InterpString(_, parts) => {

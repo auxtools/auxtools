@@ -1672,17 +1672,13 @@ fn one_statement<'a>(
             catch_block,
         } => {
             static_statements(try_block, None, out);
-            if let Some(syntax::CatchParameter::Declared { name, var_type, .. }) =
-                syntax::catch_parameter(catch_params)
-            {
-                if is_static(&var_type) {
-                    let var_type = Cow::Owned(var_type);
-                    let name = name.as_str();
+            for var in syntax::catch_declarations(catch_params) {
+                if is_static(&var.var_type) {
                     out.push((
                         location,
                         StaticStatement {
-                            name,
-                            var_type,
+                            name: var.name.as_str(),
+                            var_type: Cow::Borrowed(&var.var_type),
                             value: None,
                         },
                     ));
