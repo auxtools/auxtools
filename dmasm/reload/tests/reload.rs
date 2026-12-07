@@ -6156,3 +6156,19 @@ fn a_loop_variable_turned_into_a_place_declares_no_local() {
         );
     }
 }
+
+#[test]
+fn a_parent_type_cycle_is_a_parse_error() {
+    let world = World::new(
+        "parent-cycle",
+        "/datum/a\n\tparent_type = /datum/b\n\tvar/v = 1\n/datum/b\n\tparent_type = /datum/a\n",
+    );
+    let errors: Vec<String> = world
+        .parse()
+        .parse_errors()
+        .iter()
+        .map(|e| e.to_string())
+        .collect();
+    assert_eq!(errors.len(), 1, "{:?}", errors);
+    assert!(errors[0].starts_with("code/code.dm:2: "), "{:?}", errors);
+}
