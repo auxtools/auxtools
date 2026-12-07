@@ -585,6 +585,7 @@ fn emit_statement_inner(
                 let range = dreammaker::ast::ForRangeStatement {
                     var_type: for_list.var_type.clone(),
                     var: for_list.var.clone(),
+                    input_type: for_list.input_type,
                     start: (**lhs).clone(),
                     end: (**rhs).clone(),
                     step: None,
@@ -1037,11 +1038,20 @@ fn emit_statement_inner(
 
         Statement::ForKeyValue(kv) => {
             super::versions::require(compiler.byond, ByondVersion::is_516, "for (k, v in list)")?;
+            if let ForListVar::Place(value) = &kv.value {
+                if safe_place(&unparenthesised(value)).is_some() {
+                    return Err(CompileError::UnsupportedStatement(
+                        "safe access (`?.`, `?:`, or `?[`) in the value of a key-value loop",
+                    ));
+                }
+            }
             ctx(compiler).scopes.push(vec![]);
-            let (key, value) = if let Some(var_type) = &kv.var_type {
-                refuse_visible_name(compiler, kv.key.as_str())?;
-                let k = ctx(compiler)
-                    .declare_typed_local(kv.key.as_str(), var_type.type_path.to_string());
+            let (key, value) = if let (Some(var_type), ForListVar::Name(key)) =
+                (&kv.var_type, &kv.key)
+            {
+                refuse_visible_name(compiler, key.as_str())?;
+                let k =
+                    ctx(compiler).declare_typed_local(key.as_str(), var_type.type_path.to_string());
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
                 compiler.emit_ins(Instruction::SetVar(Variable::Local(k)));
                 let body_line = kv
@@ -1052,18 +1062,23 @@ fn emit_statement_inner(
                 if let Some(body_line) = body_line {
                     compiler.emit_ins(Instruction::DbgLine(body_line));
                 }
-                refuse_visible_name(compiler, kv.value.as_str())?;
-                let v = ctx(compiler).declare_typed_local(kv.value.as_str(), String::new());
-                compiler.emit_ins(Instruction::PushVal(Value::Null));
-                compiler.emit_ins(Instruction::SetVar(Variable::Local(v)));
+                let value = match &kv.value {
+                    ForListVar::Name(value) => {
+                        refuse_visible_name(compiler, value.as_str())?;
+                        let v = ctx(compiler).declare_typed_local(value.as_str(), String::new());
+                        compiler.emit_ins(Instruction::PushVal(Value::Null));
+                        compiler.emit_ins(Instruction::SetVar(Variable::Local(v)));
+                        LoopVar::Var(Variable::Local(v))
+                    }
+                    ForListVar::Place(value) => LoopVar::Place(unparenthesised(value)),
+                };
                 compiler.emit_ins(Instruction::DbgLine(line));
-                (Variable::Local(k), Variable::Local(v))
+                (LoopVar::Var(Variable::Local(k)), value)
             } else {
-                let k = compiler.emit_find_var(kv.key.clone())?;
-                let k = lvalue_var(compiler, k)?;
-                let v = compiler.emit_find_var(kv.value.clone())?;
-                let v = lvalue_var(compiler, v)?;
-                (k, v)
+                (
+                    loop_target(compiler, &kv.key)?,
+                    loop_target(compiler, &kv.value)?,
+                )
             };
             compiler.cache = None;
             match &kv.in_list {
@@ -1080,9 +1095,12 @@ fn emit_statement_inner(
                     .map(|v| v.input_type)
                     .filter(|i| !i.is_empty())
             });
-            let declared = match &kv.var_type {
-                Some(var_type) => LoopType::declared(var_type.type_path.to_string()),
-                None => loop_type(compiler, &Expression::from(Term::Ident(kv.key.clone()))),
+            let declared = match (&kv.var_type, &kv.key) {
+                (Some(var_type), _) => LoopType::declared(var_type.type_path.to_string()),
+                (None, ForListVar::Name(name)) => {
+                    loop_type(compiler, &Expression::from(Term::Ident(name.clone())))
+                }
+                (None, ForListVar::Place(place)) => loop_type(compiler, &unparenthesised(place)),
             };
             let (filter, check) = match input {
                 Some(input) => (crate::TypeFilter::from_bits_truncate(input.bits()), None),
@@ -1093,11 +1111,43 @@ fn emit_statement_inner(
             let end = compiler.new_label();
             compiler.emit_loop_label(head.clone());
             compiler.emit_ins(Instruction::IterNext);
-            compiler.emit_ins(Instruction::KeyValueIter(value));
-            compiler.emit_ins(Instruction::SetVar(key.clone()));
+            if let LoopVar::Place(place) = &value {
+                refuse_dereferenced_call(compiler, place)?;
+            }
+            let value = match value {
+                LoopVar::Var(value) => StoredPlace::plain(value),
+                LoopVar::Place(place) if !compiler.byond.evaluates_key_value_value_place() => {
+                    place_var_without_its_code(compiler, &place, true)?
+                }
+                LoopVar::Place(place) => {
+                    warn_pointer_index(compiler, &place);
+                    compiler.place = true;
+                    let kind = compiler.emit_inner_expr(place)?;
+                    StoredPlace {
+                        explicit_src: compiler.explicit_src,
+                        ..StoredPlace::plain(loop_var(compiler, kind)?)
+                    }
+                }
+            };
+            emit_store_to(
+                compiler,
+                Instruction::KeyValueIter(value.var),
+                Instruction::KeyValueIter(value.cached_as),
+                value.explicit_src,
+            );
+            compiler.end_assignment_statement();
+            match &key {
+                LoopVar::Var(key) => compiler.emit_ins(Instruction::SetVar(key.clone())),
+                LoopVar::Place(place) => emit_store(compiler, place)?,
+            }
             compiler.emit_ins(Instruction::Jz(Label::Named(end.clone())));
             if let Some(path) = check {
-                compiler.emit_ins(Instruction::GetVar(key));
+                match key {
+                    LoopVar::Var(key) => compiler.emit_ins(Instruction::GetVar(key)),
+                    LoopVar::Place(place) => {
+                        emit_value(compiler, &place)?;
+                    }
+                }
                 compiler.emit_ins(Instruction::PushVal(Value::Path(path)));
                 compiler.emit_ins(Instruction::IsType);
                 compiler.emit_ins(Instruction::Test);
@@ -1932,6 +1982,23 @@ fn loop_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, Compile
     match kind {
         EvalKind::Var(Variable::Null) => Ok(Variable::Null),
         kind => lvalue_var(compiler, kind),
+    }
+}
+
+fn loop_target(
+    compiler: &mut Compiler,
+    var: &ForListVar,
+) -> Result<LoopVar<Variable>, CompileError> {
+    match var {
+        ForListVar::Name(name) => {
+            let kind = compiler.emit_find_var(name.clone())?;
+            Ok(LoopVar::Var(lvalue_var(compiler, kind)?))
+        }
+        ForListVar::Place(place) => {
+            let place = unparenthesised(place);
+            refuse_dereferenced_proc_call(compiler, &place)?;
+            Ok(LoopVar::Place(place))
+        }
     }
 }
 

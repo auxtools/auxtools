@@ -5943,6 +5943,50 @@ fn a_range_loop_over_a_safe_access_place_is_refused() {
     }
 }
 
+#[test]
+fn a_key_value_loop_refuses_what_its_stores_refuse() {
+    let types = "/datum/w\n\tvar/y\n\tvar/datum/w/n\n\tproc/g()\n\t\treturn src\n";
+    for (head, error) in [
+        ("b, a?.y", "line 7: unsupported: safe access (`?.`, `?:`, or `?[`) in the value of a key-value loop"),
+        ("b, l?[1]", "line 7: unsupported: safe access (`?.`, `?:`, or `?[`) in the value of a key-value loop"),
+        ("a.type, b", "line 7: cannot change constant variable: type"),
+        ("b, a.vars", "line 7: cannot change constant variable: vars"),
+        ("a.g(), b", "line 7: expected an assignable expression"),
+        ("b, a.g()", "line 7: expected an assignable expression"),
+        ("a?.type, b", "line 7: cannot change constant variable: type"),
+    ] {
+        let code = format!("{types}/proc/g(datum/w/a, list/l, b)\n\tfor ({head} in l)\n\t\treturn\n");
+        assert_eq!(compile_error(&code), error, "{head}");
+    }
+}
+
+#[test]
+fn a_key_value_loop_value_leaves_out_its_code_before_516_1670() {
+    let types = "/datum/w\n\tvar/y\n\tvar/list/l\n/proc/g()\n\treturn new /datum/w\n";
+    let bugs = |head: &str, build| -> Vec<dmasm_compiler::diagnostic::Id> {
+        let code =
+            format!("{types}/proc/f(datum/w/a, list/l, b)\n\tfor ({head} in l)\n\t\treturn\n");
+        compiled_of(
+            &code,
+            "",
+            "f",
+            dmasm_compiler::ByondVersion::new(516, build),
+        )
+        .byond_bugs
+        .iter()
+        .map(|bug| bug.id)
+        .collect()
+    };
+    let dropped = [dmasm_compiler::diagnostic::Id::ByondLoopPlaceCodeDropped];
+    for head in ["b, l[1]", "b, g().y", "b, a.l[2]"] {
+        assert_eq!(bugs(head, 1669), dropped, "{head}");
+        assert_eq!(bugs(head, 1670), [], "{head}");
+    }
+    for head in ["l[1], b", "g().y, b", "b, a.y"] {
+        assert_eq!(bugs(head, 1669), [], "{head}");
+    }
+}
+
 fn refused_on_516(code: &str, build: u32) -> bool {
     let ctx = dreammaker::Context::default();
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
@@ -5985,9 +6029,19 @@ fn loop_refused(head: &str, build: u32) -> bool {
 #[test]
 fn a_dereferenced_proc_call_as_a_loop_place_is_refused() {
     for place in ["*h(a)", "*a.g()", "*.()", "*l.Copy()", "*global.h(a)"] {
-        for head in [format!("{place} = 1 to 3")] {
+        for head in [
+            format!("{place} = 1 to 3"),
+            format!("b, {place} in l"),
+            format!("{place}, b in l"),
+        ] {
             assert!(loop_refused(&head, 1689), "{}", head);
             assert!(loop_refused(&head, 1667), "{}", head);
+        }
+    }
+    for place in ["*length(l)", "*(a).g()", "*a.g().p", "*..()"] {
+        for head in [format!("{place}, b in l")] {
+            assert!(!loop_refused(&head, 1689), "{}", head);
+            assert!(!loop_refused(&head, 1667), "{}", head);
         }
     }
 }
@@ -6007,13 +6061,13 @@ fn a_computed_dereferenced_range_variable_is_refused_before_516_1668() {
         "*new /datum/w()",
         "*list(1)",
     ] {
-        for head in [format!("{place} = 1 to 3")] {
+        for head in [format!("{place} = 1 to 3"), format!("b, {place} in l")] {
             assert!(!loop_refused(&head, 1689), "{}", head);
             assert!(loop_refused(&head, 1667), "{}", head);
         }
     }
     for place in ["*a.p", "*a.l[1]", "*..()"] {
-        for head in [format!("{place} = 1 to 3")] {
+        for head in [format!("{place} = 1 to 3"), format!("b, {place} in l")] {
             assert!(!loop_refused(&head, 1689), "{}", head);
             assert!(!loop_refused(&head, 1667), "{}", head);
         }
@@ -6038,6 +6092,18 @@ fn a_constant_field_as_a_loop_variable_is_refused() {
         (
             "",
             "/proc/g(list/l)\n\tfor (world.contents in l)\n\t\treturn\n",
+        ),
+        (
+            "",
+            "/proc/g(turf/T, b, list/l)\n\tfor (b, T.x in l)\n\t\treturn\n",
+        ),
+        (
+            "",
+            "/proc/g(turf/T, b, list/l)\n\tfor (T.x, b in l)\n\t\treturn\n",
+        ),
+        (
+            "",
+            "/proc/g(datum/D, b, list/l)\n\tfor (b, D.type in l)\n\t\treturn\n",
         ),
     ];
     for (ty, code) in cases {

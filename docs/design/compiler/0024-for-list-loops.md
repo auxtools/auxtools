@@ -1,7 +1,8 @@
 # Type filters and place variables in `for` loops
 
 DreamMaker compiles `for` loops with iterator type filters, conditional `istype()` checks, and
-stores to assignable places, with distinct rules and a reproduced codegen bug for range loops.
+stores to assignable places, with distinct rules and reproduced codegen bugs for range and
+key-value loops.
 
 ## Type filters and `istype()` checks
 
@@ -95,6 +96,22 @@ accepted. dmasm also deliberately refuses safe-access range variables (`?.`, `?:
 DreamMaker omits `=` loops (`for (a?.y = 1 to 3)`) but compiles `in` loops (`for (a?.y in 1 to 3)`)
 without evaluating `a`, and `ForRangeStatement` does not distinguish `=` from `in`.
 
+## Key-value loops
+
+Key-value loops (`for (K, V in L)`, BYOND 516 only) accept assignable places and `null` for both key
+and value, storing the value first (`KeyValueIter`, loading `a` into `cache` first for `a::s`) and
+then the key like a `for ... in` item. From BYOND build 516.1670 (`evaluates_key_value_value_place`),
+DreamMaker evaluates the value place except for `*l[i]`, which follows the `*p[i]` exception in
+[pointers](0028-pointers.md) (from 516.1668 for keys and 516.1670 for values). Before 516.1670,
+value places drop setup code under the same rules, `ByondLoopPlaceCodeDropped` warning, and
+pre-516.1668 `*a.l[1]` body-read difference as range loops.
+
+Key-value values apply the same dereferenced-place refusals as range loops, and keys apply the
+every-build proc-call refusal. Safe-access keys use the `for ... in` safe-store path, while dmasm
+deliberately refuses safe-access values (`?.`, `?:`, or `?[`) because DreamMaker emits no `null`
+test and writes into an earlier object across multi-link chains (`a?.n?.y` writes `a.y`, and
+`a?.l[1]` writes `a[1]`).
+
 ## Applies to
 
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList`, `ForRange`, and `ForKeyValue` arms of
@@ -102,6 +119,7 @@ without evaluating `a`, and `ForRangeStatement` does not distinguish `=` from `i
   `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
   `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`,
   `place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`,
-  `refuse_dereferenced_call`
+  `refuse_dereferenced_call`, `loop_target`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
-- `dmasm/compiler/src/target.rs`: `keeps_loop_variable_deref_chain`
+- `dmasm/compiler/src/target.rs`: `keeps_loop_variable_deref_chain`,
+  `evaluates_key_value_value_place`

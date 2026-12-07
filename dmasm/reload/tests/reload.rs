@@ -6065,3 +6065,91 @@ fn colon_readers_reload_when_a_type_is_reparented() {
     let code = dmasm_bytecode::format(&reloads[0].nodes);
     assert!(code.contains("cache[\"v\"]"), "{}", code);
 }
+
+fn reloads_with_locals(changes: &Changes) -> Vec<String> {
+    let mut reloads: Vec<String> = changes
+        .plan
+        .reloads
+        .iter()
+        .map(|r| format!("{} {}", r.proc.path, r.locals.join(",")))
+        .collect();
+    reloads.sort();
+    reloads
+}
+
+const LOOP_PLACES: &str = "/datum/a\n\tvar/y\n\tvar/datum/a/n\nvar/datum/a/count\nvar/datum/a/item\nvar/other = 0\nvar/const/LIMIT = 2\n/datum/t\n\n\
+/datum/t/proc/range()\n\tfor(count.y in 1 to 3)\n\t\tbreak\n\n\
+/datum/t/proc/range_set()\n\tfor(count.n.y = 1 to 3)\n\t\tbreak\n\n\
+/datum/t/proc/key(list/l)\n\tvar/b\n\tfor(count.y, b in l)\n\t\tbreak\n\n\
+/datum/t/proc/value(list/l)\n\tvar/b\n\tfor(b, count.y in l)\n\t\tbreak\n\n\
+/datum/t/proc/value_index(list/l)\n\tvar/b\n\tfor(b, l[count] in l)\n\t\tbreak\n\n\
+/datum/t/proc/safe(list/l)\n\tfor(count?.y in l)\n\t\tbreak\n\n\
+/datum/t/proc/const_value(list/l)\n\tvar/b\n\tfor(b, l[LIMIT + 1] in l)\n\t\tbreak\n\n\
+/datum/t/proc/const_key(list/l)\n\tvar/b\n\tfor(l[LIMIT + 1], b in l)\n\t\tbreak\n\n\
+/datum/t/proc/const_range(list/l)\n\tfor(l[LIMIT + 1] = 1 to 3)\n\t\tbreak\n\n\
+/datum/t/proc/typed_range()\n\tfor(item.n = 1 to 3)\n\t\tbreak\n\n\
+/datum/t/proc/typed_value(list/l)\n\tvar/b\n\tfor(b, item.n in l)\n\t\tbreak\n\n\
+/datum/t/proc/typed_key(list/l)\n\tvar/b\n\tfor(item.n, b in l)\n\t\tbreak\n\n\
+/datum/t/proc/unrelated()\n\tfor(other in list(7))\n\t\tbreak\n";
+
+#[test]
+fn a_member_named_by_a_loop_place_recompiles_the_loop() {
+    let member = LOOP_PLACES.replace("/datum/t\n\n", "/datum/t\n\tvar/datum/a/count\n\n");
+    let compiled = [
+        "/datum/t/key b",
+        "/datum/t/range ",
+        "/datum/t/range_set ",
+        "/datum/t/safe ",
+        "/datum/t/value b",
+        "/datum/t/value_index b",
+    ];
+    let changes = changes("loop-place-member-added", LOOP_PLACES, &member);
+    assert_eq!(reloads_with_locals(&changes), compiled);
+    let changes = changes_of("loop-place-member-removed", &member, LOOP_PLACES);
+    assert_eq!(reloads_with_locals(&changes), compiled);
+}
+
+#[test]
+fn a_changed_const_in_a_loop_place_recompiles_the_loop() {
+    let changed = LOOP_PLACES.replace("LIMIT = 2", "LIMIT = 3");
+    let changes = changes("loop-place-const", LOOP_PLACES, &changed);
+    assert_eq!(
+        reloads_with_locals(&changes),
+        ["/datum/t/const_key b", "/datum/t/const_value b"]
+    );
+}
+
+#[test]
+fn a_retyped_field_recompiles_the_loops_it_types() {
+    let retyped = LOOP_PLACES.replace("\tvar/datum/a/n\n", "\tvar/obj/n\n");
+    let changes = changes("loop-place-retyped", LOOP_PLACES, &retyped);
+    assert_eq!(reloads_with_locals(&changes), ["/datum/t/typed_key b"]);
+}
+
+#[test]
+fn a_loop_variable_turned_into_a_place_declares_no_local() {
+    let proc = |body: &str| format!("{LOOP_PLACES}/datum/t/proc/f()\n\t{body}\n");
+    for (name, body, place, locals) in [
+        (
+            "range",
+            "for(var/i = 1 to 3)\n\t\tworld << i",
+            "for(item.y = 1 to 3)\n\t\tworld << item.y",
+            "i",
+        ),
+        (
+            "key-value",
+            "for(var/k, v in list(1, 2))\n\t\tworld << k\n\t\tworld << v",
+            "for(item.y, item.n in list(1, 2))\n\t\tworld << item.y",
+            "k,v",
+        ),
+    ] {
+        let changes = changes_of(&format!("loop-to-place-{name}"), &proc(body), &proc(place));
+        assert_eq!(reloads_with_locals(&changes), ["/datum/t/f "], "{name}");
+        let changes = changes_of(&format!("loop-to-name-{name}"), &proc(place), &proc(body));
+        assert_eq!(
+            reloads_with_locals(&changes),
+            [format!("/datum/t/f {locals}")],
+            "{name}"
+        );
+    }
+}

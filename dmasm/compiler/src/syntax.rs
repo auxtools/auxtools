@@ -113,8 +113,8 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             if let Some(var_type) = var_type {
                 type_names(var_type, each);
             }
-            each(Node::Name(key.as_str()));
-            each(Node::Name(value.as_str()));
+            loop_var(key, each);
+            loop_var(value, each);
             optional(in_list, each);
             walk_block(block, each);
         }
@@ -122,6 +122,7 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             let ForRangeStatement {
                 var_type,
                 var,
+                input_type: _,
                 start,
                 end,
                 step,

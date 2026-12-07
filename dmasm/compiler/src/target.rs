@@ -91,6 +91,10 @@ impl ByondVersion {
         self.at_least(1668)
     }
 
+    pub(crate) const fn evaluates_key_value_value_place(self) -> bool {
+        self.at_least(1670)
+    }
+
     pub(crate) const fn keeps_safe_logical_null_tests(self) -> bool {
         self.at_least(1673)
     }

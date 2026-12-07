@@ -161,3 +161,11 @@ var/gp
 /proc/t03(datum/w/a)
 	for (*istype(a) in 1 to 3)
 		world << 1
+/proc/t04(datum/w/a, list/l)
+	var/b
+	for (b, *sqrt(b) in l)
+		world << 1
+/proc/t05(datum/w/a, list/l)
+	var/b
+	for (b, *(a).g() in l)
+		world << 1
