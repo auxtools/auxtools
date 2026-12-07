@@ -4414,15 +4414,27 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
     for (body, error) in [
         (catch("GC"), "line 3: expected an assignable expression"),
         (catch("vars"), "line 3: expected an assignable expression"),
-        (catch("var/const/c"), "line 3: expected an assignable expression"),
-        (catch("var/static/const/c"), "line 3: expected an assignable expression"),
-        (catch("var/list/const/c"), "line 3: expected an assignable expression"),
+        (
+            catch("var/const/c"),
+            "line 3: expected an assignable expression",
+        ),
+        (
+            catch("var/static/const/c"),
+            "line 3: expected an assignable expression",
+        ),
+        (
+            catch("var/list/const/c"),
+            "line 3: expected an assignable expression",
+        ),
         (
             format!("\tvar/e = 1\n{}", catch("var/e")),
             "line 4: duplicate definition of `e`",
         ),
         (
-            format!("\tvar/static/e = 1\n\tif (e)\n\t{}", catch("var/e").replace("\n\t", "\n\t\t")),
+            format!(
+                "\tvar/static/e = 1\n\tif (e)\n\t{}",
+                catch("var/e").replace("\n\t", "\n\t\t")
+            ),
             "line 5: duplicate definition of `e`",
         ),
         (
@@ -4433,9 +4445,12 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
             format!("\tvar/const/L = 1\n{}", catch("L")),
             "line 4: expected an assignable expression",
         ),
+        (catch("obj/o"), "line 3: undefined variable: obj"),
+        (catch("GC + 1"), "line 3: expected an assignable expression"),
+        (catch("/GC"), "line 3: expected an assignable expression"),
         (
-            catch("obj/o"),
-            "line 3: unsupported: `catch` parameter other than a `var/` declaration or a single variable name",
+            catch("args?[1]"),
+            "line 3: unsupported: `catch` parameter other than a variable, a field chain on a variable, or `*` on a variable",
         ),
         (
             "\ttry\n\t\tthrow 1\n\tcatch(var/a, var/b)\n".to_owned(),
@@ -4445,10 +4460,6 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
             "\ttry\n\t\tthrow 1\n\tcatch(var/a, GC)\n".to_owned(),
             "line 3: `catch` takes at most one parameter",
         ),
-        (
-            catch("src.n"),
-            "line 3: unsupported: `catch` parameter other than a `var/` declaration or a single variable name",
-        ),
     ] {
         let code = format!("{globals}/proc/g()\n{body}");
         assert_eq!(compile_error(&code), error, "{body}");
@@ -4457,6 +4468,122 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
         compile_error(&format!("/proc/g(e)\n{}", catch("var/e"))),
         "line 2: duplicate definition of `e`"
     );
+}
+
+#[test]
+fn a_catch_stores_into_a_place_that_needs_no_evaluation() {
+    let src = "/datum/t\n\tvar/n\n/proc/f(datum/t/a)\n\ttry\n\t\tthrow 1\n\tcatch(a.n)\n/proc/g(q)\n\ttry\n\t\tthrow 1\n\tcatch(*q)\n/proc/h(a)\n\ttry\n\t\tthrow 1\n\tcatch(-(a = 2))\n/proc/i()\n\ttry\n\t\tthrow 1\n\tcatch(var/e = f())\n/proc/j(datum/t/a)\n\ttry\n\t\tthrow 1\n\tcatch(((a.n)))\n";
+    let on = |name: &str| {
+        let compiled = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST);
+        let bugs: Vec<_> = compiled.byond_bugs.iter().map(|bug| bug.id).collect();
+        (compile(src, "", name), bugs)
+    };
+    let skips = [dmasm_compiler::diagnostic::Id::ByondCatchSkipsEvaluation];
+    let (f, bugs) = on("f");
+    assert!(f.contains("SetVar cache = arg(0); cache[\"n\"]"), "{}", f);
+    assert!(bugs.is_empty(), "{:?}", bugs);
+    let (g, bugs) = on("g");
+    assert!(g.contains("SetVar *arg(0)"), "{}", g);
+    assert!(bugs.is_empty(), "{:?}", bugs);
+    let (j, bugs) = on("j");
+    assert!(j.contains("SetVar cache = arg(0); cache[\"n\"]"), "{}", j);
+    assert!(bugs.is_empty(), "{:?}", bugs);
+    let (h, bugs) = on("h");
+    assert!(h.contains("SetVar arg(0)"), "{}", h);
+    assert!(!h.contains("PushInt 2"), "{}", h);
+    assert_eq!(bugs, skips);
+    let (i, bugs) = on("i");
+    assert!(i.contains("SetVar local(0)"), "{}", i);
+    assert!(!i.contains("Call"), "{}", i);
+    assert_eq!(bugs, skips);
+}
+
+#[test]
+fn skipped_catch_code_is_refused_only_for_undefined_names() {
+    let src = "/datum/t\n\tvar/n\n/proc/f(datum/t/a, q)\n\ttry\n\t\tthrow 1\n\tcatch(var/e = new)\n\ttry\n\t\tthrow 1\n\tcatch(var/x = z)\n\ttry\n\t\tthrow 1\n\tcatch(var/y = (a.type = 1))\n\ttry\n\t\tthrow 1\n\tcatch((q) = locate())\n\tvar/z\n\treturn z\n";
+    let code = compile(src, "", "f");
+    assert_eq!(code.matches("SetVar local(").count(), 3, "{}", code);
+}
+
+#[test]
+fn skipped_catch_code_sees_only_locals_of_enclosing_blocks() {
+    let catch = "\ttry\n\t\tthrow 1\n\tcatch(var/e = z)\n";
+    for (body, error) in [
+        (
+            format!("{catch}\tif (q)\n\t\tvar/z\n"),
+            Some("line 2: undefined variable: z"),
+        ),
+        (
+            format!("{catch}\tfor (var/z in q)\n\t\tq = z\n"),
+            Some("line 2: undefined variable: z"),
+        ),
+        (
+            format!("\tif (q)\n\t\tvar/static/z\n{catch}"),
+            Some("line 4: undefined variable: z"),
+        ),
+        (
+            format!("\tif (q)\n\t\tvar/const/z = 1\n{catch}"),
+            Some("line 4: undefined variable: z"),
+        ),
+        (
+            format!("{catch}\tif (q)\n\t\tvar/global/z\n"),
+            Some("line 2: undefined variable: z"),
+        ),
+        (format!("{catch}\tq = 1\n\tvar/static/z\n"), None),
+        (format!("{catch}\tq = 1\n\tvar/z\n"), None),
+        (
+            format!("\tvar/z\n\tif (q)\n\t{}", catch.replace("\n\t", "\n\t\t")),
+            None,
+        ),
+    ] {
+        let code = format!("/proc/g(q)\n{body}");
+        match error {
+            Some(error) => assert_eq!(compile_error(&code), error, "{}", body),
+            None => {
+                compile(&code, "", "g");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_catch_into_a_place_that_needs_evaluation_or_with_bad_skipped_code_is_refused() {
+    let globals =
+        "var/datum/t/gt\nvar/const/GC = 1\n/datum/t\n\tvar/n\n\tvar/list/l\n\tvar/datum/t/p\n/datum/t/proc/g()\n\treturn src\n";
+    let unsupported = "line 10: unsupported: `catch` parameter other than a variable, a field chain on a variable, or `*` on a variable";
+    for (target, error) in [
+        ("a.l[1]", unsupported),
+        ("L[1]", unsupported),
+        ("a.g().n", unsupported),
+        ("(a).n", unsupported),
+        ("a?.n", unsupported),
+        ("L?[1]", unsupported),
+        ("*a.n", unsupported),
+        ("*L[1]", unsupported),
+        ("L[1] = 2", unsupported),
+        ("::gt.n", unsupported),
+        ("-::gt.n", unsupported),
+        ("a = nosuch", "line 10: undefined variable: nosuch"),
+        ("a.n = a.nosuch", "line 10: undefined variable: .nosuch"),
+        ("-(a.n = nosuch)", "line 10: undefined variable: nosuch"),
+        ("var/e = nosuch", "line 10: undefined variable: nosuch"),
+        (
+            "var/e = a = nosuch = 1",
+            "line 10: undefined variable: nosuch",
+        ),
+        (
+            "var/e = GC++ + nosuch",
+            "line 10: undefined variable: nosuch",
+        ),
+        (
+            "var/e = list(GC++, a.nosuch)",
+            "line 10: undefined variable: .nosuch",
+        ),
+    ] {
+        let code =
+            format!("{globals}/proc/g(datum/t/a, list/L)\n\ttry\n\t\tthrow 1\n\tcatch({target})\n");
+        assert_eq!(compile_error(&code), error, "{}", target);
+    }
 }
 
 #[test]

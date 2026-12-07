@@ -103,7 +103,7 @@ impl<'a> Scan<'_, 'a> {
 				Statement::Var(var) => Some(&**var).filter(declares).map(|var| var.var_type.flags),
 				Statement::Vars(vars) => vars.iter().find(declares).map(|var| var.var_type.flags),
 				Statement::TryCatch { catch_params, .. } => match catch_parameter(catch_params) {
-					Some(CatchParameter::Declared { name, var_type }) if name.as_str() == self.name => Some(var_type.flags),
+					Some(CatchParameter::Declared { name, var_type, .. }) if name.as_str() == self.name => Some(var_type.flags),
 					_ => None
 				},
 				_ => None
@@ -296,7 +296,7 @@ impl<'a> Scan<'_, 'a> {
 				let last = std::mem::replace(&mut self.reached, reached);
 				self.reached = reached.max(last);
 				match catch_parameter(catch_params) {
-					Some(CatchParameter::Declared { name, var_type }) if name.as_str() == self.name => {
+					Some(CatchParameter::Declared { name, var_type, .. }) if name.as_str() == self.name => {
 						if var_type.flags.is_static() {
 							self.visible(Visible::Local(self.statics));
 							self.statics += 1;
@@ -310,6 +310,9 @@ impl<'a> Scan<'_, 'a> {
 						self.lines = (line, last);
 						self.bare();
 					}
+					Some(CatchParameter::Place(place)) => {
+						self.expression_on_lines(place, (line, last));
+					}
 					_ => {}
 				}
 				self.block(catch_block);
@@ -319,8 +322,13 @@ impl<'a> Scan<'_, 'a> {
 	}
 
 	fn expression(&mut self, expression: &Expression) {
+		let lines = (self.lines.0, self.lines.0.max(last_line(expression)));
+		self.expression_on_lines(expression, lines);
+	}
+
+	fn expression_on_lines(&mut self, expression: &Expression, lines: (u32, u32)) {
 		let name = self.name;
-		self.lines.1 = self.lines.0.max(last_line(expression));
+		self.lines = lines;
 		self.reached = self.reached.max(self.lines.1);
 		walk_expression(expression, &mut |node| match node {
 			Node::Term(Term::Ident(used)) if used.as_str() == name => self.bare(),
@@ -474,6 +482,12 @@ mod tests {
 		assert_eq!(reads(body, "n"), ["7-10:0", "12:0"]);
 		let body = "\tvar/static/n = 0\n\ttry\n\t\tg(1,\n\t\t\tg(2,\n\t\t\t\t3))\n\tcatch(n)\n\treturn n\n";
 		assert_eq!(reads(body, "n"), ["7-10:0", "12:0"]);
+		for place in ["(n)", "-n", "n = 1"] {
+			let body = format!("\tvar/static/n = 0\n\ttry\n\t\tx++\n\t\tif (x)\n\t\t\tthrow 1\n\tcatch({place})\n\t\treturn n\n");
+			assert_eq!(reads(&body, "n"), ["7-10:0", "12:0"], "{place}");
+		}
+		let body = "\ttry\n\t\tfor (var/i = 1, i < 2, i++)\n\t\t\tx++\n\tcatch(global.n)\n";
+		assert_eq!(reads(body, "n"), ["6-8:-"]);
 	}
 
 	#[test]
