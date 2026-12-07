@@ -87,6 +87,10 @@ impl ByondVersion {
         self.at_least(1668)
     }
 
+    pub(crate) const fn keeps_loop_variable_deref_chain(self) -> bool {
+        self.at_least(1668)
+    }
+
     pub(crate) const fn keeps_safe_logical_null_tests(self) -> bool {
         self.at_least(1673)
     }

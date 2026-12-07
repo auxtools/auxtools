@@ -1,5 +1,5 @@
 use dreammaker::ast::{
-    AssignOp, Block, Expression, Follow, ForListVar, Spanned, Statement, Term, UnaryOp,
+    AssignOp, Block, Expression, Follow, ForListVar, Ident, Spanned, Statement, Term, UnaryOp,
     VarStatement,
 };
 
@@ -582,14 +582,9 @@ fn emit_statement_inner(
                 rhs,
             }) = &for_list.in_list
             {
-                let ForListVar::Name(name) = &for_list.var else {
-                    return Err(CompileError::UnsupportedStatement(
-                        "`for` loop over a `to` range whose variable is not a single variable name",
-                    ));
-                };
                 let range = dreammaker::ast::ForRangeStatement {
                     var_type: for_list.var_type.clone(),
-                    name: name.clone(),
+                    var: for_list.var.clone(),
                     start: (**lhs).clone(),
                     end: (**rhs).clone(),
                     step: None,
@@ -722,18 +717,38 @@ fn emit_statement_inner(
         }
 
         Statement::ForRange(for_range) => {
+            if let ForListVar::Place(place) = &for_range.var {
+                if safe_place(&unparenthesised(place)).is_some() {
+                    return Err(CompileError::UnsupportedStatement(
+                        "safe access (`?.`, `?:`, or `?[`) in a range loop variable",
+                    ));
+                }
+            }
             ctx(compiler).scopes.push(vec![]);
-            let var = if let Some(var_type) = &for_range.var_type {
-                let ty = var_type.type_path.to_string();
-                refuse_visible_name(compiler, for_range.name.as_str())?;
-                let slot = ctx(compiler).declare_typed_local(for_range.name.as_str(), ty);
-                compiler.emit_ins(Instruction::PushVal(Value::Null));
-                compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
-                EvalKind::Var(Variable::Local(slot))
-            } else {
-                compiler.emit_find_var(for_range.name.clone())?
+            let var = match (&for_range.var, &for_range.var_type) {
+                (ForListVar::Name(name), Some(var_type)) => {
+                    let ty = var_type.type_path.to_string();
+                    refuse_visible_name(compiler, name.as_str())?;
+                    let slot = ctx(compiler).declare_typed_local(name.as_str(), ty.clone());
+                    compiler.emit_ins(Instruction::PushVal(Value::Null));
+                    compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
+                    StoredPlace::plain(Variable::Local(slot))
+                }
+                (ForListVar::Name(name), None) => {
+                    let var = compiler.emit_find_var(name.clone())?;
+                    StoredPlace::plain(lvalue_var(compiler, var)?)
+                }
+                (ForListVar::Place(place), _) => {
+                    let place = unparenthesised(place);
+                    refuse_dereferenced_call(compiler, &place)?;
+                    match place_var_without_its_code(compiler, &place, false) {
+                        Err(CompileError::ExpectedLValue) if ends_in_scoped_variable(&place) => {
+                            place_var_without_its_code(compiler, &place, true)?
+                        }
+                        stored => stored?,
+                    }
+                }
             };
-            let var = lvalue_var(compiler, var)?;
             emit_value(compiler, &for_range.start)?;
             emit_value(compiler, &for_range.end)?;
             let head = compiler.new_label();
@@ -741,19 +756,27 @@ fn emit_statement_inner(
             let step = for_range.step.as_ref().filter(|step| {
                 super::fold::value(compiler, step) != Some(super::fold::Constant::Number(1.0))
             });
-            match step {
+            let exit = Label::Named(end.clone());
+            let (store, cached_as) = match step {
                 Some(step) => {
                     emit_value(compiler, step)?;
                     compiler.emit_ins(Instruction::Check3Numbers);
-                    compiler.emit_loop_label(head.clone());
-                    compiler.emit_ins(Instruction::ForRangeStep(Label::Named(end.clone()), var));
+                    (
+                        Instruction::ForRangeStep(exit.clone(), var.var.clone()),
+                        Instruction::ForRangeStep(exit, var.cached_as),
+                    )
                 }
                 None => {
                     compiler.emit_ins(Instruction::Check2Numbers);
-                    compiler.emit_loop_label(head.clone());
-                    compiler.emit_ins(Instruction::ForRange(Label::Named(end.clone()), var));
+                    (
+                        Instruction::ForRange(exit.clone(), var.var.clone()),
+                        Instruction::ForRange(exit, var.cached_as),
+                    )
                 }
-            }
+            };
+            compiler.emit_loop_label(head.clone());
+            emit_store_to(compiler, store, cached_as, var.explicit_src);
+            compiler.end_assignment_statement();
             let n = if step.is_some() { 3 } else { 2 };
             ctx(compiler).cleanups.push(Instruction::PopN(n));
             let res = emit_loop_body(compiler, &for_range.block, &head, &end);
@@ -1910,6 +1933,133 @@ fn loop_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, Compile
         EvalKind::Var(Variable::Null) => Ok(Variable::Null),
         kind => lvalue_var(compiler, kind),
     }
+}
+
+struct StoredPlace {
+    var: Variable,
+    cached_as: Variable,
+    explicit_src: bool,
+}
+
+impl StoredPlace {
+    fn plain(var: Variable) -> StoredPlace {
+        StoredPlace {
+            var: var.clone(),
+            cached_as: var,
+            explicit_src: false,
+        }
+    }
+}
+
+fn dereferenced(place: &Expression) -> Option<(&Term, &[Spanned<Follow>])> {
+    let Expression::Base { term, follow } = place else {
+        return None;
+    };
+    match follow.split_last() {
+        Some((last, operand)) if matches!(last.elem, Follow::Unary(UnaryOp::Dereference)) => {
+            Some((&term.elem, operand))
+        }
+        _ => None,
+    }
+}
+
+fn refuse_dereferenced_proc_call(
+    compiler: &Compiler,
+    place: &Expression,
+) -> Result<(), CompileError> {
+    let Some((term, operand)) = dereferenced(place) else {
+        return Ok(());
+    };
+    let user_proc = |ty: dreammaker::objtree::TypeRef, name: &Ident| {
+        ty.get_proc_declaration(name.as_str())
+            .is_some_and(|d| !d.location.is_builtins())
+    };
+    let calls_a_proc = match (operand.last(), term) {
+        (Some(_), Term::Expr(_)) => false,
+        (Some(last), _) => matches!(last.elem, Follow::Call(..)),
+        (None, Term::SelfCall(_)) => true,
+        (None, Term::Call(name, _)) => user_proc(compiler.proc.ty, name),
+        (None, Term::GlobalCall(name, _)) => user_proc(compiler.proc.tree.root(), name),
+        (None, _) => false,
+    };
+    if calls_a_proc {
+        return Err(CompileError::ExpectedLValue);
+    }
+    Ok(())
+}
+
+fn refuse_dereferenced_call(compiler: &Compiler, place: &Expression) -> Result<(), CompileError> {
+    refuse_dereferenced_proc_call(compiler, place)?;
+    let Some((term, operand)) = dereferenced(place) else {
+        return Ok(());
+    };
+    if compiler.byond.keeps_loop_variable_deref_chain() {
+        return Ok(());
+    }
+    let named = matches!(
+        term,
+        Term::Ident(_) | Term::GlobalIdent(_) | Term::Prefab(_)
+    );
+    let parent_call = matches!(term, Term::ParentCall(_)) && operand.is_empty();
+    let computed_inside = operand.iter().any(|f| matches!(f.elem, Follow::Call(..)))
+        || operand[..operand.len().saturating_sub(1)]
+            .iter()
+            .any(|f| matches!(f.elem, Follow::Index(..)));
+    if (!named && !parent_call) || computed_inside {
+        return Err(CompileError::ExpectedLValue);
+    }
+    Ok(())
+}
+
+fn place_var_without_its_code(
+    compiler: &mut Compiler,
+    place: &Expression,
+    in_place: bool,
+) -> Result<StoredPlace, CompileError> {
+    let (mut var, mut evaluates, explicit_src) = compiler.speculate(|compiler, start| {
+        compiler.place = in_place;
+        let kind = compiler.emit_inner_expr(place.clone())?;
+        let var = loop_var(compiler, kind)?;
+        Ok::<_, CompileError>((var, compiler.nodes.len() > start, compiler.explicit_src))
+    })?;
+    let cached_as = var.clone();
+    if super::unary::is_dereference(&var) && !compiler.byond.keeps_loop_variable_deref_chain() {
+        while let Variable::SetCache(_, field) = var {
+            var = *field;
+            evaluates = true;
+        }
+    }
+    if evaluates {
+        compiler.warn_bug(
+            Id::ByondLoopPlaceCodeDropped,
+            LOOP_PLACE_CODE_BUG,
+            LOOP_PLACE_CODE_OURS,
+        );
+    }
+    Ok(StoredPlace {
+        var,
+        cached_as,
+        explicit_src,
+    })
+}
+
+fn emit_store_to(
+    compiler: &mut Compiler,
+    store: Instruction,
+    cached_as: Instruction,
+    explicit_src: bool,
+) {
+    let mut cache = compiler.cache.clone();
+    let mut model = cached_as;
+    super::procs::track_cache(&mut cache, &mut model, &mut explicit_src.clone());
+    compiler.explicit_src = explicit_src;
+    compiler.emit_ins(store);
+    compiler.cache = cache;
+}
+
+fn ends_in_scoped_variable(place: &Expression) -> bool {
+    matches!(place, Expression::Base { follow, .. }
+        if matches!(follow.last().map(|f| &f.elem), Some(Follow::StaticField(_))))
 }
 
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
@@ -3787,6 +3937,9 @@ fn warn_list_from_cache(compiler: &Compiler) {
         );
     }
 }
+
+const LOOP_PLACE_CODE_BUG: &str = "computed target in a range loop, or in the value of a key-value loop before 516.1670 (`for (l[1] = 1 to 3)`, `for (k, f().y in L)`): DreamMaker omits evaluating the target, so the loop stores into whatever the cache last held";
+const LOOP_PLACE_CODE_OURS: &str = ", and dmasm reproduces this behavior";
 
 pub(super) const POINTER_INDEX_BUG: &str =
     "`*p[i]`: from 516.1668, DreamMaker omits the index, causing a \"bad index\" error on a list \

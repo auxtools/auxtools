@@ -1,7 +1,7 @@
-# Type filters and place variables in `for (x in L)` loops
+# Type filters and place variables in `for` loops
 
-DreamMaker compiles `for (x in L)` loops with iterator type filters, conditional `istype()` checks,
-and per-iteration stores to any assignable place.
+DreamMaker compiles `for` loops with iterator type filters, conditional `istype()` checks, and
+stores to assignable places, with distinct rules and a reproduced codegen bug for range loops.
 
 ## Type filters and `istype()` checks
 
@@ -73,10 +73,35 @@ DreamMaker omits a range loop's `step` when its constant value is `1` (`step 1`,
 `step (1)`, or a named constant equal to `1`), emitting `Check2Numbers` and `ForRange`, while
 keeping steps such as `0`, `-1`, and `2`.
 
+Any assignable place (including `null`) can be the variable operand of `ForRange` or `ForRangeStep`,
+following the `=` cache rule. If the place needs setup code before the store, DreamMaker drops it
+and stores through the stale cache (`l[1]` can fail with "bad index", `f().y` skips calling `f`, and
+non-static `a::y` omits loading `a`), and before BYOND build 516.1668
+(`keeps_loop_variable_deref_chain`) drops the field chain under `*` too (`*cache["y"]`). Its cache
+model still tracks the place as written (so before 516.1668, `a.z` in the body of
+`for (*a.y = 1 to 2)` reads `cache["z"]` from whatever was cached). dmasm reproduces this via
+`place_var_without_its_code` and warns `ByondLoopPlaceCodeDropped`, except that for `*a.l[1]` before
+516.1668 both compilers store through `*cache[cache_key]` while dmasm loads `a` for a following body
+read of `a`'s fields instead of reading from the stale cache.
+
+Like DreamMaker ("bad variable", "invalid variable", or "cannot assign a proc!"), dmasm refuses on
+every build (`refuse_dereferenced_proc_call`) `*` of a user-defined proc call (`*h(a)`,
+`*global.h(a)`), a `.name()` call without a parenthesized receiver (`*a.g()`, `*a:g()`,
+`*l.Copy()`), or `.()`. Before 516.1668, `refuse_dereferenced_call` also refuses any `*` place
+other than `*..()` that is not a name followed by fields with at most one trailing list element
+(such as built-in proc results, `*(a).g()`, `*(a.g())`, `*new`, `*list()`, or a call or list element
+before the last field), while from 516.1668 built-in proc results (`*length(l)`) and `*(a).g()` are
+accepted. dmasm also deliberately refuses safe-access range variables (`?.`, `?:`, or `?[`) because
+DreamMaker omits `=` loops (`for (a?.y = 1 to 3)`) but compiles `in` loops (`for (a?.y in 1 to 3)`)
+without evaluating `a`, and `ForRangeStatement` does not distinguish `=` from `in`.
+
 ## Applies to
 
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList`, `ForRange`, and `ForKeyValue` arms of
   `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
   `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
-  `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`
+  `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`,
+  `place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`,
+  `refuse_dereferenced_call`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
+- `dmasm/compiler/src/target.rs`: `keeps_loop_variable_deref_chain`

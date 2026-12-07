@@ -185,6 +185,13 @@ impl<'a> Scan<'_, 'a> {
 		}
 	}
 
+	fn loop_place(&mut self, var: &'a ForListVar, declared: bool) {
+		match var {
+			ForListVar::Name(name) => self.loop_var(name.as_str(), declared),
+			ForListVar::Place(place) => self.expression(place)
+		}
+	}
+
 	fn statement(&mut self, statement: &'a Statement) {
 		match statement {
 			Statement::Expr(value) | Statement::Throw(value) | Statement::Del(value) => self.expression(value),
@@ -235,10 +242,7 @@ impl<'a> Scan<'_, 'a> {
 					self.expression(list);
 				}
 				self.scoped(|scan| {
-					match &each.var {
-						ForListVar::Name(name) => scan.loop_var(name.as_str(), each.var_type.is_some()),
-						ForListVar::Place(place) => scan.expression(place)
-					}
+					scan.loop_place(&each.var, each.var_type.is_some());
 					scan.block(&each.block);
 				});
 			}
@@ -259,7 +263,7 @@ impl<'a> Scan<'_, 'a> {
 					self.expression(step);
 				}
 				self.scoped(|scan| {
-					scan.loop_var(each.name.as_str(), each.var_type.is_some());
+					scan.loop_place(&each.var, each.var_type.is_some());
 					scan.block(&each.block);
 				});
 			}

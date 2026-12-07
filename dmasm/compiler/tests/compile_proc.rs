@@ -5876,3 +5876,177 @@ fn a_safe_loop_variable_is_refused_where_its_assignment_is() {
         assert_eq!(compile_error(&code), error, "{body}");
     }
 }
+
+#[test]
+fn a_range_loop_over_a_computed_place_reproduces_the_dropped_code_with_a_warning() {
+    let types =
+        "/datum/w\n\tvar/y\n\tvar/datum/w/n\n\tvar/list/l\n/proc/g()\n\treturn new /datum/w\n";
+    let bugs = |head: &str, build| -> Vec<dmasm_compiler::diagnostic::Id> {
+        let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n");
+        compiled_of(
+            &code,
+            "",
+            "f",
+            dmasm_compiler::ByondVersion::new(516, build),
+        )
+        .byond_bugs
+        .iter()
+        .map(|bug| bug.id)
+        .collect()
+    };
+    let dropped = [dmasm_compiler::diagnostic::Id::ByondLoopPlaceCodeDropped];
+    for head in [
+        "l[1] = 1 to 3",
+        "a.l[a.y] in 1 to 3 step 2",
+        "g().y = 1 to 3",
+        "*a.n.y = 1 to 3",
+    ] {
+        assert_eq!(bugs(head, 1667), dropped, "{head}");
+    }
+    for head in ["l[1] = 1 to 3", "g().y = 1 to 3"] {
+        assert_eq!(bugs(head, 1689), dropped, "{head}");
+    }
+    for head in [
+        "a.y = 1 to 3",
+        "a.n.y in 1 to 3",
+        "*a.n.y = 1 to 3",
+        "null = 1 to 3",
+    ] {
+        assert_eq!(bugs(head, 1689), [], "{head}");
+    }
+    let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor (l[1] = 1 to 3)\n\t\treturn\n");
+    let code = compile(&code, "", "f");
+    assert!(
+        code.lines()
+            .any(|l| l.starts_with("ForRange ") && l.ends_with(" cache[cache_key]")),
+        "{}",
+        code
+    );
+}
+
+#[test]
+fn a_range_loop_over_a_safe_access_place_is_refused() {
+    for head in [
+        "a?.y = 1 to 3",
+        "a?.y in 1 to 3 step 2",
+        "l?[1] = 1 to 3",
+        "a.n?.y in 1 to 3",
+    ] {
+        let code = format!(
+            "/datum/w\n\tvar/y\n\tvar/datum/w/n\n/proc/g(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n"
+        );
+        assert_eq!(
+            compile_error(&code),
+            "line 5: unsupported: safe access (`?.`, `?:`, or `?[`) in a range loop variable",
+            "{head}"
+        );
+    }
+}
+
+fn refused_on_516(code: &str, build: u32) -> bool {
+    let ctx = dreammaker::Context::default();
+    let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
+    let mut parser = dreammaker::Parser::new(&ctx, pp);
+    parser.enable_procs();
+    let tree = parser.parse_object_tree();
+    let value = tree
+        .root()
+        .get()
+        .procs
+        .get("f")
+        .unwrap()
+        .value
+        .last()
+        .unwrap();
+    let source = ProcSource {
+        tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
+        ty: tree.root(),
+        name: "f",
+        value,
+        file: "test.dm",
+        debug_info: false,
+        index: None,
+        byond: dmasm_compiler::ByondVersion::new(516, build),
+        file_names: None,
+    };
+    compile_proc(&source).is_err()
+}
+
+const DEREFERENCED_CALLS: &str =
+    "/datum/w\n\tvar/p\n\tvar/list/l\n\tproc/g()\n\t\treturn src\n/proc/h(a)\n\treturn a\n";
+
+fn loop_refused(head: &str, build: u32) -> bool {
+    let code =
+        format!("{DEREFERENCED_CALLS}/proc/f(datum/w/a, b, list/l)\n\tfor ({head})\n\t\treturn\n");
+    refused_on_516(&code, build)
+}
+
+#[test]
+fn a_dereferenced_proc_call_as_a_loop_place_is_refused() {
+    for place in ["*h(a)", "*a.g()", "*.()", "*l.Copy()", "*global.h(a)"] {
+        for head in [format!("{place} = 1 to 3")] {
+            assert!(loop_refused(&head, 1689), "{}", head);
+            assert!(loop_refused(&head, 1667), "{}", head);
+        }
+    }
+}
+
+#[test]
+fn a_computed_dereferenced_range_variable_is_refused_before_516_1668() {
+    for place in [
+        "*h(a).p",
+        "*a.g().p",
+        "*a.l[1].p",
+        "*length(l)",
+        "*(a).g()",
+        "*(a.g())",
+        "*.().p",
+        "*call(a, \"g\")()",
+        "*pick(l)",
+        "*new /datum/w()",
+        "*list(1)",
+    ] {
+        for head in [format!("{place} = 1 to 3")] {
+            assert!(!loop_refused(&head, 1689), "{}", head);
+            assert!(loop_refused(&head, 1667), "{}", head);
+        }
+    }
+    for place in ["*a.p", "*a.l[1]", "*..()"] {
+        for head in [format!("{place} = 1 to 3")] {
+            assert!(!loop_refused(&head, 1689), "{}", head);
+            assert!(!loop_refused(&head, 1667), "{}", head);
+        }
+    }
+}
+
+#[test]
+fn a_constant_field_as_a_loop_variable_is_refused() {
+    let cases = [
+        (
+            "/turf",
+            "/turf/proc/g()\n\tfor (src.x in 1 to 3)\n\t\treturn\n",
+        ),
+        ("", "/proc/g()\n\tfor (world.view in 1 to 3)\n\t\treturn\n"),
+        ("", "/proc/g(turf/T)\n\tfor (T.x in 1 to 3)\n\t\treturn\n"),
+        ("", "/proc/g(turf/T)\n\tfor (T.x = 1 to 3)\n\t\treturn\n"),
+        ("", "/proc/g(T)\n\tfor (T:cpu in 1 to 3)\n\t\treturn\n"),
+        (
+            "",
+            "/proc/g(datum/D)\n\tfor (D.type in 1 to 3)\n\t\treturn\n",
+        ),
+        (
+            "",
+            "/proc/g(list/l)\n\tfor (world.contents in l)\n\t\treturn\n",
+        ),
+    ];
+    for (ty, code) in cases {
+        let error = compile_error_in(code, ty);
+        assert!(
+            error.contains("cannot change constant variable"),
+            "{}: {}",
+            code,
+            error
+        );
+    }
+}
