@@ -6,6 +6,11 @@ sets `DM_VERSION` and `DM_BUILD` to the target BYOND version, and adds the calle
 makes conditional compilation follow the target build rather than SpacemanDMM's defaults while
 keeping the `.dme`'s on-disk line numbers.
 
+Because the prelude undefines `SPACEMAN_DMM`, built-in variable redeclarations written under
+`#ifdef SPACEMAN_DMM` for dreamchecker never reach the parser here. The parser still allows
+redeclaring built-in variables for SpacemanDMM tools that keep that define, so hot reload enforces
+the restriction itself and rejects any newly added redeclaration of a built-in variable.
+
 ## Line moves and source locations
 
 Bytecode records each statement's source line, and a proc body's lines can shift while its header

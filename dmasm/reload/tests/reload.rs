@@ -2930,7 +2930,7 @@ fn what_dreammaker_refuses_to_build_is_refused() {
             changes
                 .refused
                 .iter()
-                .any(|r| r.to_string().contains("v: duplicate declaration")),
+                .any(|r| r.to_string().contains("duplicate definition of var/v")),
             "{:?}",
             changes.refused
         );
@@ -2943,9 +2943,9 @@ fn what_dreammaker_refuses_to_build_is_refused() {
     )
     .refused;
     assert!(
-        refused.iter().any(|r| r
-            .to_string()
-            .contains("foo: duplicate declaration (also declared on `/obj/item`)")),
+        refused
+            .iter()
+            .any(|r| r.to_string().contains("duplicate definition of var/foo")),
         "{:?}",
         refused
     );
@@ -3637,7 +3637,7 @@ fn parent_changes_a_reload_refuses() {
                 "/datum/u\n\tparent_type = /datum/a",
                 "/datum/u\n\tparent_type = /datum/b",
             ),
-            "declares variable `y`",
+            "duplicate definition of var/y",
         ),
         (
             "kind",
