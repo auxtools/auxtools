@@ -6129,3 +6129,37 @@ fn a_constant_field_as_a_loop_variable_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_range_loop_step_is_compiled_as_dreammaker_reads_it() {
+    use dmasm_compiler::diagnostic::Id;
+    let types = "/datum/w\n\tvar/n\n\tvar/list/l\n\tproc/h()\n\t\treturn 2\n";
+    let bugs = |step: &str| -> Vec<Id> {
+        let code = format!(
+            "{types}/proc/f(datum/w/d, list/l, s)\n\tfor (var/i = 1 to 10 step {step})\n\t\treturn\n"
+        );
+        compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    for step in ["l[2]", "d.l[1]", "s++", "d.n--", "\"ab\"[1]"] {
+        assert_eq!(bugs(step), [Id::ByondStepSuffixDropped], "{step}");
+    }
+    for step in ["2", "d.n", "l?[2]", "l[1].n", "(l)[1]", "d?.h()"] {
+        assert_eq!(bugs(step), [], "{step}");
+    }
+    for step in ["s = 2", "d.n += 1"] {
+        assert_eq!(bugs(step), [Id::ByondRangeLoopOmitted], "{step}");
+    }
+    for step in ["d.h()", "d:h()", "..()", ".()"] {
+        let code =
+            format!("{types}/proc/g(datum/w/d)\n\tfor (var/i = 1 to 10 step {step})\n\t\treturn\n");
+        assert!(
+            compile_error(&code).contains("crashes DreamDaemon"),
+            "{step}: {}",
+            compile_error(&code)
+        );
+    }
+}

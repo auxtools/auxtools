@@ -1,6 +1,6 @@
 use dreammaker::ast::{
-    AssignOp, Block, Expression, Follow, ForListVar, Ident, Spanned, Statement, Term, UnaryOp,
-    VarStatement,
+    AssignOp, Block, Expression, Follow, ForListVar, Ident, ListAccessKind, PropertyAccessKind,
+    Spanned, Statement, Term, UnaryOp, VarStatement,
 };
 
 use super::chain_builder::Field;
@@ -737,6 +737,20 @@ fn emit_statement_inner(
                 }
             }
             ctx(compiler).scopes.push(vec![]);
+            if let Some(Expression::AssignOp { .. }) = &for_range.step {
+                if let (ForListVar::Name(name), Some(var_type)) =
+                    (&for_range.var, &for_range.var_type)
+                {
+                    refuse_visible_name(compiler, name.as_str())?;
+                    let slot = ctx(compiler)
+                        .declare_typed_local(name.as_str(), var_type.type_path.to_string());
+                    compiler.emit_ins(Instruction::PushVal(Value::Null));
+                    compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
+                }
+                compiler.warn_bug(Id::ByondRangeLoopOmitted, STEP_ASSIGNMENT_BUG, OMITTED_TOO);
+                ctx(compiler).scopes.pop();
+                return Ok(());
+            }
             let (var, declared) = match (&for_range.var, &for_range.var_type) {
                 (ForListVar::Name(name), Some(var_type)) => {
                     let ty = var_type.type_path.to_string();
@@ -787,7 +801,11 @@ fn emit_statement_inner(
             emit_value(compiler, &for_range.end)?;
             let head = compiler.new_label();
             let end = compiler.new_label();
-            let step = for_range.step.as_ref().filter(|step| {
+            let step = match &for_range.step {
+                Some(step) => Some(step_as_dreammaker_reads_it(compiler, step)?),
+                None => None,
+            };
+            let step = step.as_ref().filter(|step| {
                 super::fold::value(compiler, step) != Some(super::fold::Constant::Number(1.0))
             });
             let exit = Label::Named(end.clone());
@@ -2176,6 +2194,58 @@ fn safe_place_var_without_its_code(
         LOOP_PLACE_CODE_OURS,
     );
     Ok(stored)
+}
+
+fn step_as_dreammaker_reads_it(
+    compiler: &mut Compiler,
+    step: &Expression,
+) -> Result<Expression, CompileError> {
+    let Expression::Base { term, follow } = step else {
+        return Ok(step.clone());
+    };
+    if matches!(term.elem, Term::ParentCall(_) | Term::SelfCall(_)) && follow.is_empty() {
+        return Err(CompileError::UnsupportedStatement(STEP_CALL_CRASHES));
+    }
+    let simple_base = matches!(
+        term.elem,
+        Term::Ident(_)
+            | Term::GlobalIdent(_)
+            | Term::Null
+            | Term::Int(_)
+            | Term::Float(_)
+            | Term::String(_)
+            | Term::Resource(_)
+    );
+    let Some((last, before)) = follow.split_last() else {
+        return Ok(step.clone());
+    };
+    let plain_fields = before.iter().all(|f| {
+        matches!(
+            f.elem,
+            Follow::Field(PropertyAccessKind::Dot | PropertyAccessKind::Colon, _)
+        )
+    });
+    if !simple_base || !plain_fields {
+        return Ok(step.clone());
+    }
+    match last.elem {
+        Follow::Call(PropertyAccessKind::Dot | PropertyAccessKind::Colon, ..) => {
+            Err(CompileError::UnsupportedStatement(STEP_CALL_CRASHES))
+        }
+        Follow::Index(ListAccessKind::Normal, _)
+        | Follow::Unary(UnaryOp::PostIncr | UnaryOp::PostDecr) => {
+            compiler.warn_bug(
+                Id::ByondStepSuffixDropped,
+                STEP_SUFFIX_BUG,
+                LOOP_PLACE_CODE_OURS,
+            );
+            Ok(Expression::Base {
+                term: term.clone(),
+                follow: before.into(),
+            })
+        }
+        _ => Ok(step.clone()),
+    }
 }
 
 fn declare_place_root(
@@ -4125,6 +4195,9 @@ const LOOP_PLACE_CODE_BUG: &str = "computed target in a range loop, or in the va
 const LOOP_PLACE_CODE_OURS: &str = ", and dmasm reproduces this behavior";
 const SAFE_RANGE_ASSIGN_BUG: &str = "range loop written with `=` and a safe-access variable (`for (a?.y = 1 to 3)`): DreamMaker omits the entire loop";
 const OMITTED_TOO: &str = ", and dmasm omits it too";
+const STEP_ASSIGNMENT_BUG: &str = "assignment in a range loop's `step` (`for (i = 1 to 3 step s = 2)`): DreamMaker omits the entire loop";
+const STEP_SUFFIX_BUG: &str = "range loop `step` ending in an index, `++`, or `--` on a variable or field (`step l[2]`, `step s++`): DreamMaker drops the suffix and steps by the preceding value";
+const STEP_CALL_CRASHES: &str = "proc call as a range loop's `step` (`step a.g()`, `step ..()`): DreamMaker compiles it as a proc read that crashes DreamDaemon";
 
 pub(super) const POINTER_INDEX_BUG: &str =
     "`*p[i]`: from 516.1668, DreamMaker omits the index, causing a \"bad index\" error on a list \

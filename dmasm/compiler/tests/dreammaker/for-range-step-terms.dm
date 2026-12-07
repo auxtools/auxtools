@@ -67,7 +67,7 @@
 	g(s)
 /proc/t19(datum/w/d)
 	var/x
-	for (x in 1 to 10 step d.n += 1)
+	for (x = 1 to 10 step d.n += 1)
 		g(x)
 /proc/t20(s)
 	for (var/i = 1 to 10 step "[s]"[1])

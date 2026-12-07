@@ -83,6 +83,28 @@ DreamMaker omits a range loop's `step` when its constant value is `1` (`step 1`,
 `step (1)`, or a named constant equal to `1`), emitting `Check2Numbers` and `ForRange`, while
 keeping steps such as `0`, `-1`, and `2`.
 
+DreamMaker reads a single term after `step`: a literal (a negative number such as `-1` counts, but
+not `- 1` or `-s`), a name, `.`, `src`, `global.x`, a path, a string (including strings with
+embeds), or a parenthesized expression, with field, index, call, and safe-access follows. It refuses
+operators before or after the term, global proc calls (`f(1)`), built-ins (`list(1)`, `abs(s)`,
+`new`), and two indexes or calls in a row after a name (`l[1][2]`, `d.g()[1]`, `l[1]++`). The parser
+enforces these rules, and `step_as_dreammaker_reads_it` handles three DreamMaker quirks on accepted
+steps:
+
+- **Dropped trailing suffix:** When the term is a name or literal with plain `.` or `:` fields that
+  ends in an index, `++`, or `--` (`step l[2]`, `step d.n[1]`, `step s++`, `step "ab"[1]`),
+  DreamMaker drops the trailing suffix without evaluating the index or incrementing anything, so the
+  loop steps by the preceding value (a list fails at run time with "bad number"). dmasm matches this
+  and warns `ByondStepSuffixDropped`. Safe access, parentheses, an embedded string, `::`, or a field
+  after the index keep the whole term (`l?[2]`, `(l)[1]`, `l[1].n`).
+- **Trailing proc call:** The same form ending in a proc call (`step a.g()`, `step a:g()`,
+  `step ..()`, `step .()`) reads the proc without calling it, which crashes DreamDaemon when the
+  loop runs. dmasm refuses it.
+- **Assignment after `step`:** An assignment after the term (`step s = 2`, `step d.n += 1`) causes
+  DreamMaker to omit a loop written with `=` entirely (any `var/` it starts with is still declared),
+  and dmasm omits it too while warning `ByondRangeLoopOmitted`. In a loop written with `in`,
+  DreamMaker refuses the assignment, and the parser refuses it too.
+
 Any assignable place (including `null`) can be the variable operand of `ForRange` or `ForRangeStep`,
 following the `=` cache rule. If the place needs setup code before the store, DreamMaker drops it
 and stores through the stale cache (`l[1]` can fail with "bad index", `f().y` skips calling `f`, and
@@ -134,9 +156,10 @@ chains (`a?.n?.y` writes `a.y`, and `a?.l[1]` writes `a[1]`).
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList`, `ForRange`, and `ForKeyValue` arms of
   `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
   `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
-  `is_var_chain`, `declare_place_root`, `emit_store`, `loop_var`, `emit_safe_loop_store`,
-  `emit_safe_store`, `place_var_without_its_code`, `safe_place_var_without_its_code`,
-  `emit_store_to`, `refuse_dereferenced_proc_call`, `refuse_dereferenced_call`, `loop_target`
+  `is_var_chain`, `declare_place_root`, `step_as_dreammaker_reads_it`, `emit_store`, `loop_var`,
+  `emit_safe_loop_store`, `emit_safe_store`, `place_var_without_its_code`,
+  `safe_place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`,
+  `refuse_dereferenced_call`, `loop_target`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
 - `dmasm/compiler/src/target.rs`: `keeps_loop_variable_deref_chain`,
   `evaluates_key_value_value_place`

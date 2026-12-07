@@ -64,6 +64,7 @@ pub enum Id {
     ByondCatchSkipsEvaluation,
     ByondLoopPlaceCodeDropped,
     ByondRangeLoopOmitted,
+    ByondStepSuffixDropped,
     ParentChanged,
     ReparentedToRoot,
     MovedVarConflicts,
