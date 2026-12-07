@@ -251,7 +251,7 @@ dependencies = [
 [[package]]
 name = "dap-types"
 version = "0.0.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=object-tree#4144dc313320578be2f0356452f17189a751a21d"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=object-tree#f84ee2c4da0a31dee02e72a2acc20f6d5526af2e"
 dependencies = [
  "foldhash",
  "serde",
@@ -368,7 +368,7 @@ checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
 [[package]]
 name = "dreammaker"
 version = "0.1.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=object-tree#4144dc313320578be2f0356452f17189a751a21d"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=object-tree#f84ee2c4da0a31dee02e72a2acc20f6d5526af2e"
 dependencies = [
  "beef",
  "bitflags 2.13.2",
@@ -390,7 +390,7 @@ dependencies = [
 [[package]]
 name = "dreammaker-macros"
 version = "0.0.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=object-tree#4144dc313320578be2f0356452f17189a751a21d"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=object-tree#f84ee2c4da0a31dee02e72a2acc20f6d5526af2e"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -519,7 +519,7 @@ dependencies = [
 [[package]]
 name = "interval-tree"
 version = "0.8.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=object-tree#4144dc313320578be2f0356452f17189a751a21d"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=object-tree#f84ee2c4da0a31dee02e72a2acc20f6d5526af2e"
 
 [[package]]
 name = "inventory"
@@ -1028,7 +1028,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

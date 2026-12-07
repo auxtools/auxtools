@@ -1,3 +1,14 @@
+// Guards: `x:bounds` and `x:vis_flags` on an /atom search its subtypes, because /atom declares neither (`bounds` is a /atom/movable var, `vis_flags` a /turf and /atom/movable one)
+/turf/zt/var/static/bounds = 1
+/area/zt/var/static/vis_flags = 2
+/proc/t01(atom/x)
+	return x:bounds
+/proc/t02(atom/x)
+	return x:vis_flags
+/proc/t03(atom/movable/x)
+	return x:bounds + x:vis_flags
+/proc/t04(turf/x)
+	return x:vis_flags
 // Guards: before BYOND 516 there is no built-in `pixloc`, so a declared one is written through an /atom like any var
 // Builds: -515.1647
 /atom/movable/var/pixloc
