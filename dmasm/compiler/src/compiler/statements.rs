@@ -737,6 +737,7 @@ fn emit_statement_inner(
                 }
             }
             ctx(compiler).scopes.push(vec![]);
+            declare_place_root(compiler, &for_range.var, &for_range.var_type)?;
             if let Some(Expression::AssignOp { .. }) = &for_range.step {
                 if let (ForListVar::Name(name), Some(var_type)) =
                     (&for_range.var, &for_range.var_type)
@@ -1108,14 +1109,21 @@ fn emit_statement_inner(
                 }
             }
             ctx(compiler).scopes.push(vec![]);
-            let (key, value) = if let (Some(var_type), ForListVar::Name(key)) =
-                (&kv.var_type, &kv.key)
-            {
-                refuse_visible_name(compiler, key.as_str())?;
-                let k =
-                    ctx(compiler).declare_typed_local(key.as_str(), var_type.type_path.to_string());
-                compiler.emit_ins(Instruction::PushVal(Value::Null));
-                compiler.emit_ins(Instruction::SetVar(Variable::Local(k)));
+            let (key, value) = if let Some(var_type) = &kv.var_type {
+                let key = match &kv.key {
+                    ForListVar::Name(key) => {
+                        refuse_visible_name(compiler, key.as_str())?;
+                        let k = ctx(compiler)
+                            .declare_typed_local(key.as_str(), var_type.type_path.to_string());
+                        compiler.emit_ins(Instruction::PushVal(Value::Null));
+                        compiler.emit_ins(Instruction::SetVar(Variable::Local(k)));
+                        LoopVar::Var(Variable::Local(k))
+                    }
+                    ForListVar::Place(place) => {
+                        declare_place_root(compiler, &kv.key, &kv.var_type)?;
+                        LoopVar::Place(unparenthesised(place))
+                    }
+                };
                 let body_line = kv
                     .block
                     .first()
@@ -1135,7 +1143,7 @@ fn emit_statement_inner(
                     ForListVar::Place(value) => LoopVar::Place(unparenthesised(value)),
                 };
                 compiler.emit_ins(Instruction::DbgLine(line));
-                (LoopVar::Var(Variable::Local(k)), value)
+                (key, value)
             } else {
                 (
                     loop_target(compiler, &kv.key)?,
@@ -1158,11 +1166,13 @@ fn emit_statement_inner(
                     .filter(|i| !i.is_empty())
             });
             let declared = match (&kv.var_type, &kv.key) {
-                (Some(var_type), _) => LoopType::declared(var_type.type_path.to_string()),
+                (Some(var_type), ForListVar::Name(_)) => {
+                    LoopType::declared(var_type.type_path.to_string())
+                }
                 (None, ForListVar::Name(name)) => {
                     loop_type(compiler, &Expression::from(Term::Ident(name.clone())))
                 }
-                (None, ForListVar::Place(place)) => loop_type(compiler, &unparenthesised(place)),
+                (_, ForListVar::Place(place)) => loop_type(compiler, &unparenthesised(place)),
             };
             let (filter, check) = match input {
                 Some(input) => (crate::TypeFilter::from_bits_truncate(input.bits()), None),
@@ -1448,6 +1458,25 @@ fn emit_var_statement(
         let local = slot_var(compiler);
         compiler.emit_ins(Instruction::PushVal(Value::Null));
         compiler.emit_ins(Instruction::SetVar(local.clone()));
+        if !var.list_sizes.is_empty() {
+            compiler.implicit_type = None;
+            let element = element_of(&var.name, &var.list_sizes);
+            return match &var.value {
+                Some(value) => emit_expr_statement(
+                    compiler,
+                    &Expression::AssignOp {
+                        op: AssignOp::Assign,
+                        lhs: Box::new(element),
+                        rhs: Box::new(value.clone()),
+                    },
+                ),
+                None => {
+                    emit_value(compiler, &element)?;
+                    compiler.emit_ins(Instruction::Pop);
+                    Ok(())
+                }
+            };
+        }
         if let Some(value) = &var.value {
             emit_value(compiler, value)?;
             compiler.emit_ins(Instruction::SetVar(local));
@@ -2263,6 +2292,24 @@ fn step_as_dreammaker_reads_it(
             })
         }
         _ => Ok(step.clone()),
+    }
+}
+
+fn element_of(name: &Ident, sizes: &[Expression]) -> Expression {
+    Expression::Base {
+        term: Box::new(Spanned::new(
+            dreammaker::Location::UNKNOWN,
+            Term::Ident(name.clone()),
+        )),
+        follow: sizes
+            .iter()
+            .map(|size| {
+                Spanned::new(
+                    dreammaker::Location::UNKNOWN,
+                    Follow::Index(ListAccessKind::Normal, Box::new(size.clone())),
+                )
+            })
+            .collect(),
     }
 }
 

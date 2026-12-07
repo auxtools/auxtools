@@ -151,13 +151,31 @@ Key-value values share the pre-516.1668 `*` refusal with range loops. Safe-acces
 `?[`) because DreamMaker emits no `null` test and writes into an earlier object across multi-link
 chains (`a?.n?.y` writes `a.y`, and `a?.l[1]` writes `a[1]`).
 
+## Sized declarations in `for` headers
+
+In a `for` statement's header, `var/L[sizes]` declares `L` (initialized to `null`) and treats
+`L[sizes]` as the place (`element_of`), evaluating the sizes as indexes at each store rather than
+allocating a list:
+
+- `for (var/L[3] in a)` stores each item into `L[3] = item` (so a non-empty list fails at run time
+  because `L` is `null`), with no type filter or `istype()` check regardless of the declared type
+  (`var/obj/L[3]`).
+- `for (var/L[3])` declares `L` and emits no further code.
+- `for (var/L[3] = 1 to 2)` compiles as a range loop over a computed place, following the
+  dropped-code rule above.
+- `for (var/L[3], w in a)` uses `L[3]` as the key.
+- In a three-part `for`, `var/L[3]` reads and discards `L[3]`, and `var/L[f()] = x` assigns
+  `L[f()] = x`.
+
+An empty size (`var/L[]`) is refused in a `for` header.
+
 ## Applies to
 
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList`, `ForRange`, and `ForKeyValue` arms of
   `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
   `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
-  `is_var_chain`, `declare_place_root`, `step_as_dreammaker_reads_it`, `emit_store`, `loop_var`,
-  `emit_safe_loop_store`, `emit_safe_store`, `place_var_without_its_code`,
+  `is_var_chain`, `declare_place_root`, `step_as_dreammaker_reads_it`, `element_of`, `emit_store`,
+  `loop_var`, `emit_safe_loop_store`, `emit_safe_store`, `place_var_without_its_code`,
   `safe_place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`,
   `refuse_dereferenced_call`, `loop_target`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
