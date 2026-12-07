@@ -116,6 +116,15 @@ built-in types only and frame values (`src`, locals, and arguments) are untyped.
 by-name set would refuse writes to user variables that share a built-in constant's name (such as
 `area`, `turf`, or `port`). Other untyped writes are left to BYOND's runtime check as well.
 
+DreamMaker refuses writes to `loc`, `x`, `y`, and `z` on `/atom`, `/turf`, and `/area` (and
+`pixloc` on BYOND build 516.1689, whereas 515.1637 has no `pixloc`), while allowing them on
+`/atom/movable`, `/obj`, and `/mob`. SpacemanDMM expresses this in the built-in type tree by
+declaring all five `const` on `/atom` and redeclaring them without `const` on `/atom/movable`, so
+the declaration check resolves them directly without a separate type-and-name list in dmasm.
+Because `/atom/movable` declares them writable, untyped `?:` writes (such as `t?:x = 1` on a
+`/turf`), `del` write-back through `?:`, and debugger-expression writes through a value typed
+`/atom` (such as `usr.loc.x = 5`, where `usr.loc` may be movable at runtime) remain allowed.
+
 ## Applies to
 
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_static_field` and the `initial()` and

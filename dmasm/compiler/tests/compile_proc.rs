@@ -5317,11 +5317,54 @@ fn a_builtin_const_world_var_is_read_from_the_world_not_folded() {
 }
 
 #[test]
+fn a_write_to_a_position_var_is_refused_unless_the_atom_is_movable() {
+    for ty in ["/atom", "/turf", "/area"] {
+        for name in ["loc", "x", "y", "z", "pixloc"] {
+            for body in [
+                format!("\t{name} = null\n"),
+                format!("\tsrc.{name} = null\n"),
+                format!("\ta.{name} = null\n"),
+                format!("\ta.{name}++\n"),
+                format!("\ta?.{name} = null\n"),
+                format!("\ta?.{name} ||= null\n"),
+                format!("\ta:{name} = null\n"),
+                format!("\treturn &a.{name}\n"),
+            ] {
+                let code = format!("{ty}/proc/g({}/a)\n{body}", &ty[1..]);
+                assert_eq!(
+                    compile_error_in(&code, ty),
+                    format!("line 2: cannot change constant variable: {name}"),
+                    "{ty} {body}"
+                );
+            }
+        }
+    }
+    for ty in ["/atom/movable", "/obj", "/mob"] {
+        for name in ["loc", "x", "y", "z", "pixloc"] {
+            for body in [
+                format!("\t{name} = null\n"),
+                format!("\tsrc.{name} = null\n"),
+                format!("\ta.{name} = null\n"),
+                format!("\ta.{name}++\n"),
+                format!("\ta?.{name} = null\n"),
+                format!("\treturn &a.{name}\n"),
+            ] {
+                compile(&format!("{ty}/proc/f({}/a)\n{body}", &ty[1..]), ty, "f");
+            }
+        }
+    }
+}
+
+#[test]
 fn del_clears_a_builtin_field_only_where_it_is_writable() {
     for (ty, body, clears) in [
+        ("", "\tdel a.loc\n", false),
+        ("", "\tdel t.loc\n", false),
+        ("", "\tdel t?.loc\n", false),
         ("", "\tdel world.contents\n", false),
         ("", "\tdel m.locs\n", false),
         ("", "\tdel u:locs\n", false),
+        ("/turf", "\tdel loc\n", false),
         ("", "\tdel m.loc\n", true),
         ("", "\tdel t?:loc\n", true),
         ("/obj", "\tdel loc\n", true),
@@ -5352,6 +5395,7 @@ fn no_field_is_constant_on_a_static_named_before_its_declaration() {
         "\tK.type = 1\n\tvar/const/K = 3\n",
         "\tS.cpu = 1\n\tvar/static/world/S\n",
         "\tS:locs = 1\n\tvar/static/S\n",
+        "\tS.x = 1\n\tvar/static/turf/S\n",
         "\tvar/p = &S.type\n\tvar/static/datum/w/S\n",
         "\tvar/p = &S:type\n\tvar/static/S\n",
         "\tvar/p = &S.ww.type\n\tvar/static/datum/w/S\n",
@@ -5380,6 +5424,8 @@ fn no_field_is_constant_on_a_static_named_before_its_declaration() {
         ("\tS.f().type = 1\n\tvar/static/datum/w/S\n", "type"),
         ("\tS?.view = 1\n\tvar/static/world/S\n", "view"),
         ("\tworld.view = S\n\tvar/static/S\n", "view"),
+        ("\tS?.loc = null\n\tvar/static/turf/S\n", "loc"),
+        ("\tT.x = S.x\n\tvar/static/S\n", "x"),
     ] {
         assert_eq!(
             compile_error_in(

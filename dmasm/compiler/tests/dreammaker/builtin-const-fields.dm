@@ -16,3 +16,22 @@
 /proc/k06(client/C)
 	C.view = 5
 	return C.bound_x + C.address
+/atom/movable/proc/k07()
+	x = 1
+	loc = null
+/proc/k08(obj/O, turf/T)
+	O.loc = T
+	O.x = T.x
+	O?.y = 2
+/proc/k09(u)
+	u:x = 1
+/proc/k10(atom/A)
+	del A.loc
+/proc/k11(obj/O)
+	del O.loc
+/turf/proc/k12()
+	del loc
+/proc/k13(turf/T)
+	del T?.loc
+/proc/k14(turf/T)
+	del T?:loc
