@@ -384,10 +384,14 @@ fn declared<'a>(var: &'a VarStatement, each: &mut dyn FnMut(Node<'a>)) {
         var_type,
         name,
         value,
+        list_sizes,
     } = var;
     type_names(var_type, each);
     each(Node::Name(name.as_str()));
     optional(value, each);
+    for size in list_sizes.iter() {
+        walk_expression(size, each);
+    }
 }
 
 fn type_names<'a>(var_type: &'a VarType, each: &mut dyn FnMut(Node<'a>)) {

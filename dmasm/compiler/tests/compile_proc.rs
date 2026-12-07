@@ -6163,3 +6163,36 @@ fn a_range_loop_step_is_compiled_as_dreammaker_reads_it() {
         );
     }
 }
+
+#[test]
+fn a_sized_declaration_with_a_value_builds_its_sizes_after_it() {
+    use dmasm_compiler::diagnostic::Id;
+    let code = "/proc/g(a)\n\treturn a\n/proc/f()\n\tvar/L[g(1)] = list(1)\n\treturn L\n";
+    let code = compile(code, "", "f");
+    let lines: Vec<_> = code.lines().take(6).collect();
+    assert_eq!(
+        lines,
+        [
+            "PushInt 1",
+            "NewList 1",
+            "SetVar local(0)",
+            "PushInt 1",
+            "CallGlob 1 /proc/g",
+            "EmptyList"
+        ],
+        "{code}"
+    );
+    let bugs = |body: &str| -> Vec<Id> {
+        let code = format!("/proc/g(a)\n\treturn a\n/proc/f()\n{body}");
+        compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    assert_eq!(bugs("\tvar/L[g(1)] = list(1)\n"), []);
+    assert_eq!(
+        bugs("\tfor (var/i in 1 to 3)\n\t\tvar/L[g(1)] = list(i)\n"),
+        [Id::ByondSizedListLeftOnStack]
+    );
+}

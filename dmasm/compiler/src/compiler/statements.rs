@@ -1007,6 +1007,7 @@ fn emit_statement_inner(
                         var_type,
                         name: name.clone(),
                         value: None,
+                        list_sizes: Default::default(),
                     };
                     emit_var_statement(compiler, &var, false)?;
                     if let Some(value) = value {
@@ -1480,6 +1481,23 @@ fn emit_var_statement(
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
                 compiler.emit_ins(Instruction::SetVar(local));
             }
+        }
+    }
+    if !var.list_sizes.is_empty() {
+        emit_value(
+            compiler,
+            &Expression::from(Term::SizedList(var.list_sizes.clone())),
+        )?;
+        let in_range_loop = ctx(compiler)
+            .cleanups
+            .iter()
+            .any(|cleanup| matches!(cleanup, Instruction::PopN(_)));
+        if in_range_loop {
+            compiler.warn_bug(
+                Id::ByondSizedListLeftOnStack,
+                SIZED_LIST_LEFT_BUG,
+                LOOP_PLACE_CODE_OURS,
+            );
         }
     }
     Ok(())
@@ -4195,6 +4213,7 @@ const LOOP_PLACE_CODE_BUG: &str = "computed target in a range loop, or in the va
 const LOOP_PLACE_CODE_OURS: &str = ", and dmasm reproduces this behavior";
 const SAFE_RANGE_ASSIGN_BUG: &str = "range loop written with `=` and a safe-access variable (`for (a?.y = 1 to 3)`): DreamMaker omits the entire loop";
 const OMITTED_TOO: &str = ", and dmasm omits it too";
+const SIZED_LIST_LEFT_BUG: &str = "`var/L[n] = x` inside a range loop (`for (i in 1 to 3)`): DreamMaker leaves the sized list on the stack, ending the loop after its first iteration";
 const STEP_ASSIGNMENT_BUG: &str = "assignment in a range loop's `step` (`for (i = 1 to 3 step s = 2)`): DreamMaker omits the entire loop";
 const STEP_SUFFIX_BUG: &str = "range loop `step` ending in an index, `++`, or `--` on a variable or field (`step l[2]`, `step s++`): DreamMaker drops the suffix and steps by the preceding value";
 const STEP_CALL_CRASHES: &str = "proc call as a range loop's `step` (`step a.g()`, `step ..()`): DreamMaker compiles it as a proc read that crashes DreamDaemon";
