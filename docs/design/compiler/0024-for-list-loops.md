@@ -20,6 +20,15 @@ BYOND's list iterator accepts a type filter (`mob`, `obj`, `turf`, `area`), and 
   element type gives a filter (`var/list/obj/x; for (x)` iterates over `/obj`).
 - `/world` and lists of `/world` (`var/list/world/x`) get no filter and no `istype()` check.
 
+Where DreamMaker's loop type for a built-in variable differs from SpacemanDMM's declaration (such as
+atom `contents` as `/list`, or untyped `icon`, `world.mob`, and `sound.atom`), `BUILTIN_LOOP_TYPES`
+overrides only SpacemanDMM's built-in declarations, never user-declared fields or shadowing `static`
+locals. Built-in `appearance` (`/image`), `transform` (`/matrix`), and `particles` (`/particles`)
+loop over the whole world with an `istype()` check when given no `in` list rather than over datum
+instances. Bare `usr` (`/mob`), `args` (`/list`), and `src` (the proc's owner type, or untyped in a
+global proc) use their implicit types only when unshadowed. Chained fields (`x:args`, `l[1]:usr`)
+and shadowing locals, arguments, or `static` locals keep their own declarations.
+
 ## Place loop variables
 
 DreamMaker accepts any assignable place (fields, `::` statics, list elements, `global.x`, `*a`, and
@@ -44,7 +53,7 @@ skipping the store when a receiver is `null`. They get no declared-type filter o
 
 ## Applies to
 
-- `dmasm/compiler/src/compiler/statements.rs`: `ForList` arm of `emit_statement_inner`,
-  `loop_filter`, `element_filter`, `is_list_path`, `is_var_chain`, `emit_store`, `loop_var`,
-  `emit_safe_loop_store`, `emit_safe_store`
-- `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`
+- `dmasm/compiler/src/compiler/statements.rs`: `ForList` arm of `emit_statement_inner`, `loop_type`,
+  `BUILTIN_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`, `is_var_chain`,
+  `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`
+- `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`

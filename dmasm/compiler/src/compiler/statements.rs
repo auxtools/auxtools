@@ -613,22 +613,19 @@ fn emit_statement_inner(
                     let slot = ctx(compiler).declare_typed_local(name.as_str(), ty.clone());
                     compiler.emit_ins(Instruction::PushVal(Value::Null));
                     compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
-                    (LoopVar::Var(EvalKind::Var(Variable::Local(slot))), ty)
+                    (
+                        LoopVar::Var(EvalKind::Var(Variable::Local(slot))),
+                        LoopType::declared(ty),
+                    )
                 }
                 (ForListVar::Name(name), None) => {
                     let name_expr = Expression::from(Term::Ident(name.clone()));
-                    let ty =
-                        super::procs::declared_type_path(compiler, &name_expr).unwrap_or_default();
+                    let ty = loop_type(compiler, &name_expr);
                     (LoopVar::Var(compiler.emit_find_var(name.clone())?), ty)
                 }
                 (ForListVar::Place(place), _) => {
                     let place = unparenthesised(place);
-                    let ty = match safe_place(&place) {
-                        Some(_) => String::new(),
-                        None => {
-                            super::procs::declared_type_path(compiler, &place).unwrap_or_default()
-                        }
-                    };
+                    let ty = loop_type(compiler, &place);
                     (LoopVar::Place(place), ty)
                 }
             };
@@ -669,11 +666,12 @@ fn emit_statement_inner(
             });
             let (mut filter, mut check) = match input {
                 Some(input) => (crate::TypeFilter::from_bits_truncate(input.bits()), None),
-                _ => loop_filter(compiler, &declared),
+                _ => loop_filter(compiler, &declared.path),
             };
             if for_list.in_list.is_none()
                 && input.is_none()
-                && (filter.is_empty() || is_list_path(&declared))
+                && (filter.is_empty() || is_list_path(&declared.path))
+                && !declared.checked_in_world_loop
             {
                 if let Some(path) = check.take() {
                     compiler.emit_ins(Instruction::PushVal(Value::Path(path)));
@@ -1448,6 +1446,89 @@ fn implicit_type_for(compiler: &Compiler, ty: &str) -> Option<String> {
     match found {
         None if compiler.debugger => Some(ty.to_owned()),
         found => found,
+    }
+}
+
+#[derive(Default)]
+struct LoopType {
+    path: String,
+    checked_in_world_loop: bool,
+}
+
+impl LoopType {
+    fn declared(path: impl Into<String>) -> LoopType {
+        LoopType {
+            path: path.into(),
+            checked_in_world_loop: false,
+        }
+    }
+}
+
+const BUILTIN_LOOP_TYPES: [(&str, &str, &str, bool); 16] = [
+    ("/atom", "contents", "/list", false),
+    ("/atom", "appearance", "/image", true),
+    ("/atom", "icon", "", false),
+    ("/atom", "transform", "/matrix", true),
+    ("/atom/movable", "particles", "/particles", true),
+    ("/mob", "group", "/list/mob", false),
+    ("/world", "mob", "", false),
+    ("/world", "params", "/list", false),
+    ("/sound", "atom", "", false),
+    ("/image", "appearance", "/image", true),
+    ("/image", "icon", "", false),
+    ("/image", "transform", "/matrix", true),
+    ("/image", "verbs", "/list", false),
+    ("/callee", "args", "/list", false),
+    ("/callee", "usr", "/mob", false),
+    ("/pixloc", "loc", "/turf", false),
+];
+
+fn loop_type(compiler: &Compiler, place: &Expression) -> LoopType {
+    if safe_place(place).is_some() {
+        return LoopType::default();
+    }
+    let ctx = &compiler.proc;
+    let implicit = bare_name(place).filter(|name| {
+        ctx.find_local(name).is_none()
+            && ctx.find_static(name).is_none()
+            && !compiler.params.iter().any(|p| p == name)
+    });
+    match implicit {
+        Some("usr") => return LoopType::declared("/mob"),
+        Some("args") => return LoopType::declared("/list"),
+        Some("src") if ctx.ty.is_root() => return LoopType::default(),
+        Some("src") => return LoopType::declared(ctx.ty.get().path.clone()),
+        _ => {}
+    }
+    let Some(path) = super::procs::declared_type_path(compiler, place) else {
+        return LoopType::default();
+    };
+    let builtin = super::procs::declared_member(compiler, place)
+        .filter(|_| bare_name(place).is_none_or(|name| ctx.find_static(name).is_none()))
+        .filter(|decl| decl.get().location.file == dreammaker::FileId::BUILTINS)
+        .zip(place_name(place))
+        .and_then(|(decl, name)| {
+            let owner = &decl.ty().get().path;
+            BUILTIN_LOOP_TYPES
+                .iter()
+                .find(|(ty, var, ..)| ty == owner && *var == name)
+        });
+    match builtin {
+        Some(&(_, _, path, checked_in_world_loop)) => LoopType {
+            path: path.to_owned(),
+            checked_in_world_loop,
+        },
+        None => LoopType::declared(path),
+    }
+}
+
+fn place_name(place: &Expression) -> Option<&str> {
+    let Expression::Base { term, follow } = place else {
+        return None;
+    };
+    match (follow.last().map(|f| &f.elem), &term.elem) {
+        (Some(Follow::Field(_, name)), _) | (None, Term::Ident(name)) => Some(name.as_str()),
+        _ => None,
     }
 }
 

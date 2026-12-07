@@ -1645,40 +1645,56 @@ pub(super) fn declared_type_path(
         }
         _ => {}
     }
+    if let (Term::Ident(name), []) = (&term.elem, &follow[..]) {
+        let name = name.as_str();
+        if let Some(slot) = ctx.find_local(name) {
+            return Some(ctx.local_types[slot as usize].clone());
+        }
+        if let Some(i) = compiler.params.iter().rposition(|x| x == name) {
+            return Some(ctx.param_types[i].clone());
+        }
+        if let Some(ty) = ctx
+            .find_static(name)
+            .and_then(|n| ctx.static_local_types.get(&(name.to_owned(), n)))
+        {
+            return Some(ty.clone());
+        }
+    }
+    let decl = declared_member(compiler, expr)?;
+    Some(decl.get().var_type.type_path.to_string())
+}
+
+pub(super) fn declared_member<'a>(
+    compiler: &Compiler<'a>,
+    expr: &dreammaker::ast::Expression,
+) -> Option<dreammaker::objtree::VarDeclarationRef<'a>> {
+    use dreammaker::ast::{Expression, Follow, Term};
+    let Expression::Base { term, follow } = expr else {
+        return None;
+    };
+    let ctx = &compiler.proc;
     match follow.last().map(|f| &f.elem) {
         None => {
             let Term::Ident(name) = &term.elem else {
                 return None;
             };
             let name = name.as_str();
-            if let Some(slot) = ctx.find_local(name) {
-                return Some(ctx.local_types[slot as usize].clone());
+            if ctx.find_local(name).is_some() || compiler.params.iter().any(|x| x == name) {
+                return None;
             }
-            if let Some(i) = compiler.params.iter().rposition(|x| x == name) {
-                return Some(ctx.param_types[i].clone());
-            }
-            if let Some(ty) = ctx
-                .find_static(name)
-                .and_then(|n| ctx.static_local_types.get(&(name.to_owned(), n)))
-            {
-                return Some(ty.clone());
-            }
-            let decl = if ctx.ty.is_root() {
+            if ctx.ty.is_root() {
                 None
             } else {
                 member_var(ctx.ty, name)
             }
-            .or_else(|| ctx.tree.root().get_var_declaration(name))?;
-            Some(decl.get().var_type.type_path.to_string())
+            .or_else(|| ctx.tree.root().get_var_declaration(name))
         }
         Some(Follow::Field(_, name)) => {
             let base = Expression::Base {
                 term: term.clone(),
                 follow: follow[..follow.len() - 1].to_vec().into_boxed_slice(),
             };
-            let ty = expr_type(compiler, &base)?;
-            let decl = member_var(ty, name.as_str())?;
-            Some(decl.get().var_type.type_path.to_string())
+            member_var(expr_type(compiler, &base)?, name.as_str())
         }
         _ => None,
     }
