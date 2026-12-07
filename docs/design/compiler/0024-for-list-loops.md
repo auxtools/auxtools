@@ -32,6 +32,8 @@ BYOND's list iterator accepts a type filter (`mob`, `obj`, `turf`, `area`), and 
   overrides the four built-in names where that lookup selects a different declaration than
   DreamMaker's loop type: `contents` (`/list`), `dir` (untyped), `loc` (`/atom`), and `mob`
   (`/mob`, where the lookup finds `world.mob`).
+- Key-value loops (`for (K, V in L)`) apply these rules to keys, including pre-declared keys, `usr`,
+  and `src`.
 
 Where DreamMaker's loop type for a built-in variable differs from SpacemanDMM's declaration (such as
 atom `contents` as `/list`, or untyped `icon`, `world.mob`, and `sound.atom`), `BUILTIN_LOOP_TYPES`

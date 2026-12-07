@@ -1054,14 +1054,13 @@ fn emit_statement_inner(
                     .map(|v| v.input_type)
                     .filter(|i| !i.is_empty())
             });
-            let declared = kv
-                .var_type
-                .as_ref()
-                .map(|v| v.type_path.to_string())
-                .unwrap_or_default();
+            let declared = match &kv.var_type {
+                Some(var_type) => LoopType::declared(var_type.type_path.to_string()),
+                None => loop_type(compiler, &Expression::from(Term::Ident(kv.key.clone()))),
+            };
             let (filter, check) = match input {
                 Some(input) => (crate::TypeFilter::from_bits_truncate(input.bits()), None),
-                _ => loop_filter(compiler, &declared),
+                _ => loop_filter(compiler, &declared.path),
             };
             compiler.emit_ins(Instruction::IterLoad(20, filter));
             let head = compiler.new_label();
