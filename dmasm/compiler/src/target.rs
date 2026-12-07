@@ -19,6 +19,7 @@ impl ByondVersion {
     pub fn read_as(self, ctx: &dreammaker::Context) {
         ctx.set_clamp_integer_literals(self.clamps_integer_literals());
         ctx.set_expansions_at_closing_line(true);
+        ctx.set_pre_516_builtins(!self.declares_516_builtins());
     }
 }
 
@@ -127,7 +128,7 @@ impl ByondVersion {
         self.at_least(1643)
     }
 
-    pub const fn declares_sound_atom_and_transform(self) -> bool {
+    pub const fn declares_516_builtins(self) -> bool {
         self.at_least(1648)
     }
 

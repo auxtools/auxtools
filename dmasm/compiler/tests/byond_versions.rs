@@ -876,3 +876,26 @@ fn an_implicit_value_in_a_safe_logical_assignment_is_refused_before_516_1673() {
         assert!(compile_for(B515_1637, &src).is_ok(), "{}", body);
     }
 }
+
+#[test]
+fn vars_added_in_516_are_undefined_before_it() {
+    for code in [
+        "/proc/f(a)\n\treturn a:atom\n",
+        "/proc/f(a)\n\treturn a:icon_w\n",
+        "/proc/f(a)\n\treturn a:pixloc\n",
+        "/proc/f(atom/a)\n\treturn a:icon_w\n",
+        "/proc/f(sound/s)\n\treturn s.atom\n",
+    ] {
+        for byond in [B515_1637, B515_1647] {
+            let refused = compile_for(byond, code).unwrap_err();
+            assert!(
+                refused.contains("undefined"),
+                "{:?} {}: {}",
+                byond,
+                code,
+                refused
+            );
+        }
+        assert!(compile_for(B516_1659, code).is_ok(), "{}", code);
+    }
+}

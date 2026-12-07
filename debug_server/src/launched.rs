@@ -211,6 +211,7 @@ fn add_helper_procs() -> Result<(), String> {
 
 fn helper_procs() -> Result<HotReloadRequest, String> {
 	let ctx = dreammaker::Context::default();
+	crate::world_byond().read_as(&ctx);
 	let pp = dreammaker::Preprocessor::from_buffer(&ctx, HELPER_FILE.into(), HELPER_PROCS);
 	let mut parser = dreammaker::Parser::new(&ctx, pp);
 	parser.enable_procs();
