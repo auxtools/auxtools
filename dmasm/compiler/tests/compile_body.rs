@@ -970,3 +970,32 @@ fn a_literal_loop_variable_is_a_parse_error() {
         );
     }
 }
+
+#[test]
+fn whitespace_or_a_macro_end_around_a_field_access_is_a_parse_error() {
+    for code in [
+        "return by .len",
+        "return by. len",
+        "return by ?.len",
+        "#define B by\nreturn B.len",
+        "#define F(x) x\nreturn F(by).len",
+        "return by ? by: 1",
+    ] {
+        let error = body(code).unwrap_err();
+        assert!(
+            matches!(error, CompileError::ParseError(_)),
+            "{}: {:?}",
+            code,
+            error
+        );
+    }
+    for code in [
+        "return by.len",
+        "#define B by\nreturn (B).len",
+        "#define L len\nreturn by.L",
+        "return by?.len ?.len",
+        "return by ? 1: 2",
+    ] {
+        assert!(body(code).is_ok(), "{}", code);
+    }
+}
