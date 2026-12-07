@@ -41,6 +41,10 @@ impl ByondVersion {
     pub(crate) const fn is_516(self) -> bool {
         self.at_least(1648)
     }
+
+    pub(crate) const fn has_caller_and_callee(self) -> bool {
+        self.is_516()
+    }
 }
 
 impl ByondVersion {

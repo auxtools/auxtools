@@ -1392,6 +1392,18 @@ fn emit_var_statement_then(
 }
 
 fn refuse_visible_name(compiler: &mut Compiler, name: &str) -> Result<(), CompileError> {
+    let builtin = match name {
+        "src" | "usr" | "args" | "world" | "null" => true,
+        "caller" | "callee" => compiler.byond.has_caller_and_callee(),
+        _ => false,
+    };
+    if builtin {
+        return Err(CompileError::BuiltinVarRedefined(name.to_owned()));
+    }
+    refuse_shadowing(compiler, name)
+}
+
+fn refuse_shadowing(compiler: &mut Compiler, name: &str) -> Result<(), CompileError> {
     if ctx(compiler).find_local(name).is_some()
         || ctx(compiler).find_static(name).is_some()
         || compiler.params.iter().any(|param| param == name)
@@ -1420,7 +1432,11 @@ fn emit_var_statement(
         }
         _ => var,
     };
-    refuse_visible_name(compiler, var.name.as_str())?;
+    if var.var_type.flags.is_static() {
+        refuse_shadowing(compiler, var.name.as_str())?;
+    } else {
+        refuse_visible_name(compiler, var.name.as_str())?;
+    }
     let folded = match &var.value {
         Some(value) if var.var_type.flags.is_const() => {
             super::fold::value(compiler, value).and_then(super::procs::local_const_value)

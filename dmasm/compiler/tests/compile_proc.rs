@@ -6196,3 +6196,66 @@ fn a_sized_declaration_with_a_value_builds_its_sizes_after_it() {
         [Id::ByondSizedListLeftOnStack]
     );
 }
+
+fn compile_f_on(code: &str, byond: dmasm_compiler::ByondVersion) -> Result<String, String> {
+    let ctx = dreammaker::Context::default();
+    byond.read_as(&ctx);
+    let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
+    let mut parser = dreammaker::Parser::new(&ctx, pp);
+    parser.enable_procs();
+    let tree = parser.parse_object_tree();
+    let value = tree.root().get().procs["f"].value.last().unwrap();
+    let source = ProcSource {
+        tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
+        ty: tree.root(),
+        name: "f",
+        value,
+        file: "test.dm",
+        debug_info: false,
+        index: None,
+        byond,
+        file_names: None,
+    };
+    compile_proc(&source)
+        .map(|compiled| dmasm_bytecode::format(&compiled.nodes))
+        .map_err(|e| e.to_string())
+}
+
+#[test]
+fn locals_named_after_built_in_variables_are_refused() {
+    let b516 = dmasm_compiler::ByondVersion::LATEST;
+    let b515 = dmasm_compiler::ByondVersion::new(515, 1647);
+    for decl in [
+        "var/src",
+        "var/usr = 1",
+        "var/args",
+        "var/world",
+        "var/null",
+        "var/const/src = 1",
+        "for (var/src in list())",
+        "for (var/world = 1 to 2)",
+    ] {
+        let code = format!("/proc/f()\n\t{}\n", decl);
+        for byond in [b516, b515] {
+            let error = compile_f_on(&code, byond).expect_err(&code);
+            assert!(error.contains("built-in variable"), "{}: {}", code, error);
+        }
+    }
+    let error = compile_f_on("/proc/f()\n\tfor (var/args, v in list())\n", b516).unwrap_err();
+    assert!(error.contains("built-in variable"), "{}", error);
+    for decl in ["var/caller", "var/callee = 1"] {
+        let code = format!("/proc/f()\n\t{}\n", decl);
+        assert!(compile_f_on(&code, b516).is_err(), "{}", code);
+        assert!(compile_f_on(&code, b515).is_ok(), "{}", code);
+    }
+    for decl in [
+        "var/static/usr = 1",
+        "var/global/src",
+        "var/static/caller",
+        "var/dot",
+    ] {
+        let code = format!("/proc/f()\n\t{}\n", decl);
+        assert!(compile_f_on(&code, b516).is_ok(), "{}", code);
+    }
+}

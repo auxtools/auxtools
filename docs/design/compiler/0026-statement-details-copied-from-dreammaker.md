@@ -11,8 +11,10 @@ on these details, except for the two deliberate divergences and the deliberate l
   `catch(var/...)`, and variables declared in `for` heads (`for (var/i = ...)`, `for (var/i in L)`,
   `for (var/i in A to B)`, and both names of `for (var/k, v in L)`). Reusing a name after the
   earlier declaration's block has ended (such as after an `if` or `for`, or in separate `if` and
-  `else` branches or `switch` cases) is allowed. dmasm applies the same rule
-  (`Id::DuplicateDefinition`).
+  `else` branches or `switch` cases) is allowed. DreamMaker also refuses locals named `src`, `usr`,
+  `args`, `world`, or `null` (and, from BYOND 516, `caller` or `callee`) with "conflicts with
+  built-in variable", unless declared with `var/static` or `var/global`. dmasm enforces the same
+  rules (`Id::DuplicateDefinition`).
 - **Local declarations with list sizes:** `var/L[n]` evaluates `n` and creates the list with
   `EmptyList`. With two or more sizes (`var/L[2][3]`), DreamMaker compiles `new /list(2, 3)` instead
   (`PushVal /list`, the sizes, `New`). An empty size is skipped, so `var/L[][3]` compiles like
