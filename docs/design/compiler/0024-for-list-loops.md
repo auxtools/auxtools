@@ -32,12 +32,15 @@ With no `in` list and no `as` type, `for (X)` loops over the world only when `X`
 and dmasm emit no code at all, body included, unless an `as` type restores the world loop
 (`for (l[1] as anything)`, `for (*b as mob)`).
 
-dmasm deliberately refuses safe-access loop variables (`?.`, `?:`, or `?[`) with an unsupported
-compile error, because DreamMaker skips the store on a `null` receiver while leaving the item on the
-stack rather than emitting a plain safe assignment.
+Safe-access loop variables (`?.`, `?:`, or `?[`) reuse `del PLACE`'s safe-store sequence with the
+item from `IterNext` on the stack (see [safe navigation chains](0003-safe-navigation-chains.md)),
+skipping the store when a receiver is `null`. They get no declared-type filter or `istype()` check
+(an explicit `as` type still sets the filter), and dmasm refuses them whenever it refuses
+`PLACE = null`.
 
 ## Applies to
 
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList` arm of `emit_statement_inner`,
-  `loop_filter`, `is_list_path`, `is_var_chain`, `emit_store`, `loop_var`
+  `loop_filter`, `is_list_path`, `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`,
+  `emit_safe_store`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`

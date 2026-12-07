@@ -623,7 +623,12 @@ fn emit_statement_inner(
                 }
                 (ForListVar::Place(place), _) => {
                     let place = unparenthesised(place);
-                    let ty = super::procs::declared_type_path(compiler, &place).unwrap_or_default();
+                    let ty = match safe_place(&place) {
+                        Some(_) => String::new(),
+                        None => {
+                            super::procs::declared_type_path(compiler, &place).unwrap_or_default()
+                        }
+                    };
                     (LoopVar::Place(place), ty)
                 }
             };
@@ -1722,10 +1727,8 @@ enum LoopVar<V> {
 }
 
 fn emit_store(compiler: &mut Compiler, place: &Expression) -> Result<(), CompileError> {
-    if safe_place(place).is_some() {
-        return Err(CompileError::UnsupportedStatement(
-            "`for` loop variable with safe access (`?.`, `?:`, or `?[`)",
-        ));
+    if let Some(split) = safe_place(place) {
+        return emit_safe_loop_store(compiler, place, split);
     }
     warn_pointer_index(compiler, place);
     compiler.place = false;
@@ -2790,11 +2793,33 @@ fn last_member<'a, 'f>(
     decl
 }
 
+fn emit_safe_loop_store(
+    compiler: &mut Compiler,
+    place: &Expression,
+    split: (Expression, SafeChain),
+) -> Result<(), CompileError> {
+    let assignment = Expression::AssignOp {
+        op: AssignOp::Assign,
+        lhs: Box::new(place.clone()),
+        rhs: Box::new(Expression::from(Term::Null)),
+    };
+    compiler.speculate(|compiler, _| emit_expr_statement(compiler, &assignment))?;
+    if split.1.deref {
+        let store = |var: Variable| vec![Instruction::SetVar(var)];
+        emit_safe_write(compiler, place, None, SafeWrite::Change(&store), false)?;
+    } else {
+        emit_safe_store(compiler, place, split)?;
+    }
+    compiler.cache = None;
+    Ok(())
+}
+
 fn emit_safe_clear(
     compiler: &mut Compiler,
     place: &Expression,
-    (base, chain): (Expression, SafeChain),
+    split: (Expression, SafeChain),
 ) -> Result<(), CompileError> {
+    let chain = &split.1;
     let static_var = static_place(compiler, place, chain.index.is_some());
     let writable = static_var
         .as_ref()
@@ -2808,6 +2833,16 @@ fn emit_safe_clear(
     if !clears {
         return Ok(());
     }
+    compiler.emit_ins(Instruction::PushVal(Value::Null));
+    emit_safe_store(compiler, place, split)
+}
+
+fn emit_safe_store(
+    compiler: &mut Compiler,
+    place: &Expression,
+    (base, chain): (Expression, SafeChain),
+) -> Result<(), CompileError> {
+    let static_var = static_place(compiler, place, chain.index.is_some());
     let (computed, fields) = chain.computed();
     let plain = chain.fields().is_some();
     let SafeChain {
@@ -2817,7 +2852,6 @@ fn emit_safe_clear(
         untyped,
         ..
     } = chain;
-    compiler.emit_ins(Instruction::PushVal(Value::Null));
     emit_value(compiler, &base)?;
     let start = safe_start(compiler, &base);
     let (ends, (ty, after)) = emit_safe_segments(

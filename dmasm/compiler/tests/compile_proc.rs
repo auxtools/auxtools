@@ -5850,3 +5850,29 @@ fn a_for_loop_over_an_undefined_field_is_refused() {
         );
     }
 }
+
+#[test]
+fn a_safe_loop_variable_is_refused_where_its_assignment_is() {
+    let types = "/datum/q\n\tvar/plain\n\tvar/datum/q/next\n\tproc/f()\n\t\treturn src\n";
+    for (body, error) in [
+        (
+            "\tfor (a?.type in l)\n",
+            "line 7: cannot change constant variable: type",
+        ),
+        (
+            "\tfor (a?.next.vars in l)\n",
+            "line 7: cannot change constant variable: vars",
+        ),
+        (
+            "\tfor (a?.f() in l)\n",
+            "line 7: expected an assignable expression",
+        ),
+        (
+            "\tfor (a?.missing in l)\n",
+            "line 7: undefined variable: .missing",
+        ),
+    ] {
+        let code = format!("{types}/proc/g(datum/q/a, list/l)\n{body}\t\treturn\n");
+        assert_eq!(compile_error(&code), error, "{body}");
+    }
+}
