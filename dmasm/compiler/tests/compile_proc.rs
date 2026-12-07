@@ -6033,13 +6033,14 @@ fn a_dereferenced_proc_call_as_a_loop_place_is_refused() {
             format!("{place} = 1 to 3"),
             format!("b, {place} in l"),
             format!("{place}, b in l"),
+            format!("{place} in l"),
         ] {
             assert!(loop_refused(&head, 1689), "{}", head);
             assert!(loop_refused(&head, 1667), "{}", head);
         }
     }
     for place in ["*length(l)", "*(a).g()", "*a.g().p", "*..()"] {
-        for head in [format!("{place}, b in l")] {
+        for head in [format!("{place}, b in l"), format!("{place} in l")] {
             assert!(!loop_refused(&head, 1689), "{}", head);
             assert!(!loop_refused(&head, 1667), "{}", head);
         }

@@ -68,6 +68,11 @@ skipping the store when a receiver is `null`. They get no declared-type filter o
 (an explicit `as` type still sets the filter), and dmasm refuses them whenever it refuses
 `PLACE = null`.
 
+On every build and in every loop form, DreamMaker and dmasm (`refuse_dereferenced_proc_call`) refuse
+`*` of a user-defined proc call (`*h(a)`, `*global.h(a)`), a `.name()` call without a parenthesized
+receiver (`*a.g()`, `*a:g()`, `*l.Copy()`), or `.()` ("cannot assign a proc!" or "invalid
+variable"). This rule does not refuse built-in proc results (`*length(l)`) or `*(a).g()`.
+
 ## Range loops
 
 DreamMaker omits a range loop's `step` when its constant value is `1` (`step 1`, `step 1.0`,
@@ -85,16 +90,13 @@ model still tracks the place as written (so before 516.1668, `a.z` in the body o
 516.1668 both compilers store through `*cache[cache_key]` while dmasm loads `a` for a following body
 read of `a`'s fields instead of reading from the stale cache.
 
-Like DreamMaker ("bad variable", "invalid variable", or "cannot assign a proc!"), dmasm refuses on
-every build (`refuse_dereferenced_proc_call`) `*` of a user-defined proc call (`*h(a)`,
-`*global.h(a)`), a `.name()` call without a parenthesized receiver (`*a.g()`, `*a:g()`,
-`*l.Copy()`), or `.()`. Before 516.1668, `refuse_dereferenced_call` also refuses any `*` place
-other than `*..()` that is not a name followed by fields with at most one trailing list element
-(such as built-in proc results, `*(a).g()`, `*(a.g())`, `*new`, `*list()`, or a call or list element
-before the last field), while from 516.1668 built-in proc results (`*length(l)`) and `*(a).g()` are
-accepted. dmasm also deliberately refuses safe-access range variables (`?.`, `?:`, or `?[`) because
-DreamMaker omits `=` loops (`for (a?.y = 1 to 3)`) but compiles `in` loops (`for (a?.y in 1 to 3)`)
-without evaluating `a`, and `ForRangeStatement` does not distinguish `=` from `in`.
+Before 516.1668, range variables additionally refuse (`refuse_dereferenced_call`, "bad variable")
+any `*` place other than `*..()` that is not a name followed by fields with at most one trailing
+list element (such as built-in proc results, `*(a).g()`, `*(a.g())`, `*new`, `*list()`, or a call or
+list element before the last field). dmasm also deliberately refuses safe-access range variables
+(`?.`, `?:`, or `?[`) because DreamMaker omits `=` loops (`for (a?.y = 1 to 3)`) but compiles `in`
+loops (`for (a?.y in 1 to 3)`) without evaluating `a`, and `ForRangeStatement` does not distinguish
+`=` from `in`.
 
 ## Key-value loops
 
@@ -106,11 +108,10 @@ DreamMaker evaluates the value place except for `*l[i]`, which follows the `*p[i
 value places drop setup code under the same rules, `ByondLoopPlaceCodeDropped` warning, and
 pre-516.1668 `*a.l[1]` body-read difference as range loops.
 
-Key-value values apply the same dereferenced-place refusals as range loops, and keys apply the
-every-build proc-call refusal. Safe-access keys use the `for ... in` safe-store path, while dmasm
-deliberately refuses safe-access values (`?.`, `?:`, or `?[`) because DreamMaker emits no `null`
-test and writes into an earlier object across multi-link chains (`a?.n?.y` writes `a.y`, and
-`a?.l[1]` writes `a[1]`).
+Key-value values share the pre-516.1668 `*` refusal with range loops. Safe-access keys use the
+`for ... in` safe-store path, while dmasm deliberately refuses safe-access values (`?.`, `?:`, or
+`?[`) because DreamMaker emits no `null` test and writes into an earlier object across multi-link
+chains (`a?.n?.y` writes `a.y`, and `a?.l[1]` writes `a[1]`).
 
 ## Applies to
 

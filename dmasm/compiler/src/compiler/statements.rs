@@ -621,6 +621,7 @@ fn emit_statement_inner(
                 }
                 (ForListVar::Place(place), _) => {
                     let place = unparenthesised(place);
+                    refuse_dereferenced_proc_call(compiler, &place)?;
                     let ty = loop_type(compiler, &place);
                     (LoopVar::Place(place), ty)
                 }
