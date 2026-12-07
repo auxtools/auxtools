@@ -5925,21 +5925,33 @@ fn a_range_loop_over_a_computed_place_reproduces_the_dropped_code_with_a_warning
 }
 
 #[test]
-fn a_range_loop_over_a_safe_access_place_is_refused() {
+fn a_range_loop_over_a_safe_access_place_is_omitted_with_equals_and_drops_its_code_with_in() {
+    let types = "/datum/w\n\tvar/y\n\tvar/datum/w/n\n";
+    let bugs = |head: &str| -> Vec<dmasm_compiler::diagnostic::Id> {
+        let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n");
+        compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    use dmasm_compiler::diagnostic::Id;
     for head in [
         "a?.y = 1 to 3",
-        "a?.y in 1 to 3 step 2",
-        "l?[1] = 1 to 3",
-        "a.n?.y in 1 to 3",
+        "l?[1] = 1 to 3 step 2",
+        "a.n?.y = 1 to 3",
+        "(a?.y) = 1 to 3",
     ] {
-        let code = format!(
-            "/datum/w\n\tvar/y\n\tvar/datum/w/n\n/proc/g(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n"
-        );
-        assert_eq!(
-            compile_error(&code),
-            "line 5: unsupported: safe access (`?.`, `?:`, or `?[`) in a range loop variable",
-            "{head}"
-        );
+        assert_eq!(bugs(head), [Id::ByondRangeLoopOmitted], "{head}");
+        let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n");
+        assert_eq!(compile(&code, "", "f"), "End", "{head}");
+    }
+    for head in [
+        "a?.y in 1 to 3 step 2",
+        "l?[1] in 1 to 3",
+        "a?.n.y in 1 to 3",
+    ] {
+        assert_eq!(bugs(head), [Id::ByondLoopPlaceCodeDropped], "{head}");
     }
 }
 

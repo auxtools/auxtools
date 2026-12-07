@@ -251,7 +251,7 @@ dependencies = [
 [[package]]
 name = "dap-types"
 version = "0.0.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=expression-loops#a53b809ef306089e4c580f651c9067f8520338a5"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=expression-loops#b522142890c50e5e53c4ea9012e859148c9ab9e8"
 dependencies = [
  "foldhash",
  "serde",
@@ -368,7 +368,7 @@ checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
 [[package]]
 name = "dreammaker"
 version = "0.1.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=expression-loops#a53b809ef306089e4c580f651c9067f8520338a5"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=expression-loops#b522142890c50e5e53c4ea9012e859148c9ab9e8"
 dependencies = [
  "beef",
  "bitflags 2.13.2",
@@ -390,7 +390,7 @@ dependencies = [
 [[package]]
 name = "dreammaker-macros"
 version = "0.0.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=expression-loops#a53b809ef306089e4c580f651c9067f8520338a5"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=expression-loops#b522142890c50e5e53c4ea9012e859148c9ab9e8"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -519,7 +519,7 @@ dependencies = [
 [[package]]
 name = "interval-tree"
 version = "0.8.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=expression-loops#a53b809ef306089e4c580f651c9067f8520338a5"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=expression-loops#b522142890c50e5e53c4ea9012e859148c9ab9e8"
 
 [[package]]
 name = "inventory"

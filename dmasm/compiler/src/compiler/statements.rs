@@ -583,6 +583,7 @@ fn emit_statement_inner(
             }) = &for_list.in_list
             {
                 let range = dreammaker::ast::ForRangeStatement {
+                    keyword: dreammaker::ast::RangeKeyword::In,
                     var_type: for_list.var_type.clone(),
                     var: for_list.var.clone(),
                     input_type: for_list.input_type,
@@ -722,10 +723,17 @@ fn emit_statement_inner(
 
         Statement::ForRange(for_range) => {
             if let ForListVar::Place(place) = &for_range.var {
-                if safe_place(&unparenthesised(place)).is_some() {
-                    return Err(CompileError::UnsupportedStatement(
-                        "safe access (`?.`, `?:`, or `?[`) in a range loop variable",
-                    ));
+                let safe = matches!(
+                    unparenthesised(place),
+                    Expression::Base { follow, .. } if follow.iter().any(|f| is_safe_follow(&f.elem))
+                );
+                if safe && for_range.keyword == dreammaker::ast::RangeKeyword::Assign {
+                    compiler.warn_bug(
+                        Id::ByondRangeLoopOmitted,
+                        SAFE_RANGE_ASSIGN_BUG,
+                        OMITTED_TOO,
+                    );
+                    return Ok(());
                 }
             }
             ctx(compiler).scopes.push(vec![]);
@@ -745,6 +753,13 @@ fn emit_statement_inner(
                     let ty = loop_type(compiler, &Expression::from(Term::Ident(name.clone())));
                     let var = compiler.emit_find_var(name.clone())?;
                     (StoredPlace::plain(lvalue_var(compiler, var)?), ty)
+                }
+                (ForListVar::Place(place), _)
+                    if safe_receiver_follows(&unparenthesised(place)).is_some() =>
+                {
+                    let place = unparenthesised(place);
+                    let ty = loop_type(compiler, &place);
+                    (safe_place_var_without_its_code(compiler, &place)?, ty)
                 }
                 (ForListVar::Place(place), _) => {
                     let place = unparenthesised(place);
@@ -2104,6 +2119,63 @@ fn refuse_dereferenced_call(compiler: &Compiler, place: &Expression) -> Result<(
         return Err(CompileError::ExpectedLValue);
     }
     Ok(())
+}
+
+fn safe_receiver_follows(place: &Expression) -> Option<usize> {
+    match place {
+        Expression::Base { follow, .. } => follow.iter().position(|f| is_safe_follow(&f.elem)),
+        _ => None,
+    }
+}
+
+fn safe_place_var_without_its_code(
+    compiler: &mut Compiler,
+    place: &Expression,
+) -> Result<StoredPlace, CompileError> {
+    use dreammaker::ast::{ListAccessKind as L, PropertyAccessKind as K};
+    let Expression::Base { term, follow } = place else {
+        return Err(CompileError::ExpectedLValue);
+    };
+    let receivers = follow
+        .iter()
+        .position(|f| is_safe_follow(&f.elem))
+        .ok_or(CompileError::ExpectedLValue)?;
+    let plain = |kind: K| match kind {
+        K::SafeDot => K::Dot,
+        K::SafeColon => K::Colon,
+        kind => kind,
+    };
+    let follow = follow
+        .iter()
+        .map(|f| {
+            let elem = match &f.elem {
+                Follow::Field(kind, name) => Follow::Field(plain(*kind), name.clone()),
+                Follow::Call(kind, name, args) => {
+                    Follow::Call(plain(*kind), name.clone(), args.clone())
+                }
+                Follow::Index(L::Safe, index) => Follow::Index(L::Normal, index.clone()),
+                elem => elem.clone(),
+            };
+            Spanned::new(f.location, elem)
+        })
+        .collect();
+    let plain_place = Expression::Base {
+        term: term.clone(),
+        follow,
+    };
+    let mut stored = place_var_without_its_code(compiler, &plain_place, false)?;
+    for _ in 0..=receivers {
+        if let Variable::SetCache(_, rest) = stored.var {
+            stored.var = *rest;
+        }
+    }
+    stored.cached_as = stored.var.clone();
+    compiler.warn_bug(
+        Id::ByondLoopPlaceCodeDropped,
+        LOOP_PLACE_CODE_BUG,
+        LOOP_PLACE_CODE_OURS,
+    );
+    Ok(stored)
 }
 
 fn declare_place_root(
@@ -4051,6 +4123,8 @@ fn warn_list_from_cache(compiler: &Compiler) {
 
 const LOOP_PLACE_CODE_BUG: &str = "computed target in a range loop, or in the value of a key-value loop before 516.1670 (`for (l[1] = 1 to 3)`, `for (k, f().y in L)`): DreamMaker omits evaluating the target, so the loop stores into whatever the cache last held";
 const LOOP_PLACE_CODE_OURS: &str = ", and dmasm reproduces this behavior";
+const SAFE_RANGE_ASSIGN_BUG: &str = "range loop written with `=` and a safe-access variable (`for (a?.y = 1 to 3)`): DreamMaker omits the entire loop";
+const OMITTED_TOO: &str = ", and dmasm omits it too";
 
 pub(super) const POINTER_INDEX_BUG: &str =
     "`*p[i]`: from 516.1668, DreamMaker omits the index, causing a \"bad index\" error on a list \

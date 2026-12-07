@@ -101,10 +101,18 @@ by the `for ... in` rule (with no filter), skipping `/mob`, `/turf`, `/area`, `:
 Before 516.1668, range variables additionally refuse (`refuse_dereferenced_call`, "bad variable")
 any `*` place other than `*..()` that is not a name followed by fields with at most one trailing
 list element (such as built-in proc results, `*(a).g()`, `*(a.g())`, `*new`, `*list()`, or a call or
-list element before the last field). dmasm also deliberately refuses safe-access range variables
-(`?.`, `?:`, or `?[`) because DreamMaker omits `=` loops (`for (a?.y = 1 to 3)`) but compiles `in`
-loops (`for (a?.y in 1 to 3)`) without evaluating `a`, and `ForRangeStatement` does not distinguish
-`=` from `in`.
+list element before the last field).
+
+When a range variable contains safe access anywhere in the place (`?.`, `?:`, or `?[`), DreamMaker
+treats `=` and `in` differently (the parser records which keyword was used in `RangeKeyword`):
+
+- Written with `=` (`for (a?.y = 1 to 3)`), DreamMaker omits the loop entirely, body included, and
+  dmasm omits it too while warning `ByondRangeLoopOmitted`.
+- Written with `in` (`for (a?.y in 1 to 3)`), DreamMaker compiles a store into the place starting
+  from its first safe link without evaluating anything before it (`cache["y"]` for `a?.y` and
+  `a.n?.y`, `cache = cache["n"]; cache["y"]` for `a?.n.y`, and `cache[cache_key]` for `l?[1]`).
+  dmasm reproduces this in `safe_place_var_without_its_code` and warns
+  `ByondLoopPlaceCodeDropped`.
 
 ## Key-value loops
 
@@ -127,8 +135,8 @@ chains (`a?.n?.y` writes `a.y`, and `a?.l[1]` writes `a[1]`).
   `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
   `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
   `is_var_chain`, `declare_place_root`, `emit_store`, `loop_var`, `emit_safe_loop_store`,
-  `emit_safe_store`, `place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`,
-  `refuse_dereferenced_call`, `loop_target`
+  `emit_safe_store`, `place_var_without_its_code`, `safe_place_var_without_its_code`,
+  `emit_store_to`, `refuse_dereferenced_proc_call`, `refuse_dereferenced_call`, `loop_target`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
 - `dmasm/compiler/src/target.rs`: `keeps_loop_variable_deref_chain`,
   `evaluates_key_value_value_place`

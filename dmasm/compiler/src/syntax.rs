@@ -120,6 +120,7 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
         }
         Statement::ForRange(for_range) => {
             let ForRangeStatement {
+                keyword: _,
                 var_type,
                 var,
                 input_type: _,
