@@ -58,9 +58,13 @@ to the indexed element and warning `ByondPointerIndexDropped`.
 
 With no `in` list and no `as` type, `for (X)` loops over the world only when `X` is a variable or a
 `.` or `:` field chain starting at a variable (`b`, `(b)`, `global.x`, `::x`, `a.n.y`, `a:y`,
-`usr.name`, `src`, `null`). For any other place (`l[1]`, `*b`, `a::s`, `f().y`, `a?.y`), DreamMaker
-and dmasm emit no code at all, body included, unless an `as` type restores the world loop
-(`for (l[1] as anything)`, `for (*b as mob)`).
+`usr.name`, `src`, `null`). For any other place (`l[1]`, `*b`, `a::s`, `f().y`, `a?.y`), or any
+other non-literal expression such as operators (`a + 1`, `1 + 1`, `"a" + "b"`), `?:`, `to`
+(`for (a to b)`), assignments (`for (a = 1)`, `for (a += 1)`), or calls, DreamMaker and dmasm emit
+no code at all, body included. A `var/` that the expression starts with is still declared and set to
+`null` (`for (var/x = 1)`, `for (var/x to 3)`). An `as` type restores the world loop for other
+places (`for (l[1] as anything)`, `for (*b as mob)`), while non-place expressions are refused ("bad
+assignment") whenever `in` or `as` is present.
 
 Safe-access loop variables (`?.`, `?:`, or `?[`) reuse `del PLACE`'s safe-store sequence with the
 item from `IterNext` on the stack (see [safe navigation chains](0003-safe-navigation-chains.md)),
@@ -122,8 +126,8 @@ chains (`a?.n?.y` writes `a.y`, and `a?.l[1]` writes `a[1]`).
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList`, `ForRange`, and `ForKeyValue` arms of
   `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
   `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
-  `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`,
-  `place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`,
+  `is_var_chain`, `declare_place_root`, `emit_store`, `loop_var`, `emit_safe_loop_store`,
+  `emit_safe_store`, `place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`,
   `refuse_dereferenced_call`, `loop_target`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
 - `dmasm/compiler/src/target.rs`: `keeps_loop_variable_deref_chain`,

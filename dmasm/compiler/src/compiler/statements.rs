@@ -593,15 +593,17 @@ fn emit_statement_inner(
                 };
                 return emit_statement(compiler, &Statement::ForRange(Box::new(range)), line);
             }
+            ctx(compiler).scopes.push(vec![]);
+            declare_place_root(compiler, &for_list.var, &for_list.var_type)?;
             if let ForListVar::Place(place) = &for_list.var {
                 if for_list.in_list.is_none()
                     && for_list.input_type.is_none()
                     && !is_var_chain(&unparenthesised(place))
                 {
+                    ctx(compiler).scopes.pop();
                     return Ok(());
                 }
             }
-            ctx(compiler).scopes.push(vec![]);
             let (var, declared) = match (&for_list.var, &for_list.var_type) {
                 (ForListVar::Name(name), Some(var_type)) => {
                     let ty = var_type.type_path.to_string();
@@ -2101,6 +2103,22 @@ fn refuse_dereferenced_call(compiler: &Compiler, place: &Expression) -> Result<(
     if (!named && !parent_call) || computed_inside {
         return Err(CompileError::ExpectedLValue);
     }
+    Ok(())
+}
+
+fn declare_place_root(
+    compiler: &mut Compiler,
+    var: &ForListVar,
+    var_type: &Option<dreammaker::ast::VarType>,
+) -> Result<(), CompileError> {
+    let (ForListVar::Place(_), Some(var_type), Some(name)) = (var, var_type, var.declared_name())
+    else {
+        return Ok(());
+    };
+    refuse_visible_name(compiler, name.as_str())?;
+    let slot = ctx(compiler).declare_typed_local(name.as_str(), var_type.type_path.to_string());
+    compiler.emit_ins(Instruction::PushVal(Value::Null));
+    compiler.emit_ins(Instruction::SetVar(Variable::Local(slot)));
     Ok(())
 }
 
