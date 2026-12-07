@@ -45,12 +45,13 @@ and shadowing locals, arguments, or `static` locals keep their own declarations.
 ## Place loop variables
 
 DreamMaker accepts any assignable place (fields, `::` statics, list elements, `global.x`, `*a`, and
-parenthesized places) as a loop variable, storing each item with the `=` store and cache rules and
-using the place's declared type for the filter and `istype()` check. It also accepts `null` and
-`(null)` (see [null as a variable](0029-null-is-a-var.md)), which dmasm allows only as a loop
-variable while refusing direct assignments and updates (`null = x`, `null += 1`, `null++`).
-Dereferenced list elements (`*l[1]`, `*a.l[1]`) follow the `*p[i]` exception in
-[pointers](0028-pointers.md), storing to the indexed element and warning `ByondPointerIndexDropped`.
+parenthesized places) as a loop variable, storing each item with the `=` store and cache rules (the
+cache stays populated after an `istype()` check in `for ... in` and key-value loops) and using the
+place's declared type for the filter and `istype()` check. It also accepts `null` and `(null)` (see
+[null as a variable](0029-null-is-a-var.md)), which dmasm allows only as a loop variable while
+refusing direct assignments and updates (`null = x`, `null += 1`, `null++`). Dereferenced list
+elements (`*l[1]`, `*a.l[1]`) follow the `*p[i]` exception in [pointers](0028-pointers.md), storing
+to the indexed element and warning `ByondPointerIndexDropped`.
 
 With no `in` list and no `as` type, `for (X)` loops over the world only when `X` is a variable or a
 `.` or `:` field chain starting at a variable (`b`, `(b)`, `global.x`, `::x`, `a.n.y`, `a:y`,
@@ -66,8 +67,8 @@ skipping the store when a receiver is `null`. They get no declared-type filter o
 
 ## Applies to
 
-- `dmasm/compiler/src/compiler/statements.rs`: `ForList` arm of `emit_statement_inner`, `loop_type`,
-  `BUILTIN_LOOP_TYPES`, `is_untyped_place`, `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`,
-  `element_filter`, `is_list_path`, `is_var_chain`, `emit_store`, `loop_var`,
-  `emit_safe_loop_store`, `emit_safe_store`
+- `dmasm/compiler/src/compiler/statements.rs`: `ForList` and `ForKeyValue` arms of
+  `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
+  `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
+  `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`

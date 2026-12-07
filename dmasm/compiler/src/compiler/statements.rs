@@ -696,7 +696,6 @@ fn emit_statement_inner(
                     LoopVar::Var(var) => compiler.emit_ins(Instruction::GetVar(var)),
                     LoopVar::Place(place) => {
                         emit_value(compiler, &place)?;
-                        compiler.cache = None;
                     }
                 }
                 compiler.emit_ins(Instruction::PushVal(Value::Path(path)));
