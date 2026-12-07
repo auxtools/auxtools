@@ -899,3 +899,42 @@ fn vars_added_in_516_are_undefined_before_it() {
         assert!(compile_for(B516_1659, code).is_ok(), "{}", code);
     }
 }
+
+fn parse_errors(byond: ByondVersion, code: &str) -> usize {
+    let ctx = dreammaker::Context::default();
+    byond.read_as(&ctx);
+    let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
+    let mut parser = dreammaker::Parser::new(&ctx, pp);
+    parser.enable_procs();
+    parser.parse_object_tree();
+    let errors = ctx.errors();
+    errors
+        .iter()
+        .filter(|e| e.severity() == dreammaker::Severity::Error)
+        .count()
+}
+
+#[test]
+fn empty_parentheses_are_omitted_expressions_before_516_1682() {
+    let code = "/proc/g(a)\n/proc/f(a, list/l)\n\tg(())\n\tl[()] = 1\n\ta = \"[()]\"\n\ta = a ? () : ()\n\tCRASH(())\n\treturn ()\n";
+    let old = compile_for(B516_1659, code).unwrap();
+    assert_eq!(
+        old.lines().take(10).collect::<Vec<_>>(),
+        [
+            "PushVal null",
+            "CallGlob 1 /proc/g",
+            "Pop",
+            "PushInt 1",
+            "GetVar arg(1)",
+            "PushVal null",
+            "ListSet",
+            "PushVal null",
+            "Format \"[]\" 1",
+            "SetVar arg(0)",
+        ],
+    );
+    assert!(old.ends_with("PushVal null\nCrash\nEnd\nEnd"), "{}", old);
+    assert_eq!(parse_errors(B516_1659, code), 0);
+    assert_eq!(parse_errors(B516_1688, code), 7);
+    assert_eq!(parse_errors(B516_1659, "/proc/f(a)\n\ta = ()\n"), 1);
+}

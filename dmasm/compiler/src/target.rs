@@ -18,6 +18,7 @@ impl ByondVersion {
 
     pub fn read_as(self, ctx: &dreammaker::Context) {
         ctx.set_clamp_integer_literals(self.clamps_integer_literals());
+        ctx.set_pre_1682_empty_parens(self.omits_empty_parens());
         ctx.set_expansions_at_closing_line(true);
         ctx.set_pre_516_builtins(!self.declares_516_builtins());
         ctx.set_pre_1685_type_defaults(!self.compiles_parent_defaults_first());
@@ -27,6 +28,10 @@ impl ByondVersion {
 impl ByondVersion {
     pub(crate) const fn clamps_integer_literals(self) -> bool {
         !self.at_least(1644)
+    }
+
+    pub(crate) const fn omits_empty_parens(self) -> bool {
+        !self.at_least(1682)
     }
 
     pub(crate) const fn has_proc_macro(self) -> bool {
