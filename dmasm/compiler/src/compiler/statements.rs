@@ -1484,7 +1484,7 @@ const BUILTIN_LOOP_TYPES: [(&str, &str, &str, bool); 16] = [
 ];
 
 fn loop_type(compiler: &Compiler, place: &Expression) -> LoopType {
-    if safe_place(place).is_some() {
+    if safe_place(place).is_some() || is_untyped_place(place) {
         return LoopType::default();
     }
     let ctx = &compiler.proc;
@@ -1520,6 +1520,22 @@ fn loop_type(compiler: &Compiler, place: &Expression) -> LoopType {
         },
         None => LoopType::declared(path),
     }
+}
+
+fn is_untyped_place(place: &Expression) -> bool {
+    let Expression::Base { term, follow } = place else {
+        return false;
+    };
+    let receiver = follow
+        .split_last()
+        .map_or(&[][..], |(_, receiver)| receiver);
+    !matches!(
+        term.elem,
+        Term::Ident(_) | Term::GlobalIdent(_) | Term::Prefab(_)
+    ) || follow.iter().any(|f| matches!(f.elem, Follow::Call(..)))
+        || receiver
+            .iter()
+            .any(|f| matches!(f.elem, Follow::Index(..) | Follow::StaticField(_)))
 }
 
 fn place_name(place: &Expression) -> Option<&str> {

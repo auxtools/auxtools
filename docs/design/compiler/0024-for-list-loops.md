@@ -19,6 +19,10 @@ BYOND's list iterator accepts a type filter (`mob`, `obj`, `turf`, `area`), and 
   `for (X)` iterates over instances of the check type (`PushVal TYPE; IterLoad 5`) even when the
   element type gives a filter (`var/list/obj/x; for (x)` iterates over `/obj`).
 - `/world` and lists of `/world` (`var/list/world/x`) get no filter and no `istype()` check.
+- Only a name followed by `.` or `:` fields (`a.n.o`, `a:o`, `global.x.o`, `src.o`) is typed. Any
+  place whose chain before the last field has a proc call (`a.g().n.o`), list element (`q[1]:o`),
+  leading parentheses (`(a).o`), `::` static (`a::sd.o`), or non-name start (`locate(/datum/d):o`)
+  is untyped (`is_untyped_place`) and gets no filter or `istype()` check.
 
 Where DreamMaker's loop type for a built-in variable differs from SpacemanDMM's declaration (such as
 atom `contents` as `/list`, or untyped `icon`, `world.mob`, and `sound.atom`), `BUILTIN_LOOP_TYPES`
@@ -54,6 +58,6 @@ skipping the store when a receiver is `null`. They get no declared-type filter o
 ## Applies to
 
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList` arm of `emit_statement_inner`, `loop_type`,
-  `BUILTIN_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`, `is_var_chain`,
-  `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`
+  `BUILTIN_LOOP_TYPES`, `is_untyped_place`, `loop_filter`, `element_filter`, `is_list_path`,
+  `is_var_chain`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
