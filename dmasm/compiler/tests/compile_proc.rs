@@ -5064,7 +5064,7 @@ fn assign_into_through_a_safe_segment_with_several_calls_warns() {
         );
     }
     let src = "/datum/t\n\tvar/v\n/datum/t/proc/n() as /datum/t\n\treturn src\n/proc/g(datum/t/a)\n\t*a?.n().n()?.v := 1\n";
-    assert!(compile_error(src).contains("expected an assignable expression"));
+    assert!(compile_error(src).contains(": unsupported: "));
 }
 
 #[test]
@@ -5159,7 +5159,7 @@ fn assign_into_non_static_scoped_variables_through_safe_chains_warns() {
         );
     }
     let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n/proc/g(datum/t/a)\n\t*a?.o::v := 1\n";
-    assert!(compile_error(src).contains("expected an assignable expression"));
+    assert!(compile_error(src).contains(": unsupported: "));
 }
 
 #[test]
@@ -6023,4 +6023,39 @@ fn a_text_macro_directly_followed_by_a_digit_is_unsupported() {
     for text in ["\\n1", "\\t1", "[n]\\th", "[n]\\th "] {
         compile(&format!("/proc/f(n)\n\treturn \"{text}\"\n"), "", "f");
     }
+}
+
+const SAFE_TYPES: &str = "/datum/w\n\tvar/v\n\tvar/x\n\tvar/datum/w/o\n\tvar/list/l\n\tvar/static/sv\n\tproc/g()\n\t\treturn src\n";
+
+#[test]
+fn an_assign_into_through_a_dereferenced_safe_chain_is_unsupported() {
+    for target in ["*a?.o", "*a?.o.x", "*a?.o?.x"] {
+        let error = compile_error(&format!(
+            "{SAFE_TYPES}/proc/g(datum/w/a)\n\t{target} := 1\n"
+        ));
+        assert!(error.contains(": unsupported: "), "{}: {}", target, error);
+    }
+    compile(
+        &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o.x := 1\n"),
+        "",
+        "f",
+    );
+}
+
+#[test]
+fn an_assign_into_a_static_through_a_safe_scoped_chain_is_unsupported() {
+    let error = compile_error(&format!(
+        "{SAFE_TYPES}/proc/g(datum/w/a)\n\ta?.o::o::sv := 1\n"
+    ));
+    assert!(error.contains(": unsupported: "), "{}", error);
+    compile(
+        &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o::sv := 1\n"),
+        "",
+        "f",
+    );
+    compile(
+        &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o.sv := 1\n"),
+        "",
+        "f",
+    );
 }

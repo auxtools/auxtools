@@ -3400,7 +3400,10 @@ pub(super) fn emit_safe_assign_into(
     let Some((base, chain)) = safe_place(place) else {
         return Ok(false);
     };
-    if chain.deref || !chain.writable(&SafeWrite::Change(&|_| vec![])) {
+    if chain.deref {
+        return Err(CompileError::UnsupportedStatement(SAFE_DEREF_ASSIGN_INTO));
+    }
+    if !chain.writable(&SafeWrite::Change(&|_| vec![])) {
         return Ok(false);
     }
     if let (None, Some(Follow::Field(_, name))) = (&chain.index, chain.last.last()) {
@@ -3409,6 +3412,15 @@ pub(super) fn emit_safe_assign_into(
         }
     }
     let static_var = static_place(compiler, place, chain.index.is_some());
+    let scoped_before_target = chain
+        .segments
+        .iter()
+        .flatten()
+        .chain(chain.last.iter().rev().skip(1))
+        .any(|f| matches!(f, Follow::StaticField(_)));
+    if static_var.is_some() && scoped_before_target {
+        return Err(CompileError::UnsupportedStatement(SAFE_SCOPED_ASSIGN_INTO));
+    }
     if chain.index.is_none()
         && static_var.is_none()
         && matches!(chain.last.last(), Some(Follow::StaticField(_)))
@@ -4103,6 +4115,8 @@ pub(super) const SAFE_RECEIVER_BUG: &str =
      receiver left by the arguments or assigned value (`b`)";
 pub(super) const SAFE_RECEIVER_OURS: &str = ", whereas dmasm uses `a`";
 
+const SAFE_DEREF_ASSIGN_INTO: &str = "`:=` through a dereferenced safe chain (such as `*a?.o?.x := 1`): DreamMaker omits the `null` check and writes through an earlier object in the chain";
+const SAFE_SCOPED_ASSIGN_INTO: &str = "`:=` with `?.` into a static variable reached through a `::` variable (such as `a?.o::o::sv := 1`): DreamMaker reads the `::` variable from a different object";
 const SAFE_ASSIGN_INTO_BUG: &str = "`:=` through a safe chain (such as `a?.o?.x := 1` or `a?.g()?.o?.x := 1`): DreamMaker writes to an earlier object in the chain (`a.x` or `a.g().x`)";
 const SAFE_ASSIGN_INTO_OURS: &str =
     ", whereas dmasm writes the target in the source (`a.o.x` or `a.g().o.x`)";
