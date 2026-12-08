@@ -6222,3 +6222,23 @@ fn text_with_an_empty_embed_and_no_argument_warns() {
         assert_eq!(leniency_warnings(code, latest), [], "{}", code);
     }
 }
+
+#[test]
+fn an_assignment_through_a_dereferenced_proc_call_warns() {
+    use dmasm_compiler::diagnostic::Id;
+    let latest = dmasm_compiler::ByondVersion::LATEST;
+    let types = "/datum/w\n\tvar/p\n\tproc/g()\n\t\treturn src\n/proc/h()\n\treturn 1\n";
+    for body in ["*h() = 3", "*a.g() = 3", "b = (*h() = 3)"] {
+        let code = format!("{types}/proc/f(datum/w/a, b)\n\t{body}\n");
+        assert_eq!(
+            leniency_warnings(&code, latest),
+            [Id::AssignmentToDereferencedCall],
+            "{}",
+            body
+        );
+    }
+    for body in ["*b = 3", "*a.p = 3", "*length(b) = 3", "*(a).g() = 3"] {
+        let code = format!("{types}/proc/f(datum/w/a, b)\n\t{body}\n");
+        assert_eq!(leniency_warnings(&code, latest), [], "{}", body);
+    }
+}

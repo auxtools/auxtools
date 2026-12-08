@@ -3694,6 +3694,7 @@ fn emit_expr_statement_inner(
         {
             emit_value(compiler, rhs)?;
             warn_pointer_index(compiler, lhs);
+            warn_dereferenced_proc_call(compiler, lhs);
             compiler.place = *op != AssignOp::Assign;
             let kind = compiler.emit_inner_expr(unparenthesised(lhs))?;
             if *op == AssignOp::Assign {
@@ -4143,6 +4144,17 @@ const SAFE_LOGICAL_BUG: &str =
     "`?.` in `||=` or `&&=`: before 516.1673, DreamMaker omits the `null` checks (causing a \
      runtime error on `null`, or accessing the first object's variable when two `?.` operators are \
      chained)";
+
+pub(super) fn warn_dereferenced_proc_call(compiler: &Compiler, place: &Expression) {
+    if refuse_dereferenced_proc_call(compiler, &unparenthesised(place)).is_err() {
+        compiler.warn(
+            crate::diagnostic::Id::AssignmentToDereferencedCall,
+            ASSIGNMENT_TO_DEREFERENCED_CALL,
+        );
+    }
+}
+
+const ASSIGNMENT_TO_DEREFERENCED_CALL: &str = "assignment through a dereferenced proc call (such as `*g() = 3` or `*a.g() = 3`): DreamMaker refuses it with \"cannot assign a proc!\"";
 
 pub(super) fn warn_pointer_index(compiler: &Compiler, place: &Expression) {
     if let Expression::Base { follow, .. } = strip_parens(place) {

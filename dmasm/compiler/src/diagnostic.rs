@@ -101,6 +101,7 @@ pub enum Id {
     ClientScriptNotReloadable,
     CallerOrCalleeBefore516,
     TextEmbedWithoutArgument,
+    AssignmentToDereferencedCall,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
