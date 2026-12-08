@@ -765,6 +765,7 @@ pub struct VisitingOrder {
     last_var: HashMap<String, TypeIndex>,
     last_proc: HashMap<String, TypeIndex>,
     constant_everywhere: HashSet<String>,
+    constant_unless_in_code: HashSet<String>,
 }
 
 impl VisitingOrder {
@@ -798,6 +799,7 @@ impl VisitingOrder {
             last_var: HashMap::new(),
             last_proc: HashMap::new(),
             constant_everywhere: HashSet::new(),
+            constant_unless_in_code: HashSet::new(),
         };
         for ty in tree.iter_types() {
             order.stddef[ty.index().index()] = kinds.defined_in_stddef(ty);
@@ -806,6 +808,7 @@ impl VisitingOrder {
         let mut builtin_var = HashMap::new();
         let mut builtin_proc = HashMap::new();
         let mut writable_somewhere = HashSet::new();
+        let mut writable_builtin = HashSet::new();
         for &i in &order.types[1..] {
             for (name, var) in tree[i].vars.iter() {
                 let Some(declaration) = &var.declaration else {
@@ -822,6 +825,9 @@ impl VisitingOrder {
                     order.constant_everywhere.insert(name.to_string());
                 } else if !declaration.var_type.flags.is_const() {
                     writable_somewhere.insert(name.to_string());
+                    if declaration.location.file == dreammaker::FileId::BUILTINS {
+                        writable_builtin.insert(name.to_string());
+                    }
                 }
             }
             for (name, proc) in tree[i].procs.iter() {
@@ -839,6 +845,12 @@ impl VisitingOrder {
         for (name, i) in builtin_proc {
             order.last_proc.entry(name).or_insert(i);
         }
+        order.constant_unless_in_code = order
+            .constant_everywhere
+            .iter()
+            .filter(|name| writable_somewhere.contains(*name) && !writable_builtin.contains(*name))
+            .cloned()
+            .collect();
         order
             .constant_everywhere
             .retain(|name| !writable_somewhere.contains(name));
@@ -1134,6 +1146,10 @@ pub(super) fn is_builtin_const_var(compiler: &Compiler, name: &str) -> bool {
             .is_some_and(|decl| is_builtin_const_decl(decl.get())),
         false => compiler.proc.order.constant_everywhere.contains(name),
     }
+}
+
+pub(super) fn is_builtin_const_unless_in_code(compiler: &Compiler, name: &str) -> bool {
+    compiler.proc.order.constant_unless_in_code.contains(name)
 }
 
 pub(super) fn list_elem_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {

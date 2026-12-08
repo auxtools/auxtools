@@ -6099,3 +6099,12 @@ fn a_reference_of_a_dereference_before_516_1668_is_unsupported() {
     assert!(old.contains("unsupported: "), "{}", old);
     compile_f_on(code, dmasm_compiler::ByondVersion::new(516, 1668)).unwrap();
 }
+
+#[test]
+fn del_of_a_colon_field_named_after_a_constant_somewhere_is_unsupported() {
+    let types = "/datum/q\n\tvar/realtime\n";
+    let error = compile_error(&format!("{types}/proc/g(client/c)\n\tdel c:realtime\n"));
+    assert!(error.contains(": unsupported: "), "{}", error);
+    compile(&format!("{types}/proc/f(client/c)\n\tdel c:key\n"), "", "f");
+    compile("/proc/f(u)\n\tdel u:realtime\n", "", "f");
+}

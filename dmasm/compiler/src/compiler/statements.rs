@@ -1171,6 +1171,18 @@ fn emit_statement_inner(
 
         Statement::Del(expr) => {
             let target = strip_parens(expr);
+            if let Expression::Base { follow, .. } = target {
+                if let Some(Follow::Field(
+                    dreammaker::ast::PropertyAccessKind::Colon
+                    | dreammaker::ast::PropertyAccessKind::SafeColon,
+                    name,
+                )) = follow.last().map(|f| &f.elem)
+                {
+                    if super::procs::is_builtin_const_unless_in_code(compiler, name.as_str()) {
+                        return Err(CompileError::UnsupportedStatement(DEL_COLON_CONSTANT));
+                    }
+                }
+            }
             emit_value(compiler, expr)?;
             let cleared_from = compiler.nodes.len();
             if let Some((_, chain)) = safe_place(target).filter(|(_, chain)| chain.deref) {
@@ -4119,6 +4131,7 @@ pub(super) const SAFE_RECEIVER_BUG: &str =
      receiver left by the arguments or assigned value (`b`)";
 pub(super) const SAFE_RECEIVER_OURS: &str = ", whereas dmasm uses `a`";
 
+const DEL_COLON_CONSTANT: &str = "`del` of a `:` field whose name is both a built-in constant and a writable variable declared in code (such as `del c:realtime` with `var/realtime` on a datum): DreamMaker does not clear it to `null`";
 const DEL_COMPUTED_POINTER: &str = "`del` through a pointer computed by an operator, call, or parenthesized safe chain (such as `del *(a?.v)`, `del *a?.v++`, or `del *(f())`): DreamMaker writes `null` through the pointer before deleting";
 const SAFE_DEREF_ASSIGN_INTO: &str = "`:=` through a dereferenced safe chain (such as `*a?.o?.x := 1`): DreamMaker omits the `null` check and writes through an earlier object in the chain";
 const SAFE_SCOPED_ASSIGN_INTO: &str = "`:=` with `?.` into a static variable reached through a `::` variable (such as `a?.o::o::sv := 1`): DreamMaker reads the `::` variable from a different object";
