@@ -552,6 +552,7 @@ fn emit_statement_inner(
         }
 
         Statement::ForList(for_list) => {
+            refuse_static_loop_variable(&for_list.var_type)?;
             if let Some(Expression::BinaryOp {
                 op: dreammaker::ast::BinaryOp::To,
                 lhs,
@@ -601,7 +602,7 @@ fn emit_statement_inner(
                 (ForListVar::Place(place), _) => {
                     let place = unparenthesised(place);
                     refuse_dereferenced_proc_call(compiler, &place)?;
-                    refuse_dereferenced_element(&place)?;
+                    refuse_dereferenced_loop_place(compiler, &place)?;
                     let ty = loop_type(compiler, &place);
                     (LoopVar::Place(place), ty)
                 }
@@ -699,10 +700,11 @@ fn emit_statement_inner(
         }
 
         Statement::ForRange(for_range) => {
+            refuse_static_loop_variable(&for_range.var_type)?;
             if let ForListVar::Place(place) = &for_range.var {
                 let place = unparenthesised(place);
                 refuse_dereferenced_proc_call(compiler, &place)?;
-                refuse_dereferenced_element(&place)?;
+                refuse_dereferenced_loop_place(compiler, &place)?;
                 if matches!(&place, Expression::Base { follow, .. } if follow.iter().any(|f| is_safe_follow(&f.elem)))
                 {
                     return Err(CompileError::UnsupportedStatement(SAFE_RANGE_VARIABLE));
@@ -1025,10 +1027,11 @@ fn emit_statement_inner(
         }
 
         Statement::ForKeyValue(kv) => {
+            refuse_static_loop_variable(&kv.var_type)?;
             super::versions::require(compiler.byond, ByondVersion::is_516, "for (k, v in list)")?;
             for var in [&kv.key, &kv.value] {
                 if let ForListVar::Place(place) = var {
-                    refuse_dereferenced_element(&unparenthesised(place))?;
+                    refuse_dereferenced_loop_place(compiler, &unparenthesised(place))?;
                 }
             }
             if let ForListVar::Place(value) = &kv.value {
@@ -2032,7 +2035,21 @@ fn refuse_dereferenced_proc_call(
     Ok(())
 }
 
-fn refuse_dereferenced_element(place: &Expression) -> Result<(), CompileError> {
+fn refuse_static_loop_variable(
+    var_type: &Option<dreammaker::ast::VarType>,
+) -> Result<(), CompileError> {
+    match var_type {
+        Some(var_type) if var_type.flags.is_static() || var_type.flags.is_const() => {
+            Err(CompileError::UnsupportedStatement(STATIC_LOOP_VARIABLE))
+        }
+        _ => Ok(()),
+    }
+}
+
+fn refuse_dereferenced_loop_place(
+    compiler: &Compiler,
+    place: &Expression,
+) -> Result<(), CompileError> {
     let Some((term, operand)) = dereferenced(place) else {
         return Ok(());
     };
@@ -2040,16 +2057,25 @@ fn refuse_dereferenced_element(place: &Expression) -> Result<(), CompileError> {
         term: Box::new(Spanned::new(dreammaker::Location::UNKNOWN, term.clone())),
         follow: operand.into(),
     });
-    match operand {
-        Expression::Base { follow, .. }
-            if matches!(follow.last().map(|f| &f.elem), Some(Follow::Index(..))) =>
-        {
-            Err(CompileError::UnsupportedStatement(
-                DEREFERENCED_LOOP_ELEMENT,
-            ))
-        }
-        _ => Ok(()),
+    let Expression::Base { term, follow } = &operand else {
+        return Ok(());
+    };
+    if matches!(follow.last().map(|f| &f.elem), Some(Follow::Index(..))) {
+        return Err(CompileError::UnsupportedStatement(
+            DEREFERENCED_LOOP_ELEMENT,
+        ));
     }
+    let relative_call =
+        follow.is_empty() && matches!(term.elem, Term::ParentCall(_) | Term::SelfCall(_));
+    let field_chain = matches!(
+        term.elem,
+        Term::Ident(_) | Term::GlobalIdent(_) | Term::Null
+    ) && follow.iter().all(|f| matches!(f.elem, Follow::Field(..)));
+    let computed = !compiler.byond.keeps_loop_variable_deref_chain() && !field_chain;
+    if relative_call || computed {
+        return Err(CompileError::UnsupportedStatement(DEREFERENCED_LOOP_RESULT));
+    }
+    Ok(())
 }
 
 fn refuse_dereferenced_call(compiler: &Compiler, place: &Expression) -> Result<(), CompileError> {
@@ -4059,6 +4085,8 @@ const REPRODUCED: &str = ", and dmasm reproduces this behavior";
 const LOOP_PLACE_CODE: &str = "range loop variable, or key-value loop value before 516.1670, that requires evaluation (such as `for (l[1] = 1 to 3)` or `for (k, f().y in L)`): DreamMaker skips evaluating it and stores through whatever the cache last held";
 const SAFE_RANGE_VARIABLE: &str = "safe access (`?.`, `?:`, or `?[`) in a range loop variable (such as `for (a?.y = 1 to 3)`): DreamMaker omits `=` loops and skips the code before the safe access in `in` loops";
 const SAFE_KEY_VALUE_VALUE: &str = "safe access (`?.`, `?:`, or `?[`) in the value of a key-value loop (such as `for (k, a?.n?.y in L)`): DreamMaker omits the `null` check and writes into an earlier object in the chain";
+const DEREFERENCED_LOOP_RESULT: &str = "dereferenced `..()` or `.()` as a loop variable, or a dereferenced proc result before 516.1668 (such as `for (*..() in L)` or `for (*length(l) in L)`): DreamMaker stores through the proc reference or the call's first argument instead";
+const STATIC_LOOP_VARIABLE: &str = "`var/static` or `var/const` declared as a loop variable (such as `for (var/static/i in 1 to 3)`): DreamMaker stores `var/static` in its global slot and refuses `var/const`";
 const DEREFERENCED_LOOP_ELEMENT: &str = "dereferenced list element as a loop variable (such as `for (*l[1] in L)`): DreamMaker omits the index, or skips evaluating the list before 516.1668";
 const SIZED_LIST_LEFT_BUG: &str = "`var/L[n] = x` inside a range loop (`for (i in 1 to 3)`): DreamMaker leaves the sized list on the stack, ending the loop after its first iteration";
 const STEP_ASSIGNMENT: &str = "assignment in a range loop's `step` (such as `for (i = 1 to 3 step s = 2)`): DreamMaker omits the entire loop";

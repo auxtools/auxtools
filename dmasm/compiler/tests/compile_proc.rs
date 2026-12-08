@@ -5741,10 +5741,10 @@ fn a_dereferenced_proc_call_as_a_loop_place_is_refused() {
             assert!(loop_refused(&head, 1667), "{}", head);
         }
     }
-    for place in ["*length(l)", "*(a).g()", "*a.g().p", "*..()"] {
+    for place in ["*length(l)", "*(a).g()", "*a.g().p"] {
         for head in [format!("{place}, b in l"), format!("{place} in l")] {
             assert!(!loop_refused(&head, 1689), "{}", head);
-            assert!(!loop_refused(&head, 1667), "{}", head);
+            assert!(loop_refused(&head, 1667), "{}", head);
         }
     }
 }
@@ -5763,7 +5763,6 @@ fn a_computed_dereferenced_range_variable_is_refused() {
         "*pick(l)",
         "*new /datum/w()",
         "*list(1)",
-        "*..()",
     ] {
         let range = format!("{place} = 1 to 3");
         let key_value = format!("b, {place} in l");
@@ -5954,5 +5953,47 @@ fn locals_named_after_built_in_variables_are_refused() {
     ] {
         let code = format!("/proc/f()\n\t{}\n", decl);
         assert!(compile_f_on(&code, b516).is_ok(), "{}", code);
+    }
+}
+
+#[test]
+fn a_static_or_const_loop_variable_is_unsupported() {
+    for head in [
+        "var/static/q in 1 to 3",
+        "var/static/q = 1 to 3",
+        "var/static/q in l",
+        "var/const/q in l",
+        "var/static/q, b in l",
+    ] {
+        for build in [1667, 1689] {
+            let error = loop_error_on_516("", "list/l, b", head, build);
+            assert!(is_unsupported(&error), "{} on {}: {:?}", head, build, error);
+        }
+    }
+}
+
+#[test]
+fn a_dereferenced_relative_call_or_early_proc_result_as_a_loop_variable_is_unsupported() {
+    let types = "/datum/w\n\tvar/p\n";
+    for (head, builds) in [
+        ("*..() in l", &[1667, 1689][..]),
+        ("b, *..() in l", &[1667, 1689][..]),
+        ("*..(), b in l", &[1667, 1689][..]),
+        ("*length(l) in l", &[1667][..]),
+        ("*pick(l) in l", &[1667][..]),
+        ("*istype(a) in l", &[1667][..]),
+    ] {
+        for &build in builds {
+            let error = loop_error_on_516(types, "datum/w/a, list/l, b", head, build);
+            assert!(is_unsupported(&error), "{} on {}: {:?}", head, build, error);
+        }
+    }
+    for head in ["*a.p in l", "*a in l", "*length(l) in l"] {
+        assert_eq!(
+            loop_error_on_516(types, "datum/w/a, list/l, b", head, 1689),
+            None,
+            "{}",
+            head
+        );
     }
 }
