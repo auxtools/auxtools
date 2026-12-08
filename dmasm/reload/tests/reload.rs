@@ -4913,8 +4913,6 @@ fn a_member_var_added_takes_bare_names_in_new_loop_and_catch_targets() {
                   /datum/t/proc/pairs()\n\tfor(other, count in list(1, 2))\n\t\tbreak\n\n\
                   /datum/t/proc/caught()\n\ttry\n\t\tthrow 7\n\tcatch(count)\n\n\
                   /datum/t/proc/caught_paren()\n\ttry\n\t\tthrow 7\n\tcatch((count))\n\n\
-                  /datum/t/proc/caught_neg()\n\ttry\n\t\tthrow 7\n\tcatch(-count)\n\n\
-                  /datum/t/proc/caught_assign()\n\ttry\n\t\tthrow 7\n\tcatch(count = 1)\n\n\
                   /datum/t/proc/declared()\n\ttry\n\t\tthrow 7\n\tcatch(var/count)\n\t\treturn count\n\n\
                   /datum/t/proc/unrelated()\n\tfor(other in list(7))\n\t\tbreak\n\treturn new /datum/a()\n";
     let added = before.replace(
@@ -4930,8 +4928,6 @@ fn a_member_var_added_takes_bare_names_in_new_loop_and_catch_targets() {
             sorted_reloads(&changes),
             [
                 "/datum/t/caught",
-                "/datum/t/caught_assign",
-                "/datum/t/caught_neg",
                 "/datum/t/caught_paren",
                 "/datum/t/each",
                 "/datum/t/make",
@@ -4947,14 +4943,7 @@ fn a_member_var_added_takes_bare_names_in_new_loop_and_catch_targets() {
 
 #[test]
 fn a_member_var_added_takes_global_catch_places_but_not_local_ones() {
-    let places = [
-        "(count)",
-        "-count",
-        "count = 1",
-        "-((count) = 2)",
-        "*count",
-        "*(count)",
-    ];
+    let places = ["(count)", "((count))", "*count"];
     let mut before = "var/count = 100\n\n/datum/t\n\n".to_owned();
     for (i, place) in places.iter().enumerate() {
         before += &format!(
@@ -4967,7 +4956,7 @@ fn a_member_var_added_takes_global_catch_places_but_not_local_ones() {
     }
     let added = before.replace("/datum/t\n\n", "/datum/t\n\tvar/count = 0\n\n");
     let changes = changes_of("member-var-catch-places", &before, &added);
-    let expected: Vec<String> = (0..4).map(|i| format!("/datum/t/global_{i}")).collect();
+    let expected: Vec<String> = (0..2).map(|i| format!("/datum/t/global_{i}")).collect();
     assert_eq!(sorted_reloads(&changes), expected);
 }
 

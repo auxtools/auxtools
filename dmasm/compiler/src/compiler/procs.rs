@@ -82,7 +82,6 @@ pub(super) struct ProcCtx<'a> {
     pub header_line: u32,
     pub initializer_later_statics: Vec<String>,
     pub later_statics: Vec<LaterStatics>,
-    pub block_locals: Vec<(usize, std::collections::HashSet<String>)>,
 }
 
 #[derive(Clone)]
@@ -331,7 +330,6 @@ pub(super) fn proc_ctx<'a>(source: &ProcSource<'a>, param_types: Vec<String>) ->
         header_line: source.value.location.line,
         initializer_later_statics: vec![],
         later_statics: vec![],
-        block_locals: vec![],
     }
 }
 

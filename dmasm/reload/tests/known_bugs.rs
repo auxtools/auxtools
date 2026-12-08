@@ -52,10 +52,6 @@ const CODE: &str = "\
 /datum/num/var/datum/num/next
 /proc/rewritten(datum/num/a, b)
 \ta?.next.n ||= b
-/proc/skipped(a)
-\ttry
-\t\tthrow 1
-\tcatch(a++)
 ";
 
 fn snapshot(byond: ByondVersion) -> Snapshot {
@@ -113,7 +109,6 @@ const CONTINUED: &str =
      Use a plain `continue` or a `while` loop.";
 const POINTER: &str = "`*p[i]`";
 const RECEIVER: &str = "`?.` chain continuing after a call or list access (`a?.f(b.x).v = b.y`)";
-const SKIPPED: &str = "`catch` parameter with an operator, an assignment, an initializer, or a built-in proc call (such as `catch(a++)`, `catch(var/e = f())`, or `catch(list(a))`)";
 const REWRITTEN: &str =
     "`||=` or `&&=` on a `?.` chain ending in two or more variables (such as `a?.b.c ||= x`)";
 
@@ -145,7 +140,6 @@ fn a_codebase_is_checked_by_file_and_line() {
             row(44, "/receiver", RECEIVER),
             row(45, "/receiver", RECEIVER),
             row(49, "/rewritten", REWRITTEN),
-            row(52, "/skipped", SKIPPED),
         ]
     );
     assert_eq!(not_checked.len(), 1, "{:?}", not_checked);
@@ -190,7 +184,6 @@ fn only_the_bugs_of_the_build_are_found() {
             row(44, "/receiver", RECEIVER),
             row(45, "/receiver", RECEIVER),
             row(49, "/rewritten", REWRITTEN),
-            row(52, "/skipped", SKIPPED),
         ]
     );
     let (bugs, _) = found(ByondVersion::new(515, 1647));
@@ -214,7 +207,6 @@ fn only_the_bugs_of_the_build_are_found() {
             row(45, "/receiver", RECEIVER),
             row(49, "/rewritten", "`?.` in `||=` or `&&=`"),
             row(49, "/rewritten", REWRITTEN),
-            row(52, "/skipped", SKIPPED),
         ]
     );
 }
@@ -243,7 +235,6 @@ fn findings_have_their_bugs_ids() {
             Id::ByondSafeChainReceiver,
             Id::ByondSafeChainReceiver,
             Id::ByondSafeLogicalWrite,
-            Id::ByondCatchSkipsEvaluation,
         ]
     );
 }

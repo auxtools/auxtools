@@ -4468,117 +4468,30 @@ fn a_catch_into_a_const_a_path_or_several_parameters_is_refused() {
 
 #[test]
 fn a_catch_stores_into_a_place_that_needs_no_evaluation() {
-    let src = "/datum/t\n\tvar/n\n/proc/f(datum/t/a)\n\ttry\n\t\tthrow 1\n\tcatch(a.n)\n/proc/g(q)\n\ttry\n\t\tthrow 1\n\tcatch(*q)\n/proc/h(a)\n\ttry\n\t\tthrow 1\n\tcatch(-(a = 2))\n/proc/i()\n\ttry\n\t\tthrow 1\n\tcatch(var/e = f())\n/proc/j(datum/t/a)\n\ttry\n\t\tthrow 1\n\tcatch(((a.n)))\n";
-    let on = |name: &str| {
-        let compiled = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST);
-        let bugs: Vec<_> = compiled.byond_bugs.iter().map(|bug| bug.id).collect();
-        (compile(src, "", name), bugs)
-    };
-    let skips = [dmasm_compiler::diagnostic::Id::ByondCatchSkipsEvaluation];
-    let (f, bugs) = on("f");
-    assert!(f.contains("SetVar cache = arg(0); cache[\"n\"]"), "{}", f);
-    assert!(bugs.is_empty(), "{:?}", bugs);
-    let (g, bugs) = on("g");
-    assert!(g.contains("SetVar *arg(0)"), "{}", g);
-    assert!(bugs.is_empty(), "{:?}", bugs);
-    let (j, bugs) = on("j");
-    assert!(j.contains("SetVar cache = arg(0); cache[\"n\"]"), "{}", j);
-    assert!(bugs.is_empty(), "{:?}", bugs);
-    let (h, bugs) = on("h");
-    assert!(h.contains("SetVar arg(0)"), "{}", h);
-    assert!(!h.contains("PushInt 2"), "{}", h);
-    assert_eq!(bugs, skips);
-    let (i, bugs) = on("i");
-    assert!(i.contains("SetVar local(0)"), "{}", i);
-    assert!(!i.contains("Call"), "{}", i);
-    assert_eq!(bugs, skips);
-}
-
-#[test]
-fn skipped_catch_code_is_refused_only_for_undefined_names() {
-    let src = "/datum/t\n\tvar/n\n/proc/f(datum/t/a, q)\n\ttry\n\t\tthrow 1\n\tcatch(var/e = new)\n\ttry\n\t\tthrow 1\n\tcatch(var/x = z)\n\ttry\n\t\tthrow 1\n\tcatch(var/y = (a.type = 1))\n\ttry\n\t\tthrow 1\n\tcatch((q) = locate())\n\tvar/z\n\treturn z\n";
-    let code = compile(src, "", "f");
-    assert_eq!(code.matches("SetVar local(").count(), 3, "{}", code);
-}
-
-#[test]
-fn skipped_catch_code_sees_only_locals_of_enclosing_blocks() {
-    let catch = "\ttry\n\t\tthrow 1\n\tcatch(var/e = z)\n";
-    for (body, error) in [
-        (
-            format!("{catch}\tif (q)\n\t\tvar/z\n"),
-            Some("line 2: undefined variable: z"),
-        ),
-        (
-            format!("{catch}\tfor (var/z in q)\n\t\tq = z\n"),
-            Some("line 2: undefined variable: z"),
-        ),
-        (
-            format!("\tif (q)\n\t\tvar/static/z\n{catch}"),
-            Some("line 4: undefined variable: z"),
-        ),
-        (
-            format!("\tif (q)\n\t\tvar/const/z = 1\n{catch}"),
-            Some("line 4: undefined variable: z"),
-        ),
-        (
-            format!("{catch}\tif (q)\n\t\tvar/global/z\n"),
-            Some("line 2: undefined variable: z"),
-        ),
-        (format!("{catch}\tq = 1\n\tvar/static/z\n"), None),
-        (format!("{catch}\tq = 1\n\tvar/z\n"), None),
-        (
-            format!("\tvar/z\n\tif (q)\n\t{}", catch.replace("\n\t", "\n\t\t")),
-            None,
-        ),
+    let src = "/datum/t\n\tvar/n\n/proc/f(datum/t/a)\n\ttry\n\t\tthrow 1\n\tcatch(a.n)\n/proc/g(q)\n\ttry\n\t\tthrow 1\n\tcatch(*q)\n/proc/j(datum/t/a)\n\ttry\n\t\tthrow 1\n\tcatch(((a.n)))\n/proc/k()\n\ttry\n\t\tthrow 1\n\tcatch((var/e))\n\treturn e\n";
+    for (name, want) in [
+        ("f", "SetVar cache = arg(0); cache[\"n\"]"),
+        ("g", "SetVar *arg(0)"),
+        ("j", "SetVar cache = arg(0); cache[\"n\"]"),
+        ("k", "SetVar local(0)"),
     ] {
-        let code = format!("/proc/g(q)\n{body}");
-        match error {
-            Some(error) => assert_eq!(compile_error(&code), error, "{}", body),
-            None => {
-                compile(&code, "", "g");
-            }
-        }
+        let code = compile(src, "", name);
+        assert!(code.contains(want), "{}: {}", name, code);
     }
 }
 
 #[test]
-fn a_catch_with_undefined_names_in_skipped_code_is_refused() {
-    let globals =
-        "var/datum/t/gt\nvar/const/GC = 1\n/datum/t\n\tvar/n\n\tvar/list/l\n\tvar/datum/t/p\n/datum/t/proc/g()\n\treturn src\n";
-    for (target, error) in [
-        ("a = nosuch", "line 10: undefined variable: nosuch"),
-        ("a.n = a.nosuch", "line 10: undefined variable: .nosuch"),
-        ("-(a.n = nosuch)", "line 10: undefined variable: nosuch"),
-        ("var/e = nosuch", "line 10: undefined variable: nosuch"),
-        (
-            "var/e = a = nosuch = 1",
-            "line 10: undefined variable: nosuch",
-        ),
-        (
-            "var/e = GC++ + nosuch",
-            "line 10: undefined variable: nosuch",
-        ),
-        (
-            "var/e = list(GC++, a.nosuch)",
-            "line 10: undefined variable: .nosuch",
-        ),
-        ("L[nosuch]", "line 10: undefined variable: nosuch"),
-        ("global", "line 10: unsupported: `catch(global)`, `catch(var/global)`, or `catch(list(global))`, because DreamMaker generates malformed bytecode for them"),
-        ("var/global", "line 10: unsupported: `catch(global)`, `catch(var/global)`, or `catch(list(global))`, because DreamMaker generates malformed bytecode for them"),
-        ("list(global)", "line 10: unsupported: `catch(global)`, `catch(var/global)`, or `catch(list(global))`, because DreamMaker generates malformed bytecode for them"),
-    ] {
-        let code =
-            format!("{globals}/proc/g(datum/t/a, list/L)\n\ttry\n\t\tthrow 1\n\tcatch({target})\n");
-        assert_eq!(compile_error(&code), error, "{}", target);
-    }
-}
-
-#[test]
-fn a_catch_into_a_place_that_needs_evaluation_stores_through_the_cache() {
-    let globals = "var/datum/t/gt\n/datum/t\n\tvar/n\n\tvar/list/l\n\tproc/g()\n\t\treturn src\n";
-    let stale = [dmasm_compiler::diagnostic::Id::ByondCatchStoresThroughCache];
+fn a_catch_parameter_dreammaker_does_not_store_into_is_unsupported() {
+    let globals = "var/datum/t/gt\nvar/const/GC = 1\n/datum/t\n\tvar/n\n\tvar/list/l\n\tproc/g()\n\t\treturn src\n";
     for target in [
+        "-(a = 2)",
+        "var/e = f()",
+        "a++",
+        "a.n = a.nosuch",
+        "list(a)",
+        "length(L)",
+        "-(var/e)",
+        "list(var/e)",
         "L[1]",
         "a.g().n",
         "(a).n",
@@ -4587,14 +4500,30 @@ fn a_catch_into_a_place_that_needs_evaluation_stores_through_the_cache() {
         "null",
         "..()",
         "var/list/e[3]",
+        "var/e.",
+        "global",
+        "var/global",
+        "list(global)",
     ] {
         let code =
-            format!("{globals}/proc/f(datum/t/a, list/L)\n\ttry\n\t\tthrow 1\n\tcatch({target})\n");
-        let compiled = compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST);
-        let ids: Vec<_> = compiled.warnings.iter().map(|w| w.id).collect();
-        assert_eq!(ids, stale, "{}", target);
+            format!("{globals}/proc/g(datum/t/a, list/L)\n\ttry\n\t\tthrow 1\n\tcatch({target})\n");
+        let error = compile_error(&code);
+        assert!(
+            error.starts_with("line 9: unsupported: "),
+            "{}: {}",
+            target,
+            error
+        );
     }
-    for target in ["a.n", "a:n", "*a", "list(a)"] {
+    for target in [
+        "a.n",
+        "a:n",
+        "*a",
+        "::gt",
+        "global.gt",
+        "var/e",
+        "var/static/e",
+    ] {
         let code =
             format!("{globals}/proc/f(datum/t/a, list/L)\n\ttry\n\t\tthrow 1\n\tcatch({target})\n");
         let compiled = compile_f_on(&code, dmasm_compiler::ByondVersion::LATEST).expect(&code);
