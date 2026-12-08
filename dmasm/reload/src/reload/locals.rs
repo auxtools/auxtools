@@ -1,6 +1,6 @@
 use dreammaker::ast::{Case, Expression, ForListVar, Spanned, Statement, VarType};
 
-use crate::syntax::{catch_parameter, CatchParameter};
+use crate::syntax::catch_declarations;
 
 pub struct Declared<'a> {
     pub name: &'a str,
@@ -180,10 +180,8 @@ impl<'a> Walk<'a> {
                 catch_block,
             } => {
                 self.nested(Step::Try, try_block);
-                if let Some(CatchParameter::Declared { name, var_type, .. }) =
-                    catch_parameter(catch_params)
-                {
-                    self.var(name, &var_type, line);
+                for var in catch_declarations(catch_params) {
+                    self.var(&var.name, &var.var_type, line);
                 }
                 self.nested(Step::Catch, catch_block);
             }

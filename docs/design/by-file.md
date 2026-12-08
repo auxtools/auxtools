@@ -1037,7 +1037,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Type filters and place variables in `for` loops](compiler/0024-for-list-loops.md): `ForList`, `ForRange`, and `ForKeyValue` arms of `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`, `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`, `is_var_chain`, `declare_place_root`, `step_as_dreammaker_reads_it`, `element_of`, `emit_store`, `loop_var`, `emit_safe_loop_store`, `emit_safe_store`, `place_var_without_its_code`, `safe_place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`, `refuse_dereferenced_call`, `loop_target`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
-- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, `refuse_visible_name`, folded `If`, `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `emit_var_statement`, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`, `emit_catch_store`, `catch_target`, `is_catch_place`, `check_skipped_catch_code`
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, `refuse_visible_name`, folded `If`, `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `emit_var_statement`, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`, `emit_catch_store`, `catch_place`, `only_argument`, `catch_place_var`, `evaluated_as_dreammaker_does`, `check_skipped_catch_code`, `declared_later`
 - [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_block_inner`, `check_written_fields`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
@@ -1072,7 +1072,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/syntax.rs`
 
-- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `catch_parameter`
+- [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `catch_declarations`, `catch_stored_name`
 - [Walking SpacemanDMM syntax trees exhaustively](compiler/0034-exhaustive-syntax-walk.md): `Node`, `walk_proc`, and the walk functions
 
 ### `dmasm/compiler/src/target.rs`
@@ -1081,7 +1081,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `keeps_safe_logical_null_tests`
-- [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates (including `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `declares_516_builtins`, `omits_empty_parens`, and `compiles_parent_defaults_first`), `ByondVersion::read_as`
+- [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates (including `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `ternary_waits_in_parentheses`, `declares_516_builtins`, `omits_empty_parens`, and `compiles_parent_defaults_first`), `ByondVersion::read_as`
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
 - [Type filters and place variables in `for` loops](compiler/0024-for-list-loops.md): `keeps_loop_variable_deref_chain`, `evaluates_key_value_value_place`

@@ -1,7 +1,7 @@
 use auxtools_protocol::{ParsedRead, ReadOf};
 use dmasm::{
 	reload::locals,
-	syntax::{catch_parameter, walk_expression, CatchParameter, Node}
+	syntax::{catch_declarations, walk_expression, Node}
 };
 use dreammaker::ast::{Case, Expression, Follow, ForListVar, Parameter, Spanned, Statement, Term, VarStatement};
 
@@ -102,10 +102,10 @@ impl<'a> Scan<'_, 'a> {
 			let flags = match &statement.elem {
 				Statement::Var(var) => Some(&**var).filter(declares).map(|var| var.var_type.flags),
 				Statement::Vars(vars) => vars.iter().find(declares).map(|var| var.var_type.flags),
-				Statement::TryCatch { catch_params, .. } => match catch_parameter(catch_params) {
-					Some(CatchParameter::Declared { name, var_type, .. }) if name.as_str() == self.name => Some(var_type.flags),
-					_ => None
-				},
+				Statement::TryCatch { catch_params, .. } => catch_declarations(catch_params)
+					.into_iter()
+					.find(|var| var.name.as_str() == self.name)
+					.map(|var| var.var_type.flags),
 				_ => None
 			}?;
 			if !(flags.is_static() || flags.is_const()) {
@@ -299,9 +299,10 @@ impl<'a> Scan<'_, 'a> {
 				self.block(try_block);
 				let last = std::mem::replace(&mut self.reached, reached);
 				self.reached = reached.max(last);
-				match catch_parameter(catch_params) {
-					Some(CatchParameter::Declared { name, var_type, .. }) if name.as_str() == self.name => {
-						if var_type.flags.is_static() {
+				let declared = catch_declarations(catch_params).into_iter().find(|var| var.name.as_str() == self.name);
+				match (declared, &catch_params[..]) {
+					(Some(var), _) => {
+						if var.var_type.flags.is_static() {
 							self.visible(Visible::Local(self.statics));
 							self.statics += 1;
 							self.lines = (line, last);
@@ -310,13 +311,15 @@ impl<'a> Scan<'_, 'a> {
 							self.visible(Visible::Other);
 						}
 					}
-					Some(CatchParameter::Named(name)) if name.as_str() == self.name => {
+					(None, [param])
+						if param
+							.as_term()
+							.is_some_and(|term| matches!(term, Term::Ident(name) if name.as_str() == self.name)) =>
+					{
 						self.lines = (line, last);
 						self.bare();
 					}
-					Some(CatchParameter::Place(place)) => {
-						self.expression_on_lines(place, (line, last));
-					}
+					(None, [param]) => self.expression_on_lines(param, (line, last)),
 					_ => {}
 				}
 				self.block(catch_block);

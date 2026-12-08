@@ -158,6 +158,7 @@ pub enum CompileError {
     TooManyArguments { proc: String, expected: u32 },
     TooManyCatchParameters,
     DuplicateDefinition(String),
+    BuiltinVarRedefined(String),
     UntypedLaterStaticRefused(String),
 }
 
@@ -197,7 +198,9 @@ impl CompileError {
             CompileError::MissingArgument { .. } => Id::MissingArgument,
             CompileError::TooManyArguments { .. } => Id::TooManyArguments,
             CompileError::TooManyCatchParameters => Id::TooManyCatchParameters,
-            CompileError::DuplicateDefinition(_) => Id::DuplicateDefinition,
+            CompileError::DuplicateDefinition(_) | CompileError::BuiltinVarRedefined(_) => {
+                Id::DuplicateDefinition
+            }
             CompileError::UntypedLaterStaticRefused(_) => Id::UntypedLaterStaticRefused,
         }
     }
@@ -320,6 +323,9 @@ impl fmt::Display for CompileError {
             }
             CompileError::DuplicateDefinition(name) => {
                 write!(f, "duplicate definition of `{}`", name)
+            }
+            CompileError::BuiltinVarRedefined(name) => {
+                write!(f, "local variable `{}` conflicts with a built-in variable", name)
             }
             CompileError::UntypedLaterStaticRefused(name) => {
                 write!(f, "cannot use `.` on untyped local `{}` before its declaration here", name)

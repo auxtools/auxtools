@@ -113,7 +113,7 @@ const CONTINUED: &str =
      Use a plain `continue` or a `while` loop.";
 const POINTER: &str = "`*p[i]`";
 const RECEIVER: &str = "`?.` chain continuing after a call or list access (`a?.f(b.x).v = b.y`)";
-const SKIPPED: &str = "`catch` parameter with an operator, an assignment, or an initializer (such as `catch(a++)` or `catch(var/e = f())`)";
+const SKIPPED: &str = "`catch` parameter with an operator, an assignment, an initializer, or a built-in proc call (such as `catch(a++)`, `catch(var/e = f())`, or `catch(list(a))`)";
 const REWRITTEN: &str =
     "`||=` or `&&=` on a `?.` chain ending in two or more variables (such as `a?.b.c ||= x`)";
 

@@ -51,8 +51,11 @@ fn lines(nodes: &[dmasm_bytecode::Node]) -> Vec<String> {
 }
 
 fn body(code: &str) -> Result<(Vec<String>, Vec<String>), CompileError> {
-    let compiled =
-        with_scope(|scope| compile_body_in(code, &PARAMS, Some(scope), ByondVersion::LATEST))?;
+    body_on(code, ByondVersion::LATEST)
+}
+
+fn body_on(code: &str, byond: ByondVersion) -> Result<(Vec<String>, Vec<String>), CompileError> {
+    let compiled = with_scope(|scope| compile_body_in(code, &PARAMS, Some(scope), byond))?;
     Ok((lines(&compiled.nodes), compiled.locals))
 }
 
@@ -966,6 +969,63 @@ fn a_literal_loop_variable_is_a_parse_error() {
         assert!(
             !code.iter().any(|l| l.starts_with("IterLoad")),
             "{:?}",
+            code
+        );
+    }
+}
+
+#[test]
+fn whitespace_or_a_macro_end_around_a_field_access_is_a_parse_error() {
+    for code in [
+        "return by .len",
+        "return by. len",
+        "return by ?.len",
+        "#define B by\nreturn B.len",
+        "#define F(x) x\nreturn F(by).len",
+        "return by ? by: 1",
+    ] {
+        let error = body(code).unwrap_err();
+        assert!(
+            matches!(error, CompileError::ParseError(_)),
+            "{}: {:?}",
+            code,
+            error
+        );
+    }
+    for code in [
+        "return by.len",
+        "#define B by\nreturn (B).len",
+        "#define L len\nreturn by.L",
+        "return by?.len ?.len",
+        "return by ? 1: 2",
+    ] {
+        assert!(body(code).is_ok(), "{}", code);
+    }
+}
+
+#[test]
+fn a_ternary_waits_for_its_colon_inside_parentheses_before_515_1646() {
+    for code in [
+        "return by ? max(\"x\":len, 1) : 2",
+        "return by ? (\"x\":len) : 2",
+        "return by ? list(\"x\":len) : 2",
+    ] {
+        assert!(body(code).is_ok(), "{}", code);
+        let error = body_on(code, ByondVersion::new(515, 1645)).unwrap_err();
+        assert!(
+            matches!(error, CompileError::ParseError(_)),
+            "{}: {:?}",
+            code,
+            error
+        );
+    }
+    for code in [
+        "return by ? (by:len) : 2",
+        "return by ? 1 : max(\"x\":len, 1)",
+    ] {
+        assert!(
+            body_on(code, ByondVersion::new(515, 1645)).is_ok(),
+            "{}",
             code
         );
     }

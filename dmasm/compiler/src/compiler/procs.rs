@@ -82,7 +82,7 @@ pub(super) struct ProcCtx<'a> {
     pub header_line: u32,
     pub initializer_later_statics: Vec<(String, String)>,
     pub later_statics: Vec<LaterStatics>,
-    pub block_locals: Vec<std::collections::HashSet<String>>,
+    pub block_locals: Vec<(usize, std::collections::HashSet<String>)>,
 }
 
 #[derive(Clone)]

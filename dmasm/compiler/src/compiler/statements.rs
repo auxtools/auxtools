@@ -1,6 +1,6 @@
 use dreammaker::ast::{
-    AssignOp, Block, Expression, Follow, ForListVar, Ident, ListAccessKind, PropertyAccessKind,
-    Spanned, Statement, Term, UnaryOp, VarStatement,
+    AssignOp, Block, CatchVar, Expression, Follow, ForListVar, Ident, ListAccessKind,
+    PropertyAccessKind, Spanned, Statement, Term, UnaryOp, VarStatement,
 };
 
 use super::chain_builder::Field;
@@ -8,7 +8,6 @@ use super::procs::{LoopLabels, ProcSource};
 use super::{CompileError, Compiler, EvalKind};
 use crate::diagnostic::Id;
 use crate::operands::{Label, Value, Variable};
-use crate::syntax::CatchParameter;
 use crate::{ByondVersion, Instruction, Node};
 
 pub(super) fn emit_proc_body(
@@ -235,7 +234,8 @@ fn emit_block_inner(
         .proc
         .later_statics
         .push(super::procs::LaterStatics::of_block(block));
-    compiler.proc.block_locals.push(declared_in(block));
+    let scope = compiler.proc.scopes.len() - 1;
+    compiler.proc.block_locals.push((scope, declared_in(block)));
     let mut skip_next = false;
     for (i, stmt) in block.iter().enumerate() {
         if let Some(later) = compiler.proc.later_statics.last_mut() {
@@ -310,10 +310,8 @@ fn declared_in(block: &Block) -> std::collections::HashSet<String> {
             }
             Statement::Vars(vars) => names.extend(vars.iter().map(|var| var.name.to_string())),
             Statement::TryCatch { catch_params, .. } => {
-                if let Some(CatchParameter::Declared { name, .. }) =
-                    crate::syntax::catch_parameter(catch_params)
-                {
-                    names.insert(name.to_string());
+                for var in crate::syntax::catch_declarations(catch_params) {
+                    names.insert(var.name.to_string());
                 }
             }
             _ => {}
@@ -995,33 +993,10 @@ fn emit_statement_inner(
             res?;
             compiler.emit_ins(Instruction::Catch(Label::Named(end.clone())));
             compiler.emit_label(catch);
-            match crate::syntax::catch_parameter(catch_params) {
-                Some(CatchParameter::Declared { var_type, .. }) if var_type.flags.is_const() => {
-                    return Err(CompileError::ExpectedLValue)
-                }
-                Some(CatchParameter::Declared {
-                    name,
-                    var_type,
-                    value,
-                }) => {
-                    let var = VarStatement {
-                        var_type,
-                        name: name.clone(),
-                        value: None,
-                        list_sizes: Default::default(),
-                    };
-                    emit_var_statement(compiler, &var, false)?;
-                    if let Some(value) = value {
-                        check_skipped_catch_code(compiler, value)?;
-                    }
-                    emit_catch_store(compiler, &Expression::from(Term::Ident(name.clone())))?;
-                }
-                Some(CatchParameter::Named(name)) => {
-                    emit_catch_store(compiler, &Expression::from(Term::Ident(name.clone())))?
-                }
-                Some(CatchParameter::Place(place)) => emit_catch_store(compiler, place)?,
-                Some(CatchParameter::Several) => return Err(CompileError::TooManyCatchParameters),
-                None => compiler.emit_ins(Instruction::Pop),
+            match &catch_params[..] {
+                [] => compiler.emit_ins(Instruction::Pop),
+                [param] => emit_catch_store(compiler, param)?,
+                _ => return Err(CompileError::TooManyCatchParameters),
             }
             emit_block(compiler, catch_block)?;
             compiler.emit_label(end);
@@ -1392,6 +1367,18 @@ fn emit_var_statement_then(
 }
 
 fn refuse_visible_name(compiler: &mut Compiler, name: &str) -> Result<(), CompileError> {
+    let builtin = match name {
+        "src" | "usr" | "args" | "world" | "null" => true,
+        "caller" | "callee" => compiler.byond.has_caller_and_callee(),
+        _ => false,
+    };
+    if builtin {
+        return Err(CompileError::BuiltinVarRedefined(name.to_owned()));
+    }
+    refuse_shadowing(compiler, name)
+}
+
+fn refuse_shadowing(compiler: &mut Compiler, name: &str) -> Result<(), CompileError> {
     if ctx(compiler).find_local(name).is_some()
         || ctx(compiler).find_static(name).is_some()
         || compiler.params.iter().any(|param| param == name)
@@ -1420,7 +1407,11 @@ fn emit_var_statement(
         }
         _ => var,
     };
-    refuse_visible_name(compiler, var.name.as_str())?;
+    if var.var_type.flags.is_static() {
+        refuse_shadowing(compiler, var.name.as_str())?;
+    } else {
+        refuse_visible_name(compiler, var.name.as_str())?;
+    }
     let folded = match &var.value {
         Some(value) if var.var_type.flags.is_const() => {
             super::fold::value(compiler, value).and_then(super::procs::local_const_value)
@@ -1899,30 +1890,295 @@ fn unparenthesised(expr: &Expression) -> Expression {
     expr.clone()
 }
 
-fn emit_catch_store(compiler: &mut Compiler, place: &Expression) -> Result<(), CompileError> {
-    let target = catch_target(place);
-    if !is_catch_place(&target) {
-        return Err(CompileError::UnsupportedStatement(CATCH_PLACE_UNSUPPORTED));
+enum CatchPlace {
+    Declared(CatchVar),
+    Place(Expression),
+}
+
+fn catch_place(
+    compiler: &Compiler,
+    param: &Expression,
+    left_out: &mut Vec<Expression>,
+    stripped: &mut bool,
+) -> Result<CatchPlace, CompileError> {
+    match param {
+        Expression::AssignOp { lhs, rhs, .. } => {
+            left_out.push((**rhs).clone());
+            *stripped = true;
+            catch_place(compiler, lhs, left_out, stripped)
+        }
+        Expression::Base { term, follow } => {
+            let operators = follow
+                .iter()
+                .rev()
+                .take_while(|f| matches!(f.elem, Follow::Unary(op) if op != UnaryOp::Dereference))
+                .count();
+            *stripped |= operators > 0;
+            let kept = &follow[..follow.len() - operators];
+            if kept.is_empty() {
+                match &term.elem {
+                    Term::Expr(inner) => return catch_place(compiler, inner, left_out, stripped),
+                    Term::CatchVar(var) => return Ok(CatchPlace::Declared((**var).clone())),
+                    other => {
+                        if let Some(argument) = only_argument(compiler, other)? {
+                            *stripped = true;
+                            return catch_place(compiler, &argument, left_out, stripped);
+                        }
+                    }
+                }
+            }
+            Ok(CatchPlace::Place(Expression::Base {
+                term: Box::new(Spanned::new(
+                    term.location,
+                    without_declarations(&term.elem),
+                )),
+                follow: kept.into(),
+            }))
+        }
+        _ => Err(CompileError::ExpectedLValue),
     }
-    let (var, evaluated) = compiler.speculate(|compiler, start| {
-        let kind = compiler.emit_place(AssignOp::Assign, target.clone())?.kind;
-        let var = lvalue_var(compiler, kind)?;
-        Ok::<_, CompileError>((var, compiler.nodes.len() > start))
-    })?;
-    let dereferenced = matches!(&target, Expression::Base { follow, .. }
-        if follow.iter().any(|f| matches!(f.elem, Follow::Unary(UnaryOp::Dereference))));
-    if evaluated || dereferenced && !matches!(var, Variable::PtrDeref(_)) {
-        return Err(CompileError::UnsupportedStatement(CATCH_PLACE_UNSUPPORTED));
+}
+
+fn only_argument(compiler: &Compiler, term: &Term) -> Result<Option<Expression>, CompileError> {
+    let args: &[Expression] = match term {
+        Term::Call(name, args)
+            if super::builtins::find(name.as_str())
+                .is_some_and(|builtin| builtin.is_in(compiler.byond)) =>
+        {
+            args
+        }
+        Term::Alist(args) => {
+            super::versions::require(compiler.byond, ByondVersion::is_516, "alist()")?;
+            args
+        }
+        Term::List(args)
+        | Term::Locate {
+            args,
+            in_list: None,
+        }
+        | Term::Input {
+            args,
+            input_type: None,
+            in_list: None,
+        } => args,
+        Term::DynamicCall(args, called) if called.is_empty() => args,
+        Term::Pick(args) => match &args[..] {
+            [(None, arg)] => return Ok(Some(arg.clone())),
+            _ => return Ok(None),
+        },
+        Term::NewMiniExpr { expr, args: None } => {
+            let follow: Vec<_> = expr
+                .fields
+                .iter()
+                .map(|field| {
+                    Spanned::new(
+                        dreammaker::Location::UNKNOWN,
+                        Follow::Field(field.kind, field.ident.clone()),
+                    )
+                })
+                .collect();
+            return Ok(Some(Expression::Base {
+                term: Box::new(Spanned::new(
+                    dreammaker::Location::UNKNOWN,
+                    Term::Ident(expr.ident.clone()),
+                )),
+                follow: follow.into(),
+            }));
+        }
+        _ => return Ok(None),
+    };
+    let positional = match args {
+        [rest @ .., last] if is_omitted(last) => rest,
+        all => all,
+    };
+    Ok(match positional {
+        [Expression::AssignOp {
+            op: AssignOp::Assign,
+            lhs,
+            ..
+        }] if bare_name(lhs).is_some() || is_string(lhs) => None,
+        [arg] if !is_omitted(arg) => Some(arg.clone()),
+        _ => None,
+    })
+}
+
+fn is_omitted(expr: &Expression) -> bool {
+    matches!(expr, Expression::Base { term, follow } if follow.is_empty() && term.elem == Term::Omitted)
+}
+
+fn is_string(expr: &Expression) -> bool {
+    matches!(expr, Expression::Base { term, follow } if follow.is_empty() && matches!(term.elem, Term::String(_)))
+}
+
+fn without_declarations(term: &Term) -> Term {
+    match term {
+        Term::CatchVar(var) => Term::Ident(var.name.clone()),
+        Term::Expr(inner) => match &**inner {
+            Expression::Base { term, follow } => Term::Expr(Box::new(Expression::Base {
+                term: Box::new(Spanned::new(
+                    term.location,
+                    without_declarations(&term.elem),
+                )),
+                follow: follow.clone(),
+            })),
+            other => Term::Expr(Box::new(other.clone())),
+        },
+        other => other.clone(),
     }
-    if *strip_parens(place) != target {
-        check_skipped_catch_code(compiler, place)?;
+}
+
+fn emit_catch_store(compiler: &mut Compiler, param: &Expression) -> Result<(), CompileError> {
+    let declarations = crate::syntax::catch_declarations(std::slice::from_ref(param));
+    for var in &declarations {
+        if var.var_type.flags.is_const() {
+            return Err(CompileError::ExpectedLValue);
+        }
+        if is_malformed_global(var) {
+            return Err(CompileError::UnsupportedStatement(CATCH_GLOBAL_MALFORMED));
+        }
+        let statement = VarStatement {
+            var_type: var.var_type.clone(),
+            name: var.name.clone(),
+            value: None,
+            list_sizes: Default::default(),
+        };
+        emit_var_statement(compiler, &statement, false)?;
+    }
+    let mut left_out = vec![];
+    let mut stripped = false;
+    let place = catch_place(compiler, param, &mut left_out, &mut stripped)?;
+    for code in &left_out {
+        check_skipped_catch_code(compiler, code)?;
+    }
+    if stripped {
+        compiler.warn_bug(Id::ByondCatchSkipsEvaluation, CATCH_SKIPS_BUG, CATCH_OURS);
+    }
+    let place = match place {
+        CatchPlace::Declared(var) if var.then_dot => {
+            compiler.emit_ins(Instruction::SetVar(Variable::Dot));
+            return Ok(());
+        }
+        CatchPlace::Declared(var) if !var.sizes.is_empty() => {
+            compiler.warn_bug(
+                Id::ByondCatchStoresThroughCache,
+                CATCH_CACHE_BUG,
+                CATCH_OURS,
+            );
+            compiler.emit_ins(Instruction::SetVar(Variable::CacheIndex));
+            return Ok(());
+        }
+        CatchPlace::Declared(var) => Expression::from(Term::Ident(var.name.clone())),
+        CatchPlace::Place(place) => place,
+    };
+    let (var, evaluates) = match &place {
+        Expression::Base { term, follow } if follow.is_empty() => match &term.elem {
+            Term::Ident(name) if name.as_str() == "global" => {
+                return Err(CompileError::UnsupportedStatement(CATCH_GLOBAL_MALFORMED))
+            }
+            Term::ParentCall(args) if args.is_empty() => (
+                Variable::DynamicProc(crate::operands::DMString(b"Call".to_vec())),
+                true,
+            ),
+            Term::Null => (Variable::Null, true),
+            _ => catch_place_var(compiler, &place)?,
+        },
+        _ => catch_place_var(compiler, &place)?,
+    };
+    if evaluates {
+        compiler.warn_bug(
+            Id::ByondCatchStoresThroughCache,
+            CATCH_CACHE_BUG,
+            CATCH_OURS,
+        );
     }
     compiler.emit_ins(Instruction::SetVar(var));
     Ok(())
 }
 
-const CATCH_PLACE_UNSUPPORTED: &str =
-    "`catch` parameter other than a variable, a field chain on a variable, or `*` on a variable";
+fn catch_place_var(
+    compiler: &mut Compiler,
+    place: &Expression,
+) -> Result<(Variable, bool), CompileError> {
+    let (dotted, place) = match place {
+        Expression::Base { term, follow } if matches!(follow.last().map(|f| &f.elem), Some(Follow::Field(_, name)) if name.as_str() == ".") =>
+        {
+            let place = Expression::Base {
+                term: term.clone(),
+                follow: follow[..follow.len() - 1].into(),
+            };
+            (true, place)
+        }
+        place => (false, place.clone()),
+    };
+    let place = evaluated_as_dreammaker_does(place);
+    let (stored, evaluates) = match place_var_unevaluated(compiler, &place, false) {
+        Err(CompileError::ExpectedLValue) if ends_in_scoped_variable(&place) => {
+            place_var_unevaluated(compiler, &place, true)?
+        }
+        stored => stored?,
+    };
+    match dotted {
+        true => Ok((then_dot(stored.var), evaluates)),
+        false => Ok((stored.var, evaluates)),
+    }
+}
+
+fn evaluated_as_dreammaker_does(place: Expression) -> Expression {
+    let Expression::Base { term, follow } = place else {
+        return place;
+    };
+    let split = match follow.iter().rposition(|f| f.elem.is_safe()) {
+        Some(at) => at,
+        None if matches!(term.elem, Term::GlobalIdent(_))
+            && matches!(follow.first().map(|f| &f.elem), Some(Follow::Field(..))) =>
+        {
+            0
+        }
+        None => return Expression::Base { term, follow },
+    };
+    let location = term.location;
+    let evaluated = Expression::Base {
+        term,
+        follow: follow[..split].into(),
+    };
+    let unsafe_kind = |kind: PropertyAccessKind| match kind {
+        PropertyAccessKind::SafeDot => PropertyAccessKind::Dot,
+        PropertyAccessKind::SafeColon => PropertyAccessKind::Colon,
+        other => other,
+    };
+    let rest = follow[split..].iter().map(|f| {
+        let elem = match &f.elem {
+            Follow::Field(kind, name) => Follow::Field(unsafe_kind(*kind), name.clone()),
+            Follow::Call(kind, name, args) => {
+                Follow::Call(unsafe_kind(*kind), name.clone(), args.clone())
+            }
+            Follow::Index(_, index) => Follow::Index(ListAccessKind::Normal, index.clone()),
+            other => other.clone(),
+        };
+        Spanned::new(f.location, elem)
+    });
+    Expression::Base {
+        term: Box::new(Spanned::new(location, Term::Expr(Box::new(evaluated)))),
+        follow: rest.collect(),
+    }
+}
+
+fn then_dot(var: Variable) -> Variable {
+    match var {
+        Variable::SetCache(object, field) => Variable::SetCache(object, Box::new(then_dot(*field))),
+        other => Variable::SetCache(Box::new(other), Box::new(Variable::Dot)),
+    }
+}
+
+fn is_malformed_global(var: &CatchVar) -> bool {
+    var.name.as_str() == "global" && var.var_type.type_path.is_empty()
+}
+
+const CATCH_GLOBAL_MALFORMED: &str =
+    "`catch(global)`, `catch(var/global)`, or `catch(list(global))`, because DreamMaker generates malformed bytecode for them";
+const CATCH_SKIPS_BUG: &str = "`catch` parameter with an operator, an assignment, an initializer, or a built-in proc call (such as `catch(a++)`, `catch(var/e = f())`, or `catch(list(a))`): DreamMaker stores the exception and skips evaluating the rest";
+const CATCH_CACHE_BUG: &str = "`catch` parameter that requires evaluation (such as `catch(L[1])`, `catch(a.f().n)`, or `catch(null)`): DreamMaker skips evaluating the target and stores the exception through whatever the cache last held";
+const CATCH_OURS: &str = ", and dmasm reproduces this behavior";
 
 fn check_skipped_catch_code(
     compiler: &mut Compiler,
@@ -1975,80 +2231,47 @@ fn check_skipped_catch_code(
     });
     terms.retain(|term| !keys.contains(&(*term as *const Expression)));
     for term in terms {
+        if declared_later(compiler, term) {
+            continue;
+        }
         match compiler.speculate(|compiler, _| compiler.emit_expr(term.clone()).map(drop)) {
             Err(CompileError::UndefinedVar(name))
                 if !compiler
                     .proc
                     .block_locals
                     .iter()
-                    .any(|names| names.contains(&name)) =>
+                    .any(|(_, names)| names.contains(&name)) =>
             {
                 return Err(CompileError::UndefinedVar(name))
             }
+            Err(error @ CompileError::NotInByond { .. }) => return Err(error),
             _ => {}
         }
     }
-    compiler.warn_bug(
-        Id::ByondCatchSkipsEvaluation,
-        "`catch` parameter with an operator, an assignment, or an initializer (such as \
-         `catch(a++)` or `catch(var/e = f())`): DreamMaker stores the exception and skips \
-         evaluating the rest",
-        ", and dmasm reproduces this behavior",
-    );
     Ok(())
 }
 
-fn is_catch_place(target: &Expression) -> bool {
-    let Expression::Base { term, follow } = target else {
-        return true;
+fn declared_later(compiler: &Compiler, term: &Expression) -> bool {
+    let Expression::Base { term, .. } = term else {
+        return false;
     };
-    if follow.iter().any(|f| is_safe_follow(&f.elem)) {
+    let Term::Ident(name) = &term.elem else {
         return false;
-    }
-    if matches!(&term.elem, Term::Ident(name) if name.as_str() == ".") && !follow.is_empty() {
-        return false;
-    }
-    if matches!(term.elem, Term::GlobalIdent(_))
-        && follow.iter().any(|f| matches!(f.elem, Follow::Field(..)))
-    {
-        return false;
-    }
-    let dereferences = follow
+    };
+    let ctx = &compiler.proc;
+    let Some((scope, _)) = ctx
+        .block_locals
         .iter()
-        .any(|f| matches!(f.elem, Follow::Unary(UnaryOp::Dereference)));
-    if !dereferences {
-        return true;
-    }
-    let base = match &term.elem {
-        Term::Expr(inner) => match strip_parens(inner) {
-            Expression::Base { term, follow } if follow.is_empty() => &term.elem,
-            _ => return false,
-        },
-        other => other,
+        .rev()
+        .find(|(_, names)| names.contains(name.as_str()))
+    else {
+        return false;
     };
-    follow.len() == 1 && matches!(base, Term::Ident(_) | Term::GlobalIdent(_))
-}
-
-fn catch_target(place: &Expression) -> Expression {
-    match place {
-        Expression::AssignOp { lhs, .. } => catch_target(lhs),
-        Expression::Base { term, follow } => {
-            let operators = follow
-                .iter()
-                .rev()
-                .take_while(|f| matches!(f.elem, Follow::Unary(op) if op != UnaryOp::Dereference))
-                .count();
-            let kept = &follow[..follow.len() - operators];
-            match &term.elem {
-                Term::Expr(inner) if kept.is_empty() => catch_target(inner),
-                _ => Expression::Base {
-                    term: term.clone(),
-                    follow: kept.into(),
-                },
-            }
-        }
-        other => other.clone(),
-    }
+    !ctx.scopes[*scope..].iter().any(|declared| {
+        declared
+            .iter()
+            .any(|(declared, _)| declared == name.as_str())
+    })
 }
 
 fn is_var_chain(expr: &Expression) -> bool {
@@ -2334,6 +2557,22 @@ fn place_var_without_its_code(
     place: &Expression,
     in_place: bool,
 ) -> Result<StoredPlace, CompileError> {
+    let (stored, evaluates) = place_var_unevaluated(compiler, place, in_place)?;
+    if evaluates {
+        compiler.warn_bug(
+            Id::ByondLoopPlaceCodeDropped,
+            LOOP_PLACE_CODE_BUG,
+            LOOP_PLACE_CODE_OURS,
+        );
+    }
+    Ok(stored)
+}
+
+fn place_var_unevaluated(
+    compiler: &mut Compiler,
+    place: &Expression,
+    in_place: bool,
+) -> Result<(StoredPlace, bool), CompileError> {
     let (mut var, mut evaluates, explicit_src) = compiler.speculate(|compiler, start| {
         compiler.place = in_place;
         let kind = compiler.emit_inner_expr(place.clone())?;
@@ -2347,18 +2586,14 @@ fn place_var_without_its_code(
             evaluates = true;
         }
     }
-    if evaluates {
-        compiler.warn_bug(
-            Id::ByondLoopPlaceCodeDropped,
-            LOOP_PLACE_CODE_BUG,
-            LOOP_PLACE_CODE_OURS,
-        );
-    }
-    Ok(StoredPlace {
-        var,
-        cached_as,
-        explicit_src,
-    })
+    Ok((
+        StoredPlace {
+            var,
+            cached_as,
+            explicit_src,
+        },
+        evaluates,
+    ))
 }
 
 fn emit_store_to(
