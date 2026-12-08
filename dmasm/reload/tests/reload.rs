@@ -6157,3 +6157,13 @@ fn a_default_reading_a_subtype_is_refused_from_516_1685() {
     assert_eq!(refused.len(), 1, "{:?}", refused);
     assert!(refused[0].starts_with("code/code.dm:2: "), "{:?}", refused);
 }
+
+#[test]
+fn a_missing_else_arm_at_the_end_of_a_statement_is_refused() {
+    let refused = refusal(
+        "missing-else-at-statement-end",
+        "/proc/f(a)\n\treturn a\n",
+        "/proc/f(a)\n\tvar/x = a ? 1 :\n\tworld << x\n",
+    );
+    assert!(refused.contains("end of a statement"), "{}", refused);
+}
