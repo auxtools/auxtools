@@ -221,7 +221,12 @@ impl From<CompileError> for Diagnostic {
 
 impl From<strings::StringError> for CompileError {
     fn from(err: strings::StringError) -> Self {
-        Self::StringError(err)
+        match err {
+            strings::StringError::MacroBeforeDigit => {
+                Self::UnsupportedStatement(strings::MACRO_BEFORE_DIGIT)
+            }
+            err => Self::StringError(err),
+        }
     }
 }
 

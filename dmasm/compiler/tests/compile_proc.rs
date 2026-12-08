@@ -6008,3 +6008,19 @@ fn input_followed_by_two_in_lists_is_unsupported() {
         "f",
     );
 }
+
+#[test]
+fn a_text_macro_directly_followed_by_a_digit_is_unsupported() {
+    for text in ["[n]\\th1", "[n]\\red2"] {
+        let error = compile_error(&format!("/proc/g(n)\n\treturn \"{text}\"\n"));
+        assert!(
+            error.starts_with("line 2: unsupported: "),
+            "{}: {}",
+            text,
+            error
+        );
+    }
+    for text in ["\\n1", "\\t1", "[n]\\th", "[n]\\th "] {
+        compile(&format!("/proc/f(n)\n\treturn \"{text}\"\n"), "", "f");
+    }
+}
