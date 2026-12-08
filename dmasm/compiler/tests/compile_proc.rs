@@ -6332,3 +6332,28 @@ fn a_safe_write_to_a_constant_warns() {
         assert_eq!(leniency_warnings(&code, latest), [], "{}", body);
     }
 }
+
+#[test]
+fn a_use_of_a_variable_with_an_undefined_type_warns() {
+    use dmasm_compiler::diagnostic::Id;
+    let latest = dmasm_compiler::ByondVersion::LATEST;
+    for code in [
+        "/proc/f()\n\tvar/nothere/x\n\tx = 1\n",
+        "/proc/f()\n\tvar/list/nothere/x\n\tx = 1\n",
+        "/proc/f(nothere/y)\n\treturn y\n",
+        "/datum/q\n\tvar/nothere/x\n/proc/f(datum/q/a)\n\ta.x = 1\n",
+    ] {
+        assert!(
+            leniency_warnings(code, latest).contains(&Id::UndefinedDeclaredType),
+            "{}",
+            code
+        );
+    }
+    for code in [
+        "/proc/f()\n\tvar/nothere/x\n",
+        "/proc/f(list/l)\n\tvar/list/obj/x\n\tfor (x in l)\n\t\treturn\n",
+        "/proc/f(mob/m)\n\treturn m.loc\n",
+    ] {
+        assert_eq!(leniency_warnings(code, latest), [], "{}", code);
+    }
+}

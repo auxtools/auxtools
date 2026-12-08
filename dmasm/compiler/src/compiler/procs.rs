@@ -1277,6 +1277,16 @@ fn find_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
     if path.is_empty() || path == "/" {
         return None;
     }
+    let named = match path.strip_prefix("/list/") {
+        Some(element) => format!("/{element}"),
+        None => path.to_owned(),
+    };
+    if !compiler.debugger && compiler.proc.tree.find(&named).is_none() {
+        compiler.warn(
+            crate::diagnostic::Id::UndefinedDeclaredType,
+            UNDEFINED_DECLARED_TYPE,
+        );
+    }
     let path = if path.starts_with("/list/") {
         "/list"
     } else {
@@ -1284,6 +1294,8 @@ fn find_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
     };
     compiler.proc.tree.find(path)
 }
+
+const UNDEFINED_DECLARED_TYPE: &str = "use of a variable whose declared type does not exist (such as `var/nothere/x`): DreamMaker refuses it with \"undefined type\"";
 
 pub(super) fn term_type<'a>(
     compiler: &Compiler<'a>,

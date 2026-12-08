@@ -106,6 +106,7 @@ pub enum Id {
     WriteThroughTypeScope,
     LocalConstNotConstant,
     SafeWriteToConstant,
+    UndefinedDeclaredType,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
