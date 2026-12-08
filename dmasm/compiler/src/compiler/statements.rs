@@ -235,6 +235,7 @@ fn emit_block_inner(
         .proc
         .later_statics
         .push(super::procs::LaterStatics::of_block(block));
+    compiler.proc.block_locals.push(declared_in(block));
     let mut skip_next = false;
     for (i, stmt) in block.iter().enumerate() {
         if let Some(later) = compiler.proc.later_statics.last_mut() {
@@ -296,7 +297,29 @@ fn emit_block_inner(
     }
     compiler.proc.scopes.pop();
     compiler.proc.later_statics.pop();
+    compiler.proc.block_locals.pop();
     Ok(())
+}
+
+fn declared_in(block: &Block) -> std::collections::HashSet<String> {
+    let mut names = std::collections::HashSet::new();
+    for statement in block.iter() {
+        match &statement.elem {
+            Statement::Var(var) => {
+                names.insert(var.name.to_string());
+            }
+            Statement::Vars(vars) => names.extend(vars.iter().map(|var| var.name.to_string())),
+            Statement::TryCatch { catch_params, .. } => {
+                if let Some(CatchParameter::Declared { name, .. }) =
+                    crate::syntax::catch_parameter(catch_params)
+                {
+                    names.insert(name.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    names
 }
 
 fn ctx<'c, 'a>(compiler: &'c mut Compiler<'a>) -> &'c mut super::procs::ProcCtx<'a> {
@@ -882,19 +905,26 @@ fn emit_statement_inner(
                 Some(CatchParameter::Declared { var_type, .. }) if var_type.flags.is_const() => {
                     return Err(CompileError::ExpectedLValue)
                 }
-                Some(CatchParameter::Declared { name, var_type }) => {
+                Some(CatchParameter::Declared {
+                    name,
+                    var_type,
+                    value,
+                }) => {
                     let var = VarStatement {
                         var_type,
                         name: name.clone(),
                         value: None,
                     };
                     emit_var_statement(compiler, &var, false)?;
-                    emit_catch_store(compiler, name.clone())?;
+                    if let Some(value) = value {
+                        check_skipped_catch_code(compiler, value)?;
+                    }
+                    emit_catch_store(compiler, &Expression::from(Term::Ident(name.clone())))?;
                 }
-                Some(CatchParameter::Named(name)) => emit_catch_store(compiler, name.clone())?,
-                Some(CatchParameter::Path) => return Err(CompileError::UnsupportedStatement(
-                    "`catch` parameter other than a `var/` declaration or a single variable name",
-                )),
+                Some(CatchParameter::Named(name)) => {
+                    emit_catch_store(compiler, &Expression::from(Term::Ident(name.clone())))?
+                }
+                Some(CatchParameter::Place(place)) => emit_catch_store(compiler, place)?,
                 Some(CatchParameter::Several) => return Err(CompileError::TooManyCatchParameters),
                 None => compiler.emit_ins(Instruction::Pop),
             }
@@ -1521,15 +1551,156 @@ fn unparenthesised(expr: &Expression) -> Expression {
     expr.clone()
 }
 
-fn emit_catch_store(
-    compiler: &mut Compiler,
-    name: dreammaker::ast::Ident,
-) -> Result<(), CompileError> {
-    let target = Expression::from(Term::Ident(name));
-    let kind = compiler.emit_place(AssignOp::Assign, target)?.kind;
-    let var = lvalue_var(compiler, kind)?;
+fn emit_catch_store(compiler: &mut Compiler, place: &Expression) -> Result<(), CompileError> {
+    let target = catch_target(place);
+    if !is_catch_place(&target) {
+        return Err(CompileError::UnsupportedStatement(CATCH_PLACE_UNSUPPORTED));
+    }
+    let (var, evaluated) = compiler.speculate(|compiler, start| {
+        let kind = compiler.emit_place(AssignOp::Assign, target.clone())?.kind;
+        let var = lvalue_var(compiler, kind)?;
+        Ok::<_, CompileError>((var, compiler.nodes.len() > start))
+    })?;
+    let dereferenced = matches!(&target, Expression::Base { follow, .. }
+        if follow.iter().any(|f| matches!(f.elem, Follow::Unary(UnaryOp::Dereference))));
+    if evaluated || dereferenced && !matches!(var, Variable::PtrDeref(_)) {
+        return Err(CompileError::UnsupportedStatement(CATCH_PLACE_UNSUPPORTED));
+    }
+    if *strip_parens(place) != target {
+        check_skipped_catch_code(compiler, place)?;
+    }
     compiler.emit_ins(Instruction::SetVar(var));
     Ok(())
+}
+
+const CATCH_PLACE_UNSUPPORTED: &str =
+    "`catch` parameter other than a variable, a field chain on a variable, or `*` on a variable";
+
+fn check_skipped_catch_code(
+    compiler: &mut Compiler,
+    skipped: &Expression,
+) -> Result<(), CompileError> {
+    let mut terms = vec![];
+    let mut keys = vec![];
+    crate::syntax::walk_expression(skipped, &mut |node| {
+        let args: &[Expression] = match node {
+            crate::syntax::Node::Expression(term @ Expression::Base { .. }) => {
+                terms.push(term);
+                return;
+            }
+            crate::syntax::Node::Term(
+                Term::Call(_, args)
+                | Term::GlobalCall(_, args)
+                | Term::SelfCall(args)
+                | Term::ParentCall(args)
+                | Term::List(args)
+                | Term::Alist(args)
+                | Term::DynamicCall(_, args)
+                | Term::Input { args, .. }
+                | Term::Locate { args, .. }
+                | Term::ExternalCall { args, .. },
+            )
+            | crate::syntax::Node::Follow(Follow::Call(_, _, args)) => args,
+            crate::syntax::Node::Term(
+                Term::NewImplicit { args: Some(args) }
+                | Term::NewPrefab {
+                    args: Some(args), ..
+                }
+                | Term::NewMiniExpr {
+                    args: Some(args), ..
+                },
+            ) => args,
+            _ => return,
+        };
+        for arg in args {
+            if let Expression::AssignOp {
+                op: AssignOp::Assign,
+                lhs,
+                ..
+            } = arg
+            {
+                if bare_name(lhs).is_some() {
+                    keys.push(&**lhs as *const Expression);
+                }
+            }
+        }
+    });
+    terms.retain(|term| !keys.contains(&(*term as *const Expression)));
+    for term in terms {
+        match compiler.speculate(|compiler, _| compiler.emit_expr(term.clone()).map(drop)) {
+            Err(CompileError::UndefinedVar(name))
+                if !compiler
+                    .proc
+                    .block_locals
+                    .iter()
+                    .any(|names| names.contains(&name)) =>
+            {
+                return Err(CompileError::UndefinedVar(name))
+            }
+            _ => {}
+        }
+    }
+    compiler.warn_bug(
+        Id::ByondCatchSkipsEvaluation,
+        "`catch` parameter with an operator, an assignment, or an initializer (such as \
+         `catch(a++)` or `catch(var/e = f())`): DreamMaker stores the exception and skips \
+         evaluating the rest",
+        ", and dmasm reproduces this behavior",
+    );
+    Ok(())
+}
+
+fn is_catch_place(target: &Expression) -> bool {
+    let Expression::Base { term, follow } = target else {
+        return true;
+    };
+    if follow.iter().any(|f| is_safe_follow(&f.elem)) {
+        return false;
+    }
+    if matches!(&term.elem, Term::Ident(name) if name.as_str() == ".") && !follow.is_empty() {
+        return false;
+    }
+    if matches!(term.elem, Term::GlobalIdent(_))
+        && follow.iter().any(|f| matches!(f.elem, Follow::Field(..)))
+    {
+        return false;
+    }
+    let dereferences = follow
+        .iter()
+        .any(|f| matches!(f.elem, Follow::Unary(UnaryOp::Dereference)));
+    if !dereferences {
+        return true;
+    }
+    let base = match &term.elem {
+        Term::Expr(inner) => match strip_parens(inner) {
+            Expression::Base { term, follow } if follow.is_empty() => &term.elem,
+            _ => return false,
+        },
+        other => other,
+    };
+    follow.len() == 1 && matches!(base, Term::Ident(_) | Term::GlobalIdent(_))
+}
+
+fn catch_target(place: &Expression) -> Expression {
+    match place {
+        Expression::AssignOp { lhs, .. } => catch_target(lhs),
+        Expression::Base { term, follow } => {
+            let operators = follow
+                .iter()
+                .rev()
+                .take_while(|f| matches!(f.elem, Follow::Unary(op) if op != UnaryOp::Dereference))
+                .count();
+            let kept = &follow[..follow.len() - operators];
+            match &term.elem {
+                Term::Expr(inner) if kept.is_empty() => catch_target(inner),
+                _ => Expression::Base {
+                    term: term.clone(),
+                    follow: kept.into(),
+                },
+            }
+        }
+        other => other.clone(),
+    }
 }
 
 fn is_var_chain(expr: &Expression) -> bool {

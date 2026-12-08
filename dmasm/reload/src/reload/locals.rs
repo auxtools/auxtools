@@ -189,7 +189,7 @@ impl<'a> Walk<'a> {
                 catch_block,
             } => {
                 self.nested(Step::Try, try_block);
-                if let Some(CatchParameter::Declared { name, var_type }) =
+                if let Some(CatchParameter::Declared { name, var_type, .. }) =
                     catch_parameter(catch_params)
                 {
                     self.var(name, &var_type, line);

@@ -1,7 +1,7 @@
 use dreammaker::ast::{
-    AbsolutePath, Case, Expression, Follow, ForKeyValueStatement, ForListStatement, ForListVar,
+    self, Case, Expression, Follow, ForKeyValueStatement, ForListStatement, ForListVar,
     ForRangeStatement, Ident, MiniExpr, Parameter, Prefab, Spanned, Statement, Term, VarStatement,
-    VarType, VarTypeBuilder,
+    VarType,
 };
 use dreammaker::constants::{Constant, Pop};
 use dreammaker::objtree::ProcValue;
@@ -185,9 +185,10 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             catch_block,
         } => {
             walk_block(try_block, each);
-            for path in catch_params.iter() {
-                for part in path.iter() {
-                    each(Node::Name(part.as_str()));
+            for param in catch_params.iter() {
+                match param {
+                    ast::CatchParameter::Var(var) => declared(var, each),
+                    ast::CatchParameter::Place(place) => walk_expression(place, each),
                 }
             }
             walk_block(catch_block, each);
@@ -206,24 +207,50 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
 }
 
 pub enum CatchParameter<'a> {
-    Declared { name: &'a Ident, var_type: VarType },
+    Declared {
+        name: &'a Ident,
+        var_type: VarType,
+        value: Option<&'a Expression>,
+    },
     Named(&'a Ident),
-    Path,
+    Place(&'a Expression),
     Several,
 }
 
-pub fn catch_parameter(params: &[AbsolutePath]) -> Option<CatchParameter<'_>> {
+pub fn catch_parameter(params: &[ast::CatchParameter]) -> Option<CatchParameter<'_>> {
     match params {
         [] => None,
-        [param] => Some(match param.as_slice() {
-            [var, ty @ .., name] if var.as_str() == "var" => CatchParameter::Declared {
-                name,
-                var_type: ty.iter().cloned().collect::<VarTypeBuilder>().build(),
+        [ast::CatchParameter::Var(var)] => Some(CatchParameter::Declared {
+            name: &var.name,
+            var_type: var.var_type.clone(),
+            value: var.value.as_ref(),
+        }),
+        [ast::CatchParameter::Place(place)] => Some(match place {
+            Expression::Base { term, follow } if follow.is_empty() => match &term.elem {
+                Term::Ident(name) => CatchParameter::Named(name),
+                _ => CatchParameter::Place(place),
             },
-            [name] => CatchParameter::Named(name),
-            _ => CatchParameter::Path,
+            _ => CatchParameter::Place(place),
         }),
         _ => Some(CatchParameter::Several),
+    }
+}
+
+pub fn catch_stored_name(place: &Expression) -> Option<&Ident> {
+    match place {
+        Expression::AssignOp { lhs, .. } => catch_stored_name(lhs),
+        Expression::Base { term, follow }
+            if follow.iter().all(|f| {
+                matches!(f.elem, Follow::Unary(op) if op != dreammaker::ast::UnaryOp::Dereference)
+            }) =>
+        {
+            match &term.elem {
+                Term::Ident(name) => Some(name),
+                Term::Expr(inner) => catch_stored_name(inner),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 

@@ -60,25 +60,57 @@ on these details, except for the two deliberate divergences and two deliberate l
   `PushCache` and `PopCache` around the arguments (`l[1].g()`). Deliberate difference: dmasm also
   emits `CallStatement` for the call left by a folded `&&` or `||` chain or the chosen branch of a
   constant ternary (also inside parentheses), where DreamMaker emits `Call`, so that opcode differs.
-- **`catch` parameter:** DreamMaker refuses a `catch` with more than one parameter ("bad catch").
-  With `var/`, it declares the variable in the block enclosing the `try` so it remains visible after
-  the `catch` block, and treats `catch(var/static/s)` and `catch(var/global/s)` as proc statics
-  numbered in source order with the proc's other statics. It refuses `const` anywhere in the path
-  ("cannot change constant value"), and its duplicate-name check follows the local-declaration rule
-  above. Without `var/`, DreamMaker treats the parameter as an assignment target: it accepts any
-  assignable expression (`catch(x)` for an existing local, parameter, global, or variable of `src`,
-  as well as `catch(a.n)`, `catch(global.gv)`, and `catch(L[1])`), refuses writes to constants
-  ("cannot change constant value"), and refuses paths without `var/` such as `catch(obj/o)` or
-  `catch(src/n)` ("bad catch"). Deliberate limit: dmasm compiles only a valid `var/` declaration or
-  a single name and refuses every other catch parameter, because the parser stores the parameter as
-  a path of names without separators (making accepted `catch(a.n)` and refused `catch(a/n)`
-  indistinguishable) and does not parse `catch(L[1])`. Refusing prevents hot reload from compiling
-  code that differs from DreamMaker.
 - **Parameter defaults:** DreamMaker reads a parameter default that is a variable, or a `.` field
   chain of one, divided by a number without spaces (`a/2`, `a.b/10`) as a path, dropping the
   division. Deliberate divergence: dmasm performs the division and warns
   `ByondDefaultDivisionDropped` for any default of that shape, because the parsed tree does not
   record the spacing.
+
+## `catch` parameters
+
+DreamMaker refuses a `catch` with more than one parameter ("bad catch").
+
+With `var/`, DreamMaker declares the variable in the block enclosing the `try` so it remains
+visible after the `catch` block, and treats `catch(var/static/s)` and `catch(var/global/s)` as proc
+statics numbered in source order with the proc's other statics. It refuses `const` anywhere in the
+path ("cannot change constant value"), and its duplicate-name check follows the local-declaration
+rule above.
+
+For any `catch` parameter, DreamMaker stores the exception with a single `SetVar` to the place's
+final operand, leaving out every instruction that would evaluate the place, every unary operator
+other than `*`, the right-hand side of an assignment, and a `var/` declaration's initializer. It
+still refuses undefined variables and fields in the code it leaves out ("undefined var"), though it
+does not refuse writes to constants there.
+
+That single `SetVar` is correct only for places that need nothing evaluated first: a variable, a
+global or static (`gv`, `::gv`, `::gt::s`), `.`, a parenthesized form of any of those, a chain of
+`.` or `:` fields starting from a variable, `src`, `usr`, `world`, or `global.` (`a.n`, `src.n`,
+`global.gt.n`, `usr.name`), and `*` on a simple target (`*q`, `*gv`, `*::gv`, and in DreamMaker
+also `*.`, `*global.gv`, and from 516.1668 `*n` on a field of `src`). For any other place,
+including a field chain on a `::` global (`::gt.n`), DreamMaker's store writes through whatever the
+cache and `cache_key` last held. A list item typically fails at run time with "bad index", raised
+inside the handler, and `::gt.n` writes into another object's `n` or fails with "Cannot modify
+null.n.".
+
+dmasm compiles places that need nothing evaluated first, restricting `*` to a local, a parameter,
+or a global named without `global.` or with `::` (`*q`, `*gv`, `*::gv`), and emits the same
+`SetVar` store. When a parameter contains code that DreamMaker leaves out (a unary operator other
+than `*`, an assignment, or a `var/` initializer), dmasm warns with `ByondCatchSkipsEvaluation` and
+checks each term of that code on its own without keeping its instructions. For a `var/`
+declaration, the variable is declared first and its initializer is checked the same way. The check
+refuses only undefined variables and fields (named-argument names are not variables) and ignores
+every other error. It treats a local of any kind (including `var/static`, `var/const`, and
+`var/global`) as defined if it is declared directly in the `catch`'s block or an enclosing block,
+earlier or later. DreamMaker also refuses undefined procs and type paths in that code, which dmasm
+does not refuse anywhere.
+
+Deliberate limit: dmasm refuses every other place DreamMaker accepts, mainly because DreamMaker's
+code for places that need evaluating fails at run time or writes to an unrelated object. This
+covers places that need evaluating, field chains on a `::` global (`::gt.n`), safe access, `*` on
+anything other than a local, parameter, or bare or `::` global (including `*.`, `*n` for a field of
+`src`, and `*global.gv`), `null`, `global`, `..()`, `(var/e)`, and `initial()`, `nameof()`,
+`istype()`, `length()`, `arglist()`, `list()`, and `locate()` around a place (which DreamMaker
+stores into their argument).
 
 ## Applies to
 
@@ -91,7 +123,7 @@ on these details, except for the two deliberate divergences and two deliberate l
 - `dmasm/compiler/src/compiler/statements.rs`: overload start, `refuse_visible_name`, folded `If`,
   `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `emit_var_statement`,
   `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`,
-  `path_division`
+  `path_division`, `emit_catch_store`, `catch_target`, `is_catch_place`, `check_skipped_catch_code`
 - `dmasm/compiler/src/compiler/term.rs`: the `SizedList` term
 - `dmasm/reload/src/reload/global_init.rs`: `static_statements`
 - `dmasm/reload/src/reload/locals.rs`: `declared`
