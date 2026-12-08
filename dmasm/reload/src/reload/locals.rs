@@ -54,12 +54,12 @@ pub fn visible_at(declared: &[Declared], at: usize) -> Vec<(String, u32, String)
         .collect()
 }
 
-pub fn later_at(declared: &[Declared], at: usize) -> Vec<String> {
+pub fn later_at(declared: &[Declared], at: usize) -> Vec<(String, String)> {
     let here = &declared[at].blocks;
     declared[at + 1..]
         .iter()
         .filter(|local| here.starts_with(&local.blocks))
-        .map(|local| local.name.to_owned())
+        .map(|local| (local.name.to_owned(), local.type_path.clone()))
         .collect()
 }
 

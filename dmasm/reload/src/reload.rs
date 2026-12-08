@@ -684,7 +684,7 @@ type FunctionMacro = (String, Vec<String>, bool, Vec<dreammaker::lexer::Token>);
 struct ValueOf<'a> {
     proc_path: Option<&'a str>,
     statics: &'a [(String, u32, String)],
-    later: &'a [String],
+    later: &'a [(String, String)],
     declared: &'a str,
 }
 
@@ -1228,7 +1228,7 @@ impl Snapshot {
                     };
                     let is_const = ty
                         .get_var_declaration(name.as_str())
-                        .is_some_and(|d| d.var_type.flags.is_const());
+                        .is_some_and(|d| is_tree_constant(name.as_str(), d.get()));
                     if !is_const {
                         continue;
                     }
@@ -1441,7 +1441,7 @@ impl Snapshot {
         location: dreammaker::Location,
         proc_path: Option<&str>,
         statics: &[(String, u32, String)],
-        later: &[String],
+        later: &[(String, String)],
     ) -> Result<ProcReload, Diagnostic> {
         use dreammaker::ast::{Expression, Ident, PathOp, Prefab, RelativePath, Spanned, Term};
         let mut expression = expression.clone();
@@ -2639,7 +2639,7 @@ fn folds_changed(
                             let is_const = |s: &Snapshot| {
                                 s.find_type(&path)
                                     .and_then(|t| t.get_var_declaration(name.as_str()))
-                                    .is_some_and(|d| d.get().var_type.flags.is_const())
+                                    .is_some_and(|d| is_tree_constant(name.as_str(), d.get()))
                             };
                             !(read_alone(expression, 1) && is_const(new))
                                 && default(old) != default(new)
@@ -3247,7 +3247,9 @@ fn inits<'a>(t: TypeRef, memo: &'a mut HashMap<usize, Vec<Init>>) -> &'a [Init] 
                 let flags = declaration
                     .map(|d| d.get().var_type.flags)
                     .unwrap_or_default();
-                if flags.is_static() || flags.is_const() {
+                if flags.is_static()
+                    || declaration.is_some_and(|d| is_tree_constant(name.as_str(), d.get()))
+                {
                     continue;
                 }
                 if let Some(value) = &var.value.expression {
@@ -4183,6 +4185,14 @@ fn declared_elsewhere(n: TypeRef, name: &str) -> Option<String> {
         .map(|t| t.get().path.clone())
 }
 
+pub(super) fn is_tree_constant(
+    name: &str,
+    declaration: &dreammaker::objtree::VarDeclaration,
+) -> bool {
+    declaration.var_type.flags.is_const()
+        && (declaration.location.file != FileId::BUILTINS || name == "parent_type")
+}
+
 fn needs_constant(var: &dreammaker::objtree::TypeVar) -> bool {
     use dreammaker::constants::Constant;
     let is_const = var
@@ -4320,7 +4330,7 @@ fn visible_statics(
         .unwrap_or_default()
 }
 
-fn later_statics(declared: &[locals::Declared], name: &str, nth: u32) -> Vec<String> {
+fn later_statics(declared: &[locals::Declared], name: &str, nth: u32) -> Vec<(String, String)> {
     declared
         .iter()
         .position(|local| local.name == name && local.nth == nth)
@@ -4577,7 +4587,7 @@ fn var_default(
     if n.is_root() || flags.is_static() {
         return;
     }
-    if flags.is_const() {
+    if is_tree_constant(name, declaration.get()) {
         if is_new {
             return;
         }

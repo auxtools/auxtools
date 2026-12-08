@@ -54,7 +54,7 @@ struct Initializer<'a> {
     proc_path: Option<String>,
     proc_static_names: Vec<String>,
     visible: Vec<(String, u32, String)>,
-    later: Vec<String>,
+    later: Vec<(String, String)>,
     params: Vec<(String, String)>,
     scoped_late: bool,
     absolute: bool,

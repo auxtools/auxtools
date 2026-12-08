@@ -938,7 +938,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `Compiler::emit_ins`, `emit_label`, `emit_loop_label`, `end_assignment_statement`, and the folded-logic check in `Compiler::emit_inner_expr`
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `global_field` flag on `Compiler`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `Compiler::is_writable`, `Compiler::writable_field`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): static and scope handling in `Compiler::emit_expr`, `Compiler::is_writable`, `Compiler::writable_field`, `Compiler::is_constant_field`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `implicit_type` field, `assignment_destination`, `destination_type`, `place_type_name`, `implied_type`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): line handling at the start of `Compiler::emit_expr`
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `Compiler::emit_ins`, `Compiler::emit_inner_expr`, `names_other_file`
@@ -947,7 +947,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, `ExprGlobal`, `emit_global_by_name`, exit rewriting in `compile_statements`, `safe_place` field
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `Compiler::emit_place`, `cached_values` field
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `EvalKind::ListRef`, `is_variable`, and the parenthesis case in `Compiler::emit_expr`
-- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_find_var`, `Compiler::unchecked_fields`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_find_var`, `Compiler::writable_field`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `chain_targets_in_proc`
 
 ### `dmasm/compiler/src/compiler/args.rs`
@@ -1005,7 +1005,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `Global` arm
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the method call arms of the chain
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `rewrites_scoped_static`, `scoped_static_receiver`, `receiver_in_cache`
-- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): the `Field` arm of `emit_after`, `emit_safe_inner`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_after`, `emit_safe_inner`
 
 ### `dmasm/compiler/src/compiler/known_bugs.rs`
 
@@ -1015,7 +1015,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/procs.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `track_cache`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `is_global_member`, `last_scoped_static`, `const_lookup`, `is_const_global`, `is_builtin_const_var`, `field_of`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `VisitingOrder`, `is_global_member`, `last_scoped_static`, `const_lookup`, `is_const_global`, `is_builtin_const_var`, `field_of`, `constant_below`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `proc_path`, `compile_proc_as`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`, `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`, `lookup_parent`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `expr_type`, `place_typed`
@@ -1025,20 +1025,20 @@ file after adding a note or changing an `## Applies to` list.
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `clear_new_vars` in `ProcCtx` (set in `Compiler::emit_ins` and `emit_statement`)
 - [Proc names, references, and definition order](compiler/0027-proc-names-references-and-definition-order.md): `call_var`, `compile_proc_as`, `STDDEF_PROC_BLOCKS`, `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`, proc path lookup
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `track_cache_inner`
-- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `find_var`, `body_statics`, `later_static`, `term_type`, `names_variable`, `check_field`, `declared_on`, `names_declared`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `find_var`, `LaterStatics`, `later_static`, `is_later_static`, `starts_untyped_later_dot_chain`, `untyped_later_dot_chain`, `untyped_later_field_chain`, `is_field_chain`, `term_type`, `names_variable`, `check_field`, `declared_on`, `names_declared`
 
 ### `dmasm/compiler/src/compiler/statements.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, and the `ForList` arm
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `safe_chain` (the `deref` field of `SafeChain`), `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_expr_statement`
-- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`, `check_written_fields`, `scoped_constant`
+- [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`, `check_written_fields`, `scoped_constant`, `clears_place`, `emit_safe_clear`, `ends_at_constant_field`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `emit_condition`
 - [Type filters and place variables in `for (x in L)` loops](compiler/0024-for-list-loops.md): `ForList` arm of `emit_statement_inner`, `loop_filter`, `is_list_path`, `is_var_chain`, `emit_store`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Break`, `Continue`, `Spawn`, and `Label` arms of `emit_statement_inner`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): overload start, `refuse_visible_name`, folded `If`, `Switch`, `ForList`, `ForRange`, `ForKeyValue`, `TryCatch`, and `Del` arms, `emit_var_statement`, `is_deletable_place`, `constant_value`, `in` case and fallback arm of `emit_expr_statement_inner`, `path_division`
-- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `check_written_fields`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_block_inner`, `check_written_fields`
 
 ### `dmasm/compiler/src/compiler/strings.rs`
 
@@ -1085,6 +1085,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`, `derefs_computed_place_value`, `keeps_operators_under_deref`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `ByondVersion::derefs_untyped_later_static`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`
@@ -1107,7 +1108,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `Plan`, `Plan::len`, `ProcReload`
 - [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `Snapshot::parse` (the `PRELUDE` file), `Snapshot::reload_files`, `Snapshot::keep`, `Snapshot::clear_patches`, `Snapshot::place`, default comparison in `compare_types`, `default_locations`, `same_default`, `Snapshot::default_readers`, `reader_change`
 - [Initializing new variables and updating global `const` values](reload/0006-how-new-vars-and-changed-consts-get-their-values.md): `NewVar`, `Redeclared`, `new_var`, `var_default`, `var_constant`, `redeclare`, `static_initial`, `dm_refused_const`, `refused_const_warning`
-- [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `read_alone`, `folds_changed`, `chain_rebinds`, `local_const_users`, `StaticVar::constant`
+- [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `read_alone`, `folds_changed`, `chain_rebinds`, `local_const_users`, `StaticVar::constant`, `is_tree_constant`
 - [Recompiling only `type::var` readers when a default changes](reload/0008-a-changed-default-recompiles-only-type-var-readers.md): `const_users`, `compare_types`, `var_default`, `Snapshot::default_readers`, `Snapshot::add_defaults_that_read`, `default_scope_reads`
 - [Re-checking type-dependent lookups when declarations change](reload/0009-lookups-that-depend-on-declarations-are-checked-again.md): `Changes::colon_names`, `colon_fields`, `colon_calls`, `colon_names_of`, `implicit_type_changes` (`destination_casts`), return type check in `compare_types`
 - [Preserving runtime IDs when declarations move to an ancestor](reload/0011-declarations-moved-to-an-ancestor-keep-their-runtime-ids.md): `NewVar::moved_from`
@@ -1126,6 +1127,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/reload/src/reload/locals.rs`
 
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `declared`
+- [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `later_at`
 - [Matching `static` and `const` locals by enclosing blocks](reload/0016-static-and-const-locals-are-matched-by-their-blocks.md): `Declared`, `Step`, `declared`, `visible_at`, `later_at`, `matched`
 
 ### `dmasm/reload/src/reload/resources.rs`
@@ -1140,6 +1142,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `record_name`
 - [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `inherited_changes`
+- [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `inherited_changes`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `builtin_base`, `reparent`
 
 ### `dmasm/reload/src/reload_retargeted.rs`

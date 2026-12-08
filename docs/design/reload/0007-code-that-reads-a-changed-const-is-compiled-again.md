@@ -21,8 +21,16 @@ from the declared types along the chain. A proc is compiled again when:
   reads taking another declared type, or an `x:name` lookup finding another declaration.
   `StaticVar::constant` tells the world to set the variable to the new value.
 
+For hot reload, only a `const` declared in code and `parent_type` count as type-tree constants
+(`is_tree_constant`). `parent_type` is fixed by the type tree and handled by the reparenting path.
+Other built-in `const` variables that a type definition can set are not type-tree constants: changes
+to `/world` variables such as `view` are deferred as changed world settings until a rebuild, and
+changes to other built-in variables such as `/client`'s `bound_x` update the type's
+[built-in variable defaults](0014-built-in-var-defaults-and-removed-built-in-overrides.md) instead.
+
 ## Applies to
 
 - `dmasm/reload/src/reload.rs`: `read_alone`, `folds_changed`, `chain_rebinds`,
-  `local_const_users`, `StaticVar::constant`
+  `local_const_users`, `StaticVar::constant`, `is_tree_constant`
+- `dmasm/reload/src/reload_reparent.rs`: `inherited_changes`
 - `dmasm/compiler/src/compiler.rs`: `chain_targets_in_proc`

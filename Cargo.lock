@@ -251,7 +251,7 @@ dependencies = [
 [[package]]
 name = "dap-types"
 version = "0.0.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=parser-owned-ast#85da28cfee82b106b10ef52a6fa2286dca5599b5"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=const-builtins#d3085c8ae981e22690b915d9abc4c3d1243e3939"
 dependencies = [
  "foldhash",
  "serde",
@@ -368,7 +368,7 @@ checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
 [[package]]
 name = "dreammaker"
 version = "0.1.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=parser-owned-ast#85da28cfee82b106b10ef52a6fa2286dca5599b5"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=const-builtins#d3085c8ae981e22690b915d9abc4c3d1243e3939"
 dependencies = [
  "beef",
  "bitflags 2.13.2",
@@ -390,7 +390,7 @@ dependencies = [
 [[package]]
 name = "dreammaker-macros"
 version = "0.0.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=parser-owned-ast#85da28cfee82b106b10ef52a6fa2286dca5599b5"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=const-builtins#d3085c8ae981e22690b915d9abc4c3d1243e3939"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -519,7 +519,7 @@ dependencies = [
 [[package]]
 name = "interval-tree"
 version = "0.8.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=parser-owned-ast#85da28cfee82b106b10ef52a6fa2286dca5599b5"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=const-builtins#d3085c8ae981e22690b915d9abc4c3d1243e3939"
 
 [[package]]
 name = "inventory"

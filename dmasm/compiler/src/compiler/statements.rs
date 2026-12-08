@@ -35,6 +35,9 @@ pub(super) fn emit_proc_body(
     }
     ctx(compiler).label_iterators = scan.labels;
 
+    ctx(compiler)
+        .later_statics
+        .push(super::procs::LaterStatics::of_block(code));
     let params = source
         .value
         .parameters
@@ -82,6 +85,7 @@ pub(super) fn emit_proc_body(
         compiler.emit_ins(Instruction::SetVar(arg));
         compiler.emit_label(skip);
     }
+    ctx(compiler).later_statics.pop();
 
     let return_type = source
         .ty
@@ -227,8 +231,15 @@ fn emit_block_inner(
     skip_first_line: bool,
 ) -> Result<(), CompileError> {
     compiler.proc.scopes.push(vec![]);
+    compiler
+        .proc
+        .later_statics
+        .push(super::procs::LaterStatics::of_block(block));
     let mut skip_next = false;
     for (i, stmt) in block.iter().enumerate() {
+        if let Some(later) = compiler.proc.later_statics.last_mut() {
+            later.at = Some((i, 0));
+        }
         if skip_next {
             skip_next = false;
             continue;
@@ -284,6 +295,7 @@ fn emit_block_inner(
         })?;
     }
     compiler.proc.scopes.pop();
+    compiler.proc.later_statics.pop();
     Ok(())
 }
 
@@ -336,7 +348,6 @@ fn emit_statement(
     stmt: &Statement,
     line: u32,
 ) -> Result<(), CompileError> {
-    compiler.unchecked_fields = false;
     if let Statement::Expr(expr) = stmt {
         if let Some(name) = bare_name(expr) {
             if ctx(compiler).bare_labels.remove(name) {
@@ -732,6 +743,10 @@ fn emit_statement_inner(
         Statement::Vars(vars) => {
             let next_line = ctx(compiler).next_line;
             for (i, var) in vars.iter().enumerate() {
+                if let Some((at, _)) = ctx(compiler).later_statics.last().and_then(|l| l.at) {
+                    let later = ctx(compiler).later_statics.last_mut();
+                    later.expect("a block").at = Some((at, i));
+                }
                 let next = if i + 1 == vars.len() {
                     next_line
                 } else {
@@ -1557,7 +1572,7 @@ fn emit_store(compiler: &mut Compiler, place: &Expression) -> Result<(), Compile
 fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, CompileError> {
     match kind {
         EvalKind::Var(var) if compiler.is_writable(&var) => Ok(var),
-        EvalKind::Field(builder, field) => Ok(builder.get_field(compiler.writable_field(field)?)),
+        EvalKind::Field(builder, field) => compiler.written_field(builder, field),
         EvalKind::ListRef => {
             compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -1567,20 +1582,20 @@ fn lvalue_var(compiler: &mut Compiler, kind: EvalKind) -> Result<Variable, Compi
     }
 }
 
-const BUILTIN_CONSTS: [&[u8]; 3] = [b"type", b"parent_type", b"vars"];
-
 fn clears_place(compiler: &mut Compiler, place: &Expression) -> bool {
     compiler.speculate(
         |compiler, _| match compiler.emit_inner_expr(place.clone()) {
             Ok(EvalKind::Var(var)) => compiler.is_writable(&var),
             Ok(EvalKind::Field(builder, field)) => {
+                if compiler.is_constant_field(&field) {
+                    return false;
+                }
                 let mut var = builder.get_field(field);
                 while let Variable::SetCache(_, rest) = var {
                     var = *rest;
                 }
                 match &var {
                     Variable::Global(_) => compiler.is_writable(&var),
-                    Variable::Field(name) => !BUILTIN_CONSTS.contains(&name.0.as_slice()),
                     _ => true,
                 }
             }
@@ -1908,10 +1923,18 @@ fn check_written_fields<'a>(
             unreachable!("only fields")
         };
         let decl = super::procs::field_var(compiler, ty, *kind, name.as_str(), after);
-        super::procs::check_field(compiler, after, named, *kind, name.as_str(), decl.is_some())?;
-        let field = super::procs::field_of((ty, after), name.to_string());
+        super::procs::check_field(
+            compiler,
+            after,
+            named,
+            *kind,
+            name.as_str(),
+            decl.is_some(),
+            false,
+        )?;
+        let field = super::procs::field_of(compiler, (ty, after), name.to_string());
         if written && at + 1 == fields.len() {
-            compiler.writable_field(field)?;
+            compiler.refuse_constant(field)?;
         }
         named = super::procs::names_declared((ty, after), name.as_str());
         ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
@@ -2507,6 +2530,28 @@ fn declares_scoped_variable(compiler: &Compiler, place: &Expression) -> bool {
             .is_some_and(|(_, decl)| !super::procs::is_global_member(&decl))
 }
 
+fn ends_at_constant_field(compiler: &Compiler, place: &Expression) -> bool {
+    let Expression::Base { term, follow } = place else {
+        return false;
+    };
+    let follow: Vec<Follow> = follow.iter().map(|f| f.elem.clone()).collect();
+    let Some((Follow::Field(kind, name), before)) = follow.split_last() else {
+        return false;
+    };
+    if super::procs::is_builtin_const_var(compiler, name.as_str()) {
+        return true;
+    }
+    if *kind == dreammaker::ast::PropertyAccessKind::SafeColon {
+        return false;
+    }
+    let (ty, after) = place_start(compiler, term);
+    let receiver = chain_type(compiler, ty, after, before);
+    matches!(
+        super::procs::field_of(compiler, receiver, name.to_string()),
+        Field::Constant(_)
+    )
+}
+
 fn scoped_constant(compiler: &Compiler, place: &Expression) -> Option<String> {
     let Expression::Base { term, follow } = place else {
         return None;
@@ -2518,7 +2563,7 @@ fn scoped_constant(compiler: &Compiler, place: &Expression) -> Option<String> {
     let (ty, after) = place_start(compiler, term);
     let (name, decl) = last_member(compiler, ty, &follow, false, after)?;
     let constant = super::procs::is_builtin_const_var(compiler, name.as_str())
-        || super::procs::is_builtin_const_decl(&decl);
+        || super::procs::is_builtin_const_decl(decl.get());
     constant.then(|| name.to_string())
 }
 
@@ -2578,9 +2623,7 @@ fn emit_safe_clear(
         .is_none_or(|var| compiler.is_writable(var));
     let clears = chain.index.is_some()
         || match chain.last.last() {
-            Some(Follow::Field(_, name)) => {
-                writable && !BUILTIN_CONSTS.contains(&name.as_str().as_bytes())
-            }
+            Some(Follow::Field(..)) => writable && !ends_at_constant_field(compiler, place),
             Some(Follow::StaticField(_)) => writable && static_var.is_some(),
             _ => false,
         };

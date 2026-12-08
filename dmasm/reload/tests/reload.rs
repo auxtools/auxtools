@@ -3405,6 +3405,37 @@ fn deferred(changes: &Changes) -> Vec<String> {
 }
 
 #[test]
+fn a_parameter_default_reads_a_static_declared_in_the_body() {
+    let changes = changes(
+        "later-static-default",
+        "/proc/f(a = 1)\n\treturn a\n",
+        "/proc/f(a = S)\n\tvar/static/S = 1\n\treturn a\n",
+    );
+    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
+}
+
+#[test]
+fn a_static_initializer_assigning_through_an_untyped_later_static_is_refused() {
+    let before = "/datum/w\n\tvar/x\n/proc/f()\n\treturn 1\n";
+    let refused = refusal(
+        "later-static-initializer",
+        before,
+        "/datum/w\n\tvar/x\n/proc/f()\n\tvar/static/A = (S.x = 1)\n\tvar/static/S\n\treturn A\n",
+    );
+    assert!(
+        refused.contains("cannot use `.` on untyped local `S` before its declaration here"),
+        "{}",
+        refused
+    );
+    let typed = changes(
+        "later-static-initializer-typed",
+        before,
+        "/datum/w\n\tvar/x\n/proc/f()\n\tvar/static/A = (S.x = 1)\n\tvar/static/datum/w/S\n\treturn A\n",
+    );
+    assert!(typed.refused.is_empty(), "{:?}", typed.refused);
+}
+
+#[test]
 fn world_and_client_settings_apply_after_a_restart() {
     let before = "/world\n\tfps = 10\n\tname = \"a\"\n/client\n\tcontrol_freak = 0\n\tdir = 1\n";
     let after = "/world\n\tfps = 20\n\tname = \"b\"\n\ticon_size = 64\n/client\n\tcontrol_freak = 1\n\tdir = 4\n";
@@ -3441,6 +3472,35 @@ fn world_and_client_settings_apply_after_a_restart() {
         "{:?}",
         changes.warnings
     );
+}
+
+#[test]
+fn builtin_const_settings_and_defaults_reload_as_settings_and_defaults() {
+    let procs = "/proc/f()\n\treturn /client::bound_x\n/proc/g()\n\treturn world.view\n";
+    let before = format!("/world\n\tview = 7\n/client\n\tbound_x = 1\n{procs}");
+    let after = format!("/world\n\tview = 9\n/client\n\tbound_x = 4\n{procs}");
+    let changes = changes("builtin-consts", &before, &after);
+    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
+    assert!(changes.consts.is_empty(), "{:?}", changes.consts);
+    assert_eq!(
+        deferred(&changes),
+        ["/world: view: changed setting (rebuild)"]
+    );
+    let defaults: Vec<(String, ConstValue, Vec<String>)> = changes
+        .plan
+        .builtin_defaults
+        .iter()
+        .map(|d| (d.var.clone(), d.value.clone(), d.types.clone()))
+        .collect();
+    assert_eq!(
+        defaults,
+        [(
+            "bound_x".to_owned(),
+            ConstValue::Number(4.0),
+            vec!["/client".to_owned()]
+        )]
+    );
+    assert_eq!(reloaded(&changes), [key("/f", 0)]);
 }
 
 #[test]
