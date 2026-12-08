@@ -1,4 +1,4 @@
-// Guards: range loop `step` read as one term, including the index, `++`, or `--` DreamMaker leaves out after a name or field, and an assignment after it, for which DreamMaker compiles no loop
+// Guards: range loop `step` parsed as a single term, which DreamMaker keeps intact after safe access, parentheses, an embedded string, `::`, or a field after an index
 #define NEG -1
 /proc/g(a)
 	return a
@@ -20,28 +20,6 @@
 		g(i)
 /proc/t04(datum/w/d)
 	for (var/i = 1 to 10 step d?.n)
-		g(i)
-/proc/t05(list/l)
-	for (var/i = 1 to 10 step l[2])
-		g(i)
-/proc/t06(list/l)
-	for (var/i = 1 to 10 step l[g(9)])
-		g(i)
-/proc/t07(datum/w/d)
-	for (var/i = 1 to 10 step d.l[1])
-		g(i)
-/proc/t08(s)
-	for (var/i = 1 to 10 step s++)
-		g(i)
-	return s
-/proc/t09(datum/w/d)
-	for (var/i = 1 to 10 step d:n--)
-		g(i)
-/proc/t10()
-	for (var/i = 1 to 10 step global.gs++)
-		g(i)
-/proc/t11()
-	for (var/i = 1 to 10 step "ab"[1])
 		g(i)
 /proc/t12(list/l)
 	for (var/i = 1 to 10 step l[1].n)

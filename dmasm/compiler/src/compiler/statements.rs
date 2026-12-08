@@ -778,11 +778,10 @@ fn emit_statement_inner(
             emit_value(compiler, &for_range.end)?;
             let head = compiler.new_label();
             let end = compiler.new_label();
-            let step = match &for_range.step {
-                Some(step) => Some(step_as_dreammaker_reads_it(compiler, step)?),
-                None => None,
-            };
-            let step = step.as_ref().filter(|step| {
+            if let Some(step) = &for_range.step {
+                refuse_step_dreammaker_misreads(step)?;
+            }
+            let step = for_range.step.as_ref().filter(|step| {
                 super::fold::value(compiler, step) != Some(super::fold::Constant::Number(1.0))
             });
             let exit = Label::Named(end.clone());
@@ -2397,12 +2396,9 @@ fn refuse_dereferenced_call(compiler: &Compiler, place: &Expression) -> Result<(
     Ok(())
 }
 
-fn step_as_dreammaker_reads_it(
-    compiler: &mut Compiler,
-    step: &Expression,
-) -> Result<Expression, CompileError> {
+fn refuse_step_dreammaker_misreads(step: &Expression) -> Result<(), CompileError> {
     let Expression::Base { term, follow } = step else {
-        return Ok(step.clone());
+        return Ok(());
     };
     if matches!(term.elem, Term::ParentCall(_) | Term::SelfCall(_)) && follow.is_empty() {
         return Err(CompileError::UnsupportedStatement(STEP_CALL_CRASHES));
@@ -2418,7 +2414,7 @@ fn step_as_dreammaker_reads_it(
             | Term::Resource(_)
     );
     let Some((last, before)) = follow.split_last() else {
-        return Ok(step.clone());
+        return Ok(());
     };
     let plain_fields = before.iter().all(|f| {
         matches!(
@@ -2427,7 +2423,7 @@ fn step_as_dreammaker_reads_it(
         )
     });
     if !simple_base || !plain_fields {
-        return Ok(step.clone());
+        return Ok(());
     }
     match last.elem {
         Follow::Call(PropertyAccessKind::Dot | PropertyAccessKind::Colon, ..) => {
@@ -2435,13 +2431,9 @@ fn step_as_dreammaker_reads_it(
         }
         Follow::Index(ListAccessKind::Normal, _)
         | Follow::Unary(UnaryOp::PostIncr | UnaryOp::PostDecr) => {
-            compiler.warn_bug(Id::ByondStepSuffixDropped, STEP_SUFFIX_BUG, REPRODUCED);
-            Ok(Expression::Base {
-                term: term.clone(),
-                follow: before.into(),
-            })
+            Err(CompileError::UnsupportedStatement(STEP_SUFFIX))
         }
-        _ => Ok(step.clone()),
+        _ => Ok(()),
     }
 }
 
@@ -4391,7 +4383,7 @@ const SAFE_KEY_VALUE_VALUE: &str = "safe access (`?.`, `?:`, or `?[`) in the val
 const DEREFERENCED_LOOP_ELEMENT: &str = "dereferenced list element as a loop variable (such as `for (*l[1] in L)`): DreamMaker omits the index, or skips evaluating the list before 516.1668";
 const SIZED_LIST_LEFT_BUG: &str = "`var/L[n] = x` inside a range loop (`for (i in 1 to 3)`): DreamMaker leaves the sized list on the stack, ending the loop after its first iteration";
 const STEP_ASSIGNMENT: &str = "assignment in a range loop's `step` (such as `for (i = 1 to 3 step s = 2)`): DreamMaker omits the entire loop";
-const STEP_SUFFIX_BUG: &str = "range loop `step` ending in an index, `++`, or `--` on a variable or field (`step l[2]`, `step s++`): DreamMaker drops the suffix and steps by the preceding value";
+const STEP_SUFFIX: &str = "range loop `step` ending in an index, `++`, or `--` on a variable or field (such as `step l[2]` or `step s++`): DreamMaker drops the suffix and steps by the preceding value";
 const STEP_CALL_CRASHES: &str = "proc call as a range loop's `step` (`step a.g()`, `step ..()`): DreamMaker compiles it as a proc read that crashes DreamDaemon";
 
 pub(super) const POINTER_INDEX_BUG: &str =
