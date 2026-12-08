@@ -215,7 +215,10 @@ impl<'a> Assemble<'a> {
                 Some(b"/area") => return tags::AREA,
                 Some(b"/client") => return tags::CLIENT,
                 Some(b"/image") => return tags::IMAGE,
-                Some(b"/alist" | b"/pixloc" | b"/vector" | b"/callee") => return tags::BUILTIN,
+                Some(b"/alist" | b"/pixloc" | b"/vector" | b"/callee") if !matches!(self.dmb.type_parent(index), Some(parent) if parent != index) =>
+                {
+                    return tags::BUILTIN;
+                }
                 _ => {}
             }
             match self.dmb.type_parent(index) {

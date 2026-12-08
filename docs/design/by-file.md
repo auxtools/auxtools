@@ -1079,9 +1079,9 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
-- [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`, `declares_sound_atom_and_transform`
+- [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `keeps_safe_logical_null_tests`
-- [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates
+- [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates, `ByondVersion::read_as`
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
 - [Type filters and place variables in `for` loops](compiler/0024-for-list-loops.md): `keeps_loop_variable_deref_chain`, `evaluates_key_value_value_place`

@@ -63,12 +63,11 @@ Because groups 2 and 3 reverse path-tree preorder, the first-defined of two root
 after code's, and `/image` comes before `/atom` when code names neither.
 
 DreamMaker ignores engine built-in declarations of a name whenever code or `stddef.dm` declares it
-among the types a lookup searches, falling back to engine built-ins only when none exists. Because
-the parser declares built-ins for `stddef.dm` types directly, dmasm treats them as `stddef.dm`
-declarations except where they differ: `stddef.dm` declares only 13 variables on `/dm_filter`
-(`STDDEF_FILTER_VARS`) and declares `/sound`'s `atom` and `transform` only from BYOND build
-516.1648 (`declares_sound_atom_and_transform`). Because `/mutable_appearance` and `/sound` change
-across builds, the order depends on the target BYOND build (`VisitingOrder::for_build`, with
+among the types a lookup searches, falling back to engine built-ins only when none exists. The
+parser declares the target build's built-ins for `stddef.dm` types directly, so dmasm treats them as
+`stddef.dm` declarations except on `/dm_filter`, where `stddef.dm` declares only 13 of the parser's
+variables (`STDDEF_FILTER_VARS`). The order depends on the target BYOND build because
+`/mutable_appearance` changes across builds (`VisitingOrder::for_build`, with
 `visits_mutable_appearance_at_root` marking the 515.1643 threshold).
 
 Deliberate limit: when no type under a typed value's type declares the name, dmasm falls back to the
@@ -91,6 +90,5 @@ compiled on BYOND's main thread, where thread-local access is avoided.
   `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`,
   `lookup_parent`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
-- `dmasm/compiler/src/target.rs`: `visits_mutable_appearance_at_root`,
-  `declares_sound_atom_and_transform`
+- `dmasm/compiler/src/target.rs`: `visits_mutable_appearance_at_root`
 - `dmasm/reload/src/reload.rs`: `Snapshot::from_tree`, `lookups_changed`

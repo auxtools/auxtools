@@ -18,9 +18,25 @@ rather than the result, and dmasm reproduces that sequence while warning with `B
 Build 516.1671 (`folds_within_nan_tests`) folds them only inside another expression and emits
 `PushInt result; GetFlag` when they stand alone.
 
+## Build-dependent parser options
+
+Build-dependent behavior in the SpacemanDMM fork follows the same rule. The fork holds no BYOND
+build numbers of its own, and its `Context` options name the older behavior and default to off so
+the fork tracks current BYOND. `ByondVersion::read_as` translates `target.rs` predicates into those
+options:
+
+- **Pre-516 built-ins (`declares_516_builtins`, 516.1648 onward):** Before 516.1648, DreamMaker
+  does not declare the BYOND 516 types (`/alist`, `/callee`, `/pixloc`, `/vector`), the new
+  built-in variables (`icon_w`, `icon_z`, `pixloc`, and `/sound`'s `atom` and `transform`), or the
+  BYOND 516 global procs such as `lerp()`, so code can define them freely and those four types
+  inherit from `/datum`.
+- **Parent-first type defaults (`compiles_parent_defaults_first`, 516.1685 onward):** Starting in
+  516.1685, DreamMaker compiles a parent type's variable defaults before a subtype's, turning a
+  default that reads a subtype's variable into a cross-reference loop that earlier builds accept.
+
 ## Applies to
 
-- `dmasm/compiler/src/target.rs`: `ByondVersion` and its predicates
+- `dmasm/compiler/src/target.rs`: `ByondVersion` and its predicates, `ByondVersion::read_as`
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `emit_tests` (for the `isnan()` and `isinf()`
   cases)
 - `dmasm/compiler/src/compiler/fold.rs`: `constant` (for the `isnan()` and `isinf()` cases)

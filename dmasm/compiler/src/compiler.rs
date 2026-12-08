@@ -394,7 +394,7 @@ pub fn compile_expr_warned(
         dreammaker::Location::BUILTINS,
         Statement::Return(Some(expr)),
     )]);
-    let (tree, order) = builtins_tree();
+    let (tree, order) = builtins_tree(byond);
     let compiled = compile_statements(&value, tree, order, params, scope, byond, false).map_err(
         |e| match e {
             CompileError::AtLine(_, e) => *e,
@@ -497,7 +497,7 @@ fn is_statement_builtin(expr: &Expression, byond: ByondVersion) -> bool {
         return false;
     }
     let value = proc_value(vec![]);
-    let (tree, order) = builtins_tree();
+    let (tree, order) = builtins_tree(byond);
     let source = stub_source(&value, tree, order, byond);
     let mut compiler = debugger_compiler(&source, &[], None);
     if !matches!(
@@ -742,14 +742,15 @@ fn parse_body(
     Ok(tree)
 }
 
-fn builtins_tree() -> &'static (dreammaker::objtree::ObjectTree, VisitingOrder) {
-    static TREE: std::sync::OnceLock<(dreammaker::objtree::ObjectTree, VisitingOrder)> =
-        std::sync::OnceLock::new();
-    TREE.get_or_init(|| {
+fn builtins_tree(byond: ByondVersion) -> &'static (dreammaker::objtree::ObjectTree, VisitingOrder) {
+    type Tree = std::sync::OnceLock<(dreammaker::objtree::ObjectTree, VisitingOrder)>;
+    static TREES: [Tree; 2] = [Tree::new(), Tree::new()];
+    TREES[usize::from(byond.declares_516_builtins())].get_or_init(|| {
         let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
         let pp = dreammaker::Preprocessor::from_buffer(&ctx, BODY_FILE.into(), "");
         let tree = dreammaker::Parser::new(&ctx, pp).parse_object_tree();
-        let order = VisitingOrder::new(&tree);
+        let order = VisitingOrder::for_build(&tree, byond);
         (tree, order)
     })
 }

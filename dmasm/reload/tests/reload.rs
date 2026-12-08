@@ -2930,7 +2930,7 @@ fn what_dreammaker_refuses_to_build_is_refused() {
             changes
                 .refused
                 .iter()
-                .any(|r| r.to_string().contains("v: duplicate declaration")),
+                .any(|r| r.to_string().contains("duplicate definition of var/v")),
             "{:?}",
             changes.refused
         );
@@ -2943,9 +2943,9 @@ fn what_dreammaker_refuses_to_build_is_refused() {
     )
     .refused;
     assert!(
-        refused.iter().any(|r| r
-            .to_string()
-            .contains("foo: duplicate declaration (also declared on `/obj/item`)")),
+        refused
+            .iter()
+            .any(|r| r.to_string().contains("duplicate definition of var/foo")),
         "{:?}",
         refused
     );
@@ -3637,7 +3637,7 @@ fn parent_changes_a_reload_refuses() {
                 "/datum/u\n\tparent_type = /datum/a",
                 "/datum/u\n\tparent_type = /datum/b",
             ),
-            "declares variable `y`",
+            "duplicate definition of var/y",
         ),
         (
             "kind",
@@ -6155,4 +6155,44 @@ fn a_loop_variable_turned_into_a_place_declares_no_local() {
             "{name}"
         );
     }
+}
+
+#[test]
+fn a_parent_type_cycle_is_a_parse_error() {
+    let world = World::new(
+        "parent-cycle",
+        "/datum/a\n\tparent_type = /datum/b\n\tvar/v = 1\n/datum/b\n\tparent_type = /datum/a\n",
+    );
+    let errors: Vec<String> = world
+        .parse()
+        .parse_errors()
+        .iter()
+        .map(|e| e.to_string())
+        .collect();
+    assert_eq!(errors.len(), 1, "{:?}", errors);
+    assert!(errors[0].starts_with("code/code.dm:2: "), "{:?}", errors);
+}
+
+#[test]
+fn a_default_reading_a_subtype_is_refused_from_516_1685() {
+    let world = World::new(
+        "subtype-default",
+        "/datum/a\n\tvar/v = /datum/a/b::w\n/datum/a/b\n\tvar/w = 1\n",
+    );
+    let errors = |build| {
+        let options = ParseOptions {
+            byond: Some((516, build)),
+            ..ParseOptions::default()
+        };
+        Snapshot::parse(&world.dir.join("world.dme"), &options)
+            .unwrap()
+            .parse_errors()
+            .iter()
+            .map(|e| e.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(errors(1684), Vec::<String>::new());
+    let refused = errors(1685);
+    assert_eq!(refused.len(), 1, "{:?}", refused);
+    assert!(refused[0].starts_with("code/code.dm:2: "), "{:?}", refused);
 }

@@ -836,7 +836,6 @@ pub struct VisitingOrder {
     types: Vec<TypeIndex>,
     span: Vec<(usize, usize)>,
     stddef: Vec<bool>,
-    byond: crate::ByondVersion,
     last_var: HashMap<String, TypeIndex>,
     last_proc: HashMap<String, TypeIndex>,
     constant_everywhere: HashSet<String>,
@@ -870,7 +869,6 @@ impl VisitingOrder {
             types: vec![],
             span: vec![(0, 0); count],
             stddef: vec![false; count],
-            byond,
             last_var: HashMap::new(),
             last_proc: HashMap::new(),
             constant_everywhere: HashSet::new(),
@@ -969,10 +967,6 @@ impl VisitingOrder {
     ) -> bool {
         let in_stddef = match tree[ty].path.as_str() {
             "/dm_filter" => STDDEF_FILTER_VARS.contains(&name),
-            "/sound" => {
-                self.byond.declares_sound_atom_and_transform()
-                    || !matches!(name, "atom" | "transform")
-            }
             _ => true,
         };
         !declared_at.is_builtins() || (self.stddef[ty.index()] && in_stddef)
