@@ -5997,3 +5997,14 @@ fn a_dereferenced_relative_call_or_early_proc_result_as_a_loop_variable_is_unsup
         );
     }
 }
+
+#[test]
+fn input_followed_by_two_in_lists_is_unsupported() {
+    let error = compile_error("/proc/g(list/L, list/M)\n\treturn input(\"x\") in L in M\n");
+    assert!(error.starts_with("line 2: unsupported: "), "{}", error);
+    compile(
+        "/proc/f(list/L, list/M)\n\treturn input(\"x\") in (L in M)\n",
+        "",
+        "f",
+    );
+}

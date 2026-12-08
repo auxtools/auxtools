@@ -583,7 +583,18 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
             args,
             input_type,
             in_list,
-        } => emit_input(compiler, args.into_vec(), input_type, in_list.map(|l| *l)),
+        } => {
+            if matches!(
+                in_list.as_deref(),
+                Some(Expression::BinaryOp {
+                    op: dreammaker::ast::BinaryOp::In,
+                    ..
+                })
+            ) {
+                return Err(CompileError::UnsupportedStatement(INPUT_IN_TWICE));
+            }
+            emit_input(compiler, args.into_vec(), input_type, in_list.map(|l| *l))
+        }
         Term::__TYPE__ if compiler.proc_macros_known() && !compiler.proc.ty.is_root() => {
             let path = compiler.proc.ty.get().path.clone();
             compiler.emit_ins(Instruction::PushVal(Value::Path(path)));
@@ -873,3 +884,5 @@ fn value_line(expr: &Expression) -> u32 {
         Expression::TernaryOp { cond, .. } => value_line(cond),
     }
 }
+
+const INPUT_IN_TWICE: &str = "`input()` followed by two `in` lists (such as `input(\"x\") in L in M`): DreamMaker tests the result of `input()` against the second list";
