@@ -32,8 +32,12 @@ runtime text.
 - Only the first reference macro applies to the next embedded value, unless an earlier article
   already consumed that value.
 - `\ ` produces nothing and marks the end of a line continuation's indentation.
-- A macro name ends before a character that is neither an ASCII letter nor a non-ASCII byte:
-  DreamMaker (515.1637 and 516.1689) reads `"[x]\thé"` as an embed, `\t`, `h`, and `é`.
+- A macro name continues across ASCII letters, ASCII digits, and non-ASCII bytes: DreamMaker
+  (515.1637 and 516.1689) reads `"[x]\thé"` as an embed, `\t`, `h`, and `é`, and reads `"[n]\th1"`
+  as a tab followed by `h1`, not the ordinal `\th` followed by `1`. Deliberate limit: dmasm refuses
+  a text macro directly followed by an ASCII digit as unsupported (see
+  [refusing cursed DM code as unsupported](0037-cursed-code-is-unsupported.md)). The escapes `\n` and
+  `\t` followed by a digit (`"\n1"`, `"\t1"`) are not macros and compile normally.
 - DreamMaker encodes a byte escape `\xNN` as the UTF-8 of U+00NN rather than the raw byte, so
   `"\xff\x41"` becomes `C3 BF 41`. dmasm does the same.
 

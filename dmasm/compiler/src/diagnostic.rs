@@ -61,11 +61,6 @@ pub enum Id {
     ByondFoldedTestFlag,
     ByondZeroWeightPick,
     ByondDefaultDivisionDropped,
-    ByondCatchSkipsEvaluation,
-    ByondCatchStoresThroughCache,
-    ByondLoopPlaceCodeDropped,
-    ByondRangeLoopOmitted,
-    ByondStepSuffixDropped,
     ByondSizedListLeftOnStack,
     ParentChanged,
     ReparentedToRoot,
@@ -104,8 +99,14 @@ pub enum Id {
     ScriptEdited,
     SkinImagesAdded,
     ClientScriptNotReloadable,
-    ByondUntypedLaterStatic,
-    UntypedLaterStaticRefused,
+    CallerOrCalleeBefore516,
+    TextEmbedWithoutArgument,
+    AssignmentToDereferencedCall,
+    ScopeOnUntypedVariable,
+    WriteThroughTypeScope,
+    LocalConstNotConstant,
+    SafeWriteToConstant,
+    UndefinedDeclaredType,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -201,31 +201,30 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
 }
 
 pub fn catch_declarations(params: &[Expression]) -> Vec<&ast::CatchVar> {
-    let mut found = vec![];
-    for param in params {
-        walk_expression(param, &mut |node| {
-            if let Node::Term(Term::CatchVar(var)) = node {
-                found.push(&**var);
-            }
-        });
+    params.iter().filter_map(catch_declaration).collect()
+}
+
+fn catch_declaration(param: &Expression) -> Option<&ast::CatchVar> {
+    let Expression::Base { term, follow } = param else {
+        return None;
+    };
+    let dereferenced = follow
+        .iter()
+        .all(|f| matches!(f.elem, Follow::Unary(dreammaker::ast::UnaryOp::Dereference)));
+    match &term.elem {
+        Term::CatchVar(var) if follow.is_empty() => Some(var),
+        Term::Expr(inner) if dereferenced => catch_declaration(inner),
+        _ => None,
     }
-    found
 }
 
 pub fn catch_stored_name(place: &Expression) -> Option<&Ident> {
     match place {
-        Expression::AssignOp { lhs, .. } => catch_stored_name(lhs),
-        Expression::Base { term, follow }
-            if follow.iter().all(|f| {
-                matches!(f.elem, Follow::Unary(op) if op != dreammaker::ast::UnaryOp::Dereference)
-            }) =>
-        {
-            match &term.elem {
-                Term::Ident(name) => Some(name),
-                Term::Expr(inner) => catch_stored_name(inner),
-                _ => None,
-            }
-        }
+        Expression::Base { term, follow } if follow.is_empty() => match &term.elem {
+            Term::Ident(name) => Some(name),
+            Term::Expr(inner) => catch_stored_name(inner),
+            _ => None,
+        },
         _ => None,
     }
 }

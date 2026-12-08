@@ -80,14 +80,13 @@ pub(super) struct ProcCtx<'a> {
     pub file_id: dreammaker::FileId,
     pub file_names: Option<&'a dyn Fn(dreammaker::FileId) -> String>,
     pub header_line: u32,
-    pub initializer_later_statics: Vec<(String, String)>,
+    pub initializer_later_statics: Vec<String>,
     pub later_statics: Vec<LaterStatics>,
-    pub block_locals: Vec<(usize, std::collections::HashSet<String>)>,
 }
 
 #[derive(Clone)]
 pub(super) struct LaterStatics {
-    pub declared: Vec<((usize, usize), String, String)>,
+    pub declared: Vec<((usize, usize), String)>,
     pub at: Option<(usize, usize)>,
 }
 
@@ -96,6 +95,13 @@ impl LaterStatics {
         use dreammaker::ast::Statement;
         let mut declared = vec![];
         for (at, statement) in block.iter().enumerate() {
+            if let Statement::TryCatch { catch_params, .. } = &statement.elem {
+                for var in crate::syntax::catch_declarations(catch_params) {
+                    if var.var_type.flags.is_static() || var.var_type.flags.is_const() {
+                        declared.push(((at, 0), var.name.to_string()));
+                    }
+                }
+            }
             let vars = match &statement.elem {
                 Statement::Var(var) => std::slice::from_ref(&**var),
                 Statement::Vars(vars) => &vars[..],
@@ -103,22 +109,17 @@ impl LaterStatics {
             };
             for (nth, var) in vars.iter().enumerate() {
                 if var.var_type.flags.is_static() || var.var_type.flags.is_const() {
-                    declared.push((
-                        (at, nth),
-                        var.name.to_string(),
-                        var.var_type.type_path.to_string(),
-                    ));
+                    declared.push(((at, nth), var.name.to_string()));
                 }
             }
         }
         LaterStatics { declared, at: None }
     }
 
-    fn find(&self, name: &str) -> Option<&str> {
+    fn declares(&self, name: &str) -> bool {
         self.declared
             .iter()
-            .find(|(at, declared, _)| self.at.is_none_or(|here| *at > here) && declared == name)
-            .map(|(.., ty)| ty.as_str())
+            .any(|(at, declared)| self.at.is_none_or(|here| *at > here) && declared == name)
     }
 }
 
@@ -218,6 +219,9 @@ pub fn compile_static_value(
     later_statics: &[(String, String)],
     value_type: Option<&str>,
 ) -> Result<CompiledProc, CompileError> {
+    if source.order.reparents_engine_type {
+        return Err(CompileError::UnsupportedStatement(REPARENTED_ENGINE_TYPE));
+    }
     let declared: Vec<&dreammaker::ast::Parameter> = source
         .value
         .parameters
@@ -235,7 +239,7 @@ pub fn compile_static_value(
 
     let mut ctx = proc_ctx(source, param_types);
     ctx.initializer_later_statics
-        .extend(later_statics.iter().cloned());
+        .extend(later_statics.iter().map(|(name, _)| name.clone()));
     if let Some(path) = proc_path {
         ctx.proc_path = path.to_owned();
     }
@@ -329,93 +333,25 @@ pub(super) fn proc_ctx<'a>(source: &ProcSource<'a>, param_types: Vec<String>) ->
         header_line: source.value.location.line,
         initializer_later_statics: vec![],
         later_statics: vec![],
-        block_locals: vec![],
     }
 }
 
-pub(super) fn later_static<'c>(compiler: &'c Compiler, name: &str) -> Option<&'c str> {
+fn later_static(compiler: &Compiler, name: &str) -> bool {
     let ctx = &compiler.proc;
-    ctx.later_statics
-        .iter()
-        .rev()
-        .find_map(|block| block.find(name))
-        .or_else(|| {
-            ctx.initializer_later_statics
-                .iter()
-                .find(|(declared, _)| declared == name)
-                .map(|(_, ty)| ty.as_str())
-        })
+    ctx.later_statics.iter().any(|block| block.declares(name))
+        || ctx
+            .initializer_later_statics
+            .iter()
+            .any(|declared| declared == name)
 }
 
-pub(super) fn is_later_static(compiler: &Compiler, var: &Variable) -> bool {
-    later_static_of(compiler, var).is_some()
-}
-
-fn later_static_of<'c>(compiler: &'c Compiler, var: &Variable) -> Option<&'c str> {
-    let Variable::Global(global) = var else {
-        return None;
-    };
-    if global.scope != Some(StaticScope::Global) {
-        return None;
-    }
-    later_static(compiler, std::str::from_utf8(&global.name.0).ok()?)
-}
-
-pub(super) fn starts_untyped_later_dot_chain(
-    compiler: &Compiler,
-    kind: &EvalKind,
-    follow: &[dreammaker::ast::Follow],
-) -> bool {
-    use dreammaker::ast::{Follow, PropertyAccessKind};
-    is_untyped_later_static(compiler, kind)
-        && matches!(
-            follow.first(),
-            Some(
-                Follow::Field(PropertyAccessKind::Dot, _)
-                    | Follow::Call(PropertyAccessKind::Dot, ..)
-            )
-        )
-}
-
-fn is_untyped_later_static(compiler: &Compiler, kind: &EvalKind) -> bool {
-    matches!(kind, EvalKind::Var(var) if later_static_of(compiler, var) == Some(""))
-}
-
-pub(super) fn is_field_chain(follow: &[dreammaker::ast::Follow]) -> bool {
-    use dreammaker::ast::{Follow, PropertyAccessKind};
-    matches!(
-        follow.first(),
-        Some(Follow::Field(PropertyAccessKind::Dot, _))
-    ) && follow.iter().all(|f| {
-        matches!(
-            f,
-            Follow::Field(PropertyAccessKind::Dot | PropertyAccessKind::Colon, _)
-        )
-    })
-}
-
-pub(super) fn untyped_later_field_chain(
-    compiler: &Compiler,
-    kind: &EvalKind,
-    follow: &[dreammaker::ast::Follow],
-) -> bool {
-    is_untyped_later_static(compiler, kind) && is_field_chain(follow)
-}
-
-pub(super) fn untyped_later_dot_chain(
-    compiler: &Compiler,
-    place: &dreammaker::ast::Expression,
-) -> Option<String> {
-    use dreammaker::ast::{Expression, Term};
-    let Expression::Base { term, follow } = place else {
-        return None;
-    };
-    let Term::Ident(name) = unparenthesised(&term.elem) else {
-        return None;
-    };
-    let kind = find_var(compiler, name.as_str())?;
-    let follow: Vec<dreammaker::ast::Follow> = follow.iter().map(|f| f.elem.clone()).collect();
-    untyped_later_field_chain(compiler, &kind, &follow).then(|| name.to_string())
+pub(super) fn is_later_local(compiler: &Compiler, name: &str) -> bool {
+    let ctx = &compiler.proc;
+    !compiler.debugger
+        && ctx.find_local(name).is_none()
+        && !compiler.params.iter().any(|p| p == name)
+        && ctx.find_static(name).is_none()
+        && later_static(compiler, name)
 }
 
 pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
@@ -442,12 +378,6 @@ pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
     }
     if compiler.debugger {
         return None;
-    }
-    if later_static(compiler, name).is_some() {
-        return Some(EvalKind::Var(Variable::Global(GlobalVar::named(
-            name.as_bytes(),
-            Some(StaticScope::Global),
-        ))));
     }
     let mut scope = String::new();
     if !ctx.ty.is_root() {
@@ -632,10 +562,9 @@ pub(super) fn check_field(
     kind: dreammaker::ast::PropertyAccessKind,
     name: &str,
     found: bool,
-    unchecked: bool,
 ) -> Result<(), CompileError> {
     use dreammaker::ast::PropertyAccessKind;
-    if found || compiler.debugger || unchecked {
+    if found || compiler.debugger {
         return Ok(());
     }
     let undefined = match kind {
@@ -760,6 +689,21 @@ pub(super) fn colon_var<'a>(
         .and_then(|t| member_var(t, name))
 }
 
+pub(super) fn falls_back_to_another_types_global(
+    compiler: &Compiler,
+    ty: Option<TypeRef>,
+    name: &str,
+) -> bool {
+    let Some(t) = ty.filter(|t| t.get().path != "/list") else {
+        return false;
+    };
+    member_var(t, name).is_none()
+        && last_declaring(compiler, Some(t), Declared::Var, name).is_none()
+        && last_declaring(compiler, None, Declared::Var, name)
+            .and_then(|t| member_var(t, name))
+            .is_some_and(|decl| is_global_member(&decl))
+}
+
 pub(super) fn callee_type<'a>(
     compiler: &Compiler<'a>,
     receiver: Option<TypeRef<'a>>,
@@ -839,6 +783,8 @@ pub struct VisitingOrder {
     last_var: HashMap<String, TypeIndex>,
     last_proc: HashMap<String, TypeIndex>,
     constant_everywhere: HashSet<String>,
+    constant_unless_in_code: HashSet<String>,
+    reparents_engine_type: bool,
 }
 
 impl VisitingOrder {
@@ -872,6 +818,10 @@ impl VisitingOrder {
             last_var: HashMap::new(),
             last_proc: HashMap::new(),
             constant_everywhere: HashSet::new(),
+            constant_unless_in_code: HashSet::new(),
+            reparents_engine_type: tree
+                .iter_types()
+                .any(|ty| kinds.engine_parent(ty).is_some() && sets_parent_type(ty)),
         };
         for ty in tree.iter_types() {
             order.stddef[ty.index().index()] = kinds.defined_in_stddef(ty);
@@ -880,6 +830,7 @@ impl VisitingOrder {
         let mut builtin_var = HashMap::new();
         let mut builtin_proc = HashMap::new();
         let mut writable_somewhere = HashSet::new();
+        let mut writable_builtin = HashSet::new();
         for &i in &order.types[1..] {
             for (name, var) in tree[i].vars.iter() {
                 let Some(declaration) = &var.declaration else {
@@ -896,6 +847,9 @@ impl VisitingOrder {
                     order.constant_everywhere.insert(name.to_string());
                 } else if !declaration.var_type.flags.is_const() {
                     writable_somewhere.insert(name.to_string());
+                    if declaration.location.file == dreammaker::FileId::BUILTINS {
+                        writable_builtin.insert(name.to_string());
+                    }
                 }
             }
             for (name, proc) in tree[i].procs.iter() {
@@ -913,6 +867,12 @@ impl VisitingOrder {
         for (name, i) in builtin_proc {
             order.last_proc.entry(name).or_insert(i);
         }
+        order.constant_unless_in_code = order
+            .constant_everywhere
+            .iter()
+            .filter(|name| writable_somewhere.contains(*name) && !writable_builtin.contains(*name))
+            .cloned()
+            .collect();
         order
             .constant_everywhere
             .retain(|name| !writable_somewhere.contains(name));
@@ -972,6 +932,8 @@ impl VisitingOrder {
         !declared_at.is_builtins() || (self.stddef[ty.index()] && in_stddef)
     }
 }
+
+const REPARENTED_ENGINE_TYPE: &str = "setting `parent_type` on `/atom`, `/mob`, `/obj`, `/turf`, `/area`, or `/image`: DreamMaker builds a different type tree from the one dmasm compiles against";
 
 const ENGINE_PARENTS: &[(&str, &str)] = &[
     ("/atom", "/datum"),
@@ -1210,6 +1172,10 @@ pub(super) fn is_builtin_const_var(compiler: &Compiler, name: &str) -> bool {
     }
 }
 
+pub(super) fn is_builtin_const_unless_in_code(compiler: &Compiler, name: &str) -> bool {
+    compiler.proc.order.constant_unless_in_code.contains(name)
+}
+
 pub(super) fn list_elem_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
     let rest = path.strip_prefix("/list/")?;
     compiler.proc.tree.find(&format!("/{rest}"))
@@ -1311,6 +1277,16 @@ fn find_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
     if path.is_empty() || path == "/" {
         return None;
     }
+    let named = match path.strip_prefix("/list/") {
+        Some(element) => format!("/{element}"),
+        None => path.to_owned(),
+    };
+    if !compiler.debugger && compiler.proc.tree.find(&named).is_none() {
+        compiler.warn(
+            crate::diagnostic::Id::UndefinedDeclaredType,
+            UNDEFINED_DECLARED_TYPE,
+        );
+    }
     let path = if path.starts_with("/list/") {
         "/list"
     } else {
@@ -1318,6 +1294,8 @@ fn find_type<'a>(compiler: &Compiler<'a>, path: &str) -> Option<TypeRef<'a>> {
     };
     compiler.proc.tree.find(path)
 }
+
+const UNDEFINED_DECLARED_TYPE: &str = "use of a variable whose declared type does not exist (such as `var/nothere/x`): DreamMaker refuses it with \"undefined type\"";
 
 pub(super) fn term_type<'a>(
     compiler: &Compiler<'a>,
@@ -1353,9 +1331,6 @@ pub(super) fn term_type<'a>(
         "callee" | "caller" => return ctx.tree.find("/callee"),
         "global" => return None,
         _ => {}
-    }
-    if let Some(declared) = later_static(compiler, name) {
-        return find_type(compiler, declared);
     }
     if !ctx.ty.is_root() {
         if let Some(decl) = member_var(ctx.ty, name) {
@@ -1831,7 +1806,10 @@ fn const_lookup(
     name: &str,
 ) -> Option<(dreammaker::constants::Constant, bool)> {
     let ctx = &compiler.proc;
-    if ctx.find_local(name).is_some() || compiler.params.iter().any(|p| p == name) {
+    if ctx.find_local(name).is_some()
+        || compiler.params.iter().any(|p| p == name)
+        || is_later_local(compiler, name)
+    {
         return None;
     }
     if name == "vars" {

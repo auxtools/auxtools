@@ -120,11 +120,12 @@ the cache before `AssignInto` (writing `a.v` in `a?.o::v := 1`), while dmasm emi
 before `PopCache` (writing `a.o.v`) and warns with both `ByondSafeAssignIntoTarget` and
 `ByondScopedVariableUpdate`. `a::o?.g()::y := 1` matches DreamMaker.
 
-Deliberate limit: `:=` through a dereferenced safe chain (such as `*a?.o := 1`) keeps `null` tests,
-and dmasm refuses dereferenced safe `:=` when an earlier segment has several calls
-(`*a?.g().g()?.v := 1`) or the chain ends in a non-static `::` variable (`*a?.o::v := 1`).
-DreamMaker compiles dereferenced forms differently (for example, `PushInt 1; GetVar arg(0); SetVar
-cache; PushCache; PopCache; AssignInto *cache["o"]`).
+Deliberate limit (refused as unsupported, see
+[refusing cursed DM code as unsupported](0037-cursed-code-is-unsupported.md)): dmasm refuses `:=`
+through a dereferenced safe chain (`*a?.o := 1`, `*a?.o.x := 1`, `*a?.o?.x := 1`), where DreamMaker
+emits no `null` test and (for `*a?.o?.x`) writes through `a`. It also refuses `:=` through `?.` into
+a static reached through a `::` step (`a?.o::o::sv := 1`), where DreamMaker puts `PopCache` before
+reading the `::` variable and so reads `initial(a.o)` where the source names `initial(a.o.o)`.
 
 ## `initial()` and `issaved()`
 

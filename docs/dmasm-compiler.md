@@ -111,11 +111,15 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Out-of-range constants in `&`, `\|`, `^`, `<<`, `>>` | Converts to 24 bits in ways that vary across builds and cases | Uses the low 24 bits of the nearest 32-bit integer |
 | `pick()` ending in a weight-zero entry, before 516.1689 | Jumps outside the proc if no earlier entry is chosen | Selects the last entry whose weight is not a constant zero |
 | `continue LABEL` to a labeled block containing `do` ... `while`, inside a counted `for` loop | Pops the `for` loop's range (`PopN`) before jumping, crashing the server | Leaves the range on the stack |
-| `.` field access or proc call right after an untyped `static` or `const` local named before its declaration | Emits malformed bytecode (field writes with no operand, field reads producing `null` or no code, or calls with no object that crash the server) | Reads, writes, or calls the local's field or proc |
 
 dmasm rejects hexadecimal literals longer than eight digits and octal literals that do not fit in an
 `i32`. DreamMaker converts them in an unusual way that dmasm does not replicate (for example,
 `0x100000000` becomes `2**60`).
+
+dmasm also refuses some DM that compiles only through quirks in DreamMaker's grammar or code
+generation, where reproducing DreamMaker would be costly or would hide a broken result. Each error
+starts with `unsupported:` and names the form along with what DreamMaker does with it, and hot
+reload keeps the proc as the running world has it. The design notes list these forms.
 
 ## Warnings
 
@@ -129,9 +133,8 @@ details and compatibility-only differences. It covers the bugs listed under
 [Bugs affecting both DreamMaker and reloads](#bugs-affecting-both-dreammaker-and-reloads), division
 in parameter defaults, safe-call objects, logical assignment before 516.1673, `:=` through safe
 chains where DreamMaker writes to the first object, indexed pointers from 516.1668, `*(&x)` and
-related `&` forms before 516.1668, `.` field accesses and calls right after an untyped `static` or
-`const` local named before its declaration, the copied quirks below, and `pick()` ending in a zero
-weight before 516.1689. `Snapshot::known_bugs` collects these across a project for `auxtools check`.
+related `&` forms before 516.1668, the copied quirks below, and `pick()` ending in a zero weight
+before 516.1689. `Snapshot::known_bugs` collects these across a project for `auxtools check`.
 
 Every warning is a `diagnostic::Diagnostic` carrying a source line and an ID. Compatibility
 differences each have a distinct ID, while each BYOND bug has a `Byond` ID shared by its warning and
@@ -139,9 +142,8 @@ its `byond_bugs` entry.
 
 Specifically, the compiler warns on division in parameter defaults, safe-call objects, logical
 assignment before 516.1673, `:=` through safe chains where DreamMaker writes to the first object,
-indexed pointer assignment from 516.1668, `*(&x)` and related `&` forms before 516.1668, `.` field
-accesses and calls right after an untyped `static` or `const` local named before its declaration,
-unary operators under `*` that DreamMaker omits, multi-segment safe chains ending in a field or a
+indexed pointer assignment from 516.1668, `*(&x)` and related `&` forms before 516.1668, unary
+operators under `*` that DreamMaker omits, multi-segment safe chains ending in a field or a
 non-static `::` variable inside `initial()` or `issaved()`, in-place updates of non-static `::`
 variables, `*` dereferences of non-static `::` variables before 516.1668, out-of-range bit
 operands, `pick()` ending in a zero weight before 516.1689, angles that fold differently on

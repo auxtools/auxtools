@@ -55,7 +55,7 @@ fn emit_conditional(
     compiler.safe_place = compiler.debugger;
     let var = match compiler.emit_inner_expr(lhs)? {
         EvalKind::Field(builder, field) => {
-            let field = compiler.writable_field(&builder, field)?;
+            let field = compiler.refuse_constant(field)?;
             let holder = builder.get();
             compiler.emit_ins(Instruction::GetVar(holder));
             compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -258,6 +258,8 @@ fn emit_assignment(
         return emit_conditional(compiler, op, lhs, rhs);
     }
     super::statements::warn_pointer_index(compiler, &lhs);
+    super::statements::warn_dereferenced_proc_call(compiler, &lhs);
+    super::statements::warn_type_scope_write(compiler, &lhs);
 
     if let Some(kind) = emit_value_assignment(compiler, op, &lhs, &rhs)? {
         return Ok(kind);
@@ -329,9 +331,6 @@ fn emit_value_assignment(
     };
     match op {
         AssignOp::Assign => {
-            if let Some(name) = super::procs::untyped_later_dot_chain(compiler, lhs) {
-                return Err(CompileError::UntypedLaterStaticRefused(name));
-            }
             let kind = compiler.emit_expr(rhs.clone())?;
             compiler.emit_move_to_stack(kind)?;
             store(compiler)?;

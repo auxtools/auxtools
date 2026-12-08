@@ -6,6 +6,7 @@ use crate::operands::DMString;
 pub enum StringError {
     UnexpectedEnd,
     UnsupportedEscapeSequence(String),
+    MacroBeforeDigit,
 }
 
 impl fmt::Display for StringError {
@@ -15,6 +16,7 @@ impl fmt::Display for StringError {
             StringError::UnsupportedEscapeSequence(seq) => {
                 write!(f, "undefined text macro or escape sequence `\\{}`", seq)
             }
+            StringError::MacroBeforeDigit => write!(f, "unsupported: {}", MACRO_BEFORE_DIGIT),
         }
     }
 }
@@ -24,6 +26,8 @@ pub(super) fn parse(data: &str) -> Result<DMString, StringError> {
     builder.push(data)?;
     Ok(DMString(builder.buf))
 }
+
+pub(super) const MACRO_BEFORE_DIGIT: &str = "text macro directly followed by a digit (such as `\\th1`): DreamMaker reads the digit as part of the macro name, so the macro does not match";
 
 const EMBED: u8 = 0x01;
 const EMBED_SENTENCE: u8 = 0x02;
@@ -427,6 +431,9 @@ impl TextBuilder {
                 })
                 .max_by_key(|m| m.name.len());
             if let Some(m) = found {
+                if rest[m.name.len()..].starts_with(|c: char| c.is_ascii_digit()) {
+                    return Err(StringError::MacroBeforeDigit);
+                }
                 i += m.name.len();
                 let space_after = bytes.get(i) == Some(&b' ');
                 let colour = (31..=38).contains(&m.code);

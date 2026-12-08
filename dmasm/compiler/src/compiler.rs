@@ -159,7 +159,6 @@ pub enum CompileError {
     TooManyCatchParameters,
     DuplicateDefinition(String),
     BuiltinVarRedefined(String),
-    UntypedLaterStaticRefused(String),
 }
 
 impl CompileError {
@@ -201,7 +200,6 @@ impl CompileError {
             CompileError::DuplicateDefinition(_) | CompileError::BuiltinVarRedefined(_) => {
                 Id::DuplicateDefinition
             }
-            CompileError::UntypedLaterStaticRefused(_) => Id::UntypedLaterStaticRefused,
         }
     }
 
@@ -223,7 +221,12 @@ impl From<CompileError> for Diagnostic {
 
 impl From<strings::StringError> for CompileError {
     fn from(err: strings::StringError) -> Self {
-        Self::StringError(err)
+        match err {
+            strings::StringError::MacroBeforeDigit => {
+                Self::UnsupportedStatement(strings::MACRO_BEFORE_DIGIT)
+            }
+            err => Self::StringError(err),
+        }
     }
 }
 
@@ -326,9 +329,6 @@ impl fmt::Display for CompileError {
             }
             CompileError::BuiltinVarRedefined(name) => {
                 write!(f, "local variable `{}` conflicts with a built-in variable", name)
-            }
-            CompileError::UntypedLaterStaticRefused(name) => {
-                write!(f, "cannot use `.` on untyped local `{}` before its declaration here", name)
             }
             CompileError::AtLine(line, err) => write!(f, "line {}: {}", line, err),
             CompileError::UnsupportedStatement(what) => {
@@ -1081,6 +1081,9 @@ impl<'a> Compiler<'a> {
     }
 
     fn emit_find_var(&mut self, ident: dreammaker::ast::Ident) -> Result<EvalKind, CompileError> {
+        if procs::is_later_local(self, ident.as_str()) {
+            return Err(CompileError::UnsupportedStatement(LATER_LOCAL));
+        }
         if let Some(kind) = procs::find_var(self, ident.as_str()) {
             return Ok(kind);
         }
@@ -1095,6 +1098,13 @@ impl<'a> Compiler<'a> {
             "src" => EvalKind::Var(Variable::Src),
             "args" => EvalKind::Var(Variable::Args),
             "world" => EvalKind::Var(Variable::World),
+            "caller" | "callee" if !self.byond.has_caller_and_callee() && !self.debugger => {
+                self.warn(Id::CallerOrCalleeBefore516, CALLER_OR_CALLEE_BEFORE_516);
+                match ident.as_str() {
+                    "caller" => EvalKind::Var(Variable::Caller),
+                    _ => EvalKind::Var(Variable::Callee),
+                }
+            }
             "caller" => EvalKind::Var(Variable::Caller),
             "callee" => EvalKind::Var(Variable::Callee),
             "global" => EvalKind::Global,
@@ -1178,15 +1188,8 @@ impl<'a> Compiler<'a> {
             && !matches!(var, Variable::Global(global) if procs::is_const_global(self, global))
     }
 
-    fn writable_field(&self, builder: &ChainBuilder, field: Field) -> Result<Field, CompileError> {
-        match builder.base() {
-            Some(base) if procs::is_later_static(self, base) => Ok(field),
-            _ => self.refuse_constant(field),
-        }
-    }
-
     fn written_field(&self, builder: ChainBuilder, field: Field) -> Result<Variable, CompileError> {
-        let field = self.writable_field(&builder, field)?;
+        let field = self.refuse_constant(field)?;
         Ok(builder.get_field(field))
     }
 
@@ -2076,3 +2079,7 @@ fn in_scope<R>(
     compiler.byond = byond;
     f(&compiler)
 }
+
+const LATER_LOCAL: &str = "`static` or `const` local variable used before its declaration (such as `S = 1` before `var/static/S`): DreamMaker binds the name to the later declaration";
+
+const CALLER_OR_CALLEE_BEFORE_516: &str = "`caller` or `callee` when targeting a BYOND version before 516: DreamMaker refuses them as undefined variables";

@@ -160,6 +160,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Walking SpacemanDMM syntax trees exhaustively](compiler/0034-exhaustive-syntax-walk.md)
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md)
 - [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md)
+- [Refusing cursed DM code as unsupported](compiler/0037-cursed-code-is-unsupported.md)
 
 ## Hot reload, build, release, and VS Code extension
 

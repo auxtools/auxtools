@@ -340,6 +340,15 @@ fn emit_code(
             if n == 1
                 && !matches!(&args[0], Expression::Base { term, .. } if matches!(&term.elem, Term::String(_))) =>
         {
+            let empty_embed = matches!(&args[0], Expression::Base { term, follow }
+                if follow.is_empty()
+                    && matches!(&term.elem, Term::InterpString(_, parts) if parts.iter().any(|(e, _)| e.is_none())));
+            if empty_embed {
+                compiler.warn(
+                    crate::diagnostic::Id::TextEmbedWithoutArgument,
+                    TEXT_EMBED_WITHOUT_ARGUMENT,
+                );
+            }
             let kind = compiler.emit_expr(args[0].clone())?;
             compiler.emit_move_to_stack(kind)?;
         }
@@ -1122,3 +1131,5 @@ fn rgb2num_const(compiler: &Compiler, args: &[Expression]) -> Option<Vec<u8>> {
 pub(super) fn rgb2num_is_constant(compiler: &Compiler, args: &[Expression]) -> bool {
     rgb2num_space(compiler, args).is_some() && colour_const(compiler, &args[0]).is_some()
 }
+
+const TEXT_EMBED_WITHOUT_ARGUMENT: &str = "`text()` with an empty embed in its format string and no matching argument (such as `text(\"[]\")`): DreamMaker refuses it with \"too few arguments\"";

@@ -3405,34 +3405,25 @@ fn deferred(changes: &Changes) -> Vec<String> {
 }
 
 #[test]
-fn a_parameter_default_reads_a_static_declared_in_the_body() {
-    let changes = changes(
-        "later-static-default",
-        "/proc/f(a = 1)\n\treturn a\n",
-        "/proc/f(a = S)\n\tvar/static/S = 1\n\treturn a\n",
-    );
-    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
-}
-
-#[test]
-fn a_static_initializer_assigning_through_an_untyped_later_static_is_refused() {
+fn a_static_or_const_local_used_before_its_declaration_is_unsupported() {
     let before = "/datum/w\n\tvar/x\n/proc/f()\n\treturn 1\n";
-    let refused = refusal(
-        "later-static-initializer",
-        before,
-        "/datum/w\n\tvar/x\n/proc/f()\n\tvar/static/A = (S.x = 1)\n\tvar/static/S\n\treturn A\n",
-    );
-    assert!(
-        refused.contains("cannot use `.` on untyped local `S` before its declaration here"),
-        "{}",
-        refused
-    );
-    let typed = changes(
-        "later-static-initializer-typed",
-        before,
-        "/datum/w\n\tvar/x\n/proc/f()\n\tvar/static/A = (S.x = 1)\n\tvar/static/datum/w/S\n\treturn A\n",
-    );
-    assert!(typed.refused.is_empty(), "{:?}", typed.refused);
+    for (name, after) in [
+        (
+            "later-static-default",
+            "/datum/w\n\tvar/x\n/proc/f(a = S)\n\tvar/static/S = 1\n\treturn a\n",
+        ),
+        (
+            "later-static-initializer",
+            "/datum/w\n\tvar/x\n/proc/f()\n\tvar/static/A = S\n\tvar/static/S\n\treturn A\n",
+        ),
+        (
+            "later-static-body",
+            "/datum/w\n\tvar/x\n/proc/f()\n\t. = S:x\n\tvar/static/datum/w/S\n",
+        ),
+    ] {
+        let refused = refusal(name, before, after);
+        assert!(refused.contains("unsupported: "), "{}: {}", name, refused);
+    }
 }
 
 #[test]
@@ -4922,8 +4913,6 @@ fn a_member_var_added_takes_bare_names_in_new_loop_and_catch_targets() {
                   /datum/t/proc/pairs()\n\tfor(other, count in list(1, 2))\n\t\tbreak\n\n\
                   /datum/t/proc/caught()\n\ttry\n\t\tthrow 7\n\tcatch(count)\n\n\
                   /datum/t/proc/caught_paren()\n\ttry\n\t\tthrow 7\n\tcatch((count))\n\n\
-                  /datum/t/proc/caught_neg()\n\ttry\n\t\tthrow 7\n\tcatch(-count)\n\n\
-                  /datum/t/proc/caught_assign()\n\ttry\n\t\tthrow 7\n\tcatch(count = 1)\n\n\
                   /datum/t/proc/declared()\n\ttry\n\t\tthrow 7\n\tcatch(var/count)\n\t\treturn count\n\n\
                   /datum/t/proc/unrelated()\n\tfor(other in list(7))\n\t\tbreak\n\treturn new /datum/a()\n";
     let added = before.replace(
@@ -4939,8 +4928,6 @@ fn a_member_var_added_takes_bare_names_in_new_loop_and_catch_targets() {
             sorted_reloads(&changes),
             [
                 "/datum/t/caught",
-                "/datum/t/caught_assign",
-                "/datum/t/caught_neg",
                 "/datum/t/caught_paren",
                 "/datum/t/each",
                 "/datum/t/make",
@@ -4956,14 +4943,7 @@ fn a_member_var_added_takes_bare_names_in_new_loop_and_catch_targets() {
 
 #[test]
 fn a_member_var_added_takes_global_catch_places_but_not_local_ones() {
-    let places = [
-        "(count)",
-        "-count",
-        "count = 1",
-        "-((count) = 2)",
-        "*count",
-        "*(count)",
-    ];
+    let places = ["(count)", "((count))", "*count"];
     let mut before = "var/count = 100\n\n/datum/t\n\n".to_owned();
     for (i, place) in places.iter().enumerate() {
         before += &format!(
@@ -4976,7 +4956,7 @@ fn a_member_var_added_takes_global_catch_places_but_not_local_ones() {
     }
     let added = before.replace("/datum/t\n\n", "/datum/t\n\tvar/count = 0\n\n");
     let changes = changes_of("member-var-catch-places", &before, &added);
-    let expected: Vec<String> = (0..4).map(|i| format!("/datum/t/global_{i}")).collect();
+    let expected: Vec<String> = (0..2).map(|i| format!("/datum/t/global_{i}")).collect();
     assert_eq!(sorted_reloads(&changes), expected);
 }
 
@@ -5996,27 +5976,8 @@ fn a_multiline_macro_call_gets_its_closing_line_without_a_byond_version() {
 }
 
 #[test]
-fn a_static_named_before_its_declaration_reloads_without_field_checks() {
+fn a_safe_assignment_into_an_undefined_field_is_refused() {
     let types = "/datum/w\n\tvar/x\n";
-    let before = format!("{types}/proc/f()\n\treturn 1\n");
-    for (name, body) in [
-        (
-            "later-init-untyped",
-            "\tvar/static/a = S.x\n\tvar/static/S\n\treturn a\n",
-        ),
-        (
-            "later-init-typed",
-            "\tvar/static/a = S.nonexistent\n\tvar/static/datum/w/S\n\treturn a\n",
-        ),
-        ("later-body-untyped", "\t. = S.x\n\tvar/static/S\n"),
-        (
-            "later-body-typed",
-            "\t. = S.len\n\tvar/static/list/S = list()\n",
-        ),
-    ] {
-        let changes = changes_of(name, &before, &format!("{types}/proc/f()\n{body}"));
-        assert!(changes.refused.is_empty(), "{name}: {:?}", changes.refused);
-    }
     let changes = changes_of(
         "safe-into-undefined",
         &format!("{types}/proc/f(datum/w/a)\n\treturn 1\n"),
@@ -6195,4 +6156,14 @@ fn a_default_reading_a_subtype_is_refused_from_516_1685() {
     let refused = errors(1685);
     assert_eq!(refused.len(), 1, "{:?}", refused);
     assert!(refused[0].starts_with("code/code.dm:2: "), "{:?}", refused);
+}
+
+#[test]
+fn a_missing_else_arm_at_the_end_of_a_statement_is_refused() {
+    let refused = refusal(
+        "missing-else-at-statement-end",
+        "/proc/f(a)\n\treturn a\n",
+        "/proc/f(a)\n\tvar/x = a ? 1 :\n\tworld << x\n",
+    );
+    assert!(refused.contains("end of a statement"), "{}", refused);
 }

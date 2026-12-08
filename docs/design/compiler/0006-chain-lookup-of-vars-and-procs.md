@@ -70,10 +70,20 @@ variables (`STDDEF_FILTER_VARS`). The order depends on the target BYOND build be
 `/mutable_appearance` changes across builds (`VisitingOrder::for_build`, with
 `visits_mutable_appearance_at_root` marking the 515.1643 threshold).
 
-Deliberate limit: when no type under a typed value's type declares the name, dmasm falls back to the
-untyped lookup over all types, whereas DreamMaker does not. Instead, DreamMaker reads a built-in
-variable as a plain field (`x:CGI` with `var/atom/x` and only a code static `CGI` elsewhere) or
-refuses the name as undefined when no built-in declares it.
+Deliberate limit: when no type under a typed value's type declares the name, DreamMaker reads a
+built-in variable of that name as a plain field (`x:CGI` with `var/atom/x`) or refuses the name as
+undefined when no built-in declares it. dmasm falls back to the untyped lookup over all types. When
+that finds an ordinary variable, dmasm reads it as a plain field by name, which is the same code.
+When it finds a `static` or `const` (which dmasm would read from a global slot), dmasm refuses the
+access as unsupported (`falls_back_to_another_types_global`, see
+[refusing cursed DM code as unsupported](0037-cursed-code-is-unsupported.md)).
+
+DreamMaker honors `parent_type` set in code on `/atom`, `/mob`, `/obj`, `/turf`, `/area`, and
+`/image` (and `/mutable_appearance` where it is an engine type), while the parser and
+`ENGINE_PARENTS` give those types fixed parents. dmasm refuses to compile any proc of a world that
+sets `parent_type` on one of them (`VisitingOrder` records it), because every lookup would use a
+type tree DreamMaker does not build. `parent_type` on other types, such as `/client`, is followed as
+before.
 
 Hot reload recompiles `x:name` and `x:name()` readers whenever the type order changes which
 declaration a name resolves to (`lookups_changed`), including when a type is re-parented.
@@ -88,7 +98,8 @@ compiled on BYOND's main thread, where thread-local access is avoided.
 - `dmasm/compiler/src/compiler/procs.rs`: `After`, `field_var`, `call_result`, `start_type`,
   `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`,
   `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`,
-  `lookup_parent`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`
+  `lookup_parent`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`,
+  `falls_back_to_another_types_global`, `sets_parent_type`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
 - `dmasm/compiler/src/target.rs`: `visits_mutable_appearance_at_root`
 - `dmasm/reload/src/reload.rs`: `Snapshot::from_tree`, `lookups_changed`

@@ -194,12 +194,6 @@ var/y = /datum
 	var/static/count = length(letters)
 	var/static/z = list(3)
 var/x = list(1)
-=== ff2: letters z x count
-/proc/f()
-	var/static/count = length(letters)
-	var/static/list/letters = list(1, 2)
-	var/static/z = list(3)
-var/x = list(1)
 === g: c a d
 var/a = b + c
 var/d = a
@@ -609,13 +603,6 @@ var/g = f()
 	var/static/c = list(1)
 var/g = list(2)
 var/h = list(3)
-=== q3: c b z a d
-/proc/f()
-	var/static/a = b
-	var/static/c = list(1)
-	var/static/b = list(2)
-	var/static/d = a
-var/z = list(9)
 === q5: x b y a
 var/a = global.b
 var/x = list(1)

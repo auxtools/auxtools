@@ -1,8 +1,9 @@
 # Type filters and place variables in `for` loops
 
 DreamMaker compiles `for` loops with iterator type filters, conditional `istype()` checks, and
-stores to assignable places, with distinct rules and reproduced codegen bugs for range and
-key-value loops.
+stores to assignable places, with distinct rules for range and key-value loops. The unsupported
+refusals below are deliberate limits (see
+[refusing cursed DM code as unsupported](0037-cursed-code-is-unsupported.md)).
 
 ## Type filters and `istype()` checks
 
@@ -52,9 +53,17 @@ parenthesized places) as a loop variable, storing each item with the `=` store a
 cache stays populated after an `istype()` check in `for ... in` and key-value loops) and using the
 place's declared type for the filter and `istype()` check. It also accepts `null` and `(null)` (see
 [null as a variable](0029-null-is-a-var.md)), which dmasm allows only as a loop variable while
-refusing direct assignments and updates (`null = x`, `null += 1`, `null++`). Dereferenced list
-elements (`*l[1]`, `*a.l[1]`) follow the `*p[i]` exception in [pointers](0028-pointers.md), storing
-to the indexed element and warning `ByondPointerIndexDropped`.
+refusing direct assignments and updates (`null = x`, `null += 1`, `null++`).
+
+Dereferenced list elements (`*l[1]`, `*a.l[1]`, `*(a.l[1])`) as a loop variable in any loop form
+(`for ... in`, range, or either part of key-value) are unsupported: from BYOND build 516.1668
+DreamMaker leaves out the index, and before it, the code that evaluates the element. Also
+unsupported on every build are `*..()` as a loop variable (DreamMaker 516.1667 stores to
+`*dynamic_proc("Call")`), and before 516.1668, `*` of anything other than a name followed by fields
+(`.`, `:`, `?.`, `?:`) as a loop variable, such as `*length(l)` or `*pick(l)` (DreamMaker 516.1667
+stores through the call's first argument, `*l`). `var/static` and `var/const` declared as a loop
+variable (`for (var/static/q in 1 to 3)`, `for (var/static/q in l)`, or in a key-value loop) are
+unsupported: DreamMaker 516.1689 stores into the static's global slot and refuses `var/const`.
 
 With no `in` list and no `as` type, `for (X)` loops over the world only when `X` is a variable or a
 `.` or `:` field chain starting at a variable (`b`, `(b)`, `global.x`, `::x`, `a.n.y`, `a:y`,
@@ -88,33 +97,30 @@ not `- 1` or `-s`), a name, `.`, `src`, `global.x`, a path, a string (including 
 embeds), or a parenthesized expression, with field, index, call, and safe-access follows. It refuses
 operators before or after the term, global proc calls (`f(1)`), built-ins (`list(1)`, `abs(s)`,
 `new`), and two indexes or calls in a row after a name (`l[1][2]`, `d.g()[1]`, `l[1]++`). The parser
-enforces these rules, and `step_as_dreammaker_reads_it` handles three DreamMaker quirks on accepted
-steps:
+enforces these rules, and `refuse_step_dreammaker_misreads` refuses three DreamMaker quirks on
+accepted steps as unsupported:
 
 - **Dropped trailing suffix:** When the term is a name or literal with plain `.` or `:` fields that
   ends in an index, `++`, or `--` (`step l[2]`, `step d.n[1]`, `step s++`, `step "ab"[1]`),
-  DreamMaker drops the trailing suffix without evaluating the index or incrementing anything, so the
-  loop steps by the preceding value (a list fails at run time with "bad number"). dmasm matches this
-  and warns `ByondStepSuffixDropped`. Safe access, parentheses, an embedded string, `::`, or a field
-  after the index keep the whole term (`l?[2]`, `(l)[1]`, `l[1].n`).
+  DreamMaker drops the trailing suffix and steps by the preceding value. Safe access, parentheses,
+  an embedded string, `::`, or a field after the index keep the whole term (`l?[2]`, `(l)[1]`,
+  `l[1].n`).
 - **Trailing proc call:** The same form ending in a proc call (`step a.g()`, `step a:g()`,
-  `step ..()`, `step .()`) reads the proc without calling it, which crashes DreamDaemon when the
-  loop runs. dmasm refuses it.
-- **Assignment after `step`:** An assignment after the term (`step s = 2`, `step d.n += 1`) causes
-  DreamMaker to omit a loop written with `=` entirely (any `var/` it starts with is still declared),
-  and dmasm omits it too while warning `ByondRangeLoopOmitted`. In a loop written with `in`,
-  DreamMaker refuses the assignment, and the parser refuses it too.
+  `step ..()`, `step .()`) reads the proc without calling it, which crashes DreamDaemon.
+- **Assignment after `step`:** An assignment after the term (`step s = 2`, `step d.n += 1`) in a
+  loop written with `=` causes DreamMaker to omit the loop. In a loop written with `in`, DreamMaker
+  and the parser refuse it.
 
-Any assignable place (including `null`) can be the variable operand of `ForRange` or `ForRangeStep`,
-following the `=` cache rule. If the place needs setup code before the store, DreamMaker drops it
-and stores through the stale cache (`l[1]` can fail with "bad index", `f().y` skips calling `f`, and
-non-static `a::y` omits loading `a`), and before BYOND build 516.1668
-(`keeps_loop_variable_deref_chain`) drops the field chain under `*` too (`*cache["y"]`). Its cache
-model still tracks the place as written (so before 516.1668, `a.z` in the body of
-`for (*a.y = 1 to 2)` reads `cache["z"]` from whatever was cached). dmasm reproduces this via
-`place_var_without_its_code` and warns `ByondLoopPlaceCodeDropped`, except that for `*a.l[1]` before
-516.1668 both compilers store through `*cache[cache_key]` while dmasm loads `a` for a following body
-read of `a`'s fields instead of reading from the stale cache.
+Range loop variables needing no code before the store (variables, field chains from a variable, `::`
+statics written directly, `global.x`, `null`, and from BYOND build 516.1668 `*` on a field chain)
+compile normally as the variable operand of `ForRange` or `ForRangeStep`, following the `=` cache
+rule. A place that needs code before the store (a list element `l[1]`, a call result `f().y`, a
+non-static `a::y`, a static reached through `::` such as `a::sd.y`, a sized declaration `var/L[3]`,
+and before 516.1668 a field chain under `*` such as `*a.y`, via `keeps_loop_variable_deref_chain`)
+is unsupported: DreamMaker leaves that code out and stores through whatever the cache last held
+(`l[1]` can fail with "bad index", `f().y` skips calling `f`, non-static `a::y` omits loading `a`,
+and before 516.1668 `*a.y` stores through `*cache["y"]`). `place_var_without_its_code` emits the
+place speculatively and refuses it when that emits any code.
 
 After storing each counter, DreamMaker runs an `istype()` check whenever the declared type needs one
 by the `for ... in` rule (with no filter), skipping `/mob`, `/turf`, `/area`, `::` statics
@@ -125,31 +131,22 @@ any `*` place other than `*..()` that is not a name followed by fields with at m
 list element (such as built-in proc results, `*(a).g()`, `*(a.g())`, `*new`, `*list()`, or a call or
 list element before the last field).
 
-When a range variable contains safe access anywhere in the place (`?.`, `?:`, or `?[`), DreamMaker
-treats `=` and `in` differently (the parser records which keyword was used in `RangeKeyword`):
-
-- Written with `=` (`for (a?.y = 1 to 3)`), DreamMaker omits the loop entirely, body included, and
-  dmasm omits it too while warning `ByondRangeLoopOmitted`.
-- Written with `in` (`for (a?.y in 1 to 3)`), DreamMaker compiles a store into the place starting
-  from its first safe link without evaluating anything before it (`cache["y"]` for `a?.y` and
-  `a.n?.y`, `cache = cache["n"]; cache["y"]` for `a?.n.y`, and `cache[cache_key]` for `l?[1]`).
-  dmasm reproduces this in `safe_place_var_without_its_code` and warns
-  `ByondLoopPlaceCodeDropped`.
+Safe access anywhere in a range variable (`?.`, `?:`, or `?[`) is unsupported: written with `=`,
+DreamMaker omits the loop, body included, and written with `in`, it stores into the place starting
+from its first safe link without evaluating anything before it.
 
 ## Key-value loops
 
 Key-value loops (`for (K, V in L)`, BYOND 516 only) accept assignable places and `null` for both key
 and value, storing the value first (`KeyValueIter`, loading `a` into `cache` first for `a::s`) and
 then the key like a `for ... in` item. From BYOND build 516.1670 (`evaluates_key_value_value_place`),
-DreamMaker evaluates the value place except for `*l[i]`, which follows the `*p[i]` exception in
-[pointers](0028-pointers.md) (from 516.1668 for keys and 516.1670 for values). Before 516.1670,
-value places drop setup code under the same rules, `ByondLoopPlaceCodeDropped` warning, and
-pre-516.1668 `*a.l[1]` body-read difference as range loops.
+DreamMaker evaluates the value place. Before 516.1670, a value place that needs code before the
+store is unsupported under the same `place_var_without_its_code` check as range loops.
 
 Key-value values share the pre-516.1668 `*` refusal with range loops. Safe-access keys use the
-`for ... in` safe-store path, while dmasm deliberately refuses safe-access values (`?.`, `?:`, or
-`?[`) because DreamMaker emits no `null` test and writes into an earlier object across multi-link
-chains (`a?.n?.y` writes `a.y`, and `a?.l[1]` writes `a[1]`).
+`for ... in` safe-store path, while safe-access values (`?.`, `?:`, or `?[`) are unsupported because
+DreamMaker emits no `null` test and writes into an earlier object (`a?.n?.y` writes `a.y`, and
+`a?.l[1]` writes `a[1]`).
 
 ## Sized declarations in `for` headers
 
@@ -161,8 +158,8 @@ allocating a list:
   because `L` is `null`), with no type filter or `istype()` check regardless of the declared type
   (`var/obj/L[3]`).
 - `for (var/L[3])` declares `L` and emits no further code.
-- `for (var/L[3] = 1 to 2)` compiles as a range loop over a computed place, following the
-  dropped-code rule above.
+- `for (var/L[3] = 1 to 2)` is a range loop over the computed place `L[3]` and is unsupported under
+  the range rule above.
 - `for (var/L[3], w in a)` uses `L[3]` as the key.
 - In a three-part `for`, `var/L[3]` reads and discards `L[3]`, and `var/L[f()] = x` assigns
   `L[f()] = x`.
@@ -174,10 +171,11 @@ An empty size (`var/L[]`) is refused in a `for` header.
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList`, `ForRange`, and `ForKeyValue` arms of
   `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
   `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
-  `is_var_chain`, `declare_place_root`, `step_as_dreammaker_reads_it`, `element_of`, `emit_store`,
+  `is_var_chain`, `declare_place_root`, `refuse_step_dreammaker_misreads`,
+  `refuse_static_loop_variable`, `refuse_dereferenced_loop_place`, `element_of`, `emit_store`,
   `loop_var`, `emit_safe_loop_store`, `emit_safe_store`, `place_var_without_its_code`,
-  `safe_place_var_without_its_code`, `emit_store_to`, `refuse_dereferenced_proc_call`,
-  `refuse_dereferenced_call`, `loop_target`
+  `place_var_unevaluated`, `refuse_dereferenced_proc_call`, `refuse_dereferenced_call`,
+  `loop_target`
 - `dmasm/compiler/src/compiler/procs.rs`: `declared_type_path`, `declared_member`
 - `dmasm/compiler/src/target.rs`: `keeps_loop_variable_deref_chain`,
   `evaluates_key_value_value_place`
