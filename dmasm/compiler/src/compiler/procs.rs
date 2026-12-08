@@ -219,6 +219,9 @@ pub fn compile_static_value(
     later_statics: &[(String, String)],
     value_type: Option<&str>,
 ) -> Result<CompiledProc, CompileError> {
+    if source.order.reparents_engine_type {
+        return Err(CompileError::UnsupportedStatement(REPARENTED_ENGINE_TYPE));
+    }
     let declared: Vec<&dreammaker::ast::Parameter> = source
         .value
         .parameters
@@ -781,6 +784,7 @@ pub struct VisitingOrder {
     last_proc: HashMap<String, TypeIndex>,
     constant_everywhere: HashSet<String>,
     constant_unless_in_code: HashSet<String>,
+    reparents_engine_type: bool,
 }
 
 impl VisitingOrder {
@@ -815,6 +819,9 @@ impl VisitingOrder {
             last_proc: HashMap::new(),
             constant_everywhere: HashSet::new(),
             constant_unless_in_code: HashSet::new(),
+            reparents_engine_type: tree
+                .iter_types()
+                .any(|ty| kinds.engine_parent(ty).is_some() && sets_parent_type(ty)),
         };
         for ty in tree.iter_types() {
             order.stddef[ty.index().index()] = kinds.defined_in_stddef(ty);
@@ -925,6 +932,8 @@ impl VisitingOrder {
         !declared_at.is_builtins() || (self.stddef[ty.index()] && in_stddef)
     }
 }
+
+const REPARENTED_ENGINE_TYPE: &str = "setting `parent_type` on `/atom`, `/mob`, `/obj`, `/turf`, `/area`, or `/image`: DreamMaker builds a different type tree from the one dmasm compiles against";
 
 const ENGINE_PARENTS: &[(&str, &str)] = &[
     ("/atom", "/datum"),

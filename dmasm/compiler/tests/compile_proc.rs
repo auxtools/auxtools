@@ -6129,3 +6129,18 @@ fn a_typed_colon_lookup_falling_back_to_another_types_static_is_unsupported() {
         );
     }
 }
+
+#[test]
+fn a_world_reparenting_an_engine_type_is_unsupported() {
+    for ty in ["/atom", "/mob", "/obj", "/turf", "/area", "/image"] {
+        let error = compile_error(&format!(
+            "/datum/zz\n{ty}\n\tparent_type = /datum/zz\n/proc/g()\n\treturn 1\n"
+        ));
+        assert!(error.contains("unsupported: "), "{}: {}", ty, error);
+    }
+    compile(
+        "/client\n\tparent_type = /datum\n/proc/f()\n\treturn 1\n",
+        "",
+        "f",
+    );
+}

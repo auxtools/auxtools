@@ -78,6 +78,13 @@ When it finds a `static` or `const` (which dmasm would read from a global slot),
 access as unsupported (`falls_back_to_another_types_global`, see
 [refusing cursed DM code as unsupported](0037-cursed-code-is-unsupported.md)).
 
+DreamMaker honors `parent_type` set in code on `/atom`, `/mob`, `/obj`, `/turf`, `/area`, and
+`/image` (and `/mutable_appearance` where it is an engine type), while the parser and
+`ENGINE_PARENTS` give those types fixed parents. dmasm refuses to compile any proc of a world that
+sets `parent_type` on one of them (`VisitingOrder` records it), because every lookup would use a
+type tree DreamMaker does not build. `parent_type` on other types, such as `/client`, is followed as
+before.
+
 Hot reload recompiles `x:name` and `x:name()` readers whenever the type order changes which
 declaration a name resolves to (`lookups_changed`), including when a type is re-parented.
 
@@ -92,7 +99,7 @@ compiled on BYOND's main thread, where thread-local access is avoided.
   `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`,
   `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`,
   `lookup_parent`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`,
-  `falls_back_to_another_types_global`
+  `falls_back_to_another_types_global`, `sets_parent_type`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
 - `dmasm/compiler/src/target.rs`: `visits_mutable_appearance_at_root`
 - `dmasm/reload/src/reload.rs`: `Snapshot::from_tree`, `lookups_changed`
