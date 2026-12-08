@@ -703,6 +703,7 @@ fn emit_statement_inner(
             refuse_static_loop_variable(&for_range.var_type)?;
             if let ForListVar::Place(place) = &for_range.var {
                 let place = unparenthesised(place);
+                warn_type_scope_write(compiler, &place);
                 refuse_dereferenced_proc_call(compiler, &place)?;
                 refuse_dereferenced_loop_place(compiler, &place)?;
                 if matches!(&place, Expression::Base { follow, .. } if follow.iter().any(|f| is_safe_follow(&f.elem)))
@@ -3695,6 +3696,7 @@ fn emit_expr_statement_inner(
             emit_value(compiler, rhs)?;
             warn_pointer_index(compiler, lhs);
             warn_dereferenced_proc_call(compiler, lhs);
+            warn_type_scope_write(compiler, lhs);
             compiler.place = *op != AssignOp::Assign;
             let kind = compiler.emit_inner_expr(unparenthesised(lhs))?;
             if *op == AssignOp::Assign {
@@ -4144,6 +4146,20 @@ const SAFE_LOGICAL_BUG: &str =
     "`?.` in `||=` or `&&=`: before 516.1673, DreamMaker omits the `null` checks (causing a \
      runtime error on `null`, or accessing the first object's variable when two `?.` operators are \
      chained)";
+
+pub(super) fn warn_type_scope_write(compiler: &Compiler, place: &Expression) {
+    let scoped_type = matches!(unparenthesised(place), Expression::Base { term, follow }
+        if matches!(&term.elem, Term::Ident(name) if name.as_str() == "type")
+            && matches!(follow.first().map(|f| &f.elem), Some(Follow::StaticField(_))));
+    if scoped_type && !compiler.debugger {
+        compiler.warn(
+            crate::diagnostic::Id::WriteThroughTypeScope,
+            WRITE_THROUGH_TYPE_SCOPE,
+        );
+    }
+}
+
+const WRITE_THROUGH_TYPE_SCOPE: &str = "write through `type::` (such as `type::sd = 1` or `for (type::sd = 1 to 10)`): DreamMaker refuses it as an undefined variable";
 
 pub(super) fn warn_dereferenced_proc_call(compiler: &Compiler, place: &Expression) {
     if refuse_dereferenced_proc_call(compiler, &unparenthesised(place)).is_err() {

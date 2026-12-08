@@ -259,6 +259,7 @@ fn emit_assignment(
     }
     super::statements::warn_pointer_index(compiler, &lhs);
     super::statements::warn_dereferenced_proc_call(compiler, &lhs);
+    super::statements::warn_type_scope_write(compiler, &lhs);
 
     if let Some(kind) = emit_value_assignment(compiler, op, &lhs, &rhs)? {
         return Ok(kind);

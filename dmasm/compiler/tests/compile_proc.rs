@@ -6261,3 +6261,26 @@ fn a_scope_on_an_untyped_variable_warns() {
         assert_eq!(leniency_warnings(&code, latest), [], "{}", body);
     }
 }
+
+#[test]
+fn a_write_through_type_scope_warns() {
+    use dmasm_compiler::diagnostic::Id;
+    let latest = dmasm_compiler::ByondVersion::LATEST;
+    let code = |body: &str| {
+        format!("/datum/d\n\tvar/static/datum/d/sd\n\tvar/x\n/datum/d/proc/f()\n\t{body}\n/proc/f()\n\treturn new /datum/d\n")
+    };
+    let warnings = |body: &str| {
+        let src = code(body);
+        compiled_of(&src, "/datum/d", "f", latest)
+            .warnings
+            .iter()
+            .map(|w| w.id)
+            .collect::<Vec<_>>()
+    };
+    for body in ["type::sd = 1", "for (type::sd = 1 to 10)\n\t\treturn"] {
+        assert_eq!(warnings(body), [Id::WriteThroughTypeScope], "{}", body);
+    }
+    for body in ["sd = 1", "return type::sd"] {
+        assert_eq!(warnings(body), [], "{}", body);
+    }
+}

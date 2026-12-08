@@ -103,6 +103,7 @@ pub enum Id {
     TextEmbedWithoutArgument,
     AssignmentToDereferencedCall,
     ScopeOnUntypedVariable,
+    WriteThroughTypeScope,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
