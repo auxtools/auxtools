@@ -94,6 +94,9 @@ fn emit_single(
                 UnaryOp::PreDecr => compiler.emit_ins(Instruction::PreDec(var)),
                 UnaryOp::PostDecr => compiler.emit_ins(Instruction::PostDec(var)),
                 UnaryOp::Reference => {
+                    if is_dereference(&var) && !compiler.byond.derefs_made_pointer() {
+                        return Err(CompileError::UnsupportedStatement(REFERENCE_OF_DEREFERENCE));
+                    }
                     return_kind = EvalKind::Var(at_last_field(var, Variable::PtrRef))
                 }
                 UnaryOp::Dereference => {
@@ -417,3 +420,5 @@ pub(super) fn is_dereference(var: &Variable) -> bool {
         var => matches!(var, Variable::PtrDeref(_)),
     }
 }
+
+const REFERENCE_OF_DEREFERENCE: &str = "`&` on a dereference before 516.1668 (such as `&*a.v`): DreamMaker omits `&` and reads through whatever the cache last held";

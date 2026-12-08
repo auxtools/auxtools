@@ -6091,3 +6091,11 @@ fn del_through_a_computed_pointer_is_unsupported() {
         );
     }
 }
+
+#[test]
+fn a_reference_of_a_dereference_before_516_1668_is_unsupported() {
+    let code = "/datum/w\n\tvar/v\n/proc/f(datum/w/a, p)\n\treturn &*a.v\n";
+    let old = compile_f_on(code, dmasm_compiler::ByondVersion::new(516, 1667)).unwrap_err();
+    assert!(old.contains("unsupported: "), "{}", old);
+    compile_f_on(code, dmasm_compiler::ByondVersion::new(516, 1668)).unwrap();
+}

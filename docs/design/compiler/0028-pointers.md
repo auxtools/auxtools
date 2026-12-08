@@ -92,6 +92,11 @@ Deliberate exception: before 516.1668, DreamMaker compiles `*(&x)` and `*&x` as 
 in `*-&x` while keeping `&`), dereferencing `x`'s value and failing with `"bad pointer"` unless `x`
 holds a pointer. dmasm reads `x` instead and warns `ByondDerefOfReference`.
 
+Deliberate limit: before BYOND build 516.1668, DreamMaker compiles `&*a.v` by leaving out the `&`
+and reading through whatever the cache last held, so dmasm refuses `&` applied to a dereferenced
+place before 516.1668 as unsupported (see
+[refusing cursed DM code as unsupported](0037-cursed-code-is-unsupported.md)).
+
 Not reproduced before BYOND build 516.1668: when `-`, `!`, or `~` is omitted under `*` and the
 operand has more than one `?.`, a list element after `?.`, or a safe index (`*-a?.o?.v`,
 `*-a?.o.o?.v`, `*-a?.l[1]`, `*-a?[1]`, `*-l?[1]`), DreamMaker restores the cache to the first object
@@ -109,7 +114,9 @@ An evaluated list element (`EvalKind::ListRef`) puts the index on top of the sta
 beneath it. Code consuming `EvalKind::ListRef` depends on this stack order.
 
 Deliberate exception: from BYOND build 516.1668, DreamMaker leaves out the index of a `*p[i]` read
-in the same way as a write. dmasm keeps the index and warns `ByondPointerIndexDropped`.
+in the same way as a write. dmasm keeps the index and warns `ByondPointerIndexDropped`. Loop
+variables are different: a dereferenced list element as a loop variable is unsupported (see
+[type filters and place variables in `for` loops](0024-for-list-loops.md)).
 
 ## Applies to
 
