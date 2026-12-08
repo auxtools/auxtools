@@ -6059,3 +6059,35 @@ fn an_assign_into_a_static_through_a_safe_scoped_chain_is_unsupported() {
         "f",
     );
 }
+
+#[test]
+fn del_through_a_computed_pointer_is_unsupported() {
+    let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n\tvar/static/sv\n\tproc/g()\n\t\treturn src\n/proc/f()\n\treturn 1\n";
+    for target in [
+        "*(a?.v)",
+        "*a?.v++",
+        "*++a?.v",
+        "*(a?.v++)",
+        "*-a?.v",
+        "*a?.l[1]++",
+        "*a?.g().v++",
+        "*++a?.o::sv",
+        "*(f())",
+        "*-f()",
+        "*(a.g())",
+        "*(p + 1)",
+        "*(p ? p : i)",
+        "*(p || i)",
+    ] {
+        let code = format!("{types}/proc/g(datum/w/a, p, i)\n\tdel {target}\n");
+        let error = compile_error(&code);
+        assert!(error.contains(": unsupported: "), "{}: {}", target, error);
+    }
+    for target in ["*p", "*a.v", "*(p)", "*a.v++", "*a?.v", "a?.v", "a.o.v"] {
+        compile(
+            &format!("{types}/proc/h(datum/w/a, p, i)\n\tdel {target}\n"),
+            "",
+            "h",
+        );
+    }
+}

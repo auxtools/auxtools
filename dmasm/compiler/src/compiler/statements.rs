@@ -1170,8 +1170,9 @@ fn emit_statement_inner(
         }
 
         Statement::Del(expr) => {
-            emit_value(compiler, expr)?;
             let target = strip_parens(expr);
+            emit_value(compiler, expr)?;
+            let cleared_from = compiler.nodes.len();
             if let Some((_, chain)) = safe_place(target).filter(|(_, chain)| chain.deref) {
                 let clear = |var: Variable| vec![Instruction::SetVar(var)];
                 if chain.writable(&SafeWrite::Change(&clear)) {
@@ -1203,6 +1204,9 @@ fn emit_statement_inner(
                     let var = lvalue_var(compiler, kind)?;
                     compiler.emit_ins(Instruction::SetVar(var));
                 }
+            }
+            if dereferenced(target).is_some() && compiler.nodes.len() == cleared_from {
+                return Err(CompileError::UnsupportedStatement(DEL_COMPUTED_POINTER));
             }
             compiler.emit_ins(Instruction::Del);
             if is_src(target) {
@@ -4115,6 +4119,7 @@ pub(super) const SAFE_RECEIVER_BUG: &str =
      receiver left by the arguments or assigned value (`b`)";
 pub(super) const SAFE_RECEIVER_OURS: &str = ", whereas dmasm uses `a`";
 
+const DEL_COMPUTED_POINTER: &str = "`del` through a pointer computed by an operator, call, or parenthesized safe chain (such as `del *(a?.v)`, `del *a?.v++`, or `del *(f())`): DreamMaker writes `null` through the pointer before deleting";
 const SAFE_DEREF_ASSIGN_INTO: &str = "`:=` through a dereferenced safe chain (such as `*a?.o?.x := 1`): DreamMaker omits the `null` check and writes through an earlier object in the chain";
 const SAFE_SCOPED_ASSIGN_INTO: &str = "`:=` with `?.` into a static variable reached through a `::` variable (such as `a?.o::o::sv := 1`): DreamMaker reads the `::` variable from a different object";
 const SAFE_ASSIGN_INTO_BUG: &str = "`:=` through a safe chain (such as `a?.o?.x := 1` or `a?.g()?.o?.x := 1`): DreamMaker writes to an earlier object in the chain (`a.x` or `a.g().x`)";
