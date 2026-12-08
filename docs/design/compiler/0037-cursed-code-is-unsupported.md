@@ -20,7 +20,10 @@ Where DreamMaker's parse differs from SpacemanDMM's, the parser can only reject 
 parser rejection of this kind is a conditional missing its else arm at the end of a statement
 (`x = a ? 1 :` at the end of a line), where DreamMaker reads the next line as the else arm.
 Elsewhere, the parser accepts cursed forms because dreamchecker and the language server use the same
-parser, and dmasm refuses them.
+parser, and dmasm refuses them. The parser is also lenient where DreamMaker's rules are irregular.
+It accepts every line break inside a string's embedded expression at any indentation, and keeps line
+breaks in macro arguments that DreamMaker refuses, while still joining the ones DreamMaker joins
+(directly after a macro call's `(` or an argument's `,`), so nothing DreamMaker builds is refused.
 
 For any code, cursed or not, dmasm may accept code that DreamMaker refuses, warning with an ID of
 its own when the condition is easy to detect (for example, `ScopeOnUntypedVariable` for `u::x` on an
