@@ -62,6 +62,7 @@ pub enum Id {
     ByondZeroWeightPick,
     ByondDefaultDivisionDropped,
     ByondCatchSkipsEvaluation,
+    ByondLoopPlaceCodeDropped,
     ParentChanged,
     ReparentedToRoot,
     MovedVarConflicts,

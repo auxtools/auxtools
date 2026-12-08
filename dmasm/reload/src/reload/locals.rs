@@ -24,9 +24,9 @@ enum Step<'a> {
         Option<&'a Statement>,
     ),
     ForList(&'a ForListVar, Option<&'a Expression>),
-    ForKeyValue(&'a str, &'a str, Option<&'a Expression>),
+    ForKeyValue(&'a ForListVar, &'a ForListVar, Option<&'a Expression>),
     ForRange(
-        &'a str,
+        &'a ForListVar,
         &'a Expression,
         &'a Expression,
         Option<&'a Expression>,
@@ -123,20 +123,11 @@ impl<'a> Walk<'a> {
                 self.nested(Step::ForList(&each.var, each.in_list.as_ref()), &each.block)
             }
             Statement::ForKeyValue(each) => self.nested(
-                Step::ForKeyValue(
-                    each.key.as_str(),
-                    each.value.as_str(),
-                    each.in_list.as_ref(),
-                ),
+                Step::ForKeyValue(&each.key, &each.value, each.in_list.as_ref()),
                 &each.block,
             ),
             Statement::ForRange(each) => self.nested(
-                Step::ForRange(
-                    each.name.as_str(),
-                    &each.start,
-                    &each.end,
-                    each.step.as_ref(),
-                ),
+                Step::ForRange(&each.var, &each.start, &each.end, each.step.as_ref()),
                 &each.block,
             ),
             Statement::ForLoop {

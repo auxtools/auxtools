@@ -97,10 +97,7 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             if let Some(var_type) = var_type {
                 type_names(var_type, each);
             }
-            match var {
-                ForListVar::Name(name) => each(Node::Name(name.as_str())),
-                ForListVar::Place(place) => walk_expression(place, each),
-            }
+            loop_var(var, each);
             optional(in_list, each);
             walk_block(block, each);
         }
@@ -116,15 +113,16 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             if let Some(var_type) = var_type {
                 type_names(var_type, each);
             }
-            each(Node::Name(key.as_str()));
-            each(Node::Name(value.as_str()));
+            loop_var(key, each);
+            loop_var(value, each);
             optional(in_list, each);
             walk_block(block, each);
         }
         Statement::ForRange(for_range) => {
             let ForRangeStatement {
                 var_type,
-                name,
+                var,
+                input_type: _,
                 start,
                 end,
                 step,
@@ -133,7 +131,7 @@ pub(crate) fn walk_statement<'a>(statement: &'a Statement, each: &mut dyn FnMut(
             if let Some(var_type) = var_type {
                 type_names(var_type, each);
             }
-            each(Node::Name(name.as_str()));
+            loop_var(var, each);
             walk_expression(start, each);
             walk_expression(end, each);
             optional(step, each);
@@ -399,6 +397,13 @@ fn type_names<'a>(var_type: &'a VarType, each: &mut dyn FnMut(Node<'a>)) {
     } = var_type;
     for part in type_path.iter() {
         each(Node::Name(part.as_str()));
+    }
+}
+
+fn loop_var<'a>(var: &'a ForListVar, each: &mut dyn FnMut(Node<'a>)) {
+    match var {
+        ForListVar::Name(name) => each(Node::Name(name.as_str())),
+        ForListVar::Place(place) => walk_expression(place, each),
     }
 }
 

@@ -185,6 +185,13 @@ impl<'a> Scan<'_, 'a> {
 		}
 	}
 
+	fn loop_place(&mut self, var: &'a ForListVar, declared: bool) {
+		match var {
+			ForListVar::Name(name) => self.loop_var(name.as_str(), declared),
+			ForListVar::Place(place) => self.expression(place)
+		}
+	}
+
 	fn statement(&mut self, statement: &'a Statement) {
 		match statement {
 			Statement::Expr(value) | Statement::Throw(value) | Statement::Del(value) => self.expression(value),
@@ -235,10 +242,7 @@ impl<'a> Scan<'_, 'a> {
 					self.expression(list);
 				}
 				self.scoped(|scan| {
-					match &each.var {
-						ForListVar::Name(name) => scan.loop_var(name.as_str(), each.var_type.is_some()),
-						ForListVar::Place(place) => scan.expression(place)
-					}
+					scan.loop_place(&each.var, each.var_type.is_some());
 					scan.block(&each.block);
 				});
 			}
@@ -247,8 +251,8 @@ impl<'a> Scan<'_, 'a> {
 					self.expression(list);
 				}
 				self.scoped(|scan| {
-					scan.loop_var(each.key.as_str(), each.var_type.is_some());
-					scan.loop_var(each.value.as_str(), each.var_type.is_some());
+					scan.loop_place(&each.key, each.var_type.is_some());
+					scan.loop_place(&each.value, each.var_type.is_some());
 					scan.block(&each.block);
 				});
 			}
@@ -259,7 +263,7 @@ impl<'a> Scan<'_, 'a> {
 					self.expression(step);
 				}
 				self.scoped(|scan| {
-					scan.loop_var(each.name.as_str(), each.var_type.is_some());
+					scan.loop_place(&each.var, each.var_type.is_some());
 					scan.block(&each.block);
 				});
 			}
@@ -474,6 +478,13 @@ mod tests {
 	fn a_loop_variable_without_a_list_reads_on_its_loop_s_line() {
 		let body = "\tvar/static/n = 0\n\tx = g(1,\n\t\t2)\n\tfor (n)\n\t\tx++\n";
 		assert_eq!(reads(body, "n"), ["9:0"]);
+	}
+
+	#[test]
+	fn a_place_loop_variable_reads_the_names_it_uses() {
+		let body = "\tvar/static/list/n = list(0)\n\tfor (n[1] = 1 to 3)\n\t\tx++\n\tfor (n[1], x in list(1))\n\t\tx++\n\tfor (x, n[1] in \
+		            list(1))\n\t\tx++\n";
+		assert_eq!(reads(body, "n"), ["7:0", "9:0", "11:0"]);
 	}
 
 	#[test]

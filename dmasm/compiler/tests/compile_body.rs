@@ -904,12 +904,17 @@ fn a_call_on_the_globals_list_compiles() {
 }
 
 #[test]
-fn a_loop_over_a_place_reached_by_safe_access_is_refused() {
-    let error = body("for (by?.hp in list(1))\n\tby = 1").unwrap_err();
-    assert!(
-        matches!(error, CompileError::AtLine(1, ref inner) if matches!(**inner, CompileError::UnsupportedStatement(_))),
-        "{:?}",
-        error
+fn a_loop_over_a_place_reached_by_safe_access_skips_the_store_on_null() {
+    let (code, _) = body("for (by?.hp in list(1))\n\tby = 1").unwrap();
+    let store = code.iter().position(|l| l == "IterNext").unwrap() + 1;
+    assert_eq!(
+        until_return(code[store..store + 4].to_vec()),
+        [
+            "GetVar arg(2)",
+            "SetCachePopJmpIfNull L0",
+            "SetVar cache[\"hp\"]",
+            "L0:"
+        ]
     );
 }
 
@@ -934,4 +939,34 @@ fn an_unparsable_body_writes_nothing_to_stderr() {
     let stderr = String::from_utf8_lossy(&child.stderr);
     assert!(child.status.success(), "{}", stderr);
     assert!(stderr.is_empty(), "{}", stderr);
+}
+
+#[test]
+fn a_literal_loop_variable_is_a_parse_error() {
+    for code in [
+        "for ((1))\n\tby = 1",
+        "for (-1 in list(1))\n\tby = 1",
+        "for (\"s\" = 1 to 3)\n\tby = 1",
+    ] {
+        let error = body(code).unwrap_err();
+        assert!(
+            matches!(error, CompileError::ParseError(_)),
+            "{}: {:?}",
+            code,
+            error
+        );
+    }
+    for code in [
+        "for (- 1)\n\tby = 1",
+        "for (\"s[by]\")\n\tby = 1",
+        "#define N 1\nfor (-N)\n\tby = 1",
+        "#define M(x) x\nfor (M(-)1)\n\tby = 1",
+    ] {
+        let (code, _) = body(code).unwrap();
+        assert!(
+            !code.iter().any(|l| l.starts_with("IterLoad")),
+            "{:?}",
+            code
+        );
+    }
 }

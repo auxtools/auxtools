@@ -662,6 +662,13 @@ pub(super) fn walk_scopes<'a>(
             }
         }
 
+        fn loop_var(&mut self, at: usize, declared: Option<&VarType>, var: &'a ForListVar) {
+            match var {
+                ForListVar::Name(name) => self.target(at, declared, name),
+                ForListVar::Place(place) => self.expression(place),
+            }
+        }
+
         fn statement(&mut self, statement: &'a Statement) {
             let at = address(statement);
             match statement {
@@ -709,18 +716,15 @@ pub(super) fn walk_scopes<'a>(
                 Statement::ForList(f) => {
                     self.scopes.push(vec![]);
                     self.optional(&f.in_list);
-                    match &f.var {
-                        ForListVar::Name(name) => self.target(at, f.var_type.as_ref(), name),
-                        ForListVar::Place(place) => self.expression(place),
-                    }
+                    self.loop_var(at, f.var_type.as_ref(), &f.var);
                     self.block(&f.block);
                     self.scopes.pop();
                 }
                 Statement::ForKeyValue(f) => {
                     self.scopes.push(vec![]);
                     self.optional(&f.in_list);
-                    self.target(at, f.var_type.as_ref(), &f.key);
-                    self.target(at, f.var_type.as_ref(), &f.value);
+                    self.loop_var(at, f.var_type.as_ref(), &f.key);
+                    self.loop_var(at, f.var_type.as_ref(), &f.value);
                     self.block(&f.block);
                     self.scopes.pop();
                 }
@@ -729,7 +733,7 @@ pub(super) fn walk_scopes<'a>(
                     self.expression(&f.start);
                     self.expression(&f.end);
                     self.optional(&f.step);
-                    self.target(at, f.var_type.as_ref(), &f.name);
+                    self.loop_var(at, f.var_type.as_ref(), &f.var);
                     self.block(&f.block);
                     self.scopes.pop();
                 }
@@ -820,8 +824,8 @@ fn assigned_names(statement: &Statement) -> impl Iterator<Item = &str> {
             _ => [None, None],
         },
         Statement::ForList(f) if f.var_type.is_none() => [f.var.name(), None],
-        Statement::ForRange(f) if f.var_type.is_none() => [Some(&f.name), None],
-        Statement::ForKeyValue(f) if f.var_type.is_none() => [Some(&f.key), Some(&f.value)],
+        Statement::ForRange(f) if f.var_type.is_none() => [f.var.name(), None],
+        Statement::ForKeyValue(f) if f.var_type.is_none() => [f.key.name(), f.value.name()],
         _ => [None, None],
     };
     IntoIterator::into_iter(names)
