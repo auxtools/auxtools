@@ -6284,3 +6284,31 @@ fn a_write_through_type_scope_warns() {
         assert_eq!(warnings(body), [], "{}", body);
     }
 }
+
+#[test]
+fn a_local_const_with_a_non_constant_initializer_warns() {
+    use dmasm_compiler::diagnostic::Id;
+    let latest = dmasm_compiler::ByondVersion::LATEST;
+    for init in ["world.view", "world.cpu"] {
+        let code = format!("/proc/f()\n\tvar/const/K = {init}\n\treturn K\n");
+        assert_eq!(
+            leniency_warnings(&code, latest),
+            [Id::LocalConstNotConstant],
+            "{}",
+            init
+        );
+    }
+    for init in ["3 + 4", "\"a\"", "/client::bound_x", "NORTH | SOUTH"] {
+        let code = format!("/proc/f()\n\tvar/const/K = {init}\n\treturn K\n");
+        assert_eq!(leniency_warnings(&code, latest), [], "{}", init);
+    }
+    let code = "/proc/f()\n\tvar/static/K = world.view\n\treturn K\n";
+    assert_eq!(leniency_warnings(code, latest), []);
+    let code = "/turf/proc/g()\n\tvar/const/K = x\n\treturn K\n/proc/f()\n";
+    let warned = compiled_of(code, "/turf", "g", latest)
+        .warnings
+        .iter()
+        .map(|w| w.id)
+        .collect::<Vec<_>>();
+    assert_eq!(warned, [Id::LocalConstNotConstant]);
+}

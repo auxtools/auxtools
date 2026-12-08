@@ -104,6 +104,7 @@ pub enum Id {
     AssignmentToDereferencedCall,
     ScopeOnUntypedVariable,
     WriteThroughTypeScope,
+    LocalConstNotConstant,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

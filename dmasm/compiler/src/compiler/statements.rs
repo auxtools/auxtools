@@ -1400,6 +1400,24 @@ fn emit_var_statement(
             }
         };
         let constant = var.var_type.flags.is_const();
+        let reads_object = var.value.as_ref().is_some_and(|value| {
+            let mut found = false;
+            crate::syntax::walk_expression(value, &mut |node| match node {
+                crate::syntax::Node::Follow(Follow::Field(..)) => found = true,
+                crate::syntax::Node::Term(Term::Ident(name)) => {
+                    found |= !compiler.proc.ty.is_root()
+                        && super::procs::member_var(compiler.proc.ty, name.as_str()).is_some()
+                }
+                _ => {}
+            });
+            found
+        });
+        if constant && value.is_none() && reads_object && !compiler.debugger {
+            compiler.warn(
+                crate::diagnostic::Id::LocalConstNotConstant,
+                LOCAL_CONST_NOT_CONSTANT,
+            );
+        }
         let ctx = ctx(compiler);
         ctx.declare_static(var.name.as_str(), ty, value, var.value.clone(), constant);
         if let Some(folded) = folded {
@@ -4146,6 +4164,8 @@ const SAFE_LOGICAL_BUG: &str =
     "`?.` in `||=` or `&&=`: before 516.1673, DreamMaker omits the `null` checks (causing a \
      runtime error on `null`, or accessing the first object's variable when two `?.` operators are \
      chained)";
+
+const LOCAL_CONST_NOT_CONSTANT: &str = "local `const` variable whose initializer reads a variable on an object (such as `var/const/K = world.view`): DreamMaker refuses it with \"constant initializer required\"";
 
 pub(super) fn warn_type_scope_write(compiler: &Compiler, place: &Expression) {
     let scoped_type = matches!(unparenthesised(place), Expression::Base { term, follow }
