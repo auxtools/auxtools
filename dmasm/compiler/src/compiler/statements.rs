@@ -2687,6 +2687,20 @@ fn emit_safe_segments<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn warn_safe_constant_write(compiler: &Compiler, static_var: &Option<Variable>) {
+    if static_var
+        .as_ref()
+        .is_some_and(|var| !compiler.is_writable(var))
+    {
+        compiler.warn(
+            crate::diagnostic::Id::SafeWriteToConstant,
+            SAFE_WRITE_TO_CONSTANT,
+        );
+    }
+}
+
+const SAFE_WRITE_TO_CONSTANT: &str = "safe-access write to a constant field or `::` static variable (such as `a?.c = 1` with `var/const/c`): DreamMaker refuses it with \"cannot change constant value\"";
+
 pub(super) fn emit_safe_chain_write<'a>(
     compiler: &mut Compiler<'a>,
     chain: SafeChain,
@@ -2704,6 +2718,7 @@ pub(super) fn emit_safe_chain_write<'a>(
             return Err(CompileError::ConstantWrite(name.to_string()));
         }
     }
+    warn_safe_constant_write(compiler, &static_var);
     let deref = chain.deref;
     let place = |var: Variable| match deref {
         true => super::unary::at_last_field(var, Variable::PtrDeref),
@@ -3333,6 +3348,7 @@ fn emit_safe_store(
     (base, chain): (Expression, SafeChain),
 ) -> Result<(), CompileError> {
     let static_var = static_place(compiler, place, chain.index.is_some());
+    warn_safe_constant_write(compiler, &static_var);
     let (computed, fields) = chain.computed();
     let plain = chain.fields().is_some();
     let SafeChain {

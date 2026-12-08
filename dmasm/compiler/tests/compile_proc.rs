@@ -6312,3 +6312,23 @@ fn a_local_const_with_a_non_constant_initializer_warns() {
         .collect::<Vec<_>>();
     assert_eq!(warned, [Id::LocalConstNotConstant]);
 }
+
+#[test]
+fn a_safe_write_to_a_constant_warns() {
+    use dmasm_compiler::diagnostic::Id;
+    let latest = dmasm_compiler::ByondVersion::LATEST;
+    let types =
+        "/datum/t\n\tvar/const/c = 1\n\tvar/static/const/sc = 2\n\tvar/static/s\n\tvar/datum/t/n\n";
+    for body in ["a?.c = 1", "a?.n::sc = 1", "for (a?.c in l)\n\t\treturn"] {
+        let code = format!("{types}/proc/f(datum/t/a, list/l)\n\t{body}\n");
+        assert!(
+            leniency_warnings(&code, latest).contains(&Id::SafeWriteToConstant),
+            "{}",
+            body
+        );
+    }
+    for body in ["a?.s = 1", "a?.n = null"] {
+        let code = format!("{types}/proc/f(datum/t/a, list/l)\n\t{body}\n");
+        assert_eq!(leniency_warnings(&code, latest), [], "{}", body);
+    }
+}
