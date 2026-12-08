@@ -100,6 +100,7 @@ pub enum Id {
     SkinImagesAdded,
     ClientScriptNotReloadable,
     CallerOrCalleeBefore516,
+    TextEmbedWithoutArgument,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

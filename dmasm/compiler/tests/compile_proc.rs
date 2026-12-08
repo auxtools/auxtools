@@ -6198,3 +6198,27 @@ fn caller_and_callee_before_516_warn() {
         );
     }
 }
+
+#[test]
+fn text_with_an_empty_embed_and_no_argument_warns() {
+    use dmasm_compiler::diagnostic::Id;
+    let latest = dmasm_compiler::ByondVersion::LATEST;
+    for code in [
+        "/proc/f()\n\treturn text(\"[]\")\n",
+        "/proc/f()\n\treturn text(\"a[]\", )\n",
+    ] {
+        assert_eq!(
+            leniency_warnings(code, latest),
+            [Id::TextEmbedWithoutArgument],
+            "{}",
+            code
+        );
+    }
+    for code in [
+        "/proc/f(a)\n\treturn text(\"[a]\")\n",
+        "/proc/f(a)\n\treturn text(\"[]\", a)\n",
+        "/proc/f()\n\treturn text(\"x\")\n",
+    ] {
+        assert_eq!(leniency_warnings(code, latest), [], "{}", code);
+    }
+}
