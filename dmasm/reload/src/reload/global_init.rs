@@ -55,7 +55,6 @@ struct Initializer<'a> {
     proc_static_names: Vec<String>,
     visible: Vec<(String, u32, String)>,
     later: Vec<String>,
-    sized_list: bool,
     params: Vec<(String, String)>,
     scoped_late: bool,
     absolute: bool,
@@ -187,7 +186,6 @@ impl Snapshot {
                         proc_static_names: proc_static_names.clone(),
                         visible: super::visible_statics(&declared, name, number as u32),
                         later: super::later_statics(&declared, name, number as u32),
-                        sized_list: false,
                         params: params.clone(),
                         scoped_late: false,
                         absolute: false,
@@ -812,7 +810,6 @@ impl<'a> Walk<'a> {
                             proc_static_names: vec![],
                             visible: vec![],
                             later: vec![],
-                            sized_list: false,
                             params: vec![],
                             scoped_late: false,
                             absolute: t.is_root() && self.absolute(snapshot, declaration.location),
@@ -883,9 +880,6 @@ impl<'a> Walk<'a> {
     }
 
     fn add(&mut self, snapshot: &'a Snapshot, mut init: Initializer<'a>) {
-        init.sized_list = self
-            .line(snapshot, init.location)
-            .is_some_and(|line| line.contains(&format!("{}[", init.name)));
         if init.constant.is_some() || self.is_ready(snapshot, &init) {
             self.run(init);
         } else {
@@ -954,7 +948,6 @@ impl<'a> Walk<'a> {
             proc_static_names: vec![],
             visible: vec![],
             later: vec![],
-            sized_list: false,
             params: vec![],
             scoped_late: false,
             absolute: false,
@@ -1252,9 +1245,6 @@ impl<'a> Walk<'a> {
                     }
                     at = ty.parent_type();
                 }
-                return true;
-            }
-            if !proc && ty == "/list" && init.sized_list {
                 return true;
             }
             match snapshot.tree.find(ty.trim_end_matches('/')) {

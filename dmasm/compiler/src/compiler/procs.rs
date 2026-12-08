@@ -673,8 +673,8 @@ pub(super) fn colon_proc_type<'a>(
     }
 }
 
-#[derive(Clone, Copy)]
-enum Declared {
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Declared {
     Var,
     Proc,
 }
@@ -685,21 +685,34 @@ fn last_declaring<'a>(
     kind: Declared,
     name: &str,
 ) -> Option<TypeRef<'a>> {
-    let declares = |ty: &dreammaker::objtree::Type| match kind {
-        Declared::Var => ty.vars.get(name).is_some_and(|v| v.declaration.is_some()),
-        Declared::Proc => ty.procs.get(name).is_some_and(|p| p.declaration.is_some()),
-    };
     let (tree, order) = (compiler.proc.tree, compiler.proc.order);
+    let declared_at = |ty: TypeIndex| match kind {
+        Declared::Var => tree[ty]
+            .vars
+            .get(name)
+            .and_then(|v| v.declaration.as_ref())
+            .map(|d| d.location),
+        Declared::Proc => tree[ty]
+            .procs
+            .get(name)
+            .and_then(|p| p.declaration.as_ref())
+            .map(|d| d.location),
+    };
     let found = match (below, kind) {
         (None, Declared::Var) => order.last_var.get(name).copied(),
         (None, Declared::Proc) => order.last_proc.get(name).copied(),
         (Some(t), _) => {
             let (start, end) = order.span[t.index().index()];
-            order.types[start + 1..end]
-                .iter()
-                .rev()
-                .copied()
-                .find(|&i| declares(&tree[i]))
+            let declaring = || {
+                order.types[start + 1..end]
+                    .iter()
+                    .rev()
+                    .filter_map(|&i| Some((i, declared_at(i)?)))
+            };
+            declaring()
+                .find(|&(i, at)| order.declared_in_code(tree, i, name, at))
+                .or_else(|| declaring().next())
+                .map(|(i, _)| i)
         }
     }?;
     tree.find(&tree[found].path)
@@ -708,42 +721,333 @@ fn last_declaring<'a>(
 pub struct VisitingOrder {
     types: Vec<TypeIndex>,
     span: Vec<(usize, usize)>,
+    stddef: Vec<bool>,
+    byond: crate::ByondVersion,
     last_var: HashMap<String, TypeIndex>,
     last_proc: HashMap<String, TypeIndex>,
 }
 
 impl VisitingOrder {
     pub fn new(tree: &ObjectTree) -> VisitingOrder {
-        fn visit(ty: TypeRef, order: &mut VisitingOrder) {
+        Self::for_build(tree, crate::ByondVersion::LATEST)
+    }
+
+    pub fn for_build(tree: &ObjectTree, byond: crate::ByondVersion) -> VisitingOrder {
+        let kinds = BuiltinKinds::for_build(byond);
+        let count = tree.node_indices().count();
+        let mut children = vec![vec![]; count];
+        for ty in tree.iter_types().filter(|ty| !ty.is_root()) {
+            children[lookup_parent(&kinds, ty).index().index()].push(ty);
+        }
+        let created = Created::new(tree, &kinds);
+        for (parent, kids) in children.iter_mut().enumerate() {
+            kids.sort_by_key(|&child| child_place(&kinds, &created, TypeIndex::new(parent), child));
+        }
+        fn visit(ty: TypeRef, children: &[Vec<TypeRef>], order: &mut VisitingOrder) {
             let start = order.types.len();
             order.types.push(ty.index());
-            let mut children: Vec<TypeRef> = ty.children().collect();
-            children.sort_by_key(|child| child.index());
-            for child in children {
-                visit(child, order);
+            for &child in &children[ty.index().index()] {
+                visit(child, children, order);
             }
             order.span[ty.index().index()] = (start, order.types.len());
         }
         let mut order = VisitingOrder {
             types: vec![],
-            span: vec![(0, 0); tree.node_indices().count()],
+            span: vec![(0, 0); count],
+            stddef: vec![false; count],
+            byond,
             last_var: HashMap::new(),
             last_proc: HashMap::new(),
         };
-        visit(tree.root(), &mut order);
+        for ty in tree.iter_types() {
+            order.stddef[ty.index().index()] = kinds.defined_in_stddef(ty);
+        }
+        visit(tree.root(), &children, &mut order);
+        let mut builtin_var = HashMap::new();
+        let mut builtin_proc = HashMap::new();
         for &i in &order.types[1..] {
             for (name, var) in tree[i].vars.iter() {
-                if var.declaration.is_some() {
-                    order.last_var.insert(name.to_string(), i);
+                if let Some(declaration) = &var.declaration {
+                    match order.declared_in_code(tree, i, name, declaration.location) {
+                        true => order.last_var.insert(name.to_string(), i),
+                        false => builtin_var.insert(name.to_string(), i),
+                    };
                 }
             }
             for (name, proc) in tree[i].procs.iter() {
-                if proc.declaration.is_some() {
-                    order.last_proc.insert(name.to_string(), i);
+                if let Some(declaration) = &proc.declaration {
+                    match order.declared_in_code(tree, i, name, declaration.location) {
+                        true => order.last_proc.insert(name.to_string(), i),
+                        false => builtin_proc.insert(name.to_string(), i),
+                    };
                 }
             }
         }
+        for (name, i) in builtin_var {
+            order.last_var.entry(name).or_insert(i);
+        }
+        for (name, i) in builtin_proc {
+            order.last_proc.entry(name).or_insert(i);
+        }
         order
+    }
+
+    pub fn declarations(
+        &self,
+        tree: &ObjectTree,
+    ) -> HashMap<(Declared, String), Vec<(String, bool)>> {
+        let mut parents = vec![None; self.span.len()];
+        for &i in &self.types {
+            let (start, end) = self.span[i.index()];
+            for &child in &self.types[start + 1..end] {
+                parents[child.index()] = Some(i);
+            }
+        }
+        let lineage = |mut at: TypeIndex| {
+            let mut line = tree[at].path.clone();
+            while let Some(parent) = parents[at.index()] {
+                line.push('<');
+                line.push_str(&tree[parent].path);
+                at = parent;
+            }
+            line
+        };
+        let mut found: HashMap<(Declared, String), Vec<(String, bool)>> = HashMap::new();
+        for &i in &self.types[1..] {
+            let vars = tree[i].vars.iter().filter_map(|(name, var)| {
+                Some((Declared::Var, name, var.declaration.as_ref()?.location))
+            });
+            let procs = tree[i].procs.iter().filter_map(|(name, proc)| {
+                Some((Declared::Proc, name, proc.declaration.as_ref()?.location))
+            });
+            for (kind, name, at) in vars.chain(procs) {
+                let declared_in_code = self.declared_in_code(tree, i, name.as_str(), at);
+                found
+                    .entry((kind, name.to_string()))
+                    .or_default()
+                    .push((lineage(i), declared_in_code));
+            }
+        }
+        found
+    }
+
+    fn declared_in_code(
+        &self,
+        tree: &ObjectTree,
+        ty: TypeIndex,
+        name: &str,
+        declared_at: dreammaker::Location,
+    ) -> bool {
+        let in_stddef = match tree[ty].path.as_str() {
+            "/dm_filter" => STDDEF_FILTER_VARS.contains(&name),
+            "/sound" => {
+                self.byond.declares_sound_atom_and_transform()
+                    || !matches!(name, "atom" | "transform")
+            }
+            _ => true,
+        };
+        !declared_at.is_builtins() || (self.stddef[ty.index()] && in_stddef)
+    }
+}
+
+const ENGINE_PARENTS: &[(&str, &str)] = &[
+    ("/atom", "/datum"),
+    ("/mob", "/atom/movable"),
+    ("/obj", "/atom/movable"),
+    ("/image", "/datum"),
+    ("/turf", "/atom"),
+    ("/area", "/atom"),
+];
+
+const ENGINE_TYPES: &[&str] = &[
+    "/datum",
+    "/atom/movable",
+    "/atom",
+    "/mob",
+    "/obj",
+    "/image",
+    "/mutable_appearance",
+    "/turf",
+    "/area",
+    "/client",
+    "/alist",
+    "/pixloc",
+    "/vector",
+    "/callee",
+];
+
+const STDDEF_TYPES: &[&str] = &[
+    "/sound",
+    "/icon",
+    "/matrix",
+    "/database",
+    "/database/query",
+    "/exception",
+    "/regex",
+    "/dm_filter",
+    "/generator",
+    "/particles",
+];
+
+const STDDEF_FILTER_VARS: &[&str] = &[
+    "x",
+    "y",
+    "size",
+    "offset",
+    "color",
+    "alpha",
+    "flags",
+    "repeat",
+    "falloff",
+    "radius",
+    "space",
+    "icon",
+    "render_source",
+];
+
+const MUTABLE_APPEARANCE: (&str, &str) = ("/mutable_appearance", "/image");
+
+struct BuiltinKinds {
+    engine_parents: Vec<(&'static str, &'static str)>,
+    stddef_types: Vec<&'static str>,
+    stddef_relinked: Option<(&'static str, &'static str)>,
+}
+
+impl BuiltinKinds {
+    fn for_build(byond: crate::ByondVersion) -> BuiltinKinds {
+        let mut engine_parents = ENGINE_PARENTS.to_vec();
+        let mut stddef_types = STDDEF_TYPES.to_vec();
+        let mut stddef_relinked = None;
+        match byond.visits_mutable_appearance_at_root() {
+            true => engine_parents.push(MUTABLE_APPEARANCE),
+            false => {
+                let after_regex = stddef_types.iter().position(|t| *t == "/regex").unwrap() + 1;
+                stddef_types.insert(after_regex, MUTABLE_APPEARANCE.0);
+                stddef_relinked = Some(MUTABLE_APPEARANCE);
+            }
+        }
+        BuiltinKinds {
+            engine_parents,
+            stddef_types,
+            stddef_relinked,
+        }
+    }
+
+    fn engine_parent(&self, ty: TypeRef) -> Option<&'static str> {
+        let path = ty.get().path.as_str();
+        self.engine_parents
+            .iter()
+            .find(|(child, _)| *child == path)
+            .map(|(_, parent)| *parent)
+    }
+
+    fn stddef_parent(&self, ty: TypeRef) -> Option<&'static str> {
+        self.stddef_relinked
+            .filter(|(child, _)| *child == ty.get().path)
+            .map(|(_, parent)| parent)
+    }
+
+    fn stddef_position(&self, ty: TypeRef) -> Option<usize> {
+        let path = ty.get().path.as_str();
+        self.stddef_types.iter().position(|t| *t == path)
+    }
+
+    fn defined_in_stddef(&self, ty: TypeRef) -> bool {
+        let mut at = Some(ty);
+        while let Some(t) = at.filter(|t| !t.is_root()) {
+            if self.stddef_position(t).is_some() {
+                return true;
+            }
+            at = t.parent_path();
+        }
+        false
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Creation {
+    InStddef(usize),
+    Named(u32),
+    EngineUnnamed(usize),
+    Unnamed(TypeIndex),
+}
+
+struct Created {
+    preorder: Vec<usize>,
+}
+
+impl Created {
+    fn new(tree: &ObjectTree, kinds: &BuiltinKinds) -> Created {
+        fn visit(ty: TypeRef, kinds: &BuiltinKinds, next: &mut usize, preorder: &mut [usize]) {
+            preorder[ty.index().index()] = *next;
+            *next += 1;
+            let mut children: Vec<TypeRef> = ty.children().collect();
+            children.sort_by_key(|&child| creation(kinds, child));
+            for child in children {
+                visit(child, kinds, next, preorder);
+            }
+        }
+        let mut preorder = vec![0; tree.node_indices().count()];
+        visit(tree.root(), kinds, &mut 0, &mut preorder);
+        Created { preorder }
+    }
+
+    fn reverse_preorder(&self, ty: TypeRef) -> std::cmp::Reverse<usize> {
+        std::cmp::Reverse(self.preorder[ty.index().index()])
+    }
+}
+
+fn creation(kinds: &BuiltinKinds, ty: TypeRef) -> Creation {
+    let path = ty.get().path.as_str();
+    if let Some(position) = kinds.stddef_position(ty) {
+        Creation::InStddef(position)
+    } else if let Some(named) = ty.get().first_named {
+        Creation::Named(named)
+    } else if let Some(position) = ENGINE_TYPES.iter().position(|t| *t == path) {
+        Creation::EngineUnnamed(position)
+    } else {
+        Creation::Unnamed(ty.index())
+    }
+}
+
+fn lookup_parent<'a>(kinds: &BuiltinKinds, ty: TypeRef<'a>) -> TypeRef<'a> {
+    kinds
+        .engine_parent(ty)
+        .or_else(|| kinds.stddef_parent(ty))
+        .and_then(|parent| ty.tree().find(parent))
+        .or_else(|| ty.parent_type())
+        .unwrap_or_else(|| ty.tree().root())
+}
+
+fn sets_parent_type(ty: TypeRef) -> bool {
+    ty.get()
+        .vars
+        .get("parent_type")
+        .is_some_and(|var| !var.value.location.is_builtins() && var.value.expression.is_some())
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum ChildPlace {
+    UnderPathParent(Creation),
+    Relinked(std::cmp::Reverse<usize>),
+    DefaultParent(std::cmp::Reverse<usize>),
+}
+
+fn child_place(
+    kinds: &BuiltinKinds,
+    created: &Created,
+    parent: TypeIndex,
+    child: TypeRef,
+) -> ChildPlace {
+    let relinked = kinds.stddef_parent(child).is_some()
+        || kinds.engine_parent(child).is_some()
+        || sets_parent_type(child);
+    if relinked {
+        ChildPlace::Relinked(created.reverse_preorder(child))
+    } else if child.parent_path().is_some_and(|p| p.index() == parent) {
+        ChildPlace::UnderPathParent(creation(kinds, child))
+    } else {
+        ChildPlace::DefaultParent(created.reverse_preorder(child))
     }
 }
 
@@ -1562,105 +1866,6 @@ pub fn type_proc_path(ty: TypeRef, name: &str) -> Result<String, CompileError> {
         false => Err(CompileError::UnsupportedStatement(
             "`::` with an unknown type or member",
         )),
-    }
-}
-
-pub fn unfold_unsupported_proc_references(tree: &mut ObjectTree) {
-    use dreammaker::ast::Follow;
-    let mut unfolded = vec![];
-    let mut reads = vec![];
-    for ty in tree.iter_types() {
-        for (var_name, var) in ty.get().vars.iter() {
-            let Some((prefab, follow)) = var.value.expression.as_ref().and_then(type_scope_read)
-            else {
-                continue;
-            };
-            let Some(on) = tree.find(&prefab.path.to_string()) else {
-                continue;
-            };
-            match follow {
-                Follow::ProcReference(name) if type_proc_path(on, name.as_str()).is_err() => {
-                    unfolded.push((ty.index(), var_name.clone()));
-                }
-                Follow::StaticField(name)
-                    if !on.get_var_declaration(name.as_str()).is_some_and(|d| {
-                        let flags = d.get().var_type.flags;
-                        flags.is_static() && !flags.is_const()
-                    }) =>
-                {
-                    reads.push((
-                        ty.index(),
-                        var_name.clone(),
-                        on.get().path.clone(),
-                        name.clone(),
-                    ))
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut changed: std::collections::HashSet<dreammaker::ast::Ident> =
-        unfolded.iter().map(|(_, name)| name.clone()).collect();
-    for (ty, name) in unfolded {
-        if let Some(var) = tree[ty].vars.get_mut(&name) {
-            var.value.constant = None;
-        }
-    }
-    for _ in 0..reads.len() {
-        let mut again = false;
-        for (ty, name, on, read) in &reads {
-            if !changed.contains(read) {
-                continue;
-            }
-            let constant = tree
-                .find(on)
-                .and_then(|on| on.get_value(read.as_str()))
-                .and_then(|value| value.constant.clone());
-            let Some(var) = tree[*ty].vars.get_mut(name) else {
-                continue;
-            };
-            if var.value.constant != constant {
-                var.value.constant = constant;
-                changed.insert(name.clone());
-                again = true;
-            }
-        }
-        if !again {
-            break;
-        }
-    }
-}
-
-fn type_scope_read(
-    expression: &dreammaker::ast::Expression,
-) -> Option<(&dreammaker::ast::Prefab, &dreammaker::ast::Follow)> {
-    use dreammaker::ast::{Expression, Term};
-    let mut expression = expression;
-    while let Expression::Base { term, follow } = expression {
-        match (&term.elem, &follow[..]) {
-            (Term::Expr(inner), []) => expression = inner,
-            _ => break,
-        }
-    }
-    let Expression::Base { term, follow } = expression else {
-        return None;
-    };
-    let [follow] = &follow[..] else {
-        return None;
-    };
-    let mut term = &term.elem;
-    while let Term::Expr(inner) = term {
-        match &**inner {
-            Expression::Base {
-                term: inner,
-                follow,
-            } if follow.is_empty() => term = &inner.elem,
-            _ => break,
-        }
-    }
-    match term {
-        Term::Prefab(prefab) if prefab.vars.is_empty() => Some((prefab, &follow.elem)),
-        _ => None,
     }
 }
 

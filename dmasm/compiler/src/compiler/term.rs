@@ -1,4 +1,4 @@
-use std::convert::TryInto;
+use std::convert::{TryFrom, TryInto};
 
 use dreammaker::ast::{Expression, Field, Follow, Term};
 
@@ -29,6 +29,10 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
         }
 
         Term::Null => Ok(EvalKind::Var(Variable::Null)),
+        Term::Omitted => {
+            compiler.emit_ins(Instruction::PushVal(Value::Null));
+            Ok(EvalKind::Stack)
+        }
         Term::Int(i) => {
             compiler.emit_number(i as f32);
             Ok(EvalKind::Stack)
@@ -283,6 +287,18 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
 
             emit_new(compiler, args)
         }
+        Term::SizedList(sizes) => match <[Expression; 1]>::try_from(sizes.into_vec()) {
+            Ok([size]) => {
+                let kind = compiler.emit_expr(size)?;
+                compiler.emit_move_to_stack(kind)?;
+                compiler.emit_ins(Instruction::EmptyList);
+                Ok(EvalKind::Stack)
+            }
+            Err(sizes) => {
+                compiler.emit_ins(Instruction::PushVal(Value::Path("/list".to_owned())));
+                emit_new(compiler, Some(Vec::into_boxed_slice(sizes)))
+            }
+        },
         Term::NewPrefab { prefab, args } => {
             let typeval = if prefab.vars.is_empty() {
                 operands::Value::Path(prefab.path.to_string())

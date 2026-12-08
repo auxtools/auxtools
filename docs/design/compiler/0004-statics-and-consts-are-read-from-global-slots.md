@@ -56,10 +56,6 @@ dmasm refuse plain `=` (`a::v = 1`, `a?.o::v = 1`) on a non-static `::` variable
 - A bare const chosen by `&&`, `||`, or `? :` is read from its global slot (`7 && CONST` reads
   `CONST`), and a const read alone at the end of a chain is read from its global rather than
   folded. Folding either would change the bytecode.
-- When dmasm drops SpacemanDMM's folded value for a later-override `type::name()` default (see
-  [proc names, references, and definition order](0027-proc-names-references-and-definition-order.md)),
-  any default reading that variable with `type::var` loses its folded value too. A non-const static
-  read with `type::var` is unaffected because DreamMaker reads it at runtime.
 - In a global proc, bare `vars` is the built-in `global.vars`, which is declared const with no
   foldable value. Matching DreamMaker, dmasm reads its global slot (`GetVar global("vars")`) rather
   than folding it to `null`.
@@ -110,7 +106,7 @@ SpacemanDMM's built-ins do not declare those variables const, so dmasm still com
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_static_field` and the `initial()` and
   `issaved()` arms of `emit_code`
 - `dmasm/compiler/src/compiler/procs.rs`: `is_global_member`, `last_scoped_static`, `const_lookup`,
-  `unfold_unsupported_proc_references`, `is_const_global`, `is_builtin_const_var`, `field_of`
+  `is_const_global`, `is_builtin_const_var`, `field_of`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` and `StaticField` arms of the chain,
   `rewrites_scoped_static`, `scoped_static_receiver`, `updates_scoped_variable`,
   `warn_scoped_variable_update`

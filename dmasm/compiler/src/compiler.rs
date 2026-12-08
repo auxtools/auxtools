@@ -17,12 +17,11 @@ mod procs;
 mod statements;
 
 pub use procs::{
-    call_name, compile_proc_as, compile_static_value, labels_mut, proc_path, VisitingOrder,
+    call_name, compile_proc_as, compile_static_value, labels_mut, proc_path, Declared,
+    VisitingOrder,
 };
 pub use procs::{compile_proc, ByondBug, CompiledProc, ProcSource, StaticLocal};
-pub use procs::{
-    definition_order, definition_order_at, type_proc_path, unfold_unsupported_proc_references,
-};
+pub use procs::{definition_order, definition_order_at, type_proc_path};
 
 mod args;
 mod binary_ops;
@@ -390,11 +389,13 @@ pub fn compile_expr_warned(
         dreammaker::Location::BUILTINS,
         Statement::Return(Some(expr)),
     )]);
-    let compiled =
-        compile_statements(&value, params, scope, byond, false).map_err(|e| match e {
+    let (tree, order) = builtins_tree();
+    let compiled = compile_statements(&value, tree, order, params, scope, byond, false).map_err(
+        |e| match e {
             CompileError::AtLine(_, e) => *e,
             e => e,
-        })?;
+        },
+    )?;
     Ok((compiled.nodes, compiled.warnings))
 }
 
@@ -491,7 +492,8 @@ fn is_statement_builtin(expr: &Expression, byond: ByondVersion) -> bool {
         return false;
     }
     let value = proc_value(vec![]);
-    let source = stub_source(&value, byond);
+    let (tree, order) = builtins_tree();
+    let source = stub_source(&value, tree, order, byond);
     let mut compiler = debugger_compiler(&source, &[], None);
     if !matches!(
         builtin_procs::emit(&mut compiler, name.as_str(), args),
@@ -557,17 +559,20 @@ pub fn compile_body_in(
             .value[0]
             .clone()
     };
-    compile_statements(&value, params, scope, byond, true)
+    let order = VisitingOrder::for_build(&parsed, byond);
+    compile_statements(&value, &parsed, &order, params, scope, byond, true)
 }
 
 fn compile_statements(
     value: &dreammaker::objtree::ProcValue,
+    tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
     params: &[&str],
     scope: Option<&ExprScope>,
     byond: ByondVersion,
     lines: bool,
 ) -> Result<CompiledBody, CompileError> {
-    let source = stub_source(value, byond);
+    let source = stub_source(value, tree, order, byond);
     let mut compiler = debugger_compiler(&source, params, scope);
     compiler.emit_ins(Instruction::DbgFile(DMString(
         BODY_FILE.as_bytes().to_vec(),
@@ -633,11 +638,12 @@ fn compile_statements(
     })
 }
 
-fn stub_source(
-    value: &dreammaker::objtree::ProcValue,
+fn stub_source<'a>(
+    value: &'a dreammaker::objtree::ProcValue,
+    tree: &'a dreammaker::objtree::ObjectTree,
+    order: &'a VisitingOrder,
     byond: ByondVersion,
-) -> procs::ProcSource<'_> {
-    let (tree, order) = builtins_tree();
+) -> procs::ProcSource<'a> {
     procs::ProcSource {
         tree,
         order,
@@ -702,7 +708,7 @@ fn parse_body(
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, BODY_FILE.into(), text);
     let mut parser = dreammaker::Parser::new(&ctx, pp);
     parser.enable_procs();
-    let tree = parser.parse_object_tree_without_builtins();
+    let tree = parser.parse_object_tree();
     if let Some(err) = ctx
         .errors()
         .iter()
@@ -1533,29 +1539,6 @@ impl<'a> Compiler<'a> {
                     }
                     _ => None,
                 };
-                if matches!(term.elem, dreammaker::ast::Term::Null)
-                    && term.location.file == dreammaker::FileId::UNKNOWN
-                    && unspanned_follows.is_empty()
-                {
-                    self.emit_ins(Instruction::PushVal(operands::Value::Null));
-                    return Ok(EvalKind::Stack);
-                }
-                if let dreammaker::ast::Term::NewPrefab {
-                    prefab,
-                    args: Some(args),
-                } = &term.elem
-                {
-                    if term.location.file == dreammaker::FileId::UNKNOWN
-                        && args.len() == 1
-                        && prefab.path.to_string() == "/list"
-                    {
-                        let kind = self.emit_expr(args[0].clone())?;
-                        self.emit_move_to_stack(kind)?;
-                        self.emit_ins(Instruction::EmptyList);
-                        self.value_discarded = value_discarded;
-                        return follow::emit_typed(self, unspanned_follows, EvalKind::Stack, ty);
-                    }
-                }
                 let is_ident = matches!(term.elem, dreammaker::ast::Term::Ident(_));
                 self.value_discarded = value_discarded && unspanned_follows.is_empty();
                 let mut kind = term::emit(self, term.elem)?;
@@ -1833,6 +1816,7 @@ fn compound_line(expr: &Expression, ends: &[(dreammaker::Location, u32)]) -> Opt
             let number = matches!(term.elem, Term::Int(_) | Term::Float(_));
             let leaf_term = match &term.elem {
                 Term::Null
+                | Term::Omitted
                 | Term::Int(_)
                 | Term::Float(_)
                 | Term::Ident(_)

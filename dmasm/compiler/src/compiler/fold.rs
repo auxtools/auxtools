@@ -70,7 +70,11 @@ pub(super) fn constant(c: &Compiler, expr: &Expression) -> Option<Constant> {
         _ => {}
     }
     if let Expression::Base { term, follow } = expr {
-        if follow.is_empty() && matches!(term.elem, Term::String(_) | Term::Null | Term::Prefab(_))
+        if follow.is_empty()
+            && matches!(
+                term.elem,
+                Term::String(_) | Term::Null | Term::Omitted | Term::Prefab(_)
+            )
         {
             return None;
         }
@@ -332,8 +336,9 @@ fn base_value(c: &Compiler, term: &Term) -> Option<Constant> {
     Some(match term {
         Term::Int(i) => Constant::Number(*i as f32),
         Term::Float(f) => Constant::Number(*f),
-        Term::Null => Constant::Null,
+        Term::Null | Term::Omitted => Constant::Null,
         Term::Prefab(prefab) if prefab.vars.is_empty() => Constant::Path(prefab.path.to_string()),
+        Term::SizedList(sizes) if constant_args(c, sizes) => Constant::New,
         Term::NewPrefab { prefab, args }
             if prefab.vars.is_empty() && args.as_ref().is_none_or(|a| constant_args(c, a)) =>
         {

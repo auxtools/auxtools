@@ -48,7 +48,7 @@ pub fn compare(
     let mut parser = dreammaker::Parser::new(&ctx, pp);
     parser.enable_procs();
     let tree = parser.parse_object_tree();
-    let order = dmasm_compiler::compiler::VisitingOrder::new(&tree);
+    let order = dmasm_compiler::compiler::VisitingOrder::for_build(&tree, byond);
     let file_name = |id: FileId| {
         let path = ctx.file_path(id);
         path.strip_prefix(base)

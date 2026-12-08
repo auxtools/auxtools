@@ -31,13 +31,19 @@ forms that the parser accepts.
   [resolving proc paths as DreamMaker does](../debug-server/0040-resolving-proc-paths-as-dreammaker-does.md)).
 - DreamMaker never resolves `type::name()` to a verb's declaration and refuses `type::verb()` when
   there is no override. dmasm refuses it too.
-- SpacemanDMM folds a `type::name()` default to the path of its target. When a default is exactly
-  `type::name()` and the target is a later override, dmasm drops the folded value and refuses the
-  initializer, because a path can name only the first override. Inside a larger expression, the
-  folded path stays.
+- When `type::name()` resolves to a type's second or later override, DreamMaker produces a reference
+  to that override. It reads as text like `/T/name`, but calling it runs the later override, while a
+  path such as `/T/name` names only the first override. A variable on another type that reads such a
+  default through `type::var` receives the same reference, and so does a `list()` holding
+  `type::name()`. The parser therefore folds a `type::name()` default to a path only when that path
+  names the definition it resolves to. Otherwise it leaves the default unfolded and reports a hint,
+  wherever `type::name()` appears in the default (alone or inside a larger expression such as
+  `list(...)`), and variables that read that value through `type::var` are left unfolded too
+  (without a hint of their own). dmasm then compiles such a default as an initializer and refuses it
+  ("`type::proc()` targeting a type's second or later override"), because no path names that
+  override. This holds for every object tree the parser builds.
 
 ## Applies to
 
 - `dmasm/compiler/src/compiler/procs.rs`: `call_var`, `compile_proc_as`, `STDDEF_PROC_BLOCKS`,
-  `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`,
-  `unfold_unsupported_proc_references`, proc path lookup
+  `definition_order`, `definition_order_at`, `last_definition`, `type_proc_path`, proc path lookup

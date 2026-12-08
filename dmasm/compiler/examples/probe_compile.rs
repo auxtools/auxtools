@@ -15,6 +15,25 @@ fn main() {
     let mut parser = dreammaker::Parser::new(&ctx, pp);
     parser.enable_procs();
     let tree = parser.parse_object_tree();
+    let errors: Vec<String> = ctx
+        .errors()
+        .iter()
+        .filter(|e| e.severity() == dreammaker::Severity::Error)
+        .map(|e| {
+            format!(
+                "{}:{}: {}",
+                e.location().line,
+                e.location().column,
+                e.description()
+            )
+        })
+        .collect();
+    if !errors.is_empty() {
+        for error in &errors {
+            eprintln!("parse error: {error}");
+        }
+        std::process::exit(1);
+    }
     let ty = if a[2].is_empty() {
         tree.root()
     } else {
@@ -34,7 +53,7 @@ fn main() {
         .replace('\\', "/");
     let source = ProcSource {
         tree: &tree,
-        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
+        order: &dmasm_compiler::compiler::VisitingOrder::for_build(&tree, byond),
         ty,
         name: &a[3],
         value,

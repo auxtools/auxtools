@@ -912,3 +912,26 @@ fn a_loop_over_a_place_reached_by_safe_access_is_refused() {
         error
     );
 }
+
+#[test]
+fn an_unparsable_body_writes_nothing_to_stderr() {
+    const CHILD: &str = "DMASM_UNPARSABLE_BODY_CHILD";
+    if std::env::var_os(CHILD).is_some() {
+        let error = compile_body_in("return pick(1, , 2)", &[], None, ByondVersion::LATEST)
+            .expect_err("the body does not parse");
+        assert!(matches!(error, CompileError::ParseError(_)), "{:?}", error);
+        return;
+    }
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "an_unparsable_body_writes_nothing_to_stderr",
+            "--test-threads=1",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&child.stderr);
+    assert!(child.status.success(), "{}", stderr);
+    assert!(stderr.is_empty(), "{}", stderr);
+}

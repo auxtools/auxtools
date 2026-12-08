@@ -17,10 +17,10 @@ and the proc decides the call's name and return type.
 - A built-in proc's result is untyped and is treated as a plain value rather than a call result.
   `.name` after a built-in proc therefore finds no declaration (a plain field), unlike `.name`
   after a user proc with no declared return type.
-- Untyped `x:name` resolves to `x`'s own or inherited variable if its type has one, or else the
-  last declaration among its subtypes, or else (and always when `x` has no type) the last
-  declaration among all types. Because `/list` has no subtypes declaring variables, it searches
-  every type.
+- `x:name` resolves to `x`'s own or inherited variable if its type has one, or else the last
+  declaration among its subtypes. When `x` has no type or is a `/list`, it resolves to the last
+  declaration among all types. When a typed `x` has no declaration under its type, DreamMaker does
+  not fall back to all types (see the deliberate limit in [Type order](#type-order), issue #360).
 - `x:name()` searches procs the same way (every type when untyped or `/list`) and never finds a
   global proc.
 - `x::name` names a variable of `x`'s declared type, or what an untyped `x:name` finds when `x` has
@@ -31,16 +31,66 @@ and the proc decides the call's name and return type.
 - At the head of a `::` type path, `.` searches upward: `/datum/config.settings` resolves to
   `/datum/config/settings`, then `/datum/settings`, then `/settings`.
 
-In these rules, "last" means last in DreamMaker's visiting order, where a type's subtypes follow
-it. `VisitingOrder` is computed once per object tree and passed alongside the tree. It is never
-cached by the tree's address, because a new tree allocated at a reused address would inherit an
-older tree's order. Name lookup also uses no thread-local storage, because debugger expressions are
+## Type order
+
+"Last" means last in DreamMaker's type order, which follows inheritance (`parent_type`) with each
+type before its subtypes. "Its subtypes" in the `x:name` rule likewise means subtypes by
+inheritance.
+
+The order builds on two helpers:
+
+- **Creation order:** First the types `stddef.dm` defines, in its order (`STDDEF_TYPES`, with
+  `/mutable_appearance` added after `/regex` before BYOND build 515.1643). Next, types in the order
+  a definition in code first names each (`Type::first_named`, where a definition names every type
+  along its path and mentions in code name none). Last, engine types that no definition names, in
+  BYOND's own order (`ENGINE_TYPES`). Membership in `stddef.dm` is decided by path, never by where
+  the parser records the declaration, so a code block naming `/regex` does not make it a code type.
+- **Path-tree preorder:** Each type followed by its path children, with siblings in creation order.
+
+Types without a parent (`/datum`, `/client`, `/list`, and `/world`) come in creation order. Each
+type's subtypes follow it in three groups:
+
+1. Its path children, in creation order.
+2. Types placed under it by `parent_type` in code, engine types BYOND places under a parent other
+   than their path (`/atom` and `/image` under `/datum`, `/area` and `/turf` under `/atom`, `/obj`
+   and `/mob` under `/atom/movable`, and from 515.1643 `/mutable_appearance` under `/image`), and
+   before 515.1643 `/mutable_appearance` (which `stddef.dm` places under `/image`), all in reverse
+   path-tree preorder.
+3. Under `/datum` only, root types that do not set `parent_type`, in reverse path-tree preorder.
+
+Because groups 2 and 3 reverse path-tree preorder, the first-defined of two root types is found,
+`/obj` and `/mob` resolve to whichever code names first, `stddef.dm` types and their subtypes come
+after code's, and `/image` comes before `/atom` when code names neither.
+
+DreamMaker ignores engine built-in declarations of a name whenever code or `stddef.dm` declares it
+among the types a lookup searches, falling back to engine built-ins only when none exists. Because
+the parser declares built-ins for `stddef.dm` types directly, dmasm treats them as `stddef.dm`
+declarations except where they differ: `stddef.dm` declares only 13 variables on `/dm_filter`
+(`STDDEF_FILTER_VARS`) and declares `/sound`'s `atom` and `transform` only from BYOND build
+516.1648 (`declares_sound_atom_and_transform`). Because `/mutable_appearance` and `/sound` change
+across builds, the order depends on the target BYOND build (`VisitingOrder::for_build`, with
+`visits_mutable_appearance_at_root` marking the 515.1643 threshold).
+
+Deliberate limit: when no type under a typed value's type declares the name, dmasm falls back to the
+untyped lookup over all types, whereas DreamMaker does not. Instead, DreamMaker reads a built-in
+variable as a plain field (`x:CGI` with `var/atom/x` and only a code static `CGI` elsewhere) or
+refuses the name as undefined when no built-in declares it.
+
+Hot reload recompiles `x:name` and `x:name()` readers whenever the type order changes which
+declaration a name resolves to (`lookups_changed`), including when a type is re-parented.
+
+`VisitingOrder` is computed once per object tree and passed alongside the tree. It is never cached
+by the tree's address, because a new tree allocated at a reused address would inherit an older
+tree's order. Name lookup also uses no thread-local storage, because debugger expressions are
 compiled on BYOND's main thread, where thread-local access is avoided.
 
 ## Applies to
 
 - `dmasm/compiler/src/compiler/procs.rs`: `After`, `field_var`, `call_result`, `start_type`,
   `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`,
-  `VisitingOrder`, `is_root_global`
+  `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`,
+  `lookup_parent`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
-- `dmasm/reload/src/reload.rs`: `Snapshot::from_tree`
+- `dmasm/compiler/src/target.rs`: `visits_mutable_appearance_at_root`,
+  `declares_sound_atom_and_transform`
+- `dmasm/reload/src/reload.rs`: `Snapshot::from_tree`, `lookups_changed`
