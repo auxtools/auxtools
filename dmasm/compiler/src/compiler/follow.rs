@@ -57,29 +57,6 @@ pub(super) fn emit_after<'a>(
     ty: Option<dreammaker::objtree::TypeRef<'a>>,
     after: After,
 ) -> Result<EvalKind, CompileError> {
-    if super::procs::starts_untyped_later_dot_chain(compiler, &kind, &follow) {
-        let derefs_field_chain = matches!(
-            follow.split_last(),
-            Some((Follow::Unary(UnaryOp::Dereference), fields))
-                if super::procs::untyped_later_field_chain(compiler, &kind, fields)
-        );
-        if derefs_field_chain && !compiler.byond.derefs_untyped_later_static() {
-            let EvalKind::Var(Variable::Global(global)) = &kind else {
-                unreachable!("a later static is a global")
-            };
-            let name = String::from_utf8_lossy(&global.name.0).into_owned();
-            return Err(CompileError::UntypedLaterStaticRefused(name));
-        }
-        warn_untyped_later_static(compiler);
-    }
-    let points_to_field = matches!(
-        follow.split_last(),
-        Some((Follow::Unary(UnaryOp::Reference), fields))
-            if !fields.is_empty()
-                && fields.iter().all(|f| matches!(f, Follow::Field(PropertyAccessKind::Dot | PropertyAccessKind::Colon, _)))
-    );
-    let mut unchecked = !points_to_field
-        && matches!(&kind, EvalKind::Var(var) if super::procs::is_later_static(compiler, var));
     let mut kind = match kind {
         EvalKind::Flag { .. } if !follow.is_empty() => compiler.emit_move_to_stack(kind)?,
         kind => kind,
@@ -143,7 +120,6 @@ pub(super) fn emit_after<'a>(
                         access_kind,
                         ident.as_str(),
                         field_ty.is_some(),
-                        unchecked,
                     )?;
                 }
                 named = global_head || super::procs::names_declared(receiver, ident.as_str());
@@ -228,7 +204,6 @@ pub(super) fn emit_after<'a>(
             }
 
             Follow::Index(access_kind, expr) => {
-                unchecked = false;
                 ty = elem_ty.take();
                 kind = commit_field_buffer(compiler, kind, &mut field_buffer)?;
 
@@ -259,7 +234,6 @@ pub(super) fn emit_after<'a>(
             }
 
             Follow::Call(index_kind, ident, args) => {
-                unchecked = false;
                 let receiver_ty = ty.take();
                 let arg_count = args.len() as u32;
                 let global_call = matches!(kind, EvalKind::Global) && field_buffer.is_empty();
@@ -553,19 +527,6 @@ pub(super) fn rewrites_scoped_static(compiler: &Compiler, place: bool, rest: &[F
 const SCOPED_UPDATE_BUG: &str =
     "in-place update of a non-static `::` variable (such as `a::v++`): DreamMaker modifies the object's own variable even though `a::v` reads the default value";
 const SCOPED_UPDATE_OURS: &str = ", and dmasm reproduces this behavior";
-
-const UNTYPED_LATER_STATIC_BUG: &str =
-    "field access or proc call with `.` on an untyped `static` or `const` local before its declaration: DreamMaker emits malformed bytecode (reads return `null`, writes fail at runtime, and calls crash the server)";
-const UNTYPED_LATER_STATIC_OURS: &str =
-    ", whereas dmasm accesses the field or calls the proc on the local";
-
-fn warn_untyped_later_static(compiler: &Compiler) {
-    compiler.warn_bug(
-        crate::diagnostic::Id::ByondUntypedLaterStatic,
-        UNTYPED_LATER_STATIC_BUG,
-        UNTYPED_LATER_STATIC_OURS,
-    );
-}
 
 pub(super) fn warn_scoped_variable_update(compiler: &Compiler) {
     compiler.warn_bug(
@@ -966,7 +927,6 @@ fn emit_safe_inner<'a>(
                     access_kind,
                     ident.as_str(),
                     decl.is_some(),
-                    false,
                 )?;
                 ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
                 match decl {

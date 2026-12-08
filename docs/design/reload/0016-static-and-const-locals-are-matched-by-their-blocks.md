@@ -14,11 +14,11 @@ that cannot be paired one to one are not guessed and are returned as `Unmatched`
 no old local of that kind is new.
 
 DreamMaker builds a static's initializer that names another static of the same proc declared later
-in the same block (such as `var/static/count = length(letters)` followed by
-`var/static/list/letters = list(1, 2)`). `visible_at` lists only the statics and consts declared
-before the static, while `later_at` collects the statics and consts in the same or enclosing blocks
-declared after it so they can be passed separately to the compiler as names the initializer may read
-before their declaration.
+in the same block (`var/static/count = length(letters)` followed by
+`var/static/list/letters = list(1, 2)`). `visible_at` lists the statics and consts declared before
+the static, and `later_at` collects those declared after it in the same or enclosing blocks so that
+the compiler refuses an initializer that reads one (see
+[refusing undefined variables and fields](../compiler/0036-refusing-undefined-variables-and-fields.md)).
 
 ## Applies to
 

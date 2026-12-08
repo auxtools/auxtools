@@ -136,7 +136,7 @@ Because `/atom/movable` declares them writable, untyped `?:` writes (such as `t?
   `rewrites_scoped_static`, `scoped_static_receiver`, `updates_scoped_variable`,
   `warn_scoped_variable_update`
 - `dmasm/compiler/src/compiler.rs`: static and scope handling in `Compiler::emit_expr`,
-  `Compiler::is_writable`, `Compiler::writable_field`, `Compiler::is_constant_field`
+  `Compiler::is_writable`, `Compiler::refuse_constant`, `Compiler::is_constant_field`
 - `dmasm/compiler/src/compiler/fold.rs`: `constant`
 - `dmasm/compiler/src/compiler/statements.rs`: the `var` statement, `emit_safe_chain_write`,
   `check_written_fields`, `scoped_constant`, `clears_place`, `emit_safe_clear`,

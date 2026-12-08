@@ -3405,34 +3405,25 @@ fn deferred(changes: &Changes) -> Vec<String> {
 }
 
 #[test]
-fn a_parameter_default_reads_a_static_declared_in_the_body() {
-    let changes = changes(
-        "later-static-default",
-        "/proc/f(a = 1)\n\treturn a\n",
-        "/proc/f(a = S)\n\tvar/static/S = 1\n\treturn a\n",
-    );
-    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
-}
-
-#[test]
-fn a_static_initializer_assigning_through_an_untyped_later_static_is_refused() {
+fn a_static_or_const_local_used_before_its_declaration_is_unsupported() {
     let before = "/datum/w\n\tvar/x\n/proc/f()\n\treturn 1\n";
-    let refused = refusal(
-        "later-static-initializer",
-        before,
-        "/datum/w\n\tvar/x\n/proc/f()\n\tvar/static/A = (S.x = 1)\n\tvar/static/S\n\treturn A\n",
-    );
-    assert!(
-        refused.contains("cannot use `.` on untyped local `S` before its declaration here"),
-        "{}",
-        refused
-    );
-    let typed = changes(
-        "later-static-initializer-typed",
-        before,
-        "/datum/w\n\tvar/x\n/proc/f()\n\tvar/static/A = (S.x = 1)\n\tvar/static/datum/w/S\n\treturn A\n",
-    );
-    assert!(typed.refused.is_empty(), "{:?}", typed.refused);
+    for (name, after) in [
+        (
+            "later-static-default",
+            "/datum/w\n\tvar/x\n/proc/f(a = S)\n\tvar/static/S = 1\n\treturn a\n",
+        ),
+        (
+            "later-static-initializer",
+            "/datum/w\n\tvar/x\n/proc/f()\n\tvar/static/A = S\n\tvar/static/S\n\treturn A\n",
+        ),
+        (
+            "later-static-body",
+            "/datum/w\n\tvar/x\n/proc/f()\n\t. = S:x\n\tvar/static/datum/w/S\n",
+        ),
+    ] {
+        let refused = refusal(name, before, after);
+        assert!(refused.contains("unsupported: "), "{}: {}", name, refused);
+    }
 }
 
 #[test]
@@ -5996,27 +5987,8 @@ fn a_multiline_macro_call_gets_its_closing_line_without_a_byond_version() {
 }
 
 #[test]
-fn a_static_named_before_its_declaration_reloads_without_field_checks() {
+fn a_safe_assignment_into_an_undefined_field_is_refused() {
     let types = "/datum/w\n\tvar/x\n";
-    let before = format!("{types}/proc/f()\n\treturn 1\n");
-    for (name, body) in [
-        (
-            "later-init-untyped",
-            "\tvar/static/a = S.x\n\tvar/static/S\n\treturn a\n",
-        ),
-        (
-            "later-init-typed",
-            "\tvar/static/a = S.nonexistent\n\tvar/static/datum/w/S\n\treturn a\n",
-        ),
-        ("later-body-untyped", "\t. = S.x\n\tvar/static/S\n"),
-        (
-            "later-body-typed",
-            "\t. = S.len\n\tvar/static/list/S = list()\n",
-        ),
-    ] {
-        let changes = changes_of(name, &before, &format!("{types}/proc/f()\n{body}"));
-        assert!(changes.refused.is_empty(), "{name}: {:?}", changes.refused);
-    }
     let changes = changes_of(
         "safe-into-undefined",
         &format!("{types}/proc/f(datum/w/a)\n\treturn 1\n"),

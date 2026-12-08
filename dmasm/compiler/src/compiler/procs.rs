@@ -80,14 +80,14 @@ pub(super) struct ProcCtx<'a> {
     pub file_id: dreammaker::FileId,
     pub file_names: Option<&'a dyn Fn(dreammaker::FileId) -> String>,
     pub header_line: u32,
-    pub initializer_later_statics: Vec<(String, String)>,
+    pub initializer_later_statics: Vec<String>,
     pub later_statics: Vec<LaterStatics>,
     pub block_locals: Vec<(usize, std::collections::HashSet<String>)>,
 }
 
 #[derive(Clone)]
 pub(super) struct LaterStatics {
-    pub declared: Vec<((usize, usize), String, String)>,
+    pub declared: Vec<((usize, usize), String)>,
     pub at: Option<(usize, usize)>,
 }
 
@@ -96,6 +96,13 @@ impl LaterStatics {
         use dreammaker::ast::Statement;
         let mut declared = vec![];
         for (at, statement) in block.iter().enumerate() {
+            if let Statement::TryCatch { catch_params, .. } = &statement.elem {
+                for var in crate::syntax::catch_declarations(catch_params) {
+                    if var.var_type.flags.is_static() || var.var_type.flags.is_const() {
+                        declared.push(((at, 0), var.name.to_string()));
+                    }
+                }
+            }
             let vars = match &statement.elem {
                 Statement::Var(var) => std::slice::from_ref(&**var),
                 Statement::Vars(vars) => &vars[..],
@@ -103,22 +110,17 @@ impl LaterStatics {
             };
             for (nth, var) in vars.iter().enumerate() {
                 if var.var_type.flags.is_static() || var.var_type.flags.is_const() {
-                    declared.push((
-                        (at, nth),
-                        var.name.to_string(),
-                        var.var_type.type_path.to_string(),
-                    ));
+                    declared.push(((at, nth), var.name.to_string()));
                 }
             }
         }
         LaterStatics { declared, at: None }
     }
 
-    fn find(&self, name: &str) -> Option<&str> {
+    fn declares(&self, name: &str) -> bool {
         self.declared
             .iter()
-            .find(|(at, declared, _)| self.at.is_none_or(|here| *at > here) && declared == name)
-            .map(|(.., ty)| ty.as_str())
+            .any(|(at, declared)| self.at.is_none_or(|here| *at > here) && declared == name)
     }
 }
 
@@ -235,7 +237,7 @@ pub fn compile_static_value(
 
     let mut ctx = proc_ctx(source, param_types);
     ctx.initializer_later_statics
-        .extend(later_statics.iter().cloned());
+        .extend(later_statics.iter().map(|(name, _)| name.clone()));
     if let Some(path) = proc_path {
         ctx.proc_path = path.to_owned();
     }
@@ -333,89 +335,22 @@ pub(super) fn proc_ctx<'a>(source: &ProcSource<'a>, param_types: Vec<String>) ->
     }
 }
 
-pub(super) fn later_static<'c>(compiler: &'c Compiler, name: &str) -> Option<&'c str> {
+fn later_static(compiler: &Compiler, name: &str) -> bool {
     let ctx = &compiler.proc;
-    ctx.later_statics
-        .iter()
-        .rev()
-        .find_map(|block| block.find(name))
-        .or_else(|| {
-            ctx.initializer_later_statics
-                .iter()
-                .find(|(declared, _)| declared == name)
-                .map(|(_, ty)| ty.as_str())
-        })
+    ctx.later_statics.iter().any(|block| block.declares(name))
+        || ctx
+            .initializer_later_statics
+            .iter()
+            .any(|declared| declared == name)
 }
 
-pub(super) fn is_later_static(compiler: &Compiler, var: &Variable) -> bool {
-    later_static_of(compiler, var).is_some()
-}
-
-fn later_static_of<'c>(compiler: &'c Compiler, var: &Variable) -> Option<&'c str> {
-    let Variable::Global(global) = var else {
-        return None;
-    };
-    if global.scope != Some(StaticScope::Global) {
-        return None;
-    }
-    later_static(compiler, std::str::from_utf8(&global.name.0).ok()?)
-}
-
-pub(super) fn starts_untyped_later_dot_chain(
-    compiler: &Compiler,
-    kind: &EvalKind,
-    follow: &[dreammaker::ast::Follow],
-) -> bool {
-    use dreammaker::ast::{Follow, PropertyAccessKind};
-    is_untyped_later_static(compiler, kind)
-        && matches!(
-            follow.first(),
-            Some(
-                Follow::Field(PropertyAccessKind::Dot, _)
-                    | Follow::Call(PropertyAccessKind::Dot, ..)
-            )
-        )
-}
-
-fn is_untyped_later_static(compiler: &Compiler, kind: &EvalKind) -> bool {
-    matches!(kind, EvalKind::Var(var) if later_static_of(compiler, var) == Some(""))
-}
-
-pub(super) fn is_field_chain(follow: &[dreammaker::ast::Follow]) -> bool {
-    use dreammaker::ast::{Follow, PropertyAccessKind};
-    matches!(
-        follow.first(),
-        Some(Follow::Field(PropertyAccessKind::Dot, _))
-    ) && follow.iter().all(|f| {
-        matches!(
-            f,
-            Follow::Field(PropertyAccessKind::Dot | PropertyAccessKind::Colon, _)
-        )
-    })
-}
-
-pub(super) fn untyped_later_field_chain(
-    compiler: &Compiler,
-    kind: &EvalKind,
-    follow: &[dreammaker::ast::Follow],
-) -> bool {
-    is_untyped_later_static(compiler, kind) && is_field_chain(follow)
-}
-
-pub(super) fn untyped_later_dot_chain(
-    compiler: &Compiler,
-    place: &dreammaker::ast::Expression,
-) -> Option<String> {
-    use dreammaker::ast::{Expression, Term};
-    let Expression::Base { term, follow } = place else {
-        return None;
-    };
-    let Term::Ident(name) = unparenthesised(&term.elem) else {
-        return None;
-    };
-    let kind = find_var(compiler, name.as_str())?;
-    let follow: Vec<dreammaker::ast::Follow> = follow.iter().map(|f| f.elem.clone()).collect();
-    untyped_later_field_chain(compiler, &kind, &follow).then(|| name.to_string())
+pub(super) fn is_later_local(compiler: &Compiler, name: &str) -> bool {
+    let ctx = &compiler.proc;
+    !compiler.debugger
+        && ctx.find_local(name).is_none()
+        && !compiler.params.iter().any(|p| p == name)
+        && ctx.find_static(name).is_none()
+        && later_static(compiler, name)
 }
 
 pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
@@ -442,12 +377,6 @@ pub(super) fn find_var(compiler: &Compiler, name: &str) -> Option<EvalKind> {
     }
     if compiler.debugger {
         return None;
-    }
-    if later_static(compiler, name).is_some() {
-        return Some(EvalKind::Var(Variable::Global(GlobalVar::named(
-            name.as_bytes(),
-            Some(StaticScope::Global),
-        ))));
     }
     let mut scope = String::new();
     if !ctx.ty.is_root() {
@@ -632,10 +561,9 @@ pub(super) fn check_field(
     kind: dreammaker::ast::PropertyAccessKind,
     name: &str,
     found: bool,
-    unchecked: bool,
 ) -> Result<(), CompileError> {
     use dreammaker::ast::PropertyAccessKind;
-    if found || compiler.debugger || unchecked {
+    if found || compiler.debugger {
         return Ok(());
     }
     let undefined = match kind {
@@ -1354,9 +1282,6 @@ pub(super) fn term_type<'a>(
         "global" => return None,
         _ => {}
     }
-    if let Some(declared) = later_static(compiler, name) {
-        return find_type(compiler, declared);
-    }
     if !ctx.ty.is_root() {
         if let Some(decl) = member_var(ctx.ty, name) {
             return declared_type(compiler, &decl.get().var_type);
@@ -1831,7 +1756,10 @@ fn const_lookup(
     name: &str,
 ) -> Option<(dreammaker::constants::Constant, bool)> {
     let ctx = &compiler.proc;
-    if ctx.find_local(name).is_some() || compiler.params.iter().any(|p| p == name) {
+    if ctx.find_local(name).is_some()
+        || compiler.params.iter().any(|p| p == name)
+        || is_later_local(compiler, name)
+    {
         return None;
     }
     if name == "vars" {

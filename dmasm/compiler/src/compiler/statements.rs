@@ -2870,15 +2870,7 @@ fn check_written_fields<'a>(
             unreachable!("only fields")
         };
         let decl = super::procs::field_var(compiler, ty, *kind, name.as_str(), after);
-        super::procs::check_field(
-            compiler,
-            after,
-            named,
-            *kind,
-            name.as_str(),
-            decl.is_some(),
-            false,
-        )?;
+        super::procs::check_field(compiler, after, named, *kind, name.as_str(), decl.is_some())?;
         let field = super::procs::field_of(compiler, (ty, after), name.to_string());
         if written && at + 1 == fields.len() {
             compiler.refuse_constant(field)?;
