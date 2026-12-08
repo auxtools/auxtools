@@ -35,28 +35,25 @@ on these details, except for the deliberate divergences and deliberate limits no
   or non-safe list elements (such as `del a.g().d`, `del a.l[1].d`, or `del a::s.g().d`), DreamMaker
   clears the place by evaluating the entire chain a second time, running those calls and list
   lookups again. It also clears through pointers (`del *p`, `del *a.v`, `del *a.o.v`, `del *a::sv`,
-  and `del *a.g().d`, dereferencing computed places through `cache_key` from 516.1668) and through
-  pointers whose operand has operators or parentheses (`del *(p)`, `del *p++`, `del *a.v++`,
-  `del *(p++)`, `del *++p`, `del *-p`, `del *&x`, and `del *(&a.v)`). Before 516.1668, clearing
-  those operator forms strips the operators and parentheses (`PushVal null; SetVar *arg(3)`), except
-  `del *&x` and `del *(&a.v)`, which follow the `&` exception in
-  [compiling `&` and `*` pointers](0028-pointers.md). From 516.1668, DreamMaker evaluates the whole
-  operand again, operators included, and clears through `cache_key` (so `del *++p` increments `p`
-  twice). DreamMaker refuses `del *a::sv` and `del *a.g().d` in 516.1668–516.1672. From 516.1668,
-  `del` through a dereferenced list element (`del *l[1]`, `del *a.l[1]`, `del *args[1]`,
-  `del *a.vars["v"]`, `del *a.l[i++]`, `del *a.l[1][2]`, `del *a.g().l[1]`) still differs in
-  bytecode because DreamMaker uses `*cache[cache_key]`. For `del` through a safe chain (including a
-  dereferenced safe chain), see
-  [cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md). Deliberate limits
-  (refused as unsupported, see
+  and `del *a.g().d`, dereferencing computed places through `cache_key` from 516.1668). DreamMaker
+  refuses `del *a::sv` and `del *a.g().d` in 516.1668–516.1672. From 516.1668, `del` through a
+  dereferenced list element (`del *l[1]`, `del *a.l[1]`, `del *args[1]`, `del *a.vars["v"]`,
+  `del *a.l[i++]`, `del *a.l[1][2]`, `del *a.g().l[1]`) still differs in bytecode because DreamMaker
+  uses `*cache[cache_key]`. For `del` through a safe chain (including a dereferenced safe chain),
+  see [cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md). Deliberate
+  limits (refused as unsupported, see
   [refusing cursed DM code as unsupported](0037-cursed-code-is-unsupported.md)): dmasm refuses `del`
-  through a pointer that it does not clear before `Del` (such as `del *(a?.v)`, `del *a?.v++`,
-  `del *++a?.v`, `del *a?.l[1]++`, and from 516.1668 `del *(f())`, `del *(a.g())`, `del *(p + 1)`,
-  and `del *(p || i)`), where DreamMaker writes `null` through the pointer before deleting. It also
-  refuses `del` of a `:` or `?:` field whose name is a built-in `const` on some type and is declared
-  writable only in code (no built-in type declares it writable), such as `del c:realtime` with
-  `/datum/q/var/realtime`, because DreamMaker does not write `null` back there while dmasm's
-  constant checks would.
+  through a pointer that it does not clear before `Del`, where DreamMaker writes `null` through the
+  pointer before deleting (such as `del *(a?.v)`, `del *a?.v++`, `del *++a?.v`, `del *a?.l[1]++`,
+  and from 516.1668 `del *(f())`, `del *(a.g())`, `del *(p + 1)`, and `del *(p || i)`). This
+  includes pointers whose operand has operators or parentheses (`del *(p)`, `del *p++`,
+  `del *a.v++`, `del *(p++)`, `del *++p`, `del *-p`, `del *&x`, and `del *(&a.v)`), where DreamMaker
+  clears differently before and from 516.1668: it strips the operators before 516.1668 (except `&`,
+  see [compiling `&` and `*` pointers](0028-pointers.md)) and evaluates the operand again from
+  516.1668. dmasm also refuses `del` of a `:` or `?:` field whose name is a built-in `const` on some
+  type and is declared writable only in code (no built-in type declares it writable), such as
+  `del c:realtime` with `/datum/q/var/realtime`, because DreamMaker does not write `null` back there
+  while dmasm's constant checks would.
 - **Folded `if` chains:** When an `if` chain folds, a false arm after the last live arm still emits
   its jump to the end, as if an `else` were present.
 - **`switch`:** `switch` lists each arm's values last to first and stores a case of `-0` as `0`.

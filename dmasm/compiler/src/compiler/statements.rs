@@ -1194,20 +1194,6 @@ fn emit_statement_inner(
                 }
             } else if let Some(split) = safe_place(target) {
                 emit_safe_clear(compiler, target, split)?;
-            } else if let Some(pointer) = pointer_without_operators(target)
-                .filter(is_deletable_place)
-                .map(
-                    |pointer| match compiler.byond.keeps_operators_under_deref() {
-                        true => target.clone(),
-                        false => pointer,
-                    },
-                )
-                .filter(|pointer| clears_place(compiler, pointer))
-            {
-                compiler.emit_ins(Instruction::PushVal(Value::Null));
-                let kind = compiler.emit_inner_expr(pointer)?;
-                let var = lvalue_var(compiler, kind)?;
-                compiler.emit_ins(Instruction::SetVar(var));
             } else if is_deletable_place(target) && clears_place(compiler, target) {
                 compiler.emit_ins(Instruction::PushVal(Value::Null));
                 let kind = compiler.emit_inner_expr(target.clone())?;
@@ -2282,48 +2268,6 @@ fn clears_place(compiler: &mut Compiler, place: &Expression) -> bool {
             _ => false,
         },
     )
-}
-
-fn pointer_without_operators(expr: &Expression) -> Option<Expression> {
-    let Expression::Base { term, follow } = expr else {
-        return None;
-    };
-    let (deref, operand) = follow.split_last()?;
-    if !matches!(deref.elem, Follow::Unary(UnaryOp::Dereference)) {
-        return None;
-    }
-    let mut term = term.clone();
-    let mut operand = operand.to_vec();
-    let mut stripped = false;
-    loop {
-        while matches!(operand.last().map(|f| &f.elem), Some(Follow::Unary(_))) {
-            operand.pop();
-            stripped = true;
-        }
-        match (&term.elem, operand.is_empty()) {
-            (Term::Expr(inner), true) => {
-                let Expression::Base {
-                    term: inner_term,
-                    follow: inner_follow,
-                } = &**inner
-                else {
-                    return None;
-                };
-                stripped = true;
-                operand = inner_follow.to_vec();
-                term = inner_term.clone();
-            }
-            _ => break,
-        }
-    }
-    if !stripped {
-        return None;
-    }
-    operand.push(deref.clone());
-    Some(Expression::Base {
-        term,
-        follow: operand.into_boxed_slice(),
-    })
 }
 
 fn is_deletable_place(expr: &Expression) -> bool {
@@ -4169,7 +4113,7 @@ pub(super) const SAFE_RECEIVER_BUG: &str =
 pub(super) const SAFE_RECEIVER_OURS: &str = ", whereas dmasm uses `a`";
 
 const DEL_COLON_CONSTANT: &str = "`del` of a `:` field whose name is both a built-in constant and a writable variable declared in code (such as `del c:realtime` with `var/realtime` on a datum): DreamMaker does not clear it to `null`";
-const DEL_COMPUTED_POINTER: &str = "`del` through a pointer computed by an operator, call, or parenthesized safe chain (such as `del *(a?.v)`, `del *a?.v++`, or `del *(f())`): DreamMaker writes `null` through the pointer before deleting";
+const DEL_COMPUTED_POINTER: &str = "`del` through a pointer whose operand has operators, parentheses, or a call (such as `del *(p)`, `del *p++`, `del *(a?.v)`, or `del *(f())`): DreamMaker writes `null` through the pointer before deleting, and clears operator and parenthesized operands differently before and from BYOND 516.1668";
 const SAFE_DEREF_ASSIGN_INTO: &str = "`:=` through a dereferenced safe chain (such as `*a?.o?.x := 1`): DreamMaker omits the `null` check and writes through an earlier object in the chain";
 const SAFE_SCOPED_ASSIGN_INTO: &str = "`:=` with `?.` into a static variable reached through a `::` variable (such as `a?.o::o::sv := 1`): DreamMaker reads the `::` variable from a different object";
 const SAFE_ASSIGN_INTO_BUG: &str = "`:=` through a safe chain (such as `a?.o?.x := 1` or `a?.g()?.o?.x := 1`): DreamMaker writes to an earlier object in the chain (`a.x` or `a.g().x`)";

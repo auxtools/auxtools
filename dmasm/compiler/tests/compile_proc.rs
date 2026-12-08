@@ -6078,12 +6078,19 @@ fn del_through_a_computed_pointer_is_unsupported() {
         "*(p + 1)",
         "*(p ? p : i)",
         "*(p || i)",
+        "*(p)",
+        "*p++",
+        "*a.v++",
+        "*(p++)",
+        "*++p",
+        "*-p",
+        "*(&a.v)",
     ] {
         let code = format!("{types}/proc/g(datum/w/a, p, i)\n\tdel {target}\n");
         let error = compile_error(&code);
         assert!(error.contains(": unsupported: "), "{}: {}", target, error);
     }
-    for target in ["*p", "*a.v", "*(p)", "*a.v++", "*a?.v", "a?.v", "a.o.v"] {
+    for target in ["*p", "*a.v", "*a?.v", "a?.v", "a.o.v"] {
         compile(
             &format!("{types}/proc/h(datum/w/a, p, i)\n\tdel {target}\n"),
             "",
