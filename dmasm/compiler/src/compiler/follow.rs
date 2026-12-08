@@ -109,6 +109,17 @@ pub(super) fn emit_after<'a>(
                         "global{access_kind}{ident}"
                     )));
                 }
+                if access_kind == PropertyAccessKind::Colon
+                    && before == After::Typed
+                    && !compiler.debugger
+                    && super::procs::falls_back_to_another_types_global(
+                        compiler,
+                        ty,
+                        ident.as_str(),
+                    )
+                {
+                    return Err(CompileError::UnsupportedStatement(TYPED_COLON_FALLBACK));
+                }
                 let field_ty =
                     super::procs::field_var(compiler, ty, access_kind, ident.as_str(), before);
                 let receiver = (ty, before);
@@ -523,6 +534,8 @@ pub(super) fn rewrites_scoped_static(compiler: &Compiler, place: bool, rest: &[F
         Some(_) => false,
     }
 }
+
+const TYPED_COLON_FALLBACK: &str = "`:` on a typed value whose type and subtypes do not declare the name, when another type declares it as `static` or `const` (such as `x:CGI` with `var/atom/x`): DreamMaker reads a plain field if the name is built-in, or refuses it as undefined";
 
 const SCOPED_UPDATE_BUG: &str =
     "in-place update of a non-static `::` variable (such as `a::v++`): DreamMaker modifies the object's own variable even though `a::v` reads the default value";

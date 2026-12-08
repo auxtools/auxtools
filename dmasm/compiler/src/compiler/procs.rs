@@ -686,6 +686,21 @@ pub(super) fn colon_var<'a>(
         .and_then(|t| member_var(t, name))
 }
 
+pub(super) fn falls_back_to_another_types_global(
+    compiler: &Compiler,
+    ty: Option<TypeRef>,
+    name: &str,
+) -> bool {
+    let Some(t) = ty.filter(|t| t.get().path != "/list") else {
+        return false;
+    };
+    member_var(t, name).is_none()
+        && last_declaring(compiler, Some(t), Declared::Var, name).is_none()
+        && last_declaring(compiler, None, Declared::Var, name)
+            .and_then(|t| member_var(t, name))
+            .is_some_and(|decl| is_global_member(&decl))
+}
+
 pub(super) fn callee_type<'a>(
     compiler: &Compiler<'a>,
     receiver: Option<TypeRef<'a>>,

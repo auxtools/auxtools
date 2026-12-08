@@ -6108,3 +6108,24 @@ fn del_of_a_colon_field_named_after_a_constant_somewhere_is_unsupported() {
     compile(&format!("{types}/proc/f(client/c)\n\tdel c:key\n"), "", "f");
     compile("/proc/f(u)\n\tdel u:realtime\n", "", "f");
 }
+
+#[test]
+fn a_typed_colon_lookup_falling_back_to_another_types_static_is_unsupported() {
+    let types = "/zz\n\tvar/static/CGI = 1\n\tvar/const/KK = 2\n\tvar/plain\n";
+    for read in ["x:CGI", "x:KK"] {
+        let error = compile_error(&format!("{types}/proc/g(atom/x)\n\treturn {read}\n"));
+        assert!(error.contains(": unsupported: "), "{}: {}", read, error);
+    }
+    for (params, read) in [
+        ("obj/O", "O:key"),
+        ("atom/x", "x:plain"),
+        ("u", "u:CGI"),
+        ("list/l", "l:CGI"),
+    ] {
+        compile(
+            &format!("{types}/proc/f({params})\n\treturn {read}\n"),
+            "",
+            "f",
+        );
+    }
+}
