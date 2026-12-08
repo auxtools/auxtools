@@ -6144,3 +6144,57 @@ fn a_world_reparenting_an_engine_type_is_unsupported() {
         "f",
     );
 }
+
+fn leniency_warnings(
+    code: &str,
+    byond: dmasm_compiler::ByondVersion,
+) -> Vec<dmasm_compiler::diagnostic::Id> {
+    let ctx = dreammaker::Context::default();
+    byond.read_as(&ctx);
+    let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
+    let mut parser = dreammaker::Parser::new(&ctx, pp);
+    parser.enable_procs();
+    let tree = parser.parse_object_tree();
+    let value = tree.root().get().procs["f"].value.last().unwrap();
+    let source = ProcSource {
+        tree: &tree,
+        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
+        ty: tree.root(),
+        name: "f",
+        value,
+        file: "test.dm",
+        debug_info: false,
+        index: None,
+        byond,
+        file_names: None,
+    };
+    compile_proc(&source)
+        .unwrap_or_else(|e| panic!("{}: {}", code, e))
+        .warnings
+        .iter()
+        .map(|w| w.id)
+        .collect()
+}
+
+#[test]
+fn caller_and_callee_before_516_warn() {
+    use dmasm_compiler::diagnostic::Id;
+    let old = dmasm_compiler::ByondVersion::new(515, 1637);
+    for code in [
+        "/proc/f()\n\treturn caller\n",
+        "/proc/f()\n\treturn callee\n",
+    ] {
+        assert_eq!(
+            leniency_warnings(code, old),
+            [Id::CallerOrCalleeBefore516],
+            "{}",
+            code
+        );
+        assert_eq!(
+            leniency_warnings(code, dmasm_compiler::ByondVersion::LATEST),
+            [],
+            "{}",
+            code
+        );
+    }
+}

@@ -1098,6 +1098,13 @@ impl<'a> Compiler<'a> {
             "src" => EvalKind::Var(Variable::Src),
             "args" => EvalKind::Var(Variable::Args),
             "world" => EvalKind::Var(Variable::World),
+            "caller" | "callee" if !self.byond.has_caller_and_callee() && !self.debugger => {
+                self.warn(Id::CallerOrCalleeBefore516, CALLER_OR_CALLEE_BEFORE_516);
+                match ident.as_str() {
+                    "caller" => EvalKind::Var(Variable::Caller),
+                    _ => EvalKind::Var(Variable::Callee),
+                }
+            }
             "caller" => EvalKind::Var(Variable::Caller),
             "callee" => EvalKind::Var(Variable::Callee),
             "global" => EvalKind::Global,
@@ -2074,3 +2081,5 @@ fn in_scope<R>(
 }
 
 const LATER_LOCAL: &str = "`static` or `const` local variable used before its declaration (such as `S = 1` before `var/static/S`): DreamMaker binds the name to the later declaration";
+
+const CALLER_OR_CALLEE_BEFORE_516: &str = "`caller` or `callee` when targeting a BYOND version before 516: DreamMaker refuses them as undefined variables";
