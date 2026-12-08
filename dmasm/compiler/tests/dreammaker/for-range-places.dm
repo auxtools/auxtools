@@ -74,9 +74,6 @@ var/gp
 /proc/t19(datum/w/a, list/l)
 	for (a.y = a.n.y to a.y)
 		world << a.y
-/proc/t20(datum/w/a, list/l)
-	for (a::sd.y = 1 to 3)
-		world << 1
 /proc/t21(datum/w/a, list/l)
 	for (a.n:y in 1 to 3)
 		world << a.y
@@ -87,15 +84,8 @@ var/gp
 /proc/t23(datum/w/a, list/l)
 	for (null in 1 to 3)
 		world << 1
-/proc/t24(datum/w/a, list/l)
-	for (a::y = 1 to 3)
-		world << a.y
-/proc/t25(datum/w/a, list/l)
-	for (a.n::y in 1 to 3)
-		world << a.n.y
-// Guards: range loops whose variable needs code before the store (a list element, a call result, or, before 516.1668, the fields under `*`), which DreamMaker leaves out (a BYOND bug that dmasm reproduces)
-// Known -516.1667: /proc/t11  before 516.1668 both compilers store a `*a.l[1]` or `*a.n.l[1]` range variable through the stale cache (dmasm deliberately, with a warning), and they differ only in a following body read of the receiver's fields, where DreamMaker reads from the stale cache while dmasm loads the receiver
-// Known -516.1667: /proc/t12  before 516.1668 both compilers store a `*a.l[1]` or `*a.n.l[1]` range variable through the stale cache (dmasm deliberately, with a warning), and they differ only in a following body read of the receiver's fields, where DreamMaker reads from the stale cache while dmasm loads the receiver
+// Guards: range loops over a dereferenced field (`*a.y`), whose field chain DreamMaker omits before 516.1668
+// Builds: 516.1668-
 /datum/w
 	var/y
 	var/datum/w/n
@@ -104,26 +94,8 @@ var/gp
 		return src
 /proc/f()
 	return new /datum/w
-/proc/t01(datum/w/a, list/l)
-	for (l[1] = 1 to 3)
-		world << l[1]
-/proc/t02(datum/w/a, list/l)
-	for (a.l[2] in 1 to 3 step 2)
-		world << 1
-/proc/t03(datum/w/a, list/l)
-	for (f().y = 1 to 3)
-		world << 1
-/proc/t04(datum/w/a, list/l)
-	for (a.g().y = 1 to 3)
-		world << 1
-/proc/t05(datum/w/a, list/l)
-	for (a.l[a.y] = 1 to 3)
-		world << 1
 /proc/t06(datum/w/a, list/l)
 	for (*a.y = 1 to 3)
-		world << 1
-/proc/t07(datum/w/a, list/l)
-	for (a.g().l[1] = 1 to 3)
 		world << 1
 /proc/t08(datum/w/a, list/l)
 	for (*a.n.y in 1 to 3)
@@ -138,29 +110,12 @@ var/gp
 	for (*a.n.y in 1 to 2 step 1)
 		world << a.n.n
 		world << a.n
-/proc/t11(datum/w/a)
-	world << a.n.y
-	for (*a.l[1] = 1 to 3)
-		world << a.y
-/proc/t12(datum/w/a)
-	for (*a.n.l[1] in 1 to 3)
-		world << a.n.y
-	world << a.n.y
-// Guards: range variables and key-value values under `*` that DreamMaker accepts from 516.1668: a built-in proc's result, and a proc's result reached through parentheses
-// Builds: 516.1668-
+// Guards: key-value loop values under `*` that DreamMaker builds starting in 516.1668 and evaluates starting in 516.1670: a built-in proc result and a proc result in parentheses
+// Builds: 516.1670-
 /datum/w
 	var/y
 	proc/g()
 		return src
-/proc/t01(list/l)
-	for (*length(l) = 1 to 3)
-		world << 1
-/proc/t02(datum/w/a)
-	for (*(a).g() = 1 to 3)
-		world << 1
-/proc/t03(datum/w/a)
-	for (*istype(a) in 1 to 3)
-		world << 1
 /proc/t04(datum/w/a, list/l)
 	var/b
 	for (b, *sqrt(b) in l)

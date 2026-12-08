@@ -100,12 +100,6 @@ var/datum/d/gd
 	for (a.n = 1 to 3)
 		for (a.n.n = 1 to 3)
 			world << a.n.y
-/proc/t30(datum/d/a)
-	for (a.g().n = 1 to 3)
-		world << 1
-/proc/t31(datum/d/a)
-	for (*a.n = 1 to 3)
-		world << 1
 /datum/d/proc/t32()
 	for (n = 1 to 3)
 		world << y
@@ -118,15 +112,6 @@ var/datum/d/gd
 /datum/d/proc/t35()
 	for (o in 1 to 3)
 		world << y
-/proc/t36(datum/d/a)
-	for (a.g().n.o = 1 to 3)
-		world << 1
-/proc/t37(datum/d/a)
-	for (a.n.g().n.o in 1 to 3 step 2)
-		world << 1
-/datum/d/proc/t38()
-	for (g().n.o = 1 to 3)
-		world << 1
 /proc/t39(a)
 	for (a:o = 1 to 3)
 		world << 1
@@ -138,15 +123,6 @@ var/datum/d/gd
 		world << 1
 /proc/t42(a)
 	for (a:dir in 1 to 3)
-		world << 1
-/proc/t43(datum/d/a)
-	for ((a).o = 1 to 3)
-		world << 1
-/proc/t44(datum/d/a)
-	for (a::sd.o = 1 to 3)
-		world << 1
-/proc/t45(datum/d/a)
-	for (a.l[1]:o = 1 to 3)
 		world << 1
 /proc/t46(datum/d/a)
 	for (a:loc = 1 to 3)

@@ -5893,34 +5893,44 @@ fn a_safe_loop_variable_is_refused_where_its_assignment_is() {
     }
 }
 
+fn loop_error_on_516(types: &str, params: &str, head: &str, build: u32) -> Option<String> {
+    let code = format!("{types}/proc/f({params})\n\tfor ({head})\n\t\treturn\n");
+    error_on_516(&code, build)
+}
+
+fn is_unsupported(error: &Option<String>) -> bool {
+    error
+        .as_deref()
+        .is_some_and(|e| e.starts_with("unsupported: "))
+}
+
 #[test]
-fn a_range_loop_over_a_computed_place_reproduces_the_dropped_code_with_a_warning() {
+fn a_range_loop_variable_that_needs_code_is_unsupported() {
     let types =
         "/datum/w\n\tvar/y\n\tvar/datum/w/n\n\tvar/list/l\n/proc/g()\n\treturn new /datum/w\n";
-    let bugs = |head: &str, build| -> Vec<dmasm_compiler::diagnostic::Id> {
-        let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n");
-        compiled_of(
-            &code,
-            "",
-            "f",
-            dmasm_compiler::ByondVersion::new(516, build),
-        )
-        .byond_bugs
-        .iter()
-        .map(|bug| bug.id)
-        .collect()
-    };
-    let dropped = [dmasm_compiler::diagnostic::Id::ByondLoopPlaceCodeDropped];
+    let error = |head: &str, build| loop_error_on_516(types, "datum/w/a, list/l, b", head, build);
     for head in [
         "l[1] = 1 to 3",
         "a.l[a.y] in 1 to 3 step 2",
         "g().y = 1 to 3",
         "*a.n.y = 1 to 3",
     ] {
-        assert_eq!(bugs(head, 1667), dropped, "{head}");
+        assert!(is_unsupported(&error(head, 1667)), "{}", head);
     }
-    for head in ["l[1] = 1 to 3", "g().y = 1 to 3"] {
-        assert_eq!(bugs(head, 1689), dropped, "{head}");
+    for head in [
+        "l[1] = 1 to 3",
+        "g().y = 1 to 3",
+        "a?.y = 1 to 3",
+        "l?[1] = 1 to 3 step 2",
+        "a.n?.y = 1 to 3",
+        "(a?.y) = 1 to 3",
+        "a?.y in 1 to 3 step 2",
+        "l?[1] in 1 to 3",
+        "a?.n.y in 1 to 3",
+        "b = 1 to 3 step b = 2",
+        "var/i = 1 to 3 step b += 1",
+    ] {
+        assert!(is_unsupported(&error(head, 1689)), "{}", head);
     }
     for head in [
         "a.y = 1 to 3",
@@ -5928,46 +5938,7 @@ fn a_range_loop_over_a_computed_place_reproduces_the_dropped_code_with_a_warning
         "*a.n.y = 1 to 3",
         "null = 1 to 3",
     ] {
-        assert_eq!(bugs(head, 1689), [], "{head}");
-    }
-    let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor (l[1] = 1 to 3)\n\t\treturn\n");
-    let code = compile(&code, "", "f");
-    assert!(
-        code.lines()
-            .any(|l| l.starts_with("ForRange ") && l.ends_with(" cache[cache_key]")),
-        "{}",
-        code
-    );
-}
-
-#[test]
-fn a_range_loop_over_a_safe_access_place_is_omitted_with_equals_and_drops_its_code_with_in() {
-    let types = "/datum/w\n\tvar/y\n\tvar/datum/w/n\n";
-    let bugs = |head: &str| -> Vec<dmasm_compiler::diagnostic::Id> {
-        let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n");
-        compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST)
-            .byond_bugs
-            .iter()
-            .map(|bug| bug.id)
-            .collect()
-    };
-    use dmasm_compiler::diagnostic::Id;
-    for head in [
-        "a?.y = 1 to 3",
-        "l?[1] = 1 to 3 step 2",
-        "a.n?.y = 1 to 3",
-        "(a?.y) = 1 to 3",
-    ] {
-        assert_eq!(bugs(head), [Id::ByondRangeLoopOmitted], "{head}");
-        let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n");
-        assert_eq!(compile(&code, "", "f"), "End", "{head}");
-    }
-    for head in [
-        "a?.y in 1 to 3 step 2",
-        "l?[1] in 1 to 3",
-        "a?.n.y in 1 to 3",
-    ] {
-        assert_eq!(bugs(head), [Id::ByondLoopPlaceCodeDropped], "{head}");
+        assert_eq!(error(head, 1689), None, "{}", head);
     }
 }
 
@@ -5975,47 +5946,65 @@ fn a_range_loop_over_a_safe_access_place_is_omitted_with_equals_and_drops_its_co
 fn a_key_value_loop_refuses_what_its_stores_refuse() {
     let types = "/datum/w\n\tvar/y\n\tvar/datum/w/n\n\tproc/g()\n\t\treturn src\n";
     for (head, error) in [
-        ("b, a?.y", "line 7: unsupported: safe access (`?.`, `?:`, or `?[`) in the value of a key-value loop"),
-        ("b, l?[1]", "line 7: unsupported: safe access (`?.`, `?:`, or `?[`) in the value of a key-value loop"),
         ("a.type, b", "line 7: cannot change constant variable: type"),
         ("b, a.vars", "line 7: cannot change constant variable: vars"),
         ("a.g(), b", "line 7: expected an assignable expression"),
         ("b, a.g()", "line 7: expected an assignable expression"),
-        ("a?.type, b", "line 7: cannot change constant variable: type"),
+        (
+            "a?.type, b",
+            "line 7: cannot change constant variable: type",
+        ),
     ] {
-        let code = format!("{types}/proc/g(datum/w/a, list/l, b)\n\tfor ({head} in l)\n\t\treturn\n");
+        let code =
+            format!("{types}/proc/g(datum/w/a, list/l, b)\n\tfor ({head} in l)\n\t\treturn\n");
         assert_eq!(compile_error(&code), error, "{head}");
+    }
+    for head in ["b, a?.y", "b, l?[1]"] {
+        let error = loop_error_on_516(types, "datum/w/a, list/l, b", &format!("{head} in l"), 1689);
+        assert!(is_unsupported(&error), "{}", head);
     }
 }
 
 #[test]
-fn a_key_value_loop_value_leaves_out_its_code_before_516_1670() {
+fn a_key_value_loop_value_that_needs_code_before_516_1670_is_unsupported() {
     let types = "/datum/w\n\tvar/y\n\tvar/list/l\n/proc/g()\n\treturn new /datum/w\n";
-    let bugs = |head: &str, build| -> Vec<dmasm_compiler::diagnostic::Id> {
-        let code =
-            format!("{types}/proc/f(datum/w/a, list/l, b)\n\tfor ({head} in l)\n\t\treturn\n");
-        compiled_of(
-            &code,
-            "",
-            "f",
-            dmasm_compiler::ByondVersion::new(516, build),
+    let error = |head: &str, build| {
+        loop_error_on_516(
+            types,
+            "datum/w/a, list/l, b",
+            &format!("{head} in l"),
+            build,
         )
-        .byond_bugs
-        .iter()
-        .map(|bug| bug.id)
-        .collect()
     };
-    let dropped = [dmasm_compiler::diagnostic::Id::ByondLoopPlaceCodeDropped];
     for head in ["b, l[1]", "b, g().y", "b, a.l[2]"] {
-        assert_eq!(bugs(head, 1669), dropped, "{head}");
-        assert_eq!(bugs(head, 1670), [], "{head}");
+        assert!(is_unsupported(&error(head, 1669)), "{}", head);
+        assert_eq!(error(head, 1670), None, "{}", head);
     }
     for head in ["l[1], b", "g().y, b", "b, a.y"] {
-        assert_eq!(bugs(head, 1669), [], "{head}");
+        assert_eq!(error(head, 1669), None, "{}", head);
     }
 }
 
-fn refused_on_516(code: &str, build: u32) -> bool {
+#[test]
+fn a_dereferenced_list_element_as_a_loop_variable_is_unsupported() {
+    let types = "/datum/w\n\tvar/y\n\tvar/datum/w/n\n\tvar/list/l\n";
+    for head in [
+        "*l[1] in l",
+        "*a.l[1] in l",
+        "*(a.l[1]) as anything in l",
+        "*a.l[1] = 1 to 3",
+        "*a.n.l[1] in 1 to 3",
+        "b, *a.l[1] in l",
+        "*a.l[1], b in l",
+    ] {
+        for build in [1667, 1668, 1689] {
+            let error = loop_error_on_516(types, "datum/w/a, list/l, b", head, build);
+            assert!(is_unsupported(&error), "{} on {}: {:?}", head, build, error);
+        }
+    }
+}
+
+fn error_on_516(code: &str, build: u32) -> Option<String> {
     let ctx = dreammaker::Context::default();
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
     let mut parser = dreammaker::Parser::new(&ctx, pp);
@@ -6042,7 +6031,14 @@ fn refused_on_516(code: &str, build: u32) -> bool {
         byond: dmasm_compiler::ByondVersion::new(516, build),
         file_names: None,
     };
-    compile_proc(&source).is_err()
+    compile_proc(&source).err().map(|e| match e {
+        dmasm_compiler::compiler::CompileError::AtLine(_, e) => e.to_string(),
+        e => e.to_string(),
+    })
+}
+
+fn refused_on_516(code: &str, build: u32) -> bool {
+    error_on_516(code, build).is_some()
 }
 
 const DEREFERENCED_CALLS: &str =
@@ -6076,7 +6072,7 @@ fn a_dereferenced_proc_call_as_a_loop_place_is_refused() {
 }
 
 #[test]
-fn a_computed_dereferenced_range_variable_is_refused_before_516_1668() {
+fn a_computed_dereferenced_range_variable_is_refused() {
     for place in [
         "*h(a).p",
         "*a.g().p",
@@ -6089,17 +6085,18 @@ fn a_computed_dereferenced_range_variable_is_refused_before_516_1668() {
         "*pick(l)",
         "*new /datum/w()",
         "*list(1)",
+        "*..()",
     ] {
-        for head in [format!("{place} = 1 to 3"), format!("b, {place} in l")] {
-            assert!(!loop_refused(&head, 1689), "{}", head);
-            assert!(loop_refused(&head, 1667), "{}", head);
-        }
+        let range = format!("{place} = 1 to 3");
+        let key_value = format!("b, {place} in l");
+        assert!(loop_refused(&range, 1689), "{}", range);
+        assert!(loop_refused(&range, 1667), "{}", range);
+        assert!(!loop_refused(&key_value, 1689), "{}", key_value);
+        assert!(loop_refused(&key_value, 1667), "{}", key_value);
     }
-    for place in ["*a.p", "*a.l[1]", "*..()"] {
-        for head in [format!("{place} = 1 to 3"), format!("b, {place} in l")] {
-            assert!(!loop_refused(&head, 1689), "{}", head);
-            assert!(!loop_refused(&head, 1667), "{}", head);
-        }
+    for head in ["*a.p = 1 to 3", "b, *a.p in l"] {
+        assert!(!loop_refused(head, 1689), "{}", head);
+        assert!(loop_refused(head, 1667), "{}", head);
     }
 }
 
@@ -6166,14 +6163,11 @@ fn a_range_loop_step_is_compiled_as_dreammaker_reads_it() {
     for step in ["2", "d.n", "l?[2]", "l[1].n", "(l)[1]", "d?.h()"] {
         assert_eq!(bugs(step), [], "{step}");
     }
-    for step in ["s = 2", "d.n += 1"] {
-        assert_eq!(bugs(step), [Id::ByondRangeLoopOmitted], "{step}");
-    }
-    for step in ["d.h()", "d:h()", "..()", ".()"] {
+    for step in ["s = 2", "d.n += 1", "d.h()", "d:h()", "..()", ".()"] {
         let code =
             format!("{types}/proc/g(datum/w/d)\n\tfor (var/i = 1 to 10 step {step})\n\t\treturn\n");
         assert!(
-            compile_error(&code).contains("crashes DreamDaemon"),
+            compile_error(&code).starts_with("line 7: unsupported: "),
             "{step}: {}",
             compile_error(&code)
         );

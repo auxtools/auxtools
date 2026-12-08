@@ -790,17 +790,6 @@ var/list/gl
 /proc/d23(datum/w/a, list/l, b)
 	for (*a.p as mob in l)
 		world << *a.p
-// Guards: dereferenced list elements as loop variables
-// Known 516.1668-: /proc/t01  from 516.1668, DreamMaker omits the index of a dereferenced list element used as a loop variable, whereas dmasm stores to the indexed element (the same deliberate exception as `*p[i] = x`)
-// Known 516.1668-: /proc/t02  from 516.1668, DreamMaker omits the index of a dereferenced list element used as a loop variable, whereas dmasm stores to the indexed element (the same deliberate exception as `*p[i] = x`)
-/datum/w
-	var/list/l
-/proc/t01(datum/w/a, list/l, b)
-	for (*l[1] in l)
-		world << 1
-/proc/t02(datum/w/a, list/l, b)
-	for (*a.l[1] in l)
-		world << 1
 // Guards: dereferenced `::` statics as loop variables
 // Builds: 516.1673-
 /datum/w
