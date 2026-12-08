@@ -400,6 +400,17 @@ pub(super) fn emit_after<'a>(
             }
 
             Follow::StaticField(ident) => {
+                if ty.is_none()
+                    && receiver_named
+                    && field_buffer.is_empty()
+                    && matches!(kind, EvalKind::Var(_))
+                    && !compiler.debugger
+                {
+                    compiler.warn(
+                        crate::diagnostic::Id::ScopeOnUntypedVariable,
+                        SCOPE_ON_UNTYPED_VARIABLE,
+                    );
+                }
                 let decl = super::procs::scope_var(compiler, ty, ident.as_str());
                 let static_scope = decl
                     .filter(super::procs::is_global_member)
@@ -1066,3 +1077,5 @@ pub(super) fn receiver_in_cache(var: &Variable) -> bool {
         _ => true,
     }
 }
+
+const SCOPE_ON_UNTYPED_VARIABLE: &str = "`::` on a variable with no declared type (such as `u::x` with `var/u`): DreamMaker refuses it as an undefined variable";

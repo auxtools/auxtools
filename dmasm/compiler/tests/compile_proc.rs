@@ -6242,3 +6242,22 @@ fn an_assignment_through_a_dereferenced_proc_call_warns() {
         assert_eq!(leniency_warnings(&code, latest), [], "{}", body);
     }
 }
+
+#[test]
+fn a_scope_on_an_untyped_variable_warns() {
+    use dmasm_compiler::diagnostic::Id;
+    let latest = dmasm_compiler::ByondVersion::LATEST;
+    let types = "/datum/t\n\tvar/x\n\tvar/static/s\n\tvar/datum/t/n\n";
+    for body in ["return u::x", "u::x++"] {
+        let code = format!("{types}/proc/f(u, datum/t/a)\n\t{body}\n");
+        assert!(
+            leniency_warnings(&code, latest).contains(&Id::ScopeOnUntypedVariable),
+            "{}",
+            body
+        );
+    }
+    for body in ["return a::x", "return a::n::x", "return a.n::s"] {
+        let code = format!("{types}/proc/f(u, datum/t/a)\n\t{body}\n");
+        assert_eq!(leniency_warnings(&code, latest), [], "{}", body);
+    }
+}

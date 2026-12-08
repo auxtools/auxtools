@@ -102,6 +102,7 @@ pub enum Id {
     CallerOrCalleeBefore516,
     TextEmbedWithoutArgument,
     AssignmentToDereferencedCall,
+    ScopeOnUntypedVariable,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
