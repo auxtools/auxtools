@@ -30,13 +30,22 @@ options:
   built-in variables (`icon_w`, `icon_z`, `pixloc`, and `/sound`'s `atom` and `transform`), or the
   BYOND 516 global procs such as `lerp()`, so code can define them freely and those four types
   inherit from `/datum`.
+- **Empty parentheses (`omits_empty_parens`, before 516.1682):** Before 516.1682, DreamMaker reads
+  `()` as an omitted expression wherever it is the entirety of an argument (to a proc call, `new`,
+  `call()()`, `.()`, `..()`, `CRASH()`, `list()`, `istype()`, or `input()`), a list index
+  (`l[()]`), a string embed (`"[()]"`), either branch of `?:`, or a `return` value. In those
+  positions, it compiles identically to an omitted expression (`PushVal null`, while `return ()` is
+  a bare `return` that returns `.`). Everywhere else, and everywhere from 516.1682 onward,
+  DreamMaker refuses `()` ("missing expression").
 - **Parent-first type defaults (`compiles_parent_defaults_first`, 516.1685 onward):** Starting in
   516.1685, DreamMaker compiles a parent type's variable defaults before a subtype's, turning a
   default that reads a subtype's variable into a cross-reference loop that earlier builds accept.
 
 ## Applies to
 
-- `dmasm/compiler/src/target.rs`: `ByondVersion` and its predicates, `ByondVersion::read_as`
+- `dmasm/compiler/src/target.rs`: `ByondVersion` and its predicates (including
+  `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `declares_516_builtins`,
+  `omits_empty_parens`, and `compiles_parent_defaults_first`), `ByondVersion::read_as`
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `emit_tests` (for the `isnan()` and `isinf()`
   cases)
 - `dmasm/compiler/src/compiler/fold.rs`: `constant` (for the `isnan()` and `isinf()` cases)

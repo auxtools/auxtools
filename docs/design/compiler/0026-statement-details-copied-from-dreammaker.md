@@ -1,7 +1,7 @@
 # Statement compilation details matched to DreamMaker
 
 Several DM statements compile in ways the source syntax does not suggest. dmasm matches DreamMaker
-on these details, except for the two deliberate divergences and two deliberate limits noted below.
+on these details, except for the two deliberate divergences and the deliberate limit noted below.
 
 - **Local declarations:** Locals without a value are initialized to `null` only after the first
   `for` loop with a head, label, `switch`, or `pick()` in the proc. A `for ()` with no head does
@@ -18,12 +18,13 @@ on these details, except for the two deliberate divergences and two deliberate l
   (`PushVal /list`, the sizes, `New`). An empty size is skipped, so `var/L[][3]` compiles like
   `var/L[3]`. Inside a loop, and wherever locals without a value are initialized to `null` (under
   the **Local declarations** rule above), the variable is set to `null` first and then to the new
-  list. The parser provides these sizes as `Term::SizedList`, which dmasm compiles directly.
-  Deliberate limit: with both list sizes and an initializer (`var/L[f()] = list(1)`), DreamMaker
-  assigns the initializer and then evaluates the sizes to construct a list it never stores
-  (`CallGlob 0 /proc/f; EmptyList` after the assignment), so any side effects in the sizes run. The
-  parser keeps only the initializer, so dmasm compiles only the assignment: the variable holds the
-  same value, but `f()` never runs.
+  list. The parser provides these sizes as `Term::SizedList`, which dmasm compiles directly. With
+  both list sizes and an initializer (`var/L[f()] = list(1)`), DreamMaker assigns the initializer,
+  then evaluates the sizes (provided by the parser in `VarStatement::list_sizes`) and builds the
+  list (`EmptyList`, or `New` for two or more sizes), leaving it on the stack. Inside a range loop,
+  whose counters live on the stack, that leftover list ends the loop after its first iteration (for
+  example, `for (var/i in 1 to 3)` around it runs once). dmasm emits the same code and warns
+  `ByondSizedListLeftOnStack` inside a range loop.
 - **Assignment operator overloads:** An assignment operator overload (such as `operator+=`) begins
   with `. = src` at the header's line, so an overload that returns nothing leaves the variable
   unchanged.

@@ -5925,21 +5925,33 @@ fn a_range_loop_over_a_computed_place_reproduces_the_dropped_code_with_a_warning
 }
 
 #[test]
-fn a_range_loop_over_a_safe_access_place_is_refused() {
+fn a_range_loop_over_a_safe_access_place_is_omitted_with_equals_and_drops_its_code_with_in() {
+    let types = "/datum/w\n\tvar/y\n\tvar/datum/w/n\n";
+    let bugs = |head: &str| -> Vec<dmasm_compiler::diagnostic::Id> {
+        let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n");
+        compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    use dmasm_compiler::diagnostic::Id;
     for head in [
         "a?.y = 1 to 3",
-        "a?.y in 1 to 3 step 2",
-        "l?[1] = 1 to 3",
-        "a.n?.y in 1 to 3",
+        "l?[1] = 1 to 3 step 2",
+        "a.n?.y = 1 to 3",
+        "(a?.y) = 1 to 3",
     ] {
-        let code = format!(
-            "/datum/w\n\tvar/y\n\tvar/datum/w/n\n/proc/g(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n"
-        );
-        assert_eq!(
-            compile_error(&code),
-            "line 5: unsupported: safe access (`?.`, `?:`, or `?[`) in a range loop variable",
-            "{head}"
-        );
+        assert_eq!(bugs(head), [Id::ByondRangeLoopOmitted], "{head}");
+        let code = format!("{types}/proc/f(datum/w/a, list/l)\n\tfor ({head})\n\t\treturn\n");
+        assert_eq!(compile(&code, "", "f"), "End", "{head}");
+    }
+    for head in [
+        "a?.y in 1 to 3 step 2",
+        "l?[1] in 1 to 3",
+        "a?.n.y in 1 to 3",
+    ] {
+        assert_eq!(bugs(head), [Id::ByondLoopPlaceCodeDropped], "{head}");
     }
 }
 
@@ -6116,4 +6128,71 @@ fn a_constant_field_as_a_loop_variable_is_refused() {
             error
         );
     }
+}
+
+#[test]
+fn a_range_loop_step_is_compiled_as_dreammaker_reads_it() {
+    use dmasm_compiler::diagnostic::Id;
+    let types = "/datum/w\n\tvar/n\n\tvar/list/l\n\tproc/h()\n\t\treturn 2\n";
+    let bugs = |step: &str| -> Vec<Id> {
+        let code = format!(
+            "{types}/proc/f(datum/w/d, list/l, s)\n\tfor (var/i = 1 to 10 step {step})\n\t\treturn\n"
+        );
+        compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    for step in ["l[2]", "d.l[1]", "s++", "d.n--", "\"ab\"[1]"] {
+        assert_eq!(bugs(step), [Id::ByondStepSuffixDropped], "{step}");
+    }
+    for step in ["2", "d.n", "l?[2]", "l[1].n", "(l)[1]", "d?.h()"] {
+        assert_eq!(bugs(step), [], "{step}");
+    }
+    for step in ["s = 2", "d.n += 1"] {
+        assert_eq!(bugs(step), [Id::ByondRangeLoopOmitted], "{step}");
+    }
+    for step in ["d.h()", "d:h()", "..()", ".()"] {
+        let code =
+            format!("{types}/proc/g(datum/w/d)\n\tfor (var/i = 1 to 10 step {step})\n\t\treturn\n");
+        assert!(
+            compile_error(&code).contains("crashes DreamDaemon"),
+            "{step}: {}",
+            compile_error(&code)
+        );
+    }
+}
+
+#[test]
+fn a_sized_declaration_with_a_value_builds_its_sizes_after_it() {
+    use dmasm_compiler::diagnostic::Id;
+    let code = "/proc/g(a)\n\treturn a\n/proc/f()\n\tvar/L[g(1)] = list(1)\n\treturn L\n";
+    let code = compile(code, "", "f");
+    let lines: Vec<_> = code.lines().take(6).collect();
+    assert_eq!(
+        lines,
+        [
+            "PushInt 1",
+            "NewList 1",
+            "SetVar local(0)",
+            "PushInt 1",
+            "CallGlob 1 /proc/g",
+            "EmptyList"
+        ],
+        "{code}"
+    );
+    let bugs = |body: &str| -> Vec<Id> {
+        let code = format!("/proc/g(a)\n\treturn a\n/proc/f()\n{body}");
+        compiled_of(&code, "", "f", dmasm_compiler::ByondVersion::LATEST)
+            .byond_bugs
+            .iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    assert_eq!(bugs("\tvar/L[g(1)] = list(1)\n"), []);
+    assert_eq!(
+        bugs("\tfor (var/i in 1 to 3)\n\t\tvar/L[g(1)] = list(i)\n"),
+        [Id::ByondSizedListLeftOnStack]
+    );
 }
