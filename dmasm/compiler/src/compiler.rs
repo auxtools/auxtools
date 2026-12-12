@@ -1981,6 +1981,19 @@ pub fn fold_in_scope(
     })
 }
 
+pub fn fold_condition_in_scope(
+    tree: &dreammaker::objtree::ObjectTree,
+    order: &VisitingOrder,
+    ty: dreammaker::objtree::TypeRef,
+    expr: &Expression,
+    scope: &[InScope],
+    byond: ByondVersion,
+) -> Option<bool> {
+    in_scope(tree, order, ty, scope, byond, |compiler| {
+        fold::value(compiler, expr).map(|value| value.truthy())
+    })
+}
+
 pub fn chain_targets_in_proc(
     tree: &dreammaker::objtree::ObjectTree,
     order: &VisitingOrder,

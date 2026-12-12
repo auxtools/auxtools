@@ -1323,6 +1323,41 @@ impl Snapshot {
         Some(self.file_name(value.location.file))
     }
 
+    pub fn proc_file_id(&self, key: &ProcKey) -> Option<FileId> {
+        let (_, value) = self.find(key)?;
+        let file = value.location.file;
+        (file != FileId::UNKNOWN && file != FileId::BUILTINS).then_some(file)
+    }
+
+    pub fn proc_local_scopes(&self, key: &ProcKey) -> Option<locals::LocalScopes> {
+        let (ty, value) = self.find(key)?;
+        let code = value.code.as_ref()?;
+        let file = value.location.file;
+        let default_file = (file != FileId::UNKNOWN && file != FileId::BUILTINS).then_some(file);
+        Some(locals::scopes_in_proc(
+            code,
+            default_file,
+            &value.end_lines,
+            &value.parameters,
+            Some(locals::FoldContext {
+                tree: &self.tree,
+                order: &self.order,
+                ty,
+                byond: self.byond,
+            }),
+        ))
+    }
+
+    pub fn proc_duplicate_local_scopes(&self, key: &ProcKey) -> Option<locals::LocalScopes> {
+        let (_, value) = self.find(key)?;
+        let code = value.code.as_ref()?;
+        if !locals::has_repeated_ordinary_locals(code) {
+            return None;
+        }
+        let extracted = self.proc_local_scopes(key)?;
+        extracted.has_duplicate_names().then_some(extracted)
+    }
+
     pub fn proc_code(&self, key: &ProcKey) -> Option<&Block> {
         self.find(key)?.1.code.as_ref()
     }
@@ -1859,7 +1894,7 @@ impl Snapshot {
             .replace('\\', "/")
     }
 
-    fn debug_file_name(&self, file: FileId) -> String {
+    pub fn debug_file_name(&self, file: FileId) -> String {
         let path = self.ctx.file_path(file);
         match self.debug_names.get(&crate::debug_files::normalize(&path)) {
             Some(name) => name.clone(),
