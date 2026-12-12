@@ -535,8 +535,13 @@ jobs:
         env:
           REPOSITORY: ${{ github.repository }}
           RELEASE: ${{ inputs.version }}
+          EXPECTED_WINE_VERSION: wine-11.0*
         run: |
-          git archive --format=tar.gz -o "$RUNNER_TEMP/source.tar.gz" HEAD
+          git archive --format=tar -o "$RUNNER_TEMP/source.tar" HEAD
+          mkdir -p "$RUNNER_TEMP/wine-version/ci"
+          printf '%s\n' "$EXPECTED_WINE_VERSION" >"$RUNNER_TEMP/wine-version/ci/expected-wine-version.txt"
+          tar -rf "$RUNNER_TEMP/source.tar" -C "$RUNNER_TEMP/wine-version" ci/expected-wine-version.txt
+          gzip -c "$RUNNER_TEMP/source.tar" >"$RUNNER_TEMP/source.tar.gz"
           COMMIT=$(git rev-parse HEAD)
           export COMMIT
           if [ -n "$RELEASE" ]; then

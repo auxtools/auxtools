@@ -9,7 +9,8 @@
 # containing bin/. Run this script from the repository root.
 #
 # Set WINE=wine to run Windows binaries on Linux. Wine uses WINEPREFIX if set,
-# or defaults to a dedicated prefix in target/wine-prefix.
+# or defaults to a dedicated prefix in target/wine-prefix. Set
+# EXPECTED_WINE_VERSION (for example, wine-11.0*) to check "$WINE" --version.
 #
 # Suites run in parallel, each in target/run-tests/TEST with its own copy of
 # the test worlds, printing output when finished. Any suite still running
@@ -21,7 +22,7 @@
 # PROGRAMS/unit exists, also runs every unit test binary under it one at a
 # time from the matching repository directory. Exits with 1 if any test fails.
 set -u
-[ $# -ge 2 ] || { sed -n '2,22p' "$0" >&2; exit 2; }
+[ $# -ge 2 ] || { sed -n '2,23p' "$0" >&2; exit 2; }
 programs=$(cd "$1" && pwd) || exit 2
 byond=$(cd "$2" && pwd) || exit 2
 shift 2
@@ -79,6 +80,24 @@ run() {
 }
 
 if [ -n "${WINE:-}" ]; then
+	wine_version=$("$WINE" --version) || { echo "failed to run $WINE --version" >&2; exit 1; }
+	echo "Wine: $wine_version ($WINE)"
+	if [ "${EXPECTED_WINE_VERSION+set}" = set ]; then
+		expected_wine=$EXPECTED_WINE_VERSION
+	elif [ -f ci/expected-wine-version.txt ]; then
+		expected_wine=$(tr -d '\r\n' <ci/expected-wine-version.txt) || exit 1
+	else
+		expected_wine=
+	fi
+	if [ -n "$expected_wine" ]; then
+		case "$wine_version" in
+			$expected_wine) ;;
+			*)
+				echo "$WINE reported '$wine_version', expected '$expected_wine'" >&2
+				exit 1
+				;;
+		esac
+	fi
 	own_prefix=
 	if [ -z "${WINEPREFIX:-}" ]; then
 		mkdir -p target
