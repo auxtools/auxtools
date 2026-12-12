@@ -773,6 +773,7 @@ fn profile(world: &World, mut client: Client) -> Client {
 	assert!(running.running && running.seconds >= 1.0, "{:?}", running);
 	let totals = profile_totals(&mut client, ProfileRequest::Stop);
 	assert!(!totals.running && totals.seconds >= running.seconds, "{:?}", totals);
+	assert!(totals.overhead_ns.is_finite() && totals.overhead_ns >= 0.0, "{:?}", totals);
 	let own: u64 = totals.codes.iter().map(|code| code.total.own_ns).sum();
 	assert!((own as f64) < totals.seconds * 1e9 / 10.0, "the world slept most of {:?}", totals);
 	let main_loop = profiled(&totals, "/main_loop");
@@ -833,12 +834,64 @@ fn profile(world: &World, mut client: Client) -> Client {
 	let only = ProfileRequest::Start {
 		procs: vec![proc("/profiled_loop")]
 	};
+	assert_eq!(profile_request(&mut client, only.clone()), Ok(ProfileReply::Started));
+	assert_eq!(eval(&mut client, None, "profiled_loop(10)"), "55");
+	let short = profile_totals(&mut client, ProfileRequest::Stop);
+	assert_eq!(short.codes.len(), 1, "{:?}", short);
+	assert!(short.overhead_ns.is_finite() && short.overhead_ns == 0.0, "{:?}", short);
+	assert_eq!(profile_totals(&mut client, ProfileRequest::Totals), short);
+	let short_loop = profiled(&short, "/profiled_loop");
+	assert_eq!(short_loop.total.calls, 1);
+	let Ok(ProfileReply::Code(short_instructions)) = profile_request(&mut client, ProfileRequest::Code { code: short_loop.code }) else {
+		panic!("expected the instructions of {:?}", short_loop);
+	};
+	assert!(
+		short_instructions.iter().all(|instruction| instruction.hits < 256),
+		"{:?}",
+		short_instructions
+	);
+	assert_eq!(
+		short_instructions.iter().map(|instruction| instruction.hits).sum::<u64>(),
+		short_loop.total.hits
+	);
+	assert_eq!(
+		short_instructions.iter().map(|instruction| instruction.own_ns).sum::<u64>(),
+		short_loop.total.own_ns
+	);
+	assert_eq!(
+		short_instructions.iter().map(|instruction| instruction.callee_ns).sum::<u64>(),
+		short_loop.total.callee_ns
+	);
+
 	assert_eq!(profile_request(&mut client, only), Ok(ProfileReply::Started));
 	assert_eq!(eval(&mut client, None, "profiled_call()"), "500500");
 	let totals = profile_totals(&mut client, ProfileRequest::Stop);
 	assert_eq!(totals.codes.len(), 1, "{:?}", totals);
-	assert_eq!(profiled(&totals, "/profiled_loop").total.calls, 1);
-	println!("ok: proc filters");
+	assert!(totals.overhead_ns.is_finite() && totals.overhead_ns >= 0.0, "{:?}", totals);
+	assert_eq!(profile_totals(&mut client, ProfileRequest::Totals), totals);
+	let filtered_loop = profiled(&totals, "/profiled_loop");
+	assert_eq!(filtered_loop.total.calls, 1);
+	let Ok(ProfileReply::Code(filtered_instructions)) = profile_request(&mut client, ProfileRequest::Code { code: filtered_loop.code }) else {
+		panic!("expected the instructions of {:?}", filtered_loop);
+	};
+	assert!(
+		filtered_instructions.iter().any(|instruction| instruction.hits >= 1000),
+		"{:?}",
+		filtered_instructions
+	);
+	assert_eq!(
+		filtered_instructions.iter().map(|instruction| instruction.hits).sum::<u64>(),
+		filtered_loop.total.hits
+	);
+	assert_eq!(
+		filtered_instructions.iter().map(|instruction| instruction.own_ns).sum::<u64>(),
+		filtered_loop.total.own_ns
+	);
+	assert_eq!(
+		filtered_instructions.iter().map(|instruction| instruction.callee_ns).sum::<u64>(),
+		filtered_loop.total.callee_ns
+	);
+	println!("ok: proc filters and overhead calibration");
 
 	let starts = [0, 2].map(|offset_words| InstructionRef {
 		proc: proc("/profiled_loop"),

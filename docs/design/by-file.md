@@ -397,6 +397,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `init`, `handle_instruction`, `instruction_first`, the `first_stub_*` stubs
 - [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): `take_table`, `writable`, `detour`, `handle_instruction`, `instruction_dispatched`, `about_to_run`, `FrameStart`, `MOST_OPCODES`, `table_stub!`, `unknown_stub!`, `execute_instruction_hook`
 - [Synchronizing rewrites to the opcode jump table](auxtools/0009-the-opcode-jump-table-is-rewritten-only-under-one-lock.md): `Table`, `LISTENING`, `ALL`, `hear_all`, `hear_only`, `ORIGINAL_TABLE`, `DISPATCH_START`, `UNKNOWN_ORIGINAL`, `UNKNOWN_NEXT`, `PASS`, `PASS_UNKNOWN`
+- [The profiler does not count engine work between instructions](debug-server/0009-the-profiler-does-not-count-engine-work.md): `handle_instruction`, `ticks_since_last`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `hears_all`, `hear_only`, `hear_all`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `hear_all`
 
@@ -716,7 +717,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `Frame`, `can_jump`, the `followed` test
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `Profiler::codes`
-- [The profiler does not count engine work between instructions](debug-server/0009-the-profiler-does-not-count-engine-work.md): `Profiler::enter`, the `followed` test, `MOST_CALLS`
+- [The profiler does not count engine work between instructions](debug-server/0009-the-profiler-does-not-count-engine-work.md): `Profiler::enter`, `Profiler::floor`, `Counter::took`, `FLOOR_HITS`, `MOST_CALLS`, the `followed` test
 
 ### `debug_server/src/reload_inherit.rs`
 
