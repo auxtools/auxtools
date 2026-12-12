@@ -203,7 +203,7 @@ pub(super) fn rgb_constant(compiler: &Compiler<'_>, args: &[Expression]) -> Opti
     let (text, boundary) = super::fold::rgb_text(compiler.byond, space as u32, channels, alpha)?;
     if boundary {
         compiler.warn(crate::diagnostic::Id::FoldedRgb, &format!(
-            "`rgb()` is folded to `{text}`, matching Linux DreamMaker (Windows may round a channel differently)"
+            "`rgb()` is folded to `{text}` following Linux DreamMaker's rounding (Windows or Linux x87 extended precision may round a channel differently)"
         ));
     }
     Some(text)

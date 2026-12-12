@@ -250,11 +250,15 @@ HCY channels round with halves rounded up. HSL clamps saturation and luminance t
 clamps them starting in 516.1657, and HCY does not clamp. HCY uses a green weight of `0.557` for
 `rgb()` and `0.587` for `rgb2num()`.
 
-Starting in 515.1647, Linux DreamMaker normalizes percentage inputs in `f32`, computes in `f64`, and
-rounds each channel to `f32` before rounding to an integer. Windows and 515.1637 use a different
-intermediate precision, so channels near a half-integer can differ by one (276 of 31,752 sampled
-colors differed between Linux and Windows on 516.1688). The compiler rounds like Linux and warns
-near those boundaries. For builds before 515.1647, it defers such colors to runtime.
+Starting in 515.1644, Linux DreamMaker normalizes percentage inputs in `f32`, computes in x87
+extended precision, adds `0.5`, and stores each channel to `f32` before truncating to an integer.
+Before 515.1644 (515.1637–515.1643), Linux DreamMaker spills hue intermediates and HSL's scaled
+luminance to `f32` across `floorf` and `fabsf` calls, and truncates each channel plus `0.5`
+directly from x87 without storing to `f32`. Windows uses scalar `f32` SSE arithmetic on every
+build, so channels near a half-integer can differ by one between Linux and Windows (276 of 31,752
+sampled colors differed on 516.1688). The compiler approximates Linux DreamMaker's x87 calculation
+in `f64` across all supported builds and warns near rounding boundaries or extreme hues where
+Windows or Linux x87 extended precision can produce a different channel value.
 
 `rgb2num()` folds RGB results into lists of integers. It accepts short or long hex colors (with or
 without alpha), named colors in any case, or `null` (which means white). Any color space other than
