@@ -3,7 +3,11 @@ use byond_scan::{
 	VersionRange
 };
 
-use super::builds::{since, until, FIRST_515, FIRST_516, LINUX_CALLS_REACH_DETOUR, LINUX_FRAMELESS, TYPEPATHS, TYPEPATH_NONE_CHECK};
+use super::{
+	branch_target,
+	builds::{since, until, FIRST_515, FIRST_516, LINUX_CALLS_REACH_DETOUR, LINUX_FRAMELESS, TYPEPATHS, TYPEPATH_NONE_CHECK},
+	module_slice
+};
 
 const SINCE_516: VersionRange = since(FIRST_516);
 const CALLS_REACH_DETOUR: VersionRange = since(LINUX_CALLS_REACH_DETOUR);
@@ -75,6 +79,22 @@ const APPEARANCE_BOUNDS_EARLY: &str =
 
 const APPEARANCE_BOUNDS: &str =
 	"55 57 56 53 83 EC 1C 8B 5C 24 30 89 E0 6A 00 68 FF FF 00 00 53 50 E8 ?? ?? ?? ?? 8B 4C 24 0C 89 8B ?? 00 00 00 8B 54 24";
+
+const APPEARANCE_GET_EARLY: &str = "8B 0D ?? ?? ?? ?? 31 C0 55 89 E5 8B 55 08 39 51 44 76 06 8B 41 40 8B 04 90 5D C3";
+
+const APPEARANCE_GET: &str = "8B 0D ?? ?? ?? ?? 8B 54 24 04 31 C0 39 51 44 76 06 8B 41 40 8B 04 90 C3";
+
+const APPEARANCE_INSTALL_EARLY: &str =
+	"8D 73 ?? 89 44 24 04 89 34 24 E8 ?? ?? ?? ?? 80 7D ?? 00 89 C2 74 ?? 85 C0 0F 84 ?? ?? ?? ?? 8B 78 ?? 81 FF FF FF 00 00";
+
+const APPEARANCE_INSTALL: &str =
+	"55 89 E5 57 56 8D 85 ?? FE FF FF 53 81 EC 10 01 00 00 8B 75 08 50 8D 7E ?? FF 75 0C 57 E8 ?? ?? ?? ?? 83 C4 10 80 BD ?? FE FF FF 00";
+
+const APPEARANCE_INSTALL_TABLE: &str = "8B 40 ?? 89 85 F4 FE FF FF 8B 7E ?? 3B BD F4 FE FF FF 76 ?? 8B 46 ?? 8B 95 F4 FE FF FF 89 1C 90";
+
+const APPEARANCE_POINTERS_EARLY: &str = "0F BE 43 52 0F BE 56 52 29 C2 89 D0 0F 85 ?? ?? ?? ?? 0F BE 43 53 0F BE 56 53 29 C2 89 D0 0F 85 ?? ?? ?? ??";
+
+const APPEARANCE_POINTERS: &str = "0F BE 46 52 0F BE 53 52 29 D0 0F 85 ?? ?? ?? ?? 0F BE 46 53 0F BE 53 53 29 D0 0F 85 ?? ?? ?? ??";
 
 const APPEARANCE_REBALANCE_ALLOC_EARLY: &str =
 	"C7 04 24 E8 00 00 00 E8 ?? ?? ?? ?? 89 45 ?? 89 C3 89 04 24 E8 ?? ?? ?? ?? 8B 45 ?? 89 46 1C E9 ?? ?? ?? ??";
@@ -1026,15 +1046,15 @@ pub(super) const RECIPES: &[Recipe] = &[
 	Recipe {
 		name: "appearance_manager",
 		versions: EARLY_515,
-		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_SEND_EARLY),
-		hops: &[1],
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_GET_EARLY),
+		hops: &[],
 		extract: Extract::AbsMem(OperandSelect::FirstAbsMem)
 	},
 	Recipe {
 		name: "appearance_manager",
 		versions: SINCE_515_1644,
-		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_SEND),
-		hops: &[1],
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_GET),
+		hops: &[],
 		extract: Extract::AbsMem(OperandSelect::FirstAbsMem)
 	},
 	Recipe {
@@ -1117,6 +1137,323 @@ pub(super) const RECIPES: &[Recipe] = &[
 		),
 		hops: &[],
 		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_tree_unlink_tail",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_tree_unlink"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_node_left",
+		versions: EARLY_515,
+		anchor: Anchor::From("appearance_tree_unlink"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::EAX })
+	},
+	Recipe {
+		name: "appearance_node_left",
+		versions: SINCE_515_1644,
+		anchor: Anchor::From("appearance_tree_unlink"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ECX })
+	},
+	Recipe {
+		name: "appearance_node_right",
+		versions: EARLY_515,
+		anchor: Anchor::From("appearance_tree_unlink"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EAX,
+			index: 1
+		})
+	},
+	Recipe {
+		name: "appearance_node_right",
+		versions: SINCE_515_1644,
+		anchor: Anchor::From("appearance_tree_unlink"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::ECX,
+			index: 1
+		})
+	},
+	Recipe {
+		name: "appearance_node_parent",
+		versions: EARLY_515,
+		anchor: Anchor::From("appearance_tree_unlink"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EAX,
+			index: 2
+		})
+	},
+	Recipe {
+		name: "appearance_node_parent",
+		versions: SINCE_515_1644,
+		anchor: Anchor::From("appearance_tree_unlink"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::ECX,
+			index: 2
+		})
+	},
+	Recipe {
+		name: "appearance_node_smaller",
+		versions: EARLY_515,
+		anchor: Anchor::From("appearance_tree_unlink_tail"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::EAX })
+	},
+	Recipe {
+		name: "appearance_node_smaller",
+		versions: SINCE_515_1644,
+		anchor: Anchor::From("appearance_tree_unlink_tail"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ECX })
+	},
+	Recipe {
+		name: "appearance_node_larger",
+		versions: EARLY_515,
+		anchor: Anchor::From("appearance_tree_unlink_tail"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EAX,
+			index: 1
+		})
+	},
+	Recipe {
+		name: "appearance_node_larger",
+		versions: SINCE_515_1644,
+		anchor: Anchor::From("appearance_tree_unlink_tail"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::ECX,
+			index: 1
+		})
+	},
+	Recipe {
+		name: "appearance_node_color",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_tree_rebalance"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ECX })
+	},
+	Recipe {
+		name: "appearance_node_id",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_INSTALL_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::EAX })
+	},
+	Recipe {
+		name: "appearance_node_id",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_INSTALL),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::EAX })
+	},
+	Recipe {
+		name: "appearance_manager_tree",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_INSTALL_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::EBX })
+	},
+	Recipe {
+		name: "appearance_manager_tree",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_INSTALL),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ESI })
+	},
+	Recipe {
+		name: "appearance_manager_capacity",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_INSTALL_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 1
+		})
+	},
+	Recipe {
+		name: "appearance_manager_capacity",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_INSTALL_TABLE),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ESI })
+	},
+	Recipe {
+		name: "appearance_manager_table",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_INSTALL_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 2
+		})
+	},
+	Recipe {
+		name: "appearance_manager_table",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_INSTALL_TABLE),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::ESI,
+			index: 1
+		})
+	},
+	Recipe {
+		name: "appearance_icon",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_compare"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 1
+		})
+	},
+	Recipe {
+		name: "appearance_overlays",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_compare"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 4
+		})
+	},
+	Recipe {
+		name: "appearance_underlays",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_compare"),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 5
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_0_tag",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 2
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_0_data",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 3
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_1_tag",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 4
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_1_data",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 5
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_2_tag",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 6
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_2_data",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 7
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_0_data",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 2
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_0_tag",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 3
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_1_data",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 4
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_1_tag",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 5
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_2_data",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 6
+		})
+	},
+	Recipe {
+		name: "appearance_pointer_2_tag",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_POINTERS),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 7
+		})
 	},
 	Recipe {
 		name: "execute_instruction",
@@ -1265,21 +1602,6 @@ pub(super) fn resolve_custom(
 		"appearance_tree_unlink" => Some(resolve_appearance_unlink(module, recipe, resolve_dep)),
 		_ => None
 	}
-}
-
-fn module_slice(module: &Module, address: usize, len: usize) -> Option<&[u8]> {
-	let offset = address.checked_sub(module.range_start())?;
-	let end = offset.checked_add(len)?;
-	module.range().get(offset..end)
-}
-
-fn branch_target(module: &Module, opcode_at: usize, opcode_len: usize) -> Option<usize> {
-	let disp_at = opcode_at.checked_add(opcode_len)?;
-	let next = disp_at.checked_add(4)?;
-	let bytes: [u8; 4] = module_slice(module, disp_at, 4)?.try_into().ok()?;
-	let rel = i32::from_le_bytes(bytes);
-	let target = next.checked_add_signed(rel as isize)?;
-	module.is_executable(target).then_some(target)
 }
 
 fn matches_mask_at(module: &Module, address: usize, mask: &[Option<u8>]) -> bool {
