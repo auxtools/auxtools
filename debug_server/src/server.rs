@@ -299,6 +299,7 @@ impl Server {
 					hot_reload::code_changed();
 				}
 			}
+			Request::BuiltStatics(_) => {}
 			Request::Spawn { expression, object } => self.handle_spawn(&expression, object.as_deref()),
 
 			Request::Configured | Request::Continue { .. } => {

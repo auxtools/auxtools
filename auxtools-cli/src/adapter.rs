@@ -1039,6 +1039,11 @@ impl Adapter {
 					self.finish_macros_pending();
 				}
 			}
+			code::Event::BuiltStatics(statics) => {
+				if let Some(debuggee) = &mut self.debuggee {
+					let _ = debuggee.send(&AuxRequest::BuiltStatics(statics));
+				}
+			}
 			code::Event::SourceGlobals(globals) => {
 				if let Some(debuggee) = &mut self.debuggee {
 					let _ = debuggee.send(&AuxRequest::SourceGlobals(globals));
