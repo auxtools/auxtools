@@ -58,7 +58,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
 - [DAP and VS Code display rules](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md): `UnsavedArguments`, `unsaved_changed`, `set_breakpoints`, `code_changed`, and the `code::Event::Reload` arm of `code_event`
-- [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`, `PassiveProject`, `start_passive_macros`, `refresh_passive_macros`, `finish_macros_pending`
+- [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`, `PassiveProject`, `passive_globals`, `start_passive_macros`, `refresh_passive_macros`, `give_passive_globals`, `finish_macros_pending`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `source_named`, `apply_breakpoints`
 - [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `Adapter::expression_pending`, `Adapter::retry_macro_breakpoints`, `Adapter::finish_macros_pending`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `LaunchArguments`
@@ -203,6 +203,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `unmatched_locals`, `shadowing_procs`, `without_existing_statics`, `removed_locals`, `owners_locals`
 - [Standing refusals for edits that require a rebuild](cli/0035-edits-that-wait-for-a-rebuild.md): `refuse_other_scripts`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `shadowing_procs`, `source_globals`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `source_globals`, `local_scopes`
 - [All-or-nothing hot reloads and deferred changes](reload/0001-a-reload-is-applied-whole-or-not-at-all.md): `refuse_hidden`
 
 ### `auxtools-cli/src/reload/reads.rs`
@@ -292,6 +293,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`, `Response::Heartbeat`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Request::Coverage`, `Response::CoverageEnded`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `SourceGlobals`, `ProcLocalScopes`, `LocalDeclaration`, `LocalBlock`, `LocalStatement`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `PlacedBreakpoint::unlinked`
 
 ### `auxtools-protocol/src/plan_format.rs`
@@ -619,6 +621,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `of`, `running`, `proc_changed`, `by_file`, `world_ended`, `world_loaded`, `Code::read`
 - [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `index`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `LocalOp`, `Code::read`, `Code::is_complete`, `Code::instruction_places`, `Code::scope_offset`, `exact_running`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `Code::offset_of`
 
 ### `debug_server/src/connection.rs`
@@ -664,6 +667,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `PROC_LOCALS`, `PLACES_AT_INIT`, `owned_slots`, `owned_slot`, `global_slots`, `prepare_redeclared`, `WorldGlobals::place_at_init`, `WorldGlobals::global_slot`, `SOURCE_GLOBALS`, `source_globals_given`, `apply`, `listed_globals`, `listed_global_slot`, `type_static_owners`, `WorldGlobals::initialized_within`, `reload_applied_ahead_of_its_procs`, `deferred_reloads_applied`, `ReloadEnv::get_global_index`
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `StagedInstances::find_or_add`, `prepare_global_init`, `global_init_proc`
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `prepare_init_proc`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `store_source_globals`, `source_globals_given`, `current_source_globals`, `apply`, `apply_code`
 - [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `apply`, `prepare`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `prepare_removal`, `prepare_new_var`, `renumber`, `world_lacks`
 - [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `prepare_var_default`
@@ -707,6 +711,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `SERVER_FRAMES`, `ENDED_WHILE_HELD`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `abandon_ended_server`, `release_held`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
 - [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md): `DebugServerInstructionHook`, `install_server`
+
+### `debug_server/src/local_scopes.rs`
+
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `SlotChoice`, `BoundScopes`, `record_source_scopes`, `pin_version`, `for_frame`, `bind`
 
 ### `debug_server/src/macros.rs`
 
@@ -844,6 +852,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `primitive_fields`, `is_object`, the `alist` branch of the list reader, `image_listed_by_name`, `image_var_names`, `BUILDS_WHERE_IMAGE_VARS_NAME_PIXLOC`, `IMAGE_BUILTIN_VARS_NAMING_PIXLOC`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `set_variable`
 - [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `listed_globals`, `Server::globals_to_variables`, `Server::set_variable`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `visible_locals`, `resolve_visible_locals`, `frame_locals`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `each_proc`
 
 ### `debug_server/src/server/watches.rs`
@@ -963,6 +972,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `EvalKind::ListRef`, `is_variable`, and the parenthesis case in `Compiler::emit_expr`
 - [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `emit_find_var`
 - [Refusing cursed DM code as unsupported](compiler/0037-cursed-code-is-unsupported.md): `CompileError::UnsupportedStatement`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `fold_condition_in_scope`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `chain_targets_in_proc`
 
 ### `dmasm/compiler/src/compiler/args.rs`
@@ -1146,6 +1156,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `declared`
 - [Refusing undefined variables and fields](compiler/0036-refusing-undefined-variables-and-fields.md): `later_at`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `LocalDeclaration`, `LocalBlock`, `LocalStatement`, `LocalScopes`, `has_repeated_ordinary_locals`, `scopes`, `scopes_in_proc`
 - [Matching `static` and `const` locals by enclosing blocks](reload/0016-static-and-const-locals-are-matched-by-their-blocks.md): `Declared`, `Step`, `declared`, `visible_at`, `later_at`, `matched`
 
 ### `dmasm/reload/src/reload/resources.rs`

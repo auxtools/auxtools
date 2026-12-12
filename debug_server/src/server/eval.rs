@@ -602,6 +602,7 @@ impl Server {
 			}
 
 			Some(frame_id) => {
+				let asleep = self.pause.frame_asleep(frame_id);
 				let Some(frame) = self.pause.get_stack_frame(frame_id) else {
 					return Err(format!("frame {} does not exist", frame_id));
 				};
@@ -628,7 +629,7 @@ impl Server {
 					}
 				}
 
-				for (idx, (local, name)) in frame.locals.iter().zip(values::visible_locals(frame)).enumerate() {
+				for (idx, (local, name)) in frame.locals.iter().zip(values::visible_locals(frame, asleep)).enumerate() {
 					if let Some(name) = name {
 						args.push((name, local.1.clone(), ArgType::Local(idx as u32)));
 					}

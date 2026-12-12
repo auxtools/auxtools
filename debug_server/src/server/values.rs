@@ -36,14 +36,36 @@ impl Variables {
 	}
 }
 
-pub(crate) fn visible_locals(frame: &debug::StackFrame) -> Vec<Option<String>> {
+pub(crate) fn visible_locals(frame: &debug::StackFrame, asleep: bool) -> Vec<Option<String>> {
 	let names: Vec<String> = frame.locals.iter().map(|(name, _)| String::from(name)).collect();
 	let shared = |name: &String| names.iter().filter(|other| *other == name).count() > 1;
 	if !names.iter().any(shared) {
 		return names.into_iter().map(Some).collect();
 	}
-	let code = Codes::old_code_of(frame).unwrap_or_else(|| code_index::of(&frame.proc));
-	let at = frame.offset as u32;
+	let at = if asleep {
+		(frame.offset as u32).saturating_sub(1)
+	} else {
+		frame.offset as u32
+	};
+	let bound = crate::local_scopes::for_frame(frame);
+	let old_code = Codes::old_code_of(frame);
+	let before = old_code.is_none() && crate::instruction_hooking::hooked_at(&frame.proc, at as usize);
+	let code = old_code.unwrap_or_else(|| code_index::of(&frame.proc));
+	resolve_visible_locals(&names, &code, bound.as_deref(), at, before)
+}
+
+fn resolve_visible_locals(
+	names: &[String],
+	code: &Code,
+	bound: Option<&crate::local_scopes::BoundScopes>,
+	at: u32,
+	before: bool
+) -> Vec<Option<String>> {
+	let shared = |name: &String| names.iter().filter(|other| *other == name).count() > 1;
+	if !names.iter().any(shared) {
+		return names.iter().cloned().map(Some).collect();
+	}
+	let scope_at = code.scope_offset(at, before);
 	let rank = |slot: usize| {
 		code.local_use(slot as u32)
 			.filter(|(first, _)| *first <= at)
@@ -55,6 +77,19 @@ pub(crate) fn visible_locals(frame: &debug::StackFrame) -> Vec<Option<String>> {
 		.map(|(slot, name)| {
 			if !shared(name) {
 				return Some(name.clone());
+			}
+			if let Some(bound) = bound {
+				let choice = match scope_at {
+					Some(offset) => bound.choice(name, offset),
+					None => Some(crate::local_scopes::SlotChoice::Hidden)
+				};
+				if let Some(choice) = choice {
+					match choice {
+						crate::local_scopes::SlotChoice::Slot(chosen) => return (chosen == slot as u32).then(|| name.clone()),
+						crate::local_scopes::SlotChoice::Hidden => return None,
+						crate::local_scopes::SlotChoice::Fallback => {}
+					}
+				}
 			}
 			let mine = rank(slot)?;
 			let meant = names
@@ -403,9 +438,9 @@ pub(super) fn argument_index(frame: &debug::StackFrame, name: &str) -> Option<us
 	})
 }
 
-pub(super) fn frame_locals(frame: &debug::StackFrame) -> Vec<(String, &Value)> {
+pub(super) fn frame_locals(frame: &debug::StackFrame, asleep: bool) -> Vec<(String, &Value)> {
 	let mut values = vec![(".".to_owned(), &frame.dot)];
-	let visible = visible_locals(frame).into_iter().zip(&frame.locals);
+	let visible = visible_locals(frame, asleep).into_iter().zip(&frame.locals);
 	values.extend(visible.filter_map(|(name, (_, local))| Some((name?, local))));
 	values
 }
@@ -539,19 +574,22 @@ impl Server {
 
 			None => {
 				let mut src = None;
-				if let Some(frame) = frame_id.and_then(|frame_id| self.pause.get_stack_frame(frame_id)) {
-					for name in [".", "src", "usr", "args"] {
-						found.insert(name.to_owned(), false);
+				if let Some(frame_id) = frame_id {
+					let asleep = self.pause.frame_asleep(frame_id);
+					if let Some(frame) = self.pause.get_stack_frame(frame_id) {
+						for name in [".", "src", "usr", "args"] {
+							found.insert(name.to_owned(), false);
+						}
+						found.extend(
+							frame
+								.args
+								.iter()
+								.filter_map(|(name, _)| name.as_ref())
+								.map(|name| (String::from(name), false))
+						);
+						found.extend(visible_locals(frame, asleep).into_iter().flatten().map(|name| (name, false)));
+						src = Some(frame.src.clone()).filter(|src| *src != crate::byond().null());
 					}
-					found.extend(
-						frame
-							.args
-							.iter()
-							.filter_map(|(name, _)| name.as_ref())
-							.map(|name| (String::from(name), false))
-					);
-					found.extend(visible_locals(frame).into_iter().flatten().map(|name| (name, false)));
-					src = Some(frame.src.clone()).filter(|src| *src != crate::byond().null());
 				}
 				if let Some(src) = &src {
 					members_of(src, &mut found);
@@ -836,10 +874,11 @@ impl Pausing {
 	}
 
 	pub(super) fn get_locals(&mut self, frame_index: u32) -> Vec<Variable> {
+		let asleep = self.frame_asleep(frame_index);
 		let Some(frame) = self.get_stack_frame(frame_index) else {
 			return vec![];
 		};
-		frame_locals(frame)
+		frame_locals(frame, asleep)
 			.into_iter()
 			.map(|(name, value)| self.value_to_variable(name.clone(), value, Some(name), Some(frame_index)))
 			.collect()
@@ -880,12 +919,13 @@ impl Pausing {
 
 		match container {
 			Variables::Locals { frame } => {
+				let asleep = self.frame_asleep(*frame);
 				let frame = self.get_stack_frame(*frame).ok_or("frame no longer exists")?;
 				if name == "." {
 					unsafe { put((*frame.context).dot_mut(), value) };
 					return Ok(());
 				}
-				let visible = visible_locals(frame);
+				let visible = visible_locals(frame, asleep);
 				let mut named = visible.iter().enumerate().filter(|(_, local)| local.as_deref() == Some(name));
 				match (named.next(), named.next()) {
 					(Some((index, _)), None) => {
@@ -957,5 +997,346 @@ fn unreadable_variable(name: String, unreadable: &Error) -> Variable {
 		kind: None,
 		expr: None,
 		entries: None
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use auxtools_protocol::{LocalBlock, LocalDeclaration, LocalStatement, ProcLocalScopes};
+	use dmasm::{reload::ProcKey, Instruction, Node, Variable};
+
+	use super::resolve_visible_locals;
+	use crate::{code_index::Code, local_scopes};
+
+	struct Env(Vec<String>);
+
+	impl dmasm::disassembler::DisassembleEnv for Env {
+		fn get_string_data(&mut self, index: u32) -> Option<Vec<u8>> {
+			self.0.get(index as usize).map(|s| s.as_bytes().to_vec())
+		}
+
+		fn get_variable_name(&mut self, index: u32) -> Option<Vec<u8>> {
+			Some(format!("v{}", index).into_bytes())
+		}
+
+		fn get_proc_name(&mut self, index: u32) -> Option<String> {
+			Some(format!("/proc/p{}", index))
+		}
+
+		fn value_to_string_data(&mut self, _tag: u32, _data: u32) -> Option<Vec<u8>> {
+			None
+		}
+	}
+
+	struct AsmEnv(Vec<String>);
+
+	impl dmasm::assembler::AssembleEnv for AsmEnv {
+		fn get_string_index(&mut self, data: &[u8]) -> Option<u32> {
+			let text = String::from_utf8_lossy(data).into_owned();
+			let at = self.0.iter().position(|had| *had == text).unwrap_or_else(|| {
+				self.0.push(text);
+				self.0.len() - 1
+			});
+			Some(at as u32)
+		}
+
+		fn get_variable_name_index(&mut self, _: &[u8]) -> Option<u32> {
+			Some(0)
+		}
+
+		fn get_proc_index(&mut self, _: &str) -> Option<u32> {
+			Some(0)
+		}
+
+		fn get_type(&mut self, _: &str) -> Option<(u8, u32)> {
+			Some((0x20, 0))
+		}
+
+		fn get_global_index(&mut self, _: &[u8], _: Option<&dmasm::StaticScope>) -> Option<u32> {
+			Some(0)
+		}
+
+		fn get_resource_index(&mut self, _: &str) -> Option<u32> {
+			Some(0)
+		}
+
+		fn get_instance(&mut self, _: &str, _: &[u32]) -> Option<u32> {
+			Some(0)
+		}
+	}
+
+	fn ins(instruction: Instruction) -> Node {
+		Node::Instruction(instruction, ())
+	}
+
+	#[test]
+	fn resolve_visible_locals_uses_validated_binding_and_falls_back_when_absent() {
+		let nodes = vec![
+			ins(Instruction::DbgFile(dmasm::DMString(b"code.dm".to_vec()))),
+			ins(Instruction::DbgLine(10)),
+			ins(Instruction::PushInt(1)),
+			ins(Instruction::SetVar(Variable::Local(0))),
+			ins(Instruction::DbgLine(11)),
+			ins(Instruction::PushInt(0)),
+			ins(Instruction::Pop),
+			ins(Instruction::DbgLine(13)),
+			ins(Instruction::DbgLine(14)),
+			ins(Instruction::PushInt(0)),
+			ins(Instruction::Pop),
+			ins(Instruction::DbgLine(15)),
+			ins(Instruction::PushInt(0)),
+			ins(Instruction::Pop),
+			ins(Instruction::End),
+		];
+		let mut asm = AsmEnv(vec![]);
+		let bytecode = dmasm::assembler::assemble(&nodes, &mut asm).unwrap();
+		let code = Code::read(&bytecode, &mut Env(asm.0));
+		let scopes = ProcLocalScopes {
+			proc: ProcKey {
+				path: "/f".to_owned(),
+				override_id: 0
+			},
+			files: vec!["code.dm".to_owned()],
+			declarations: vec![
+				LocalDeclaration {
+					name: "twin".to_owned(),
+					block: 1,
+					statement: 0,
+					line: 10
+				},
+				LocalDeclaration {
+					name: "twin".to_owned(),
+					block: 2,
+					statement: 2,
+					line: 13
+				},
+				LocalDeclaration {
+					name: "unique".to_owned(),
+					block: 0,
+					statement: 0,
+					line: 10
+				},
+			],
+			blocks: vec![
+				LocalBlock {
+					parent: None,
+					first_statement: 0,
+					end_statement: 5
+				},
+				LocalBlock {
+					parent: Some(0),
+					first_statement: 0,
+					end_statement: 2
+				},
+				LocalBlock {
+					parent: Some(0),
+					first_statement: 2,
+					end_statement: 4
+				},
+			],
+			statements: vec![
+				LocalStatement {
+					block: 1,
+					file: Some(0),
+					first_line: 10,
+					last_line: 10
+				},
+				LocalStatement {
+					block: 1,
+					file: Some(0),
+					first_line: 11,
+					last_line: 11
+				},
+				LocalStatement {
+					block: 2,
+					file: Some(0),
+					first_line: 13,
+					last_line: 13
+				},
+				LocalStatement {
+					block: 2,
+					file: Some(0),
+					first_line: 14,
+					last_line: 14
+				},
+				LocalStatement {
+					block: 0,
+					file: Some(0),
+					first_line: 15,
+					last_line: 15
+				},
+			]
+		};
+		let names = vec!["twin".to_owned(), "twin".to_owned(), "unique".to_owned()];
+		let bound = local_scopes::bind(&scopes, &names, &code).unwrap();
+
+		let at_11 = code.offset_of(11, None).unwrap();
+		let at_14 = code.offset_of(14, None).unwrap();
+		let at_15 = code.offset_of(15, None).unwrap();
+
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), at_11, false), [
+			Some("twin".to_owned()),
+			None,
+			Some("unique".to_owned())
+		]);
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), at_14, false), [
+			None,
+			Some("twin".to_owned()),
+			Some("unique".to_owned())
+		]);
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), at_15, false), [
+			None,
+			Some("twin".to_owned()),
+			Some("unique".to_owned())
+		]);
+		assert_eq!(resolve_visible_locals(&names, &code, None, at_14, false), [
+			Some("twin".to_owned()),
+			None,
+			Some("unique".to_owned())
+		]);
+	}
+
+	#[test]
+	fn hooked_line_mark_on_no_code_line_does_not_expose_following_declaration() {
+		let nodes = vec![
+			ins(Instruction::DbgFile(dmasm::DMString(b"code.dm".to_vec()))),
+			ins(Instruction::DbgLine(9)),
+			ins(Instruction::DbgLine(10)),
+			ins(Instruction::PushInt(1)),
+			ins(Instruction::SetVar(Variable::Local(1))),
+			ins(Instruction::DbgLine(12)),
+			ins(Instruction::DbgLine(13)),
+			ins(Instruction::PushInt(2)),
+			ins(Instruction::SetVar(Variable::Local(3))),
+			ins(Instruction::End),
+		];
+		let mut asm = AsmEnv(vec![]);
+		let bytecode = dmasm::assembler::assemble(&nodes, &mut asm).unwrap();
+		let code = Code::read(&bytecode, &mut Env(asm.0));
+		let scopes = ProcLocalScopes {
+			proc: ProcKey {
+				path: "/nocode".to_owned(),
+				override_id: 0
+			},
+			files: vec!["code.dm".to_owned()],
+			declarations: vec![
+				LocalDeclaration {
+					name: "unset".to_owned(),
+					block: 0,
+					statement: 0,
+					line: 9
+				},
+				LocalDeclaration {
+					name: "twin".to_owned(),
+					block: 1,
+					statement: 1,
+					line: 10
+				},
+				LocalDeclaration {
+					name: "unset_mid".to_owned(),
+					block: 2,
+					statement: 2,
+					line: 12
+				},
+				LocalDeclaration {
+					name: "twin".to_owned(),
+					block: 2,
+					statement: 3,
+					line: 13
+				},
+			],
+			blocks: vec![
+				LocalBlock {
+					parent: None,
+					first_statement: 0,
+					end_statement: 4
+				},
+				LocalBlock {
+					parent: Some(0),
+					first_statement: 1,
+					end_statement: 2
+				},
+				LocalBlock {
+					parent: Some(0),
+					first_statement: 2,
+					end_statement: 4
+				},
+			],
+			statements: vec![
+				LocalStatement {
+					block: 0,
+					file: Some(0),
+					first_line: 9,
+					last_line: 9
+				},
+				LocalStatement {
+					block: 1,
+					file: Some(0),
+					first_line: 10,
+					last_line: 10
+				},
+				LocalStatement {
+					block: 2,
+					file: Some(0),
+					first_line: 12,
+					last_line: 12
+				},
+				LocalStatement {
+					block: 2,
+					file: Some(0),
+					first_line: 13,
+					last_line: 13
+				},
+			]
+		};
+		let names = vec!["unset".to_owned(), "twin".to_owned(), "unset_mid".to_owned(), "twin".to_owned()];
+		let bound = local_scopes::bind(&scopes, &names, &code).unwrap();
+
+		let bp_before_first = code.offset_of(9, None).unwrap();
+		assert_eq!(code.place(bp_before_first, true), Some((Some("code.dm"), 9)));
+		assert_eq!(code.scope_offset(bp_before_first, true), Some(bp_before_first - 1));
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), bp_before_first, true), [
+			Some("unset".to_owned()),
+			None,
+			Some("unset_mid".to_owned()),
+			None
+		]);
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), bp_before_first, false), [
+			Some("unset".to_owned()),
+			Some("twin".to_owned()),
+			Some("unset_mid".to_owned()),
+			None
+		]);
+
+		let bp_before_second = code.offset_of(12, None).unwrap();
+		assert_eq!(code.place(bp_before_second, true), Some((Some("code.dm"), 12)));
+		assert_eq!(code.scope_offset(bp_before_second, true), Some(bp_before_second - 1));
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), bp_before_second, true), [
+			Some("unset".to_owned()),
+			Some("twin".to_owned()),
+			Some("unset_mid".to_owned()),
+			None
+		]);
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), bp_before_second, false), [
+			Some("unset".to_owned()),
+			None,
+			Some("unset_mid".to_owned()),
+			Some("twin".to_owned())
+		]);
+
+		let first_line_mark = 2u32;
+		assert_eq!(code.place(first_line_mark, true), Some((Some("code.dm"), 10)));
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), first_line_mark, true), [
+			Some("unset".to_owned()),
+			Some("twin".to_owned()),
+			Some("unset_mid".to_owned()),
+			None
+		]);
+		assert_eq!(resolve_visible_locals(&names, &code, Some(&bound), first_line_mark, false), [
+			Some("unset".to_owned()),
+			None,
+			Some("unset_mid".to_owned()),
+			None
+		]);
 	}
 }
