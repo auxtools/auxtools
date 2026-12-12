@@ -64,7 +64,7 @@ pub struct Prepared {
 	table_strings: Vec<StringRef>,
 	statics: Option<statics::ProcStatics>,
 	code_strings: CodeStrings,
-	source_globals: SourceGlobals
+	source_globals: Option<SourceGlobals>
 }
 
 struct PreparedNewVar {
@@ -440,6 +440,7 @@ fn find(proc: &ProcKey) -> Result<Proc, String> {
 pub fn prepare(
 	request: &HotReloadRequest,
 	reset_types: &[u32],
+	early: bool,
 	warnings: &mut Vec<String>,
 	skipped: &mut Vec<String>
 ) -> Result<Prepared, Vec<String>> {
@@ -487,7 +488,7 @@ pub fn prepare(
 	let mut prepared = Prepared {
 		new_types: new_types.iter().map(|new| new.path.clone()).collect(),
 		appearances: reset_types.iter().copied().collect(),
-		source_globals: source_globals.clone(),
+		source_globals: (!early).then(|| source_globals.clone()),
 		..Default::default()
 	};
 	let mut errors = vec![];
@@ -732,7 +733,7 @@ pub fn prepare(
 	}
 
 	prepared.global_values.append(&mut added.const_values);
-	prepared.statics = Some(world_globals.statics);
+	prepared.statics = (!early).then_some(world_globals.statics);
 	prepared.code_strings = std::mem::take(&mut added.code_strings);
 	prepared.new_vars = added.vars;
 	prepared.new_globals = pending
@@ -1045,7 +1046,51 @@ fn prepare_global_init(
 	prepared_code(proc, NAME.to_owned(), &code, bytecode, pending, world_globals, added).map(|code| Some(StartingInit::Proc(code, at_start)))
 }
 
-pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadRequest) -> Result<(dmasm::reload::GlobalInit, usize), String> {
+pub struct EarlyStage(statics::StagedDeferred);
+
+pub fn stage_early_reload(rest: &HotReloadRequest) -> (EarlyStage, Option<Result<(dmasm::reload::GlobalInit, usize), String>>) {
+	let mut staged = STAGED_DEFERRED
+		.lock()
+		.unwrap()
+		.clone()
+		.unwrap_or_else(|| statics::StagedDeferred::from_live(&PROC_STATICS.lock().unwrap()));
+	let live = |path: &str| {
+		crate::byond()
+			.proc_overrides(path)
+			.into_iter()
+			.map(|proc| proc.id().index())
+			.collect::<Vec<_>>()
+	};
+	let mut fallback_globals = WorldGlobals::with_shadowing(rest.shadowing_procs.clone());
+	let fallback_locals = |proc_id: u32, reads: &[LocalReads]| {
+		let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(proc_id)) else {
+			return HashMap::new();
+		};
+		let uses = fallback_globals.of(&proc);
+		ProcGlobals::new(&uses, reads).locals
+	};
+	let pre_overrides = staged.stage_request(rest, live, fallback_locals);
+	let Some(init) = &rest.global_init else {
+		return (EarlyStage(staged), None);
+	};
+	let built = build_early_global_init(init, rest, &pre_overrides, &staged);
+	(EarlyStage(staged), Some(built))
+}
+
+pub fn commit_staged_deferred(staged: EarlyStage) {
+	*STAGED_DEFERRED.lock().unwrap() = Some(staged.0);
+}
+
+pub fn deferred_reloads_starting() {
+	*STAGED_DEFERRED.lock().unwrap() = None;
+}
+
+fn build_early_global_init(
+	init: &dmasm::reload::GlobalInit,
+	rest: &HotReloadRequest,
+	pre_overrides: &HashMap<String, Vec<Option<u32>>>,
+	staged: &statics::StagedDeferred
+) -> Result<(dmasm::reload::GlobalInit, usize), String> {
 	let later: HashSet<(StaticScope, Vec<u8>)> = rest
 		.plan
 		.reloads
@@ -1075,41 +1120,13 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 		code_strings: CodeStrings::default()
 	};
 	let mut world_globals = WorldGlobals::with_shadowing(rest.shadowing_procs.clone());
+	world_globals.statics = staged.statics.clone();
 	for reads in &rest.local_reads {
-		if let Ok(proc) = find(&reads.proc) {
-			world_globals.local_reads.entry(proc.id().index()).or_default().push(reads.clone());
+		if let Some(proc_id) = statics::StagedDeferred::resolve_in(pre_overrides, &reads.proc) {
+			world_globals.local_reads.entry(proc_id).or_default().push(reads.clone());
 		}
 	}
-	for reload in &rest.plan.reloads {
-		if let Ok(proc) = find(&reload.proc) {
-			let proc_id = proc.id().index();
-			let proc_globals = world_globals.globals_of(&proc);
-			if let Some(reads) = world_globals.local_reads.get(&proc_id).cloned() {
-				for entry in &reads {
-					let name = entry.name.as_bytes();
-					world_globals
-						.statics
-						.apply_kept(proc_id, name, &entry.kept, proc_globals.locals.get(name));
-				}
-			}
-		}
-	}
-	let statics = &world_globals.statics;
-	let allocated_later: NewStatics = (rest.plan.reloads.iter())
-		.flat_map(|code| {
-			let proc_id = find(&code.proc).ok().map(|proc| proc.id().index());
-			code.statics.iter().filter(|s| !s.constant).filter_map(move |s| {
-				let proc_id = proc_id?;
-				match s.scope {
-					StaticScope::Proc { nth, .. } if matches!(statics.slot(proc_id, s.name.as_bytes(), nth), statics::SlotLookup::Absent) => {
-						Some(((proc_id, s.name.as_bytes().to_vec(), nth), None))
-					}
-					_ => None
-				}
-			})
-		})
-		.collect();
-	let (init, waits) = owned_slots(init, &mut world_globals, &allocated_later, &HashMap::new())?;
+	let (init, waits) = early_owned_slots(init, pre_overrides, staged, &mut world_globals)?;
 	let code = value_code(init.code.clone());
 	let known = global_slots(&code, &init, &Pending::default(), &mut world_globals, &added);
 	let (mut left, mut set) = (0, 0);
@@ -1122,6 +1139,78 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 		leave
 	});
 	Ok((init, left))
+}
+
+fn early_owned_slots(
+	init: &dmasm::reload::GlobalInit,
+	pre_overrides: &HashMap<String, Vec<Option<u32>>>,
+	staged: &statics::StagedDeferred,
+	world_globals: &mut WorldGlobals
+) -> Result<(dmasm::reload::GlobalInit, Vec<bool>), String> {
+	let mut init = init.clone();
+	let dmasm::reload::GlobalInit { code, owners, .. } = &mut init;
+	let mut waits = vec![];
+	let mut later = vec![];
+	for node in &mut code.nodes {
+		let Node::Instruction(ins, _) = node else {
+			continue;
+		};
+		let set = waits.len();
+		let sets = match ins {
+			dmasm::Instruction::SetVar(dmasm::Variable::Global(global)) => Some(global.name.0.clone()),
+			_ => None
+		};
+		if let Some(Some(owner)) = owners.get(set) {
+			let proc_id = (!owner.new)
+				.then(|| statics::StagedDeferred::resolve_in(pre_overrides, &owner.proc))
+				.flatten();
+			for var in ins.variables_mut() {
+				for global in var.globals_mut() {
+					let (None, Some(StaticScope::Proc { nth, .. })) = (global.id, &global.scope) else {
+						continue;
+					};
+					let name = &global.name.0;
+					let Some(proc_id) = proc_id else {
+						later.push(name.clone());
+						continue;
+					};
+					if staged.allocated_later.contains(&(proc_id, name.clone(), *nth)) {
+						later.push(name.clone());
+						continue;
+					}
+					let resolved = match staged.statics.slot(proc_id, name, *nth) {
+						statics::SlotLookup::Resolved(id) => Some(id),
+						statics::SlotLookup::Unresolved => None,
+						statics::SlotLookup::Absent if !staged.statics.initialized => {
+							let proc = crate::proc_by_id(raw_types::procs::ProcId::new(proc_id));
+							proc.and_then(|proc| world_globals.globals_of(&proc).local(name, *nth))
+						}
+						statics::SlotLookup::Absent => None
+					};
+					global.id = Some(resolved.ok_or_else(|| {
+						format!(
+							"static local {} of {}: cannot find its storage in the running world",
+							String::from_utf8_lossy(name),
+							describe(&owner.proc)
+						)
+					})?);
+				}
+			}
+		}
+		if let Some(name) = sets {
+			let wait = later.contains(&name);
+			if let (false, Some(read)) = (wait, later.first()) {
+				return Err(format!(
+					"static local {}: initializer reads new static {}, which the rest of the reload adds",
+					String::from_utf8_lossy(&name),
+					String::from_utf8_lossy(read)
+				));
+			}
+			waits.push(wait);
+			later.clear();
+		}
+	}
+	Ok((init, waits))
 }
 
 fn global_slots(
@@ -3228,7 +3317,9 @@ pub fn apply<K: Claimant, T>(
 		added: _
 	} = appended;
 	code_changed();
-	source_globals_given(std::mem::take(&mut prepared.source_globals));
+	if let Some(source) = prepared.source_globals.take() {
+		source_globals_given(source);
+	}
 	let mut unsettled = UNSETTLED_TYPES.lock().unwrap();
 	for path in &prepared.new_types {
 		unsettled.remove(path);
@@ -3339,17 +3430,10 @@ pub fn apply<K: Claimant, T>(
 
 	let mut renames = prepared.renames;
 	let mut unhooked = vec![];
-	let replaces_global_init = prepared.code.iter().any(|p| p.name == auxtools_protocol::GLOBAL_INIT);
 	for p in prepared.code {
 		renames.extend(p.rename);
 		unhooked.extend(apply_code(p, breakpoints, failures));
 	}
-	let mut places = PLACES_AT_INIT.lock().unwrap();
-	places.replaced_global_init = replaces_global_init;
-	if replaces_global_init {
-		places.places.clear();
-	}
-	drop(places);
 	for code in unhooked {
 		restore_breakpoints(code, breakpoints, warnings);
 	}
@@ -3481,7 +3565,6 @@ fn apply_code<K: Claimant, T>(
 		.local_names
 		.clone()
 		.unwrap_or_else(|| auxtools::internals::debug::local_names_for(&p.proc, old_ptr));
-	PLACES_AT_INIT.lock().unwrap().record(p.proc.id().index(), &old_bytecode);
 	let old_file = debug_file(&old_bytecode);
 	let old_locals = auxtools::internals::debug::local_names_for(&p.proc, old_ptr);
 	let lines = match &p.lines {
@@ -3776,42 +3859,11 @@ static ADDED_GLOBALS: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new())
 
 static PROC_STATICS: Mutex<statics::ProcStatics> = Mutex::new(statics::ProcStatics::new());
 
+static STAGED_DEFERRED: Mutex<Option<statics::StagedDeferred>> = Mutex::new(None);
+
 pub fn built_statics_given(manifest: BuiltStatics) {
 	let resolved = statics::resolve_world(&manifest);
 	*PROC_STATICS.lock().unwrap() = resolved;
-}
-
-static PLACES_AT_INIT: Mutex<PlacesAtInit> = Mutex::new(PlacesAtInit::new());
-
-struct PlacesAtInit {
-	places: BTreeMap<u32, Option<(Vec<u8>, u32, u32)>>,
-	replaced_global_init: bool,
-	global_init_ahead: bool
-}
-
-impl PlacesAtInit {
-	const fn new() -> Self {
-		Self {
-			places: BTreeMap::new(),
-			replaced_global_init: false,
-			global_init_ahead: false
-		}
-	}
-
-	fn record(&mut self, proc: u32, bytecode: &[u32]) {
-		if !self.global_init_ahead {
-			self.places.entry(proc).or_insert_with(|| GlobalUses::read(bytecode).place());
-		}
-	}
-}
-
-pub fn reload_applied_ahead_of_its_procs() {
-	let mut places = PLACES_AT_INIT.lock().unwrap();
-	places.global_init_ahead |= places.replaced_global_init;
-}
-
-pub fn deferred_reloads_applied() {
-	PLACES_AT_INIT.lock().unwrap().global_init_ahead = false;
 }
 
 static SOURCE_GLOBALS: Mutex<SourceGlobals> = Mutex::new(SourceGlobals {
@@ -4093,8 +4145,8 @@ pub(crate) fn world_has_debug_info() -> bool {
 fn forget_world(_: auxtools::Byond) {
 	ADDED_GLOBALS.lock().unwrap().clear();
 	*PROC_STATICS.lock().unwrap() = statics::ProcStatics::new();
+	*STAGED_DEFERRED.lock().unwrap() = None;
 	*SOURCE_GLOBALS.lock().unwrap() = SourceGlobals::default();
-	*PLACES_AT_INIT.lock().unwrap() = PlacesAtInit::new();
 	TYPE_STRINGS.lock().unwrap().clear();
 	PROC_STRINGS.lock().unwrap().clear();
 	TABLE_STRINGS.lock().unwrap().clear();
@@ -4314,9 +4366,8 @@ fn variable_ids(name: &[u8]) -> Vec<u32> {
 #[derive(Default)]
 struct GlobalUses {
 	files: Vec<Vec<u8>>,
-	lines: Option<(u32, u32)>,
-	uses: Vec<(Option<usize>, Vec<u8>, u32, u32)>,
-	sets: Vec<usize>
+	has_lines: bool,
+	uses: Vec<(Option<usize>, Vec<u8>, u32, u32)>
 }
 
 impl GlobalUses {
@@ -4340,13 +4391,10 @@ impl GlobalUses {
 				dmasm::Instruction::DbgLine(at) => {
 					line = *at;
 					if line != 0 {
-						read.lines = Some(read.lines.map_or((line, line), |(first, last)| (first.min(line), last.max(line))));
+						read.has_lines = true;
 					}
 				}
 				_ => {
-					if let dmasm::Instruction::SetVar(dmasm::Variable::Global(dmasm::GlobalVar { id: Some(_), .. })) = ins {
-						read.sets.push(read.uses.len());
-					}
 					for var in ins.variables() {
 						for global in var.globals() {
 							if let Some(id) = global.id {
@@ -4376,7 +4424,7 @@ impl GlobalUses {
 	}
 
 	fn lines_of(&self, name: &[u8]) -> Option<Vec<(u32, u32)>> {
-		let in_own_file = |file: &Option<usize>| self.lines.is_none() || *file == Some(0);
+		let in_own_file = |file: &Option<usize>| !self.has_lines || *file == Some(0);
 		(self.uses.iter())
 			.filter(|(_, used, ..)| used == name)
 			.map(|(file, _, line, id)| in_own_file(file).then_some((*line, *id)))
@@ -4385,7 +4433,7 @@ impl GlobalUses {
 
 	fn parsed_lines(&self, parsed: &[ParsedRead]) -> Vec<ParsedRead> {
 		let lines = |read: &ParsedRead| {
-			if self.lines.is_some() {
+			if self.has_lines {
 				(read.first_line, read.last_line)
 			} else {
 				(0, 0)
@@ -4398,11 +4446,6 @@ impl GlobalUses {
 				of: read.of
 			})
 			.collect()
-	}
-
-	fn place(&self) -> Option<(Vec<u8>, u32, u32)> {
-		let (first, last) = self.lines?;
-		Some((self.files.first()?.clone(), first, last))
 	}
 }
 
@@ -4527,8 +4570,6 @@ struct WorldGlobals {
 	statics: statics::ProcStatics,
 	type_owners: Option<HashMap<u32, u32>>,
 	users: Option<HashMap<Vec<u8>, Vec<(u32, String)>>>,
-	initialized: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
-	assigned: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
 	procs: HashMap<u32, (usize, u16, Rc<GlobalUses>)>
 }
 
@@ -4570,39 +4611,9 @@ impl WorldGlobals {
 		read
 	}
 
-	fn place_at_init(&mut self, proc: &Proc) -> Option<(Vec<u8>, u32, u32)> {
-		let recorded = PLACES_AT_INIT.lock().unwrap().places.get(&proc.id().index()).cloned();
-		recorded.unwrap_or_else(|| self.of(proc).place())
-	}
-
 	fn globals_of(&mut self, proc: &Proc) -> ProcGlobals {
 		let uses = self.of(proc);
 		ProcGlobals::new(&uses, self.local_reads.get(&proc.id().index()).map_or(&[], Vec::as_slice))
-	}
-
-	fn initialized(&mut self) -> &[(Vec<u8>, Vec<u8>, u32, u32)] {
-		if self.initialized.is_none() {
-			self.read_global_init();
-		}
-		self.initialized.as_deref().unwrap_or_default()
-	}
-
-	fn assigned(&mut self) -> &[(Vec<u8>, Vec<u8>, u32, u32)] {
-		if self.assigned.is_none() {
-			self.read_global_init();
-		}
-		self.assigned.as_deref().unwrap_or_default()
-	}
-
-	fn read_global_init(&mut self) {
-		let read = crate::unnamed::find(auxtools_protocol::GLOBAL_INIT, 0).map(|proc| self.of(&proc));
-		let placed = |read: &GlobalUses, at: usize| {
-			let (file, name, line, id) = &read.uses[at];
-			let file = file.map_or_else(Vec::new, |file| read.files[file].clone());
-			(file, name.clone(), *line, *id)
-		};
-		self.initialized = Some(read.iter().flat_map(|read| (0..read.uses.len()).map(|at| placed(read, at))).collect());
-		self.assigned = Some(read.iter().flat_map(|read| read.sets.iter().map(|at| placed(read, *at))).collect());
 	}
 
 	fn global_slot(&mut self, name: &[u8]) -> GlobalSlot {
@@ -4676,16 +4687,6 @@ impl WorldGlobals {
 			1 => Ok(own.first().copied()),
 			slots => Err(Unresolved::Ambiguous(slots))
 		}
-	}
-
-	fn initialized_within(&mut self, proc: &Proc, name: &[u8]) -> BTreeSet<u32> {
-		let Some((file, first, last)) = self.place_at_init(proc) else {
-			return BTreeSet::new();
-		};
-		(self.assigned().iter())
-			.filter(|(at, global, line, _)| *at == file && global == name && (first..=last).contains(line))
-			.map(|(.., id)| *id)
-			.collect()
 	}
 
 	fn only(slots: &[u32], read_as_global: &BTreeSet<u32>) -> GlobalSlot {
@@ -5009,7 +5010,7 @@ mod tests {
 		ReadOf::{self, Either, Global, Local}
 	};
 
-	use super::{kept_lines, map_line, remap_lines, GlobalUses, ProcGlobals};
+	use super::{kept_lines, map_line, remap_lines, ProcGlobals};
 
 	fn by_line(read: &[(u32, u32)], parsed: &[(u32, u32, ReadOf)]) -> Option<(Vec<(u32, u32)>, Vec<u32>)> {
 		let parsed: Vec<ParsedRead> = (parsed.iter())
@@ -5060,20 +5061,6 @@ mod tests {
 
 	fn names(names: &[&str]) -> Vec<String> {
 		names.iter().map(|name| name.to_string()).collect()
-	}
-
-	#[test]
-	fn code_without_a_line_is_not_part_of_a_procs_place() {
-		let nodes: Vec<dmasm::Node> = [
-			dmasm::Instruction::DbgFile(dmasm::DMString(b"a.dm".to_vec())),
-			dmasm::Instruction::DbgLine(5),
-			dmasm::Instruction::DbgLine(0),
-			dmasm::Instruction::DbgLine(7)
-		]
-		.into_iter()
-		.map(|ins| dmasm::Node::Instruction(ins, ()))
-		.collect();
-		assert_eq!(GlobalUses::of_nodes(&nodes).place(), Some((b"a.dm".to_vec(), 5, 7)));
 	}
 
 	#[test]

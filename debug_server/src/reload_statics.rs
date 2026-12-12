@@ -1,11 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use auxtools::{
-	internals::{raw_types, runtime_tables},
+	internals::{procs::strip_path, raw_types, runtime_tables},
 	StringRef
 };
-use auxtools_protocol::{BuiltStaticInit, BuiltStaticKind, BuiltStaticName, BuiltStatics};
-use dmasm::{encodings::var_flags, reload::ProcKey, Instruction, Node, Variable};
+use auxtools_protocol::{BuiltStaticInit, BuiltStaticKind, BuiltStaticName, BuiltStatics, HotReloadRequest, LocalReads};
+use dmasm::{encodings::var_flags, reload::ProcKey, Instruction, Node, StaticScope, Variable};
 
 use super::{
 	declared_global, find, global_init_proc, original_code, type_path, type_static_owners, variable_ids, GlobalUses, LenientDisassembleEnv,
@@ -90,6 +90,145 @@ impl ProcStatics {
 			}
 			self.slots.insert((proc_id, name.to_vec(), new_nth), slot);
 		}
+	}
+}
+
+#[derive(Clone, Default)]
+pub(super) struct StagedDeferred {
+	pub(super) statics: ProcStatics,
+	pub(super) overrides: HashMap<String, Vec<Option<u32>>>,
+	pub(super) allocated_later: HashSet<(u32, Vec<u8>, u32)>
+}
+
+impl StagedDeferred {
+	pub(super) fn from_live(statics: &ProcStatics) -> Self {
+		Self {
+			statics: statics.clone(),
+			overrides: HashMap::new(),
+			allocated_later: HashSet::new()
+		}
+	}
+
+	fn ensure_path(&mut self, path: &str, live: &impl Fn(&str) -> Vec<u32>) {
+		let path = strip_path(path);
+		self.overrides
+			.entry(path.clone())
+			.or_insert_with(|| live(&path).into_iter().map(Some).collect());
+	}
+
+	pub(super) fn resolve_in(overrides: &HashMap<String, Vec<Option<u32>>>, key: &ProcKey) -> Option<u32> {
+		let path = strip_path(&key.path);
+		overrides.get(&path)?.get(key.override_id as usize).copied().flatten()
+	}
+
+	pub(super) fn stage_request(
+		&mut self,
+		request: &HotReloadRequest,
+		live: impl Fn(&str) -> Vec<u32>,
+		mut fallback_locals: impl FnMut(u32, &[LocalReads]) -> HashMap<Vec<u8>, HashMap<u32, u32>>
+	) -> HashMap<String, Vec<Option<u32>>> {
+		for reads in &request.local_reads {
+			self.ensure_path(&reads.proc.path, &live);
+		}
+		for reload in &request.plan.reloads {
+			self.ensure_path(&reload.proc.path, &live);
+		}
+		for removed in &request.plan.removed_procs {
+			self.ensure_path(&removed.proc.path, &live);
+		}
+		for new in &request.plan.new_procs {
+			self.ensure_path(&new.code.proc.path, &live);
+		}
+		if let Some(init) = &request.global_init {
+			for owner in init.owners.iter().flatten().filter(|owner| !owner.new) {
+				self.ensure_path(&owner.proc.path, &live);
+			}
+		}
+
+		let pre_overrides = self.overrides.clone();
+
+		let mut by_proc: HashMap<u32, Vec<LocalReads>> = HashMap::new();
+		for reads in &request.local_reads {
+			if let Some(proc_id) = Self::resolve_in(&pre_overrides, &reads.proc) {
+				by_proc.entry(proc_id).or_default().push(reads.clone());
+			}
+		}
+		for (proc_id, reads) in &by_proc {
+			let fallback = (!self.statics.initialized).then(|| fallback_locals(*proc_id, reads));
+			for entry in reads {
+				let name = entry.name.as_bytes();
+				self.statics
+					.apply_kept(*proc_id, name, &entry.kept, fallback.as_ref().and_then(|map| map.get(name)));
+				let remapped: Vec<u32> = entry
+					.kept
+					.iter()
+					.filter(|&&(_, old_nth)| self.allocated_later.contains(&(*proc_id, name.to_vec(), old_nth)))
+					.map(|&(new_nth, _)| new_nth)
+					.collect();
+				self.allocated_later.retain(|(p, n, _)| !(*p == *proc_id && n.as_slice() == name));
+				for new_nth in remapped {
+					self.allocated_later.insert((*proc_id, name.to_vec(), new_nth));
+				}
+			}
+		}
+
+		for reload in &request.plan.reloads {
+			let Some(proc_id) = Self::resolve_in(&pre_overrides, &reload.proc) else {
+				continue;
+			};
+			for local in &reload.statics {
+				if local.constant {
+					continue;
+				}
+				if let StaticScope::Proc { nth, .. } = local.scope {
+					let name = local.name.as_bytes();
+					if matches!(self.statics.slot(proc_id, name, nth), SlotLookup::Absent) {
+						self.allocated_later.insert((proc_id, name.to_vec(), nth));
+					}
+				}
+			}
+		}
+
+		let mut removed_by_path: HashMap<String, Vec<u32>> = HashMap::new();
+		for removed in &request.plan.removed_procs {
+			if let Some(proc_id) = Self::resolve_in(&pre_overrides, &removed.proc) {
+				self.statics.retire_proc(proc_id);
+				self.allocated_later.retain(|(p, ..)| *p != proc_id);
+			}
+			removed_by_path
+				.entry(strip_path(&removed.proc.path))
+				.or_default()
+				.push(removed.proc.override_id);
+		}
+		for (path, mut ids) in removed_by_path {
+			ids.sort_unstable();
+			ids.dedup();
+			if let Some(list) = self.overrides.get_mut(&path) {
+				for id in ids.into_iter().rev() {
+					if (id as usize) < list.len() {
+						list.remove(id as usize);
+					}
+				}
+			}
+		}
+
+		let mut added_by_path: HashMap<String, Vec<u32>> = HashMap::new();
+		for new in &request.plan.new_procs {
+			added_by_path
+				.entry(strip_path(&new.code.proc.path))
+				.or_default()
+				.push(new.code.proc.override_id);
+		}
+		for (path, mut ids) in added_by_path {
+			ids.sort_unstable();
+			let list = self.overrides.entry(path).or_default();
+			for id in ids {
+				let at = (id as usize).min(list.len());
+				list.insert(at, None);
+			}
+		}
+
+		pre_overrides
 	}
 }
 
@@ -1260,5 +1399,85 @@ mod tests {
 		statics.retire_proc(10);
 		assert!(statics.slots.is_empty());
 		assert_eq!(statics.owned_ids, BTreeSet::from([50, 51]));
+	}
+
+	#[test]
+	fn staged_deferred_tracks_renumbered_statics_and_inserted_overrides_across_two_reloads() {
+		let mut base = ProcStatics {
+			initialized: true,
+			..ProcStatics::new()
+		};
+		base.record_owned(100, b"x".to_vec(), 0, 500);
+		let mut staged = StagedDeferred::from_live(&base);
+
+		let live = |path: &str| if path == "/datum/a/f" { vec![100] } else { vec![] };
+		let no_fallback = |_: u32, _: &[LocalReads]| HashMap::new();
+
+		let first = HotReloadRequest {
+			plan: dmasm::reload::Plan {
+				new_procs: vec![dmasm::reload::NewProc {
+					type_path: "/datum/a".to_owned(),
+					name: "f".to_owned(),
+					declared: false,
+					verb: false,
+					code: dmasm::reload::ProcReload {
+						proc: key("/datum/a/f", 0),
+						nodes: vec![],
+						locals: vec![],
+						params: vec![],
+						settings: None,
+						statics: vec![],
+						warnings: vec![]
+					}
+				}],
+				reloads: vec![dmasm::reload::ProcReload {
+					proc: key("/datum/a/f", 0),
+					nodes: vec![],
+					locals: vec![],
+					params: vec![],
+					settings: None,
+					statics: vec![dmasm::reload::StaticVar {
+						name: "x".to_owned(),
+						scope: StaticScope::Proc {
+							path: "/datum/a/f".to_owned(),
+							nth: 0
+						},
+						value: None,
+						init: None,
+						constant: false
+					}],
+					warnings: vec![]
+				}],
+				..Default::default()
+			},
+			local_reads: vec![LocalReads {
+				proc: key("/datum/a/f", 0),
+				name: "x".to_owned(),
+				reads: vec![],
+				parsed: vec![],
+				kept: vec![(1, 0)]
+			}],
+			..Default::default()
+		};
+		let pre1 = staged.stage_request(&first, live, no_fallback);
+		assert_eq!(StagedDeferred::resolve_in(&pre1, &key("/datum/a/f", 0)), Some(100));
+		assert_eq!(staged.statics.slot(100, b"x", 1), SlotLookup::Resolved(500));
+		assert!(staged.allocated_later.contains(&(100, b"x".to_vec(), 0)));
+
+		let second = HotReloadRequest {
+			local_reads: vec![LocalReads {
+				proc: key("/datum/a/f", 1),
+				name: "x".to_owned(),
+				reads: vec![],
+				parsed: vec![],
+				kept: vec![(0, 0), (1, 1)]
+			}],
+			..Default::default()
+		};
+		let pre2 = staged.stage_request(&second, live, no_fallback);
+		assert_eq!(StagedDeferred::resolve_in(&pre2, &key("/datum/a/f", 0)), None);
+		assert_eq!(StagedDeferred::resolve_in(&pre2, &key("/datum/a/f", 1)), Some(100));
+		assert_eq!(staged.statics.slot(100, b"x", 1), SlotLookup::Resolved(500));
+		assert!(staged.allocated_later.contains(&(100, b"x".to_vec(), 0)));
 	}
 }
