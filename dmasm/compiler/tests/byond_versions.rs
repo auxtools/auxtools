@@ -166,14 +166,18 @@ fn tan_folds_as_each_build_does() {
 
 #[test]
 fn a_colour_left_to_run_keeps_a_null_alpha_as_0() {
-    let code = ret(B515_1637, "rgb(10, 20, 50, null, COLORSPACE_HSL)");
-    assert!(code.ends_with("PushInt 0\nPushInt 2\nRgbEx"), "{}", code);
-    let code = ret(B515_1637, "rgb(a, 20, 50, null, COLORSPACE_HSL)");
-    assert!(code.ends_with("GetVar null\nPushInt 2\nRgbEx"), "{}", code);
-    assert_eq!(
-        ret(B516_1688, "rgb(10, 20, 50, null, COLORSPACE_HSL)"),
-        "PushVal \"#996f6600\""
-    );
+    for byond in [B515_1637, ByondVersion::new(515, 1643)] {
+        let code = ret(byond, "rgb(10, 20, 50, null, COLORSPACE_HSL)");
+        assert!(code.ends_with("PushInt 0\nPushInt 2\nRgbEx"), "{}", code);
+        let code = ret(byond, "rgb(a, 20, 50, null, COLORSPACE_HSL)");
+        assert!(code.ends_with("GetVar null\nPushInt 2\nRgbEx"), "{}", code);
+    }
+    for byond in [ByondVersion::new(515, 1644), B515_1647, B516_1688] {
+        assert_eq!(
+            ret(byond, "rgb(10, 20, 50, null, COLORSPACE_HSL)"),
+            "PushVal \"#996f6600\""
+        );
+    }
 }
 
 #[track_caller]
@@ -746,16 +750,24 @@ fn a_colour_of_constants_is_its_text_in_any_colour_space() {
         text("rgb(0, 60, 25, space = COLORSPACE_HCY)"),
         "PushVal \"#991919\""
     );
-    assert_eq!(
-        ret(B515_1647, "rgb(330, 60, 75, space = COLORSPACE_HCY)"),
-        "PushVal \"#e6aac8\""
-    );
-    assert_eq!(
-        ret(B515_1647, "rgb(158, 53, 70, 64, COLORSPACE_HSV)"),
-        "PushVal \"#54b39040\""
-    );
-    assert!(ret(B515_1637, "rgb(158, 53, 70, 64, COLORSPACE_HSV)").ends_with("RgbEx"));
-    assert!(ret(B515_1637, "rgb(0, 0, 70, space = COLORSPACE_HSV)").ends_with("RgbEx"));
+    for byond in [ByondVersion::new(515, 1644), B515_1647] {
+        assert_eq!(
+            ret(byond, "rgb(330, 60, 75, space = COLORSPACE_HCY)"),
+            "PushVal \"#e6aac8\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(158, 53, 70, 64, COLORSPACE_HSV)"),
+            "PushVal \"#54b39040\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 70, space = COLORSPACE_HSV)"),
+            "PushVal \"#b3b3b3\""
+        );
+    }
+    for byond in [B515_1637, ByondVersion::new(515, 1643)] {
+        assert!(ret(byond, "rgb(158, 53, 70, 64, COLORSPACE_HSV)").ends_with("RgbEx"));
+        assert!(ret(byond, "rgb(0, 0, 70, space = COLORSPACE_HSV)").ends_with("RgbEx"));
+    }
     assert_eq!(
         ret(B515_1637, "rgb(0, 0, 71, space = COLORSPACE_HSV)"),
         "PushVal \"#b5b5b5\""

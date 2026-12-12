@@ -62,7 +62,7 @@ impl ByondVersion {
     }
 
     pub(crate) const fn rounds_colours_as_folded(self) -> bool {
-        self.at_least(1647)
+        self.at_least(1644)
     }
 
     pub(crate) const fn clamps_hsv_colours(self) -> bool {
