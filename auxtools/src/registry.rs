@@ -9,7 +9,7 @@ pub mod builds;
 mod linux;
 mod windows;
 
-use byond_scan::{resolve_recipe, Module, Recipe};
+use byond_scan::{resolve_recipe_with_trace, Module, Recipe, ResolvedRecipe};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -101,11 +101,69 @@ pub fn needed(platform: Platform, name: &str, build: u32) -> bool {
 }
 
 pub fn resolve(module: &Module, platform: Platform, (version, build): (u32, u32), name: &str) -> Result<usize, String> {
+	resolve_traced(module, platform, (version, build), name).map(|found| found.value)
+}
+
+pub(crate) fn resolve_traced(module: &Module, platform: Platform, (version, build): (u32, u32), name: &str) -> Result<ResolvedRecipe, String> {
 	let recipe = recipe_for(platform, name, build).ok_or_else(|| format!("could not find {name} (no such pattern)"))?;
 	resolve_checked(module, platform, (version, build), recipe)
 }
 
-fn resolve_checked(module: &Module, platform: Platform, (version, build): (u32, u32), recipe: &Recipe) -> Result<usize, String> {
+pub fn resolve_with_trace(module: &Module, platform: Platform, (version, build): (u32, u32), recipe: &Recipe) -> Result<ResolvedRecipe, String> {
+	if recipe.name == "appearance_tree_unlink_tail" {
+		return resolve_appearance_unlink_tail(module, platform, (version, build));
+	}
+	if platform == Platform::Linux {
+		if let Some(custom) = linux::resolve_custom(module, recipe, |dep| resolve(module, platform, (version, build), dep)) {
+			return custom;
+		}
+	}
+	let earlier = |name: &str| resolve(module, platform, (version, build), name).ok();
+	resolve_recipe_with_trace(module, recipe, earlier).map_err(|err| err.to_string())
+}
+
+pub(super) fn module_slice(module: &Module, address: usize, len: usize) -> Option<&[u8]> {
+	let offset = address.checked_sub(module.range_start())?;
+	let end = offset.checked_add(len)?;
+	module.range().get(offset..end)
+}
+
+pub(super) fn branch_target(module: &Module, opcode_at: usize, opcode_len: usize) -> Option<usize> {
+	let disp_at = opcode_at.checked_add(opcode_len)?;
+	let next = disp_at.checked_add(4)?;
+	let bytes: [u8; 4] = module_slice(module, disp_at, 4)?.try_into().ok()?;
+	let rel = i32::from_le_bytes(bytes);
+	let target = next.checked_add_signed(rel as isize)?;
+	module.is_executable(target).then_some(target)
+}
+
+fn resolve_appearance_unlink_tail(module: &Module, platform: Platform, version: (u32, u32)) -> Result<ResolvedRecipe, String> {
+	let unlink = resolve(module, platform, version, "appearance_tree_unlink")?;
+	let je_offset = match platform {
+		Platform::Windows => 12,
+		Platform::Linux if version.1 < builds::LINUX_FRAMELESS => 14,
+		Platform::Linux => 17
+	};
+	let je_addr = unlink
+		.checked_add(je_offset)
+		.ok_or_else(|| "appearance_tree_unlink_tail branch address overflow".to_owned())?;
+	if module_slice(module, je_addr, 2) != Some(&[0x0F, 0x84]) {
+		return Err("appearance_tree_unlink does not branch to its threaded-list tail where expected".to_owned());
+	}
+	let tail = branch_target(module, je_addr, 2).ok_or_else(|| "appearance_tree_unlink_tail target is invalid".to_owned())?;
+	let distance = tail
+		.checked_sub(unlink)
+		.ok_or_else(|| "appearance_tree_unlink_tail precedes appearance_tree_unlink".to_owned())?;
+	if distance > 0x400 {
+		return Err("appearance_tree_unlink_tail target is outside appearance_tree_unlink".to_owned());
+	}
+	Ok(ResolvedRecipe {
+		value: tail,
+		extraction_address: je_addr
+	})
+}
+
+fn resolve_checked(module: &Module, platform: Platform, (version, build): (u32, u32), recipe: &Recipe) -> Result<ResolvedRecipe, String> {
 	let name = recipe.name;
 
 	check_supported(version, build)?;
@@ -122,8 +180,7 @@ fn resolve_checked(module: &Module, platform: Platform, (version, build): (u32, 
 		));
 	}
 
-	let earlier = |name: &str| resolve(module, platform, (version, build), name).ok();
-	resolve_recipe(module, recipe, earlier).map_err(|err| format!("could not find {name} ({err})"))
+	resolve_with_trace(module, platform, (version, build), recipe).map_err(|err| format!("could not find {name} ({err})"))
 }
 
 fn module_and_build() -> Result<(Module, (u32, u32)), String> {
@@ -180,6 +237,10 @@ macro_rules! __registry_find {
 
 pub(crate) fn byond_build() -> Result<u32, String> {
 	Ok(module_and_build()?.1 .1)
+}
+
+pub(crate) fn current_module_and_version() -> Result<(Module, (u32, u32)), String> {
+	module_and_build()
 }
 
 #[cfg(test)]

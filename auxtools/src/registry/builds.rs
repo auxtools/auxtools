@@ -38,8 +38,8 @@ pub const TYPEPATH_NONE_CHECK: u32 = 1686;
 
 /// Newest verified BYOND build (`516.1689`).
 ///
-/// Newer builds still attempt symbol recipes, but resource reload returns an
-/// error and the `text2path` cache is left untouched.
+/// Newer builds still attempt symbol recipes and appearance layout validation,
+/// while the `text2path` cache is left untouched.
 pub const NEWEST_CHECKED: u32 = 1689;
 
 /// Supported BYOND major versions paired with each series's minimum build

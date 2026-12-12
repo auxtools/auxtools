@@ -2,6 +2,8 @@
 	icon = 'lamp.dmi'
 	icon_state = "on"
 	mouse_over_pointer = 'lamp.dmi'
+	mouse_drag_pointer = 'lamp.dmi'
+	mouse_drop_pointer = 'lamp.dmi'
 
 /obj/lamp_holder
 
@@ -13,6 +15,7 @@
 
 var/obj/lamp/placed_lamp
 var/obj/lamp_holder/lamp_holder
+var/obj/lamp_holder/nested_lamp_holder
 var/obj/crate/placed_crate
 
 var/held_lamp_icon = 'lamp.dmi'
@@ -22,6 +25,12 @@ var/obj/held_lamp
 	placed_lamp = new
 	lamp_holder = new
 	lamp_holder.overlays += image('lamp.dmi', "off")
+	lamp_holder.underlays += image('lamp.dmi', "on")
+	nested_lamp_holder = new
+	var/image/nested = image(null)
+	nested.overlays += image('lamp.dmi', "off")
+	nested.underlays += image('lamp.dmi', "on")
+	nested_lamp_holder.overlays += nested
 	return "made"
 
 /proc/make_crate()
@@ -43,6 +52,20 @@ var/obj/held_lamp
 /proc/overlay_states()
 	var/image/overlay = lamp_holder.overlays[1]
 	return states_of(overlay.icon)
+
+/proc/underlay_states()
+	var/image/underlay = lamp_holder.underlays[1]
+	return states_of(underlay.icon)
+
+/proc/nested_overlay_states()
+	var/image/outer = nested_lamp_holder.overlays[1]
+	var/image/inner = outer.overlays[1]
+	return states_of(inner.icon)
+
+/proc/nested_underlay_states()
+	var/image/outer = nested_lamp_holder.overlays[1]
+	var/image/inner = outer.underlays[1]
+	return states_of(inner.icon)
 
 /proc/beep_ref()
 	return "\ref['beep.wav']"

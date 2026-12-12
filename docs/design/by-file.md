@@ -315,11 +315,12 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/examples/check_recipes.rs`
 
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): appearance layout validation
 - [Applying `libbyond.so` relocations in the recipe checker](auxtools/0024-the-recipe-checker-applies-libbyonds-relocations.md)
 
 ### `auxtools/src/appearance_tables.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): offset constants, `UNUSED_ID`, `find`, `Appearances::insert`, `Appearances::check`, `shown_in`, `bounds_order`, `equal_neighbour`, `repoint`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `AppearanceLayout`, `resolve_and_validate`, `check_module`, `find`, `Appearances::new`, `Appearances::insert`, `Appearances::check`, `shown_in`, `bounds_order`, `equal_neighbour`, `repoint`
 
 ### `auxtools/src/byond.rs`
 
@@ -481,6 +482,10 @@ file after adding a note or changing an `## Applies to` list.
 - [The `Byond` token and `ByondCell`](auxtools/0027-the-byond-token.md): `Value`
 - [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md): `ErasedDatum`
 
+### `auxtools/src/registry.rs`
+
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_with_trace`, `resolve_traced`, `resolve_appearance_unlink_tail`
+
 ### `auxtools/src/registry/builds.rs`
 
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `LINUX_FRAMELESS`, `LINUX_REMOVE_FROM_LIST_ON_STACK`
@@ -489,7 +494,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/registry/linux.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `APPEARANCE_RELEASE`, `APPEARANCE_RELEASE_EARLY`, `appearance_tree_unlink`, `appearance_tree_rebalance` recipes
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_custom`, `appearance_manager`, `appearance_tree_unlink`, `appearance_tree_rebalance`, and appearance layout recipes
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `value_is_list` recipes
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `SKIN`, `SKIN_EARLY`, `SCRIPT`, `SCRIPT_EARLY`, and the `world_skin`, `world_skin_data`, `world_skin_field`, `client_script_send`, `client_script_data`, and `client_script_count` recipes
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): the `call_parent_handler` and `resolve_proc_by_name` recipes
@@ -497,7 +502,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/registry/windows.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `APPEARANCE_RELEASE`, `appearance_tree_unlink`, `appearance_tree_rebalance` recipes
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `appearance_manager`, `appearance_tree_unlink`, `appearance_tree_rebalance`, and appearance layout recipes
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `value_is_list` recipes
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `SKIN`, `SCRIPT`, and the `world_skin`, `world_skin_data`, `world_skin_field`, `client_script_send`, `client_script_data`, and `client_script_count` recipes
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): the `guest_key_formatter_call` recipe
@@ -1331,7 +1336,6 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/hot_reload_test/src/main.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): "resource reload past 65,535 appearances" check
 - [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): section loop in `main`
 - [Cleaning up PID-named resources and `TempDir` drop order](tests/0006-process-ids-recur-so-helpers-clean-up.md): `Built`
 - [Shared code entries for identical procs and twin test macros](tests/0022-dreammaker-gives-procs-with-the-same-code-one-entry.md): "lines are located where a reload moved them" check
@@ -1358,7 +1362,6 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/hot_reload_test_host/resources.dm`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `make_many_appearances`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
 
 ### `tests/launcher_test/src/inspect.rs`
