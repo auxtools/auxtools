@@ -1544,6 +1544,7 @@ mod tests {
 	struct Prepared {
 		summary: String,
 		plan: String,
+		line_moves: Vec<(String, Vec<(u32, u32)>)>,
 		world: u64,
 		texts: Option<Texts>,
 		macros: Option<Vec<String>>
@@ -1645,6 +1646,12 @@ mod tests {
 				} => Some(Prepared {
 					summary: summary.text(&[]),
 					plan: format!("{:#?}", request.plan),
+					line_moves: request
+						.plan
+						.line_moves
+						.iter()
+						.map(|moved| (moved.proc.to_string(), moved.lines.clone()))
+						.collect(),
 					world: *world,
 					texts: texts.clone(),
 					macros: macros.as_deref().map(names)
@@ -2093,6 +2100,43 @@ mod tests {
 		assert_eq!(
 			restored.texts,
 			Some(Texts::from([(root.join("code/a.dm"), lines(&a)), (root.join("code/b.dm"), lines(&b))]))
+		);
+		assert_eq!(worker.parses(), 2);
+		worker.applied(true);
+	}
+
+	#[test]
+	fn a_reboot_shifts_lines_for_an_unseen_proc_insertion() {
+		let stepping = "/proc/leaf(x)\n\tvar/y = x + 1\n\treturn y * 2\n\n/proc/middle(a)\n\tvar/r = leaf(a)\n\treturn r\n";
+		let mut worker = Worker::start_with("unseen-insert", &[("stepping.dm", stepping)]);
+		let lines = |text: &str| Some(text.lines().map(str::to_owned).collect::<Vec<_>>());
+		let a = body("a", "return 2");
+		let inserted = format!("/proc/above()\n\treturn 1\n\n{stepping}");
+		worker.write("a", &a);
+		assert_eq!(worker.prepared().summary, "reloaded /a");
+		worker.applied(false);
+		worker.reboot();
+		assert_eq!(worker.prepared().summary, "reloaded /a");
+		assert_eq!(worker.parses(), 1);
+		worker.project.write("stepping.dm", &inserted);
+		worker.reboot();
+		worker.commands.send(Command::Reloaded(true)).unwrap();
+		let restored = worker.prepared();
+		assert_eq!(restored.world, 2);
+		assert_eq!(restored.summary, "reloaded /a; added /above; updated line numbers for 2 other procs");
+		let mut moves = restored.line_moves;
+		moves.sort_by(|left, right| left.0.cmp(&right.0));
+		assert_eq!(moves, [
+			("/leaf".to_owned(), vec![(2, 5), (3, 6)]),
+			("/middle".to_owned(), vec![(6, 9), (7, 10)])
+		]);
+		let root = &worker.project.root;
+		assert_eq!(
+			restored.texts,
+			Some(Texts::from([
+				(root.join("code/a.dm"), lines(&a)),
+				(root.join("stepping.dm"), lines(&inserted))
+			]))
 		);
 		assert_eq!(worker.parses(), 2);
 		worker.applied(true);
