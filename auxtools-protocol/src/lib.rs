@@ -12,4 +12,4 @@ pub use hello::{frame_hello, old_socket_name, read_hello, world_socket_name, wri
 pub use ids::{ClientMessage, Pending, RequestId, ServerMessage, Sorted};
 pub use messages::*;
 
-pub const PROTOCOL_VERSION: u32 = 19;
+pub const PROTOCOL_VERSION: u32 = 20;

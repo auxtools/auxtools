@@ -9,7 +9,7 @@ use dmasm::{
 
 use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals, PROTOCOL_VERSION};
 
-const RECORDED: (u32, u64) = (19, 0xC10D_F62F_8AAA_7CA8);
+const RECORDED: (u32, u64) = (20, 0x4A7D_F8B0_4A5F_9266);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -266,7 +266,7 @@ fn hash(bytes: impl IntoIterator<Item = u8>) -> u64 {
 }
 
 fn shape() -> u64 {
-	let sent = bincode::serialize(&sample()).expect("the sample serializes");
+	let sent = crate::framing::encode_payload(&sample()).expect("the sample serializes");
 	let instructions = Instruction::SHAPES
 		.iter()
 		.flat_map(|(name, operands)| format!("{}({});", name, operands.join(",")).into_bytes());
@@ -292,9 +292,9 @@ fn a_plan_of_another_shape_is_another_protocol_version() {
 
 #[test]
 fn the_sample_comes_back_as_it_went() {
-	let sent = bincode::serialize(&sample()).unwrap();
-	let read: HotReloadRequest = bincode::deserialize(&sent).unwrap();
-	assert_eq!(bincode::serialize(&read).unwrap(), sent);
+	let sent = crate::framing::encode_payload(&sample()).unwrap();
+	let read: HotReloadRequest = crate::framing::decode_payload(&sent).unwrap();
+	assert_eq!(crate::framing::encode_payload(&read).unwrap(), sent);
 	let mut unwarned = sample().plan.reloads;
 	unwarned.iter_mut().for_each(|reload| reload.warnings.clear());
 	assert_eq!(read.plan.reloads, unwarned);

@@ -12,7 +12,7 @@ Each `Diagnostic` also carries structured fields so callers never parse message 
 
 Hot reload plans do not carry compile warnings: `ProcReload::warnings` is skipped when a plan is
 serialized. The launcher that compiled the plan reports them, and the world never reads them.
-Because bincode encodes enum variants by index, sending warnings would put every `Id` on the wire
+Because postcard encodes enum variants by index, sending warnings would put every `Id` on the wire
 and turn every new ID into a protocol change.
 
 ## Applies to

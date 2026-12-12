@@ -259,7 +259,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-protocol/src/framing.rs`
 
-- [Length-prefixed protocol frames](cli/0004-length-prefixed-protocol-frames.md): `frame`, `write`, `read`, `MAX_MESSAGE_LEN`
+- [Length-prefixed protocol frames](cli/0004-length-prefixed-protocol-frames.md): `frame`, `write`, `read`, `encode_payload`, `decode_payload`, `frame_payload`, `write_payload`, `read_payload`, `MAX_MESSAGE_LEN`
 
 ### `auxtools-protocol/src/guest.rs`
 
@@ -267,7 +267,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-protocol/src/hello.rs`
 
-- [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `Hello`, `world_socket_name`, `LAST_NAMED_PROTOCOL`, `old_socket_name`
+- [Length-prefixed protocol frames](cli/0004-length-prefixed-protocol-frames.md): `frame_hello`, `write_hello`, `read_hello`
+- [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `Hello`, `frame_hello`, `write_hello`, `read_hello`, `world_socket_name`, `LAST_NAMED_PROTOCOL`, `old_socket_name`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `world_socket_name`
 
 ### `auxtools-protocol/src/lib.rs`
