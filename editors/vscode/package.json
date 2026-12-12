@@ -2,7 +2,7 @@
 	"name": "auxtools",
 	"displayName": "auxtools Debugger",
 	"description": "Debug BYOND worlds with breakpoints, stepping, variable inspection, and hot reload.",
-	"version": "4.1.3-dev",
+	"version": "4.1.3",
 	"publisher": "sohpea",
 	"license": "GPL-3.0",
 	"repository": {
