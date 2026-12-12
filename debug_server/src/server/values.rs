@@ -202,7 +202,7 @@ pub(super) fn image_vars(image: &Value) -> Vec<(String, DMResult)> {
 }
 
 pub(super) fn is_object(value: &Value) -> bool {
-	if value.raw().tag == ValueTag::World && unsafe { value.raw().data.id == 1 } {
+	if value == &crate::byond().global() {
 		return true;
 	}
 
