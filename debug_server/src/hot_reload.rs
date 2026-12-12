@@ -1549,7 +1549,7 @@ fn collect_declared_var_names(type_id: u32, vars: &mut HashSet<String>) -> Resul
 		return Ok(());
 	}
 	let words = unsafe { runtime_tables::misc_words(field) }.ok_or_else(|| format!("could not read variables of type {}", type_id))?;
-	for pair in words.chunks_exact(2) {
+	for pair in words.as_chunks::<2>().0 {
 		if let Some(name_id) = unsafe { runtime_tables::variable_name(pair[0]) } {
 			vars.insert(String::from(unsafe { StringRef::from_id(raw_types::strings::StringId::new(name_id)) }));
 		}
