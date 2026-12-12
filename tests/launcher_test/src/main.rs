@@ -1954,11 +1954,13 @@ fn whole_run_coverage(server: &str) {
 	let (lcov, xml) = (dir.join("run.info"), dir.join("run.xml"));
 
 	let mut started = Started::default();
+	std::fs::write(dir.join("branch_phase_1"), "yes").unwrap();
 	let recorded = ["--no-hot-reload", "--lcov", lcov.to_str().unwrap(), "--cobertura", xml.to_str().unwrap()];
 	let output = launch_here_with(&dmb, server, &recorded, &mut started);
 	let read = || output.lock().unwrap().clone();
 	wait_for_text("launch", "attach test: 1", read);
 	started.pids.push(started_pid(&read()));
+	std::fs::write(dir.join("branch_phase_2"), "yes").unwrap();
 	std::fs::write(dir.join("reboot"), "yes").unwrap();
 	wait_for_text("launch", "Reconnected to the world", read);
 	let rounds = |printed: &str| printed.matches("attach test: 1").count();
@@ -1973,10 +1975,15 @@ fn whole_run_coverage(server: &str) {
 	let printed = read();
 	assert_eq!(exit, 0, "launch exited with {}:\n{}", exit, printed);
 	let written = std::fs::read_to_string(&lcov).unwrap_or_else(|e| panic!("{}: {}\n{}", lcov.display(), e, printed));
-	let hits = coverage::hits_in(&written, "attach_host.dm");
+	let lcov_data = coverage::lcov_file(&written, "attach_host.dm");
+	let hits = &lcov_data.lines;
 	let ran = hits.values().filter(|hits| **hits != 0).count();
 	assert!(
-		printed.contains(&format!("Coverage: {} of {} lines covered (", ran, hits.len())),
+		printed.contains(&format!("Coverage: {} of {} lines covered (", ran, hits.len()))
+			&& printed.contains(&format!(
+				", {} of {} branches covered (",
+				lcov_data.branches_hit, lcov_data.branches_found
+			)),
 		"launch said:\n{}",
 		printed
 	);
@@ -1992,12 +1999,91 @@ fn whole_run_coverage(server: &str) {
 		"unexpected hit counts over a run with a reboot: {:?}",
 		hits
 	);
-	let page = std::fs::read_to_string(&xml).unwrap();
+
+	let branch_at = |text: &str| {
+		let line_no = line(text);
+		lcov_data
+			.branches
+			.get(&line_no)
+			.unwrap_or_else(|| panic!("no branches recorded on line {} ({:?}):\n{}", line_no, text, written))
+	};
+	let sorted_hits = |blocks: &Vec<Vec<Option<u64>>>| -> Vec<Option<u64>> {
+		assert_eq!(blocks.len(), 1, "expected 1 decision block, got {:?}", blocks);
+		let mut values = blocks[0].clone();
+		values.sort();
+		values
+	};
+
+	assert_eq!(branch_at("\tif (both_flag)"), &vec![vec![Some(1), Some(1)]]);
+	assert_eq!(sorted_hits(branch_at("\tif (one_flag)")), vec![Some(0), Some(1)]);
+	assert_eq!(branch_at("\tif (never_flag)"), &vec![vec![None, None]]);
+	assert_eq!(branch_at("\tfor (var/range_i in 1 to 3)"), &vec![vec![Some(3), Some(1)]]);
+	assert_eq!(branch_at("\tfor (var/step_j in 1 to 5 step 2)"), &vec![vec![Some(3), Some(1)]]);
+	assert_eq!(sorted_hits(branch_at("\tfor (var/iter_x in list(10, 20))")), vec![Some(1), Some(2)]);
+
+	let and_blocks = branch_at("\tif (sc_a && sc_b)");
+	assert_eq!(and_blocks.len(), 2, "expected 2 blocks for &&: {:?}", and_blocks);
 	assert!(
-		page.contains(&format!(" lines-covered=\"{}\" lines-valid=\"{}\" ", ran, hits.len())),
-		"unexpected Cobertura report:\n{}",
+		and_blocks.iter().flatten().all(|count| count.is_some_and(|n| n > 0)),
+		"expected all && branches covered: {:?}",
+		and_blocks
+	);
+	let or_blocks = branch_at("\tif (sc_a || sc_b)");
+	assert_eq!(or_blocks.len(), 2, "expected 2 blocks for ||: {:?}", or_blocks);
+	assert!(
+		or_blocks.iter().flatten().all(|count| count.is_some_and(|n| n > 0)),
+		"expected all || branches covered: {:?}",
+		or_blocks
+	);
+
+	assert_eq!(sorted_hits(branch_at("\tswitch (sw_val)")), vec![Some(1), Some(1), Some(2)]);
+	assert_eq!(sorted_hits(branch_at("\tswitch (swr_val)")), vec![Some(1), Some(1), Some(1)]);
+	assert_eq!(branch_at("\tvar/ns_count = ns_target?.count"), &vec![vec![Some(1), Some(1)]]);
+	assert_eq!(branch_at("\tif (sleep_flag)"), &vec![vec![Some(1), Some(1)]]);
+	assert_eq!(branch_at("\tif (sleep_flag == 1)"), &vec![vec![Some(1), Some(1)]]);
+	assert_eq!(branch_at("\tif (reboot_phase == 1)"), &vec![vec![Some(1), Some(1)]]);
+
+	for pick_line in ["\tvar/pick_a = pick(prob(50); 1, pick_alt)", "\tvar/pick_b = pick(pick_weight; 1, 2)"] {
+		let blocks = branch_at(pick_line);
+		assert_eq!(blocks.len(), 1, "expected 1 block for {}: {:?}", pick_line, blocks);
+		assert_eq!(blocks[0].len(), 2, "expected 2 branches for {}: {:?}", pick_line, blocks);
+		let total: u64 = blocks[0].iter().map(|count| count.expect("evaluated pick")).sum();
+		assert_eq!(total, 4, "unexpected pick total on {}: {:?}", pick_line, blocks);
+	}
+
+	let page = std::fs::read_to_string(&xml).unwrap();
+	let summary = coverage::cobertura_summary(&page);
+	assert_eq!(
+		(summary.lines_covered, summary.lines_valid),
+		(ran, hits.len()),
+		"unexpected Cobertura line totals:\n{}",
 		page
 	);
+	assert_eq!(
+		(summary.branches_covered, summary.branches_valid),
+		(lcov_data.branches_hit, lcov_data.branches_found),
+		"LCOV and Cobertura branch totals disagree:\n{}\n{}",
+		written,
+		page
+	);
+	assert!(summary.branches_valid > 0, "expected branches in Cobertura report:\n{}", page);
+	assert_eq!(
+		coverage::cobertura_line_branch(&page, "attach_host.dm", line("\tif (sc_a && sc_b)")),
+		Some((4, 4))
+	);
+	assert_eq!(
+		coverage::cobertura_line_branch(&page, "attach_host.dm", line("\tif (one_flag)")),
+		Some((1, 2))
+	);
+	assert_eq!(
+		coverage::cobertura_line_branch(&page, "attach_host.dm", line("\tif (never_flag)")),
+		Some((0, 2))
+	);
+	assert_eq!(
+		coverage::cobertura_line_branch(&page, "attach_host.dm", line("\tswitch (sw_val)")),
+		Some((3, 3))
+	);
+	assert_eq!(coverage::cobertura_line_branch(&page, "attach_host.dm", line("\treturn n")), None);
 	drop(started);
 	println!("ok: coverage of a whole run across a reboot");
 

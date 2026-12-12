@@ -81,12 +81,12 @@ produces text, JSON, or a standalone interactive HTML report. See
 [Instruction profiling](editors/vscode/README.md#instruction-profiling) in the VS Code extension
 README.
 
-## Line coverage
+## Line and branch coverage
 
-`auxtools launch --lcov` and `--cobertura` record source line hit counts across a world run for
-worlds compiled with `#define DEBUG`, printing a terminal summary and writing LCOV tracefiles or
-Cobertura XML reports with no changes to DM source. See [Line coverage](docs/coverage.md) for usage
-and report formats.
+`auxtools launch --lcov` and `--cobertura` record source line and branch hit counts across a world
+run for worlds compiled with `#define DEBUG`, printing a terminal summary and writing LCOV
+tracefiles or Cobertura XML reports with no changes to DM source. See
+[Line and branch coverage](docs/coverage.md) for usage and report formats.
 
 ## Hot reload (experimental)
 
@@ -124,8 +124,8 @@ broken.
   exit codes
 - [Instruction profiling](docs/profiling.md): Profiling with `auxtools profile` and how timings are
   measured
-- [Line coverage](docs/coverage.md): Recording line coverage with `auxtools launch`, LCOV
-  tracefiles, and Cobertura XML reports
+- [Line and branch coverage](docs/coverage.md): Recording line and branch coverage with
+  `auxtools launch`, LCOV tracefiles, and Cobertura XML reports
 - [Hot reload (experimental)](docs/hot-reload.md): Supported changes, reboot and rebuild behavior,
   resources, skins, and client scripts
 - [Checking for known BYOND bugs](docs/bug-checker.md): Static checking with `auxtools check`,
