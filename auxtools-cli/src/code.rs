@@ -537,7 +537,12 @@ impl Code {
 			return self.restore_resources(watching, &resource_files) && self.ready();
 		}
 
-		let looked_at = watching.files.unchanged(&self.root);
+		let mut unseen = watching.files.unseen(&self.root);
+		watching.skin.take_edit(&mut unseen);
+		unseen.retain(|file| !is_script(file) && !watching.resources.files.contains_key(file));
+		let looked_at = unseen.is_empty();
+		watching.edited_since_built.extend(unseen.iter().cloned());
+		watching.edited_since_applied.extend(unseen);
 		let read = self.read_texts(&watching.edited_since_built);
 		if looked_at && !other_defines && watching.edited_since_built.len() <= MOST_ALONE {
 			let mut files: Vec<&Path> = watching.edited_since_built.iter().map(PathBuf::as_path).collect();
@@ -1316,8 +1321,11 @@ impl Watched {
 		Some((dir, name))
 	}
 
-	fn unchanged(&self, root: &Path) -> bool {
-		self.now(root).all(|(file, time)| self.times.get(file).is_none_or(|was| *was == time))
+	fn unseen(&self, root: &Path) -> HashSet<PathBuf> {
+		self.now(root)
+			.filter(|(file, time)| self.times.get(*file).is_some_and(|was| was != time))
+			.map(|(file, _)| file.clone())
+			.collect()
 	}
 
 	fn changed(&mut self, root: &Path) -> HashSet<PathBuf> {
@@ -2045,18 +2053,26 @@ mod tests {
 	#[test]
 	fn a_reboot_parses_for_a_file_saved_and_not_looked_at() {
 		let mut worker = Worker::start("unseen");
-		worker.write("a", &body("a", "return 2"));
+		let lines = |text: &str| Some(text.lines().map(str::to_owned).collect::<Vec<_>>());
+		let a = body("a", "return 2");
+		let b = body("b", "world.log << 1\n\treturn 2");
+		worker.write("a", &a);
 		assert_eq!(worker.prepared().summary, "reloaded /a");
 		worker.applied(false);
 		worker.reboot();
 		assert_eq!(worker.prepared().summary, "reloaded /a");
 		assert_eq!(worker.parses(), 1);
-		worker.write("b", &body("b", "return 2"));
+		worker.write("b", &b);
 		worker.reboot();
 		worker.commands.send(Command::Reloaded(true)).unwrap();
 		let restored = worker.prepared();
 		assert_eq!(restored.world, 2);
-		assert_eq!(restored.summary, "reloaded /a, /b");
+		assert_eq!(restored.summary, "reloaded /a, /b; updated line numbers for 1 other proc");
+		let root = &worker.project.root;
+		assert_eq!(
+			restored.texts,
+			Some(Texts::from([(root.join("code/a.dm"), lines(&a)), (root.join("code/b.dm"), lines(&b))]))
+		);
 		assert_eq!(worker.parses(), 2);
 		worker.applied(true);
 	}

@@ -9,12 +9,12 @@ part of `auxtools`'s public API, turning future `byond-scan` 0.x releases into b
 `auxtools`.
 
 `[profile.dev.package.byond-scan]` compiles `byond-scan` at `opt-level = 3` in dev builds because
-unoptimized scanning takes minutes instead of seconds. Resolving every recipe for BYOND 516.1689 on
-Linux with `check_recipes` in a dev build takes 3 minutes 54 seconds with only `auxtools`
-optimized, 4.7 seconds with only `byond-scan` optimized, and 4.2 seconds with both. Optimizing
-`auxtools` itself saves little, so neither the workspace nor the user instructions ask for it.
-Because Cargo ignores a dependency's own profile settings, downstream crates must set this override
-in their own `Cargo.toml`.
+unoptimized scanning takes several seconds instead of a fraction of a second. Resolving every recipe
+for BYOND 516.1687 on Windows with `check_recipes` in a dev build takes 5.2 seconds with only
+`auxtools` optimized, 0.08 seconds with only `byond-scan` optimized, and 0.08 seconds with both.
+Optimizing `auxtools` itself saves nothing measurable, so neither the workspace nor the user
+instructions ask for it. Because Cargo ignores a dependency's own profile settings, downstream
+crates must set this override in their own `Cargo.toml`.
 
 ## Applies to
 

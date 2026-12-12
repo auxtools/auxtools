@@ -144,9 +144,9 @@ dependencies = [
 
 [[package]]
 name = "byond-scan"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c0686f45e0af94e2851efd5aa3b016e3040d9118c2213b21f1a6c2efc83530c"
+checksum = "a67f0a896209c5804a8103c30017ffda473765e15d8eee44320846e9a075db35"
 dependencies = [
  "iced-x86",
  "libc",
