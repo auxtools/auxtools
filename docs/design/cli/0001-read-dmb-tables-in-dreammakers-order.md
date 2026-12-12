@@ -106,18 +106,18 @@ A `.rsc` file is a sequence of little-endian records with fields at byte offsets
 `4` in-use (`u8`), `5` type (`u8`), `6` CRC (`u32`), `10` time (`u32`), `14` time (`u32`), `18` data
 length (`u32`), `22` NUL-terminated name, and then `data length` bytes of data. `length` excludes
 itself and the in-use byte, so the next record starts `5 + length` bytes after the current one.
-Names use backslashes. The debug server's reader converts them to forward slashes, while the CLI's
-reader keeps the stored spelling and converts only when resolving a name to a file. One CRC can
-appear in several `.rsc` records under different names when one file has two spellings.
-
-Both readers must agree on the skip rules: skip a record whose in-use byte is `0` (free space), one
-with fewer than 19 bytes from the in-use byte onward (no room for a name's NUL), or one with an
-empty name.
+Names use backslashes. The shared reader in `auxtools-dm` keeps the stored spelling and every
+in-use occurrence, skipping free records (`in-use == 0`), records with fewer than 19 bytes from
+the in-use byte onward (no room for a name's NUL), and empty names. The debug server converts
+backslashes to forward slashes and deduplicates, while the CLI groups spellings by CRC and
+converts slashes only when resolving a name to a file. One CRC can appear in several `.rsc`
+records under different names when one file has two spellings.
 
 ## Applies to
 
 - `auxtools-dm/src/dmb_tables.rs`: `resource_crcs`, `header`, `Reader`, `byond_crc`, `crc_byte`,
   `crc_table`
+- `auxtools-dm/src/rsc.rs`: `ResourceName`, `names`
 - `auxtools-cli/src/resources.rs`: `rsc_names`, `Resources::read`
 - `debug_server/src/world_resources.rs`: `read_names`, `read_built`
 - `dmasm/compiler/examples/compare_dreammaker/dmb.rs`: `object`

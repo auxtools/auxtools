@@ -223,21 +223,8 @@ fn existing(root: &Path, path: &Path) -> Option<PathBuf> {
 
 fn rsc_names(data: &[u8]) -> HashMap<u32, Vec<String>> {
 	let mut names: HashMap<u32, Vec<String>> = HashMap::new();
-	let mut at = 0;
-	while at + 5 <= data.len() {
-		let length = u32::from_le_bytes(data[at..at + 4].try_into().unwrap()) as usize;
-		let record = &data[at + 4..(at + 5 + length).min(data.len())];
-		at += 5 + length;
-		if record.len() < 19 || record[0] == 0 {
-			continue;
-		}
-		let crc = u32::from_le_bytes(record[2..6].try_into().unwrap());
-		if let Some(end) = record[18..].iter().position(|&b| b == 0) {
-			let name = String::from_utf8_lossy(&record[18..18 + end]).into_owned();
-			if !name.is_empty() {
-				names.entry(crc).or_default().push(name);
-			}
-		}
+	for entry in auxtools_dm::rsc::names(data) {
+		names.entry(entry.crc).or_default().push(entry.name);
 	}
 	names
 }

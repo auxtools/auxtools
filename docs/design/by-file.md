@@ -231,6 +231,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `resource_crcs`, `header`, `Reader`, `byond_crc`, `crc_byte`, `crc_table`
 - [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `resource_crcs`
 
+### `auxtools-dm/src/rsc.rs`
+
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `ResourceName`, `names`
+
 ## `auxtools-impl/`
 
 ### `auxtools-impl/Cargo.toml`
