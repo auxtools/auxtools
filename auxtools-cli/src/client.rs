@@ -28,6 +28,8 @@ pub enum Heard {
 pub trait Listener: Send + 'static {
 	fn event(&mut self, number: u64, event: Response) -> ControlFlow<()>;
 
+	fn heartbeat(&mut self) {}
+
 	fn closed(self: Box<Self>, error: Option<io::Error>);
 }
 
@@ -214,6 +216,12 @@ fn read_on(reader: &mut Shared, greeted: bool, read: &Sender<Read>, mut listener
 	loop {
 		let message: ServerMessage = auxtools_protocol::read(reader)?;
 		if message.reply_to.is_none() {
+			if matches!(message.response, Response::Heartbeat) {
+				if let Some(listener) = &mut listener {
+					listener.heartbeat();
+				}
+				continue;
+			}
 			events_read += 1;
 			if let Some(listener) = &mut listener {
 				if listener.event(events_read, message.response).is_break() {
@@ -458,5 +466,46 @@ mod tests {
 		assert_eq!((found, tries), (Ok(this), 3));
 		let found = when_listening(this, Some(Instant::now()), |_| Err::<(), _>("never"));
 		assert_eq!(found, Err(NotListening::TimedOut));
+	}
+
+	#[test]
+	fn heartbeats_are_ignored_by_standalone_clients_and_do_not_count_as_events() {
+		let (client, mut world) = connection("heartbeat-standalone");
+		let mut client = Client::on(client).unwrap();
+		auxtools_protocol::write_hello(&mut world, &Hello::new("4.0.0")).unwrap();
+		let id = client.ask(&Request::Status, soon()).unwrap().unwrap();
+		let _ = read_request(&mut world);
+
+		let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+		let beating = stop.clone();
+		let sender = std::thread::spawn(move || {
+			while !beating.load(std::sync::atomic::Ordering::Relaxed) {
+				if auxtools_protocol::write(&mut world, &ServerMessage::event(&Response::Heartbeat)).is_err() {
+					break;
+				}
+				std::thread::sleep(Duration::from_millis(15));
+			}
+			world
+		});
+
+		let started = Instant::now();
+		let deadline = started + Duration::from_millis(120);
+		assert!(matches!(client.hear(Some(deadline)), Ok(None)));
+		assert!(started.elapsed() < Duration::from_millis(500));
+		stop.store(true, std::sync::atomic::Ordering::Relaxed);
+		let mut world = sender.join().unwrap();
+		client.give_up(id);
+
+		let next = client.ask(&Request::Status, soon()).unwrap().unwrap();
+		let asked = read_request(&mut world);
+		event(&mut world, &Response::Heartbeat);
+		event(&mut world, &Response::Resumed);
+		event(&mut world, &Response::Heartbeat);
+		answer(&mut world, &asked, &Response::Ack);
+		assert!(matches!(client.hear(soon()), Ok(Some(Heard::Event(Response::Resumed)))));
+		assert!(matches!(
+			client.hear(soon()),
+			Ok(Some(Heard::Answer { to, response: Response::Ack, after: 1 })) if to == next
+		));
 	}
 }

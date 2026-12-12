@@ -34,6 +34,8 @@ pub(super) struct Asking {
 
 const OUTBOX: usize = 1024;
 
+pub(super) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
+
 pub(super) const COVERAGE_PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -200,16 +202,34 @@ impl Sessions {
 		auxtools_protocol::write(connection, &ServerMessage::event(response))
 	}
 
-	pub(super) fn writer(mut connection: Connection) -> Writer {
+	pub(super) fn writer(connection: Connection) -> Writer {
+		Self::writer_with_interval(connection, HEARTBEAT_INTERVAL)
+	}
+
+	fn writer_with_interval(mut connection: Connection, heartbeat_interval: Duration) -> Writer {
 		let (outbox, sent) = mpsc::sync_channel::<Vec<u8>>(OUTBOX);
 		let written = Arc::new(AtomicU64::new(0));
 		let wrote = written.clone();
+		let heartbeat = auxtools_protocol::frame(&ServerMessage::event(&Response::Heartbeat)).expect("heartbeat frame encodes");
 		let handle = thread::spawn(move || {
-			while let Ok(bytes) = sent.recv() {
-				if connection.write_all(&bytes).and_then(|()| connection.flush()).is_err() {
-					return;
+			let mut next_heartbeat = Instant::now() + heartbeat_interval;
+			loop {
+				let wait = next_heartbeat.saturating_duration_since(Instant::now());
+				match sent.recv_timeout(wait) {
+					Ok(bytes) => {
+						if connection.write_all(&bytes).and_then(|()| connection.flush()).is_err() {
+							return;
+						}
+						wrote.fetch_add(1, Ordering::Release);
+					}
+					Err(mpsc::RecvTimeoutError::Timeout) => {
+						if connection.write_all(&heartbeat).and_then(|()| connection.flush()).is_err() {
+							return;
+						}
+						next_heartbeat = Instant::now() + heartbeat_interval;
+					}
+					Err(mpsc::RecvTimeoutError::Disconnected) => break
 				}
-				wrote.fetch_add(1, Ordering::Release);
 			}
 			let _ = Self::say(&mut connection, &Response::Disconnect);
 		});
@@ -442,5 +462,53 @@ impl ServerThread {
 		waker::client_left();
 		let _ = self.events.send(Event::Disconnected(id));
 		waker::event_sent();
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn writer_sends_heartbeats_without_counting_them_as_written_messages() {
+		let name = format!("auxtools-debug-heartbeat-test-{}", std::process::id());
+		let listener = connection::listen(&name).unwrap();
+		let accepting = thread::spawn(move || listener.accept().unwrap());
+		let mut client = Connection::connect(&name).unwrap();
+		let server_side = accepting.join().unwrap();
+
+		let mut writer = Sessions::writer_with_interval(server_side, Duration::from_millis(30));
+		let first: ServerMessage = auxtools_protocol::read(&mut client).unwrap();
+		assert!(matches!(first, ServerMessage {
+			reply_to: None,
+			response: Response::Heartbeat
+		}));
+		assert_eq!(writer.written.load(Ordering::Acquire), 0);
+
+		let ack = auxtools_protocol::frame(&ServerMessage::event(&Response::Ack)).unwrap();
+		writer.outbox.send(ack).unwrap();
+		loop {
+			let msg: ServerMessage = auxtools_protocol::read(&mut client).unwrap();
+			match msg.response {
+				Response::Heartbeat => continue,
+				Response::Ack => break,
+				other => panic!("unexpected response {:?}", other)
+			}
+		}
+		assert_eq!(writer.written.load(Ordering::Acquire), 1);
+
+		let written = writer.written.clone();
+		let handle = writer.handle.take().unwrap();
+		drop(writer);
+		loop {
+			let msg: ServerMessage = auxtools_protocol::read(&mut client).unwrap();
+			match msg.response {
+				Response::Heartbeat => continue,
+				Response::Disconnect => break,
+				other => panic!("unexpected response {:?}", other)
+			}
+		}
+		handle.join().unwrap();
+		assert_eq!(written.load(Ordering::Acquire), 1);
 	}
 }

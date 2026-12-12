@@ -278,7 +278,8 @@ pub enum Response {
 	Breakpoints(Vec<PlacedBreakpoint>),
 	Coverage(Result<(), String>),
 	CoverageEnded(Coverage),
-	GuestKey(Result<(), String>)
+	GuestKey(Result<(), String>),
+	Heartbeat
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
