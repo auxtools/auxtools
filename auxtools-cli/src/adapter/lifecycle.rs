@@ -119,6 +119,7 @@ pub(super) struct Lifecycle {
 	pub(super) ending: bool,
 	pub(super) unavailable: bool,
 	pub(super) waiting_for_code: bool,
+	pub(super) configured: bool,
 	pub(super) startup: Startup
 }
 
@@ -274,6 +275,7 @@ impl Adapter {
 		match stream {
 			Some(stream) => {
 				self.world.generation += 1;
+				self.cancel_stale_evaluation("evaluation canceled: the world restarted");
 				let _ = self.inputs.send(Input::Connected {
 					generation: self.world.generation,
 					stream
@@ -288,6 +290,7 @@ impl Adapter {
 			return;
 		};
 		self.world.generation += 1;
+		self.cancel_stale_evaluation("evaluation canceled: the world restarted");
 		let generation = self.world.generation;
 		let inputs = self.inputs.clone();
 		let launched = self.world.game.is_some();
@@ -306,6 +309,8 @@ impl Adapter {
 	}
 
 	pub(super) fn connected(&mut self, stream: Stream) {
+		self.cancel_stale_evaluation("evaluation canceled: the world restarted");
+		self.world.configured = false;
 		self.progress_end(STARTING);
 		self.progress_end(RESTARTING);
 		let debuggee = Debuggee::new(
@@ -421,6 +426,7 @@ impl Adapter {
 		if self.debugging && self.debuggee.is_some() {
 			self.catch_runtimes()?;
 			self.ack(&AuxRequest::Configured)?;
+			self.world.configured = true;
 			self.catch_up_on_pause();
 			self.announce_world();
 			return Ok(Value::Null);
@@ -452,15 +458,16 @@ impl Adapter {
 					self.waiting.insert(file);
 					continue;
 				}
-				let breakpoints = self.apply_breakpoints(&file);
+				let (breakpoints, _) = self.apply_breakpoints(&file);
 				self.tell(breakpoints, false);
 			}
-			let breakpoints = self.apply_function_breakpoints();
+			let (breakpoints, _) = self.apply_function_breakpoints();
 			self.tell(breakpoints, false);
 			self.rewatch();
 			let _ = self.apply_instruction_breakpoints();
 		}
 		let _ = self.ack(&AuxRequest::Configured);
+		self.world.configured = self.debugging && self.debuggee.is_some();
 		self.catch_up_on_pause();
 		self.world.startup = self.world.startup.max(Startup::Configured);
 		self.announce_world();
@@ -487,6 +494,8 @@ impl Adapter {
 		if self.debuggee.as_ref().is_none_or(|d| d.generation != generation) {
 			return;
 		}
+		self.world.configured = false;
+		self.cancel_pending_evaluation("evaluation canceled: the connection closed");
 		if let Some(mut debuggee) = self.debuggee.take() {
 			debuggee.gone();
 		}
@@ -517,6 +526,8 @@ impl Adapter {
 		if self.debuggee.as_ref().is_none_or(|d| d.generation != generation) {
 			return;
 		}
+		self.world.configured = false;
+		self.cancel_pending_evaluation("evaluation canceled: debugger initialization failed");
 		if let Some(mut debuggee) = self.debuggee.take() {
 			debuggee.gone();
 		}
@@ -546,6 +557,8 @@ impl Adapter {
 	}
 
 	pub(super) fn disconnect(&mut self, terminate: Option<bool>) {
+		self.world.configured = false;
+		self.cancel_pending_evaluation("evaluation canceled: debugger disconnected");
 		if let Some(debuggee) = &mut self.debuggee {
 			debuggee.leave();
 		}
@@ -577,6 +590,7 @@ impl Adapter {
 	}
 
 	pub(super) fn terminate(&mut self) -> Handled {
+		self.cancel_pending_evaluation("evaluation canceled: the world is stopping");
 		let Some(process) = self.world_process() else {
 			return Ok(Value::Null);
 		};
@@ -649,6 +663,7 @@ impl Adapter {
 		if self.world.ending {
 			return Err("the world is already stopping".to_owned());
 		}
+		self.cancel_pending_evaluation("evaluation canceled: the world is rebooting");
 		self.debuggee()?.end(Ending::Reboot)?;
 		self.world.rebooting = true;
 		self.out.console("Rebooting the world");
@@ -671,6 +686,8 @@ impl Adapter {
 	}
 
 	pub(super) fn relaunched(&mut self, args: LaunchArguments, prepared: Prepared) {
+		self.world.configured = false;
+		self.cancel_pending_evaluation("evaluation canceled: the world restarted");
 		if let Some(mut debuggee) = self.debuggee.take() {
 			debuggee.gone();
 		}
@@ -769,6 +786,8 @@ impl Adapter {
 	}
 
 	pub(super) fn ended(&mut self, exit_code: i32) {
+		self.world.configured = false;
+		self.cancel_pending_evaluation("evaluation canceled: the world ended");
 		self.world.pid = None;
 		self.joined.world_ended();
 		if let Some(mut debuggee) = self.debuggee.take() {

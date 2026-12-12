@@ -638,5 +638,44 @@ pub fn run() {
 		world.output
 	);
 	ok("evaluation error isolation");
+
+	world.exception_filters(&["runtimes", "evalRuntimes"], &[]);
+	world.run_to("middle", "/leaf", "leaf_1");
+	let frame = world.frame_id();
+	for (context, expr) in [
+		(Some("watch"), "list()[1]"),
+		(Some("hover"), "local_list[99]"),
+		(Some("clipboard"), "list()[1]"),
+		(Some("variables"), "list()[1]"),
+		(None, "list()[1]"),
+		(Some("repl"), "not_a_name_anywhere"),
+		(Some("repl"), "1 +")
+	] {
+		let mut args = json!({ "expression": expr, "frameId": frame });
+		if let Some(context) = context {
+			args["context"] = json!(context);
+		}
+		assert!(!world.refused("evaluate", args).is_empty());
+		assert!(
+			!world.has_event("stopped"),
+			"non-interactive or failed evaluate ({:?}, {}) stopped",
+			context,
+			expr
+		);
+	}
+	let arguments = world.scope(&frame, "Arguments");
+	assert!(!world
+		.refused(
+			"setVariable",
+			json!({ "variablesReference": arguments, "name": "x", "value": "list()[1]" })
+		)
+		.is_empty());
+	assert!(!world
+		.refused("setExpression", json!({ "expression": "x", "value": "list()[1]", "frameId": frame }))
+		.is_empty());
+	assert!(!world.has_event("stopped"), "setVariable or setExpression stopped on evalRuntimes");
+	world.exception_filters(&["runtimes"], &[]);
+	world.resume_through("middle");
+	ok("non-repl evaluations never pause on evalRuntimes");
 	world.end();
 }
