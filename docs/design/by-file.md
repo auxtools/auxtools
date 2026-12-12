@@ -82,7 +82,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Lifecycle`, `terminate`, `terminate_overdue`, `world_shutting_down`, `exit_overdue`, `outliving_its_world`, `reboot`, `reboot_overdue`, `restart`, `relaunched`, `connection_closed`, `TERMINATE_GRACE`, `rebooting`
 - [DreamSeeker clients cannot follow a new process](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `relaunched`, `ended` (callers of `Joined::world_ended`)
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `connect`, `connection_closed`
-- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `disconnect`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `connected`, `configure`, `catch_up_on_pause`, `disconnect`
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Prepared::of`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `same_code` check in `start`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `connected`
@@ -115,6 +115,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/cli/launch.rs`
 
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `run`, `interrupts::listen`
 - [The detached launcher reports one status line and outlives its parent](cli/0025-the-detached-launcher.md): `DETACHED`, `COMING_UP`, both `spawn` functions, `catch`, and detached launcher startup
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `catch`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `report_coverage`, `run`, `WORLD_FAILED`
@@ -164,7 +165,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Debuggee::end`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `RESPONSE_TIMEOUT`, `inactivity_deadline`
-- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `Debuggee::catch_up_on_pause`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`, `Debuggee::stopped_at`
 
 ### `auxtools-cli/src/entry_stub.rs`

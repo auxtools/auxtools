@@ -214,6 +214,12 @@ impl Sessions {
 		let handle = thread::spawn(move || {
 			let mut next_heartbeat = Instant::now() + heartbeat_interval;
 			loop {
+				if Instant::now() >= next_heartbeat {
+					if connection.write_all(&heartbeat).and_then(|()| connection.flush()).is_err() {
+						return;
+					}
+					next_heartbeat = Instant::now() + heartbeat_interval;
+				}
 				let wait = next_heartbeat.saturating_duration_since(Instant::now());
 				match sent.recv_timeout(wait) {
 					Ok(bytes) => {
@@ -467,6 +473,8 @@ impl ServerThread {
 
 #[cfg(test)]
 mod tests {
+	use std::sync::atomic::AtomicBool;
+
 	use super::*;
 
 	#[test]
@@ -495,6 +503,10 @@ mod tests {
 				other => panic!("unexpected response {:?}", other)
 			}
 		}
+		let deadline = Instant::now() + Duration::from_secs(1);
+		while writer.written.load(Ordering::Acquire) == 0 && Instant::now() < deadline {
+			thread::sleep(Duration::from_millis(1));
+		}
 		assert_eq!(writer.written.load(Ordering::Acquire), 1);
 
 		let written = writer.written.clone();
@@ -510,5 +522,47 @@ mod tests {
 		}
 		handle.join().unwrap();
 		assert_eq!(written.load(Ordering::Acquire), 1);
+	}
+
+	#[test]
+	fn writer_sends_heartbeats_even_while_outbox_stays_busy() {
+		let name = format!("auxtools-debug-heartbeat-busy-{}", std::process::id());
+		let listener = connection::listen(&name).unwrap();
+		let accepting = thread::spawn(move || listener.accept().unwrap());
+		let mut client = Connection::connect(&name).unwrap();
+		let server_side = accepting.join().unwrap();
+
+		let mut writer = Sessions::writer_with_interval(server_side, Duration::from_millis(20));
+		let ack = auxtools_protocol::frame(&ServerMessage::event(&Response::Ack)).unwrap();
+		let stop = Arc::new(AtomicBool::new(false));
+		let feeding = stop.clone();
+		let outbox = writer.outbox.clone();
+		let feeder = thread::spawn(move || {
+			while !feeding.load(Ordering::Relaxed) {
+				let _ = outbox.try_send(ack.clone());
+				thread::sleep(Duration::from_millis(1));
+			}
+		});
+
+		let mut heartbeats = 0usize;
+		let deadline = Instant::now() + Duration::from_secs(2);
+		while heartbeats == 0 && Instant::now() < deadline {
+			let msg: ServerMessage = auxtools_protocol::read(&mut client).unwrap();
+			if matches!(msg.response, Response::Heartbeat) {
+				heartbeats += 1;
+			}
+		}
+		stop.store(true, Ordering::Relaxed);
+		feeder.join().unwrap();
+		assert!(heartbeats > 0, "busy outbox starved heartbeats");
+
+		let handle = writer.handle.take().unwrap();
+		drop(writer);
+		while let Ok(msg) = auxtools_protocol::read::<ServerMessage>(&mut client) {
+			if matches!(msg.response, Response::Disconnect) {
+				break;
+			}
+		}
+		handle.join().unwrap();
 	}
 }

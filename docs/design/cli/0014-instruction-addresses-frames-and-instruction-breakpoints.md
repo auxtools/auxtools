@@ -15,12 +15,11 @@ Offsets count 4-byte words, both here and in profiler records. DAP memory refere
 instruction pointer references use this encoding, and signed DAP `offset` displacements wrap within
 the 80-bit address space (`shift_address`).
 
-Code ID `CURRENT_CODE` (`0`) is the proc's current code, while non-zero IDs up to `MAX_OLD_CODE`
-(`u32::MAX - 1`) refer to older versions kept until reboot, so their addresses remain valid only
-until the world reboots. Old code IDs are never recycled because clients, stack frames, and
-profiler totals may still hold an older ID until reboot, and reusing it could silently name
-different code. The last ID (`UNNUMBERED`, `u32::MAX`) represents old code that ran after all
-numbered IDs were used, and no request can name it.
+Code ID `CURRENT_CODE` is the proc's current code, while non-zero IDs up to `MAX_OLD_CODE` refer to
+older versions kept until reboot, so their addresses remain valid only until the world reboots. Old
+code IDs are never recycled because clients, stack frames, and profiler totals may still hold an
+older ID until reboot, and reusing it could silently name different code. `UNNUMBERED` represents old
+code that ran after all numbered IDs were used, and no request can name it.
 
 A hot reload never changes a proc's ID, so only the code ID and offset of an address can change.
 

@@ -344,8 +344,8 @@ impl Debuggee {
 		});
 	}
 
-	pub fn catch_up_on_pause(&mut self) -> Result<(), String> {
-		let Response::Status { paused: Some(stop) } = self.request(&Request::Status, None)? else {
+	pub fn catch_up_on_pause(&mut self, leaving: Option<&AtomicBool>) -> Result<(), String> {
+		let Response::Status { paused: Some(stop) } = self.request(&Request::Status, leaving)? else {
 			return Ok(());
 		};
 		if !self.stopped.swap(true, Ordering::Relaxed) {

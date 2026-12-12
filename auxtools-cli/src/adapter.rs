@@ -303,7 +303,6 @@ pub struct Adapter {
 	out: Arc<Output>,
 	inputs: mpsc::Sender<Input>,
 	leaving: Arc<AtomicBool>,
-	answering: bool,
 
 	debugging: bool,
 	wanted_defines: Option<Vec<String>>,
@@ -394,7 +393,6 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		out: Arc::new(out),
 		inputs,
 		leaving,
-		answering: false,
 		debugging: true,
 		wanted_defines: None,
 		joined: join::Joined::default(),
@@ -489,18 +487,8 @@ fn json(value: impl serde::Serialize) -> Handled {
 impl Adapter {
 	fn handle(&mut self, input: Input) -> bool {
 		match input {
-			Input::Message(message) => {
-				self.answering = true;
-				let more = self.message(&message);
-				self.answering = false;
-				return more;
-			}
-			Input::Asked(ask) => {
-				self.answering = true;
-				let more = self.asked(ask);
-				self.answering = false;
-				return more;
-			}
+			Input::Message(message) => return self.message(&message),
+			Input::Asked(ask) => return self.asked(ask),
 			Input::StdinClosed | Input::Quit => return false,
 			Input::Connected { generation, stream } => {
 				if generation == self.world.generation && self.debuggee.is_none() {
@@ -1166,8 +1154,8 @@ impl Adapter {
 	}
 
 	fn request(&mut self, request: &AuxRequest) -> Result<AuxResponse, String> {
-		let leaving = self.answering.then(|| self.leaving.clone());
-		self.debuggee()?.request(request, leaving.as_deref())
+		let leaving = self.leaving.clone();
+		self.debuggee()?.request(request, Some(&leaving))
 	}
 
 	fn ack(&mut self, request: &AuxRequest) -> Result<(), String> {
@@ -1654,7 +1642,8 @@ impl Adapter {
 	}
 
 	fn requested_address(breakpoint: &InstructionBreakpoint) -> Option<aux::InstructionAddress> {
-		parse_address(&breakpoint.instruction_reference).map(|address| aux::shift_address(address, breakpoint.offset.unwrap_or_default().0))
+		parse_address(&breakpoint.instruction_reference)
+			.map(|address| aux::shift_address(address, i128::from(breakpoint.offset.unwrap_or_default().0)))
 	}
 
 	fn live_address(&self, id: i64, breakpoint: &InstructionBreakpoint) -> Option<aux::InstructionAddress> {
@@ -2225,7 +2214,7 @@ impl Adapter {
 	fn disassemble(&mut self, args: DisassembleRequestArguments) -> Handled {
 		let count = usize::try_from(args.instruction_count).map_err(|_| "instruction count cannot be negative".to_owned())?;
 		let reference = parse_address(&args.memory_reference).ok_or_else(|| format!("invalid instruction address: {:?}", args.memory_reference))?;
-		let reference = aux::shift_address(reference, args.offset.unwrap_or_default().0);
+		let reference = aux::shift_address(reference, i128::from(args.offset.unwrap_or_default().0));
 		let (code, offset) = aux::from_address(reference);
 		let disassembly = match self.request(&AuxRequest::Disassemble { code })? {
 			AuxResponse::Disassemble(Ok(disassembly)) => Some(disassembly),
@@ -2492,18 +2481,19 @@ fn instruction_window(
 	shift: i64,
 	count: usize
 ) -> Vec<Result<usize, aux::InstructionAddress>> {
+	let shift = i128::from(shift);
 	let Some(last) = instructions.last() else {
-		return (0..count as i64).map(|k| Err(aux::shift_address(reference, shift + k))).collect();
+		return (0..count as i128).map(|k| Err(aux::shift_address(reference, shift + k))).collect();
 	};
 	let start = aux::address(code, 0);
-	let length = i64::from(last.offset_words) + last.words.len() as i64;
-	let listed = instructions.len() as i64;
-	let at = if i64::from(offset) >= length {
-		listed + i64::from(offset) - length
+	let length = i128::from(last.offset_words) + last.words.len() as i128;
+	let listed = instructions.len() as i128;
+	let at = if i128::from(offset) >= length {
+		listed + i128::from(offset) - length
 	} else {
-		instructions.partition_point(|instruction| instruction.offset_words <= offset) as i64 - 1
+		instructions.partition_point(|instruction| instruction.offset_words <= offset) as i128 - 1
 	};
-	(0..count as i64)
+	(0..count as i128)
 		.map(|k| {
 			let index = at + shift + k;
 			if index < 0 {
@@ -2918,7 +2908,7 @@ mod tests {
 
 	#[test]
 	fn a_window_has_as_many_places_as_asked_for_in_order() {
-		use auxtools_protocol::{address, CodeRef};
+		use auxtools_protocol::{address, shift_address, CodeRef};
 		let code = CodeRef { proc: 7, old: 0 };
 		let start = address(code, 0);
 		let listed = three();
@@ -2931,5 +2921,21 @@ mod tests {
 			Err(start + 7)
 		]);
 		assert_eq!(instruction_window(100, code, 100, &[], -1, 3), [Err(99), Err(100), Err(101)]);
+
+		let high_empty = instruction_window(100, code, 100, &[], i64::MAX, 2);
+		assert_eq!(high_empty, [
+			Err(shift_address(100, i128::from(i64::MAX))),
+			Err(shift_address(100, i128::from(i64::MAX) + 1))
+		]);
+		let high_listed = instruction_window(start + 2, code, 2, &listed, i64::MAX, 2);
+		assert_eq!(high_listed, [
+			Err(shift_address(start, 6 + (1 + i128::from(i64::MAX)) - 3)),
+			Err(shift_address(start, 6 + (1 + i128::from(i64::MAX) + 1) - 3))
+		]);
+		let low_listed = instruction_window(start, code, 0, &listed, i64::MIN, 2);
+		assert_eq!(low_listed, [
+			Err(shift_address(start, i128::from(i64::MIN))),
+			Err(shift_address(start, i128::from(i64::MIN) + 1))
+		]);
 	}
 }

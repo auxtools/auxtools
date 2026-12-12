@@ -11,12 +11,14 @@ thread so the world is not terminated when a worker thread ends.
 The adapter handles one request at a time, and the debug server reads no requests while running DM
 code, so a pause cannot break into a long evaluation and a stuck world would hold up disconnect.
 The stdin reader thread sets `leaving` as soon as it reads a `disconnect` request
-(`asks_to_disconnect`), before the request reaches the loop, and also when stdin closes. Setting
-`leaving` inside the loop would be too late while the loop is blocked on the world. Once `leaving`
-is set, `Debuggee::request` waits only until `LEAVING_TIMEOUT` after the request was sent and then
+(`asks_to_disconnect`), before the request reaches the loop, and also when stdin closes. The
+launcher's interrupt listener sets the same flag before queuing graceful shutdown or termination.
+Setting `leaving` inside the loop would be too late while the loop is blocked on the world. Every
+adapter request (including connection setup and pause catch-up) checks `leaving`, and once it is
+set, `Debuggee::request` waits only until `LEAVING_TIMEOUT` after the request was sent and then
 gives up, so a stuck world delays disconnection only briefly. Incoming heartbeats never extend
-`LEAVING_TIMEOUT`, so a user can always disconnect from a world stuck inside a long call even while
-its writer thread keeps sending heartbeats.
+`LEAVING_TIMEOUT`, so a user can always disconnect from or interrupt a world stuck inside a long
+call even while its writer thread keeps sending heartbeats.
 
 A world launched by this session depends on the adapter to read its output, so on disconnect its
 process is terminated even if the client asked not to terminate it. An attached world is ended only
@@ -25,6 +27,7 @@ when the client asks. Users who want a world to outlive the session attach to it
 ## Applies to
 
 - `auxtools-cli/src/adapter.rs`: `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
-- `auxtools-cli/src/debuggee.rs`: `Debuggee::request`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
-- `auxtools-cli/src/adapter/lifecycle.rs`: `disconnect`
+- `auxtools-cli/src/cli/launch.rs`: `run`, `interrupts::listen`
+- `auxtools-cli/src/debuggee.rs`: `Debuggee::request`, `Debuggee::catch_up_on_pause`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
+- `auxtools-cli/src/adapter/lifecycle.rs`: `connected`, `configure`, `catch_up_on_pause`, `disconnect`
 - `auxtools-cli/src/game.rs`: `pre_exec` in `Game::start`

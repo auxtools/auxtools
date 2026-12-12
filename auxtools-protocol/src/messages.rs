@@ -500,13 +500,8 @@ pub const fn address_with_offset(address: InstructionAddress, offset_words: u16)
 	(address & MAX_INSTRUCTION_ADDRESS & !0xFFFF) | offset_words as u128
 }
 
-pub const fn shift_address(address: InstructionAddress, delta_words: i64) -> InstructionAddress {
-	let shifted = if delta_words >= 0 {
-		address.wrapping_add(delta_words as u128)
-	} else {
-		address.wrapping_sub(delta_words.unsigned_abs() as u128)
-	};
-	shifted & MAX_INSTRUCTION_ADDRESS
+pub const fn shift_address(address: InstructionAddress, delta_words: i128) -> InstructionAddress {
+	address.wrapping_add(delta_words as u128) & MAX_INSTRUCTION_ADDRESS
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

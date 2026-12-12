@@ -257,8 +257,13 @@ impl Client {
 
 	#[track_caller]
 	pub fn wait_closed(self) {
+		let until = Instant::now() + TIMEOUT;
 		loop {
-			match self.messages.recv_timeout(TIMEOUT).map(|message| message.response) {
+			match self
+				.messages
+				.recv_timeout(until.saturating_duration_since(Instant::now()))
+				.map(|message| message.response)
+			{
 				Ok(Response::Disconnect) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
 				Ok(_) => {}
 				Err(mpsc::RecvTimeoutError::Timeout) => panic!("timed out waiting for debug server disconnect")

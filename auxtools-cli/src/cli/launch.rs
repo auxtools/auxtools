@@ -187,8 +187,9 @@ fn run(options: &Options, detached: bool) -> Result<()> {
 		coverage: options.lcov.is_some() || options.cobertura.is_some()
 	})));
 
-	interrupts::listen(inputs.clone(), printer.clone());
-	adapter::serve(out, inputs, &receiver, Default::default());
+	let leaving = Arc::new(AtomicBool::new(false));
+	interrupts::listen(inputs.clone(), printer.clone(), leaving.clone());
+	adapter::serve(out, inputs, &receiver, leaving);
 	interrupts::done();
 
 	let outcome = outcome.lock().unwrap();
@@ -380,7 +381,7 @@ mod interrupts {
 	static INTERRUPTS: AtomicU32 = AtomicU32::new(0);
 	static DONE: AtomicBool = AtomicBool::new(false);
 
-	pub fn listen(inputs: mpsc::Sender<Input>, printer: Arc<Printer>) {
+	pub fn listen(inputs: mpsc::Sender<Input>, printer: Arc<Printer>, leaving: Arc<AtomicBool>) {
 		catch();
 		std::thread::spawn(move || {
 			let mut seen = 0;
@@ -397,6 +398,7 @@ mod interrupts {
 					printer.line("Interrupted again: terminating the world");
 					Ask::Kill
 				};
+				leaving.store(true, Ordering::Relaxed);
 				seen = now;
 				if inputs.send(Input::Asked(asked)).is_err() {
 					return;
