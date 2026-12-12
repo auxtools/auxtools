@@ -967,7 +967,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/args.rs`
 
-- [Named arguments and list keys from source shape](compiler/0023-named-arguments-and-list-keys.md): `has_assoc_argument`, `do_assoc`, `can_short_circuit`
+- [Named arguments and list keys from source shape](compiler/0023-named-arguments-and-list-keys.md): `has_assoc_argument`, `do_assoc`, `argument_lhs_uses_safe_access`
 
 ### `dmasm/compiler/src/compiler/assignment.rs`
 
