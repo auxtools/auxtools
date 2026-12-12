@@ -933,7 +933,7 @@ impl Snapshot {
             }
             new.add(ty, id);
         }
-        if old.vars != new.vars {
+        if !old.same_vars(&new) {
             return Err("file variables changed".to_owned());
         }
         if old.declarations != new.declarations {
@@ -3007,20 +3007,86 @@ fn params(v: &ProcValue) -> Vec<Param> {
         .collect()
 }
 
+struct FileVar {
+    declaration: Option<(
+        dreammaker::ast::VarType,
+        dreammaker::objtree::VarDeclarationSyntax,
+    )>,
+    expression: Option<dreammaker::ast::Expression>,
+}
+
+#[derive(PartialEq)]
+struct VarShape {
+    var_type: Option<dreammaker::ast::VarType>,
+    absolute: bool,
+    block: Option<usize>,
+    path: Vec<dreammaker::ast::Ident>,
+    order: Option<usize>,
+    expression: Option<dreammaker::ast::Expression>,
+}
+
 #[derive(Default)]
 struct FileContents<'a> {
-    vars: BTreeMap<
-        (String, String),
-        (
-            Option<dreammaker::ast::VarType>,
-            Option<dreammaker::ast::Expression>,
-        ),
-    >,
+    vars: BTreeMap<(String, String), FileVar>,
     declarations: BTreeMap<(String, String), ProcDeclaration>,
     procs: BTreeMap<(String, String), Vec<KeyedProc<'a>>>,
 }
 
 impl<'a> FileContents<'a> {
+    fn same_vars(&self, other: &Self) -> bool {
+        self.var_shapes() == other.var_shapes()
+    }
+
+    fn var_shapes(&self) -> BTreeMap<(String, String), VarShape> {
+        let mut declared: Vec<(
+            &(String, String),
+            &dreammaker::objtree::VarDeclarationSyntax,
+        )> = self
+            .vars
+            .iter()
+            .filter_map(|(key, var)| Some((key, &var.declaration.as_ref()?.1)))
+            .collect();
+        declared.sort_by_key(|(_, syntax)| syntax.parse_order);
+        let mut block_ids: HashMap<dreammaker::objtree::VarBlock, usize> = HashMap::new();
+        let mut ranks: HashMap<&(String, String), (Option<usize>, usize)> = HashMap::new();
+        for (rank, (key, syntax)) in declared.into_iter().enumerate() {
+            let block = syntax.block.map(|block| {
+                let next = block_ids.len();
+                *block_ids.entry(block).or_insert(next)
+            });
+            ranks.insert(key, (block, rank));
+        }
+        self.vars
+            .iter()
+            .map(|(key, var)| {
+                let (var_type, absolute, block, path, order) = match &var.declaration {
+                    Some((var_type, syntax)) => {
+                        let (block, rank) = ranks[key];
+                        (
+                            Some(var_type.clone()),
+                            syntax.absolute,
+                            block,
+                            syntax.path.iter().map(|(ident, _)| ident.clone()).collect(),
+                            Some(rank),
+                        )
+                    }
+                    None => (None, false, None, vec![], None),
+                };
+                (
+                    key.clone(),
+                    VarShape {
+                        var_type,
+                        absolute,
+                        block,
+                        path,
+                        order,
+                        expression: var.expression.clone(),
+                    },
+                )
+            })
+            .collect()
+    }
+
     fn add(&mut self, ty: TypeRef<'a>, file: FileId) {
         let path = &ty.get().path;
         for (name, var) in ty.get().vars.iter() {
@@ -3028,10 +3094,10 @@ impl<'a> FileContents<'a> {
             if var.value.location.file == file || declared.is_some() {
                 self.vars.insert(
                     (path.clone(), name.to_string()),
-                    (
-                        declared.map(|d| d.var_type.clone()),
-                        var.value.expression.clone(),
-                    ),
+                    FileVar {
+                        declaration: declared.map(|d| (d.var_type.clone(), d.syntax.clone())),
+                        expression: var.value.expression.clone(),
+                    },
                 );
             }
         }
