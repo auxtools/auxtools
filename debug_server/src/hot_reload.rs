@@ -1533,16 +1533,6 @@ impl ReceiverMembers {
 	}
 }
 
-fn builtin_object_tree(byond: dmasm::ByondVersion) -> &'static dreammaker::objtree::ObjectTree {
-	static TREES: [std::sync::OnceLock<dreammaker::objtree::ObjectTree>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
-	TREES[usize::from(byond.declares_516_builtins())].get_or_init(|| {
-		let ctx = dreammaker::Context::default();
-		byond.read_as(&ctx);
-		let pp = dreammaker::Preprocessor::from_buffer(&ctx, std::path::PathBuf::from("<builtins>"), "");
-		dreammaker::Parser::new(&ctx, pp).parse_object_tree()
-	})
-}
-
 fn collect_declared_var_names(type_id: u32, vars: &mut HashSet<String>) -> Result<(), String> {
 	let field = unsafe { runtime_tables::type_field(type_id, type_fields::DECLARED_VARS) }?;
 	if field == NONE {
@@ -1587,12 +1577,70 @@ pub(crate) fn receiver_members(owner: &str) -> Arc<ReceiverMembers> {
 	built
 }
 
+fn collect_builtin_receiver_members(
+	builtins: &dreammaker::objtree::ObjectTree,
+	concrete_builtin_bases: &HashSet<String>,
+	vars: &mut HashSet<String>,
+	procs: &mut HashSet<String>
+) {
+	for path in concrete_builtin_bases {
+		let mut at = builtins.find(path);
+		let mut hidden_vars: Vec<&str> = Vec::new();
+		let mut hide_procs = false;
+		while let Some(ty) = at {
+			for name in ty.vars.keys() {
+				if !hidden_vars.contains(&name.as_str()) {
+					vars.insert(name.as_str().to_owned());
+				}
+			}
+			if !hide_procs {
+				procs.extend(ty.procs.keys().map(|name| name.as_str().to_owned()));
+			}
+			hidden_vars.extend(ty.hidden_builtin_vars());
+			hide_procs |= ty.hides_builtin_procs();
+			at = ty.parent_type();
+		}
+	}
+}
+
+fn receiver_proc_visible(
+	builtins: &dreammaker::objtree::ObjectTree,
+	owner_builtin_base: Option<&str>,
+	concrete_types: &HashSet<String>,
+	ancestor_types: &HashSet<String>,
+	proc_owner: &str,
+	name: &str
+) -> bool {
+	if concrete_types.contains(proc_owner) {
+		return true;
+	}
+	if !ancestor_types.contains(proc_owner) {
+		return false;
+	}
+	let hides_procs = owner_builtin_base.and_then(|base| builtins.find(base)).is_some_and(|start| {
+		std::iter::successors(Some(start), |ty| ty.parent_type())
+			.take_while(|ty| ty.path != proc_owner)
+			.any(|ty| ty.hides_builtin_procs())
+	});
+	if !hides_procs {
+		return true;
+	}
+	!builtins
+		.find(proc_owner)
+		.and_then(|ty| ty.get_proc_declaration(name))
+		.is_some_and(|decl| decl.location.is_builtins())
+}
+
 fn build_receiver_members(owner: &str) -> ReceiverMembers {
 	if runtime_tables::available().is_err() {
 		return ReceiverMembers::Unknown;
 	}
-	let mut possible_types = HashSet::new();
-	possible_types.insert(owner.to_owned());
+	let builtins = dmasm::compiler::builtin_object_tree(crate::world_byond());
+	let mut concrete_types = HashSet::new();
+	let mut ancestor_types = HashSet::new();
+	let mut concrete_builtin_bases = HashSet::new();
+	let mut owner_builtin_base = None;
+	concrete_types.insert(owner.to_owned());
 	let mut vars = HashSet::new();
 	let mut procs = HashSet::new();
 
@@ -1602,19 +1650,37 @@ fn build_receiver_members(owner: &str) -> ReceiverMembers {
 			let Ok(subtypes) = type_vars.subtree(type_id) else {
 				return ReceiverMembers::Unknown;
 			};
-			let mut ids: HashSet<u32> = type_and_ancestors(type_id).into_iter().collect();
-			ids.extend(subtypes);
-			for id in ids {
-				possible_types.insert(type_path(id));
-				if collect_declared_var_names(id, &mut vars).is_err() {
+			let ancestors_and_self = type_and_ancestors(type_id);
+			for id in &ancestors_and_self {
+				let path = type_path(*id);
+				if owner_builtin_base.is_none() && builtins.find(&path).is_some() {
+					owner_builtin_base = Some(path.clone());
+					concrete_builtin_bases.insert(path.clone());
+				}
+				if *id != type_id {
+					ancestor_types.insert(path);
+				}
+				if collect_declared_var_names(*id, &mut vars).is_err() {
+					return ReceiverMembers::Unknown;
+				}
+			}
+			for id in subtypes {
+				let path = type_path(id);
+				if builtins.find(&path).is_some() {
+					concrete_builtin_bases.insert(path.clone());
+				}
+				concrete_types.insert(path);
+				if id != type_id && collect_declared_var_names(id, &mut vars).is_err() {
 					return ReceiverMembers::Unknown;
 				}
 			}
 		}
 		Err(_) => {
-			if builtin_object_tree(crate::world_byond()).find(owner).is_none() {
+			if builtins.find(owner).is_none() {
 				return ReceiverMembers::Unknown;
 			}
+			owner_builtin_base = Some(owner.to_owned());
+			concrete_builtin_bases.insert(owner.to_owned());
 			if owner == "/world" {
 				if let Ok(world_vars) = crate::byond().world().get("vars").and_then(|v| v.as_list()) {
 					for i in 1..=world_vars.len() {
@@ -1627,15 +1693,7 @@ fn build_receiver_members(owner: &str) -> ReceiverMembers {
 		}
 	}
 
-	let builtins = builtin_object_tree(crate::world_byond());
-	for path in &possible_types {
-		let mut at = builtins.find(path);
-		while let Some(ty) = at {
-			vars.extend(ty.vars.keys().map(|name| name.as_str().to_owned()));
-			procs.extend(ty.procs.keys().map(|name| name.as_str().to_owned()));
-			at = ty.parent_type();
-		}
-	}
+	collect_builtin_receiver_members(builtins, &concrete_builtin_bases, &mut vars, &mut procs);
 
 	for id in 0..unsafe { runtime_tables::proc_count() } {
 		let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(id)) else {
@@ -1644,7 +1702,16 @@ fn build_receiver_members(owner: &str) -> ReceiverMembers {
 		let Some((proc_owner, name)) = proc.path().rsplit_once('/') else {
 			continue;
 		};
-		if name.is_empty() || name.ends_with(')') || !possible_types.contains(proc_owner) {
+		if name.is_empty()
+			|| name.ends_with(')')
+			|| !receiver_proc_visible(
+				builtins,
+				owner_builtin_base.as_deref(),
+				&concrete_types,
+				&ancestor_types,
+				proc_owner,
+				name
+			) {
 			continue;
 		}
 		if !crate::byond().proc_overrides(proc.path()).iter().any(|linked| linked.id() == proc.id()) {
@@ -4842,12 +4909,16 @@ impl dmasm::disassembler::DisassembleEnv for LenientDisassembleEnv {
 
 #[cfg(test)]
 mod tests {
+	use std::collections::HashSet;
+
 	use auxtools_protocol::{
 		ParsedRead,
 		ReadOf::{self, Either, Global, Local}
 	};
 
-	use super::{kept_lines, map_line, remap_lines, GlobalUses, ProcGlobals};
+	use super::{
+		collect_builtin_receiver_members, kept_lines, map_line, receiver_proc_visible, remap_lines, GlobalUses, ProcGlobals, ReceiverMembers
+	};
 
 	fn by_line(read: &[(u32, u32)], parsed: &[(u32, u32, ReadOf)]) -> Option<(Vec<(u32, u32)>, Vec<u32>)> {
 		let parsed: Vec<ParsedRead> = (parsed.iter())
@@ -5090,5 +5161,84 @@ mod tests {
 			(12, 13),
 			(13, 14)
 		]);
+	}
+
+	#[test]
+	fn mutable_appearance_receiver_members_respect_hidden_builtins_in_conditions() {
+		let build_members = |byond: dmasm::ByondVersion, owner: &str, runtime_procs: &[(&str, &str)]| {
+			let builtins = dmasm::compiler::builtin_object_tree(byond);
+			let concrete_types: HashSet<String> = [owner.to_owned()].into_iter().collect();
+			let mut ancestor_types: HashSet<String> = ["/image".to_owned(), "/datum".to_owned()].into_iter().collect();
+			if owner != "/mutable_appearance" {
+				ancestor_types.insert("/mutable_appearance".to_owned());
+			}
+			let concrete_builtin_bases: HashSet<String> = ["/mutable_appearance".to_owned()].into_iter().collect();
+			let mut vars: HashSet<String> = ["user_img_var".to_owned()].into_iter().collect();
+			let mut procs = HashSet::new();
+			collect_builtin_receiver_members(builtins, &concrete_builtin_bases, &mut vars, &mut procs);
+			for &(proc_owner, name) in runtime_procs {
+				if receiver_proc_visible(builtins, Some("/mutable_appearance"), &concrete_types, &ancestor_types, proc_owner, name) {
+					procs.insert(name.to_owned());
+				}
+			}
+			ReceiverMembers::Known { vars, procs }
+		};
+
+		let check_cond = |byond: dmasm::ByondVersion, members: &ReceiverMembers, expr: &str| {
+			let has_src_var = |name: &str| members.has_var(name);
+			let has_src_proc = |name: &str| members.has_proc(name);
+			let no_static = |_name: &str| None;
+			let no_global = |_name: &str| None;
+			let no_proc_ref = |_ty: &str, _name: &str| Err(String::new());
+			let no_proc_path = |_path: &str| None;
+			let scope = dmasm::compiler::ExprScope {
+				static_local: &no_static,
+				has_src_var: &has_src_var,
+				has_src_proc: &has_src_proc,
+				global: &no_global,
+				globals: "globals",
+				proc_ref: &no_proc_ref,
+				proc_path: &no_proc_path
+			};
+			dmasm::compiler::compile_expr_in(expr, &[".", "usr", "src", "args", "globals"], Some(&scope), byond)
+		};
+
+		let b516 = dmasm::ByondVersion::new(516, 1689);
+		let b1643 = dmasm::ByondVersion::new(515, 1643);
+		let b1637 = dmasm::ByondVersion::new(515, 1637);
+		let runtime_procs = [("/image", "New"), ("/image", "Bump"), ("/datum", "Read"), ("/image", "user_img_proc")];
+
+		for owner in ["/mutable_appearance", "/mutable_appearance/sub"] {
+			let m516 = build_members(b516, owner, &runtime_procs);
+			for hidden in ["contents", "loc", "x", "y", "z"] {
+				assert!(!m516.has_var(hidden), "{}: 516 {}", owner, hidden);
+				assert!(check_cond(b516, &m516, hidden).is_err(), "{}: 516 cond {}", owner, hidden);
+			}
+			for visible in ["vis_flags", "vis_locs", "pixloc", "alpha", "user_img_var"] {
+				assert!(m516.has_var(visible), "{}: 516 {}", owner, visible);
+				assert!(check_cond(b516, &m516, visible).is_ok(), "{}: 516 cond {}", owner, visible);
+			}
+			assert!(m516.has_proc("New"));
+			assert!(m516.has_proc("Bump"));
+			assert!(m516.has_proc("user_img_proc"));
+
+			let m1643 = build_members(b1643, owner, &runtime_procs);
+			for hidden_proc in ["New", "Del", "Read", "Topic", "Write", "Bump", "Move"] {
+				assert!(!m1643.has_proc(hidden_proc), "{}: 1643 {}", owner, hidden_proc);
+			}
+			assert!(m1643.has_proc("user_img_proc"));
+			assert!(m1643.has_var("user_img_var"));
+			assert!(!m1643.has_var("loc"));
+			assert!(m1643.has_var("vis_flags"));
+
+			let m1637 = build_members(b1637, owner, &runtime_procs);
+			assert!(m1637.has_var("loc"));
+			assert!(m1637.has_var("bounds"));
+			assert!(!m1637.has_var("vis_flags"));
+			assert!(m1637.has_proc("Click"));
+		}
+
+		let sub_1643 = build_members(b1643, "/mutable_appearance/sub", &[("/mutable_appearance", "New")]);
+		assert!(sub_1643.has_proc("New"));
 	}
 }

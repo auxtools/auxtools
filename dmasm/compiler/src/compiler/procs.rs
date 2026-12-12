@@ -1582,20 +1582,26 @@ pub(super) fn resolve_proc_path(compiler: &Compiler, path: &str) -> Option<Strin
         ctx.tree.find(type_part)?
     };
     let mut current = Some(ty);
+    let mut hide_builtin = false;
     while let Some(t) = current {
         if let Some(proc) = t.get().procs.get(name) {
-            if proc.declaration.is_some() {
-                let prefix = if t.is_root() {
-                    ""
-                } else {
-                    t.get().path.as_str()
-                };
-                let found = format!("{}/{}/{}", prefix, kind, name);
-                if t != ty {
-                    warn_elsewhere(&found);
+            if let Some(decl) = &proc.declaration {
+                if !(hide_builtin && decl.location.is_builtins()) {
+                    let prefix = if t.is_root() {
+                        ""
+                    } else {
+                        t.get().path.as_str()
+                    };
+                    let found = format!("{}/{}/{}", prefix, kind, name);
+                    if t != ty {
+                        warn_elsewhere(&found);
+                    }
+                    return Some(found);
                 }
-                return Some(found);
             }
+        }
+        if t.hides_builtin_procs() {
+            hide_builtin = true;
         }
         current = t.parent_type();
     }
@@ -1974,31 +1980,29 @@ pub(super) fn emit_type_scope(
 }
 
 pub fn type_proc_path(ty: TypeRef, name: &str) -> Result<String, CompileError> {
-    let mut current = Some(ty);
-    while let Some(t) = current {
-        if t.get().procs.contains_key(name) {
-            if !t.is_root() {
-                if let Some(found) = last_definition(t, name)? {
-                    return Ok(found);
-                }
+    if let Some(proc_ref) = ty.get_proc(name) {
+        let t = proc_ref.ty();
+        if !t.is_root() {
+            if let Some(found) = last_definition(t, name)? {
+                return Ok(found);
             }
-            break;
         }
-        current = t.parent_type();
     }
     let mut current = Some(ty);
+    let mut hide_builtin = false;
     while let Some(t) = current {
-        if t.get()
-            .procs
-            .get(name)
-            .is_some_and(|p| p.declaration.is_some())
-        {
-            let prefix = if t.is_root() {
-                ""
-            } else {
-                t.get().path.as_str()
-            };
-            return Ok(format!("{}/proc/{}", prefix, name));
+        if let Some(decl) = t.get().procs.get(name).and_then(|p| p.declaration.as_ref()) {
+            if !(hide_builtin && decl.location.is_builtins()) {
+                let prefix = if t.is_root() {
+                    ""
+                } else {
+                    t.get().path.as_str()
+                };
+                return Ok(format!("{}/proc/{}", prefix, name));
+            }
+        }
+        if t.hides_builtin_procs() {
+            hide_builtin = true;
         }
         current = t.parent_type();
     }

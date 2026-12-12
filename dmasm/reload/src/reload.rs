@@ -4212,17 +4212,20 @@ fn new_var(
 }
 
 fn declared_elsewhere(n: TypeRef, name: &str) -> Option<String> {
-    let declares = |t: TypeRef| {
+    let declares = |t: TypeRef, hide_builtin: bool| {
         t.get()
             .vars
             .get(name)
-            .is_some_and(|v| v.declaration.is_some())
+            .and_then(|v| v.declaration.as_ref())
+            .is_some_and(|d| !(hide_builtin && d.location.file == FileId::BUILTINS))
     };
+    let mut hide_builtin = n.hides_builtin_var(name);
     let mut at = n.parent_type().filter(|t| !t.is_root());
     while let Some(t) = at {
-        if declares(t) {
+        if declares(t, hide_builtin) {
             return Some(t.get().path.clone());
         }
+        hide_builtin |= t.hides_builtin_var(name);
         at = t.parent_type().filter(|t| !t.is_root());
     }
     if n.is_root() {
@@ -4240,7 +4243,7 @@ fn declared_elsewhere(n: TypeRef, name: &str) -> Option<String> {
     };
     n.tree()
         .iter_types()
-        .find(|t| *t != n && declares(*t) && descends(*t))
+        .find(|t| *t != n && declares(*t, true) && descends(*t))
         .map(|t| t.get().path.clone())
 }
 
@@ -4526,9 +4529,19 @@ fn redeclare(
 
 fn defined_on<'a>(t: TypeRef<'a>, name: &str) -> Option<TypeRef<'a>> {
     let mut at = Some(t);
+    let mut hide_builtin = false;
     while let Some(ty) = at {
         if ty.get().vars.contains_key(name) {
-            return Some(ty);
+            let hidden = hide_builtin
+                && ty
+                    .get_var_declaration(name)
+                    .is_some_and(|decl| decl.location.file == FileId::BUILTINS);
+            if !hidden {
+                return Some(ty);
+            }
+        }
+        if ty.hides_builtin_var(name) {
+            hide_builtin = true;
         }
         at = ty.parent_type();
     }
@@ -4734,11 +4747,17 @@ fn var_default(
         && !matches!(name, "name" | "text")
     {
         if !in_var_table
-            && reparent::builtin_base(n).as_deref() == Some(n.get().path.as_str())
+            && reparent::builtin_base(new.byond, n).as_deref() == Some(n.get().path.as_str())
             && n.get().vars.contains_key(name)
         {
             let Some(value) = builtin_defaults_checked(n)
-                .then(|| dreammaker::runtime_builtin_default(n, name))
+                .then(|| {
+                    dreammaker::runtime_builtin_default_in(
+                        crate::compiler::builtin_object_tree(new.byond),
+                        n,
+                        name,
+                    )
+                })
                 .flatten()
                 .as_ref()
                 .and_then(const_value)
@@ -4837,6 +4856,7 @@ fn var_default(
 }
 
 fn default_types(new: &Snapshot, n: TypeRef, name: &str) -> Vec<String> {
+    let builtin = is_builtin(n, name);
     let mut types = vec![];
     for ty in new.tree.iter_types() {
         let mut at = ty;
@@ -4845,7 +4865,7 @@ fn default_types(new: &Snapshot, n: TypeRef, name: &str) -> Vec<String> {
                 types.push(ty.get().path.clone());
                 break;
             }
-            if at.get().vars.contains_key(name) {
+            if at.get().vars.contains_key(name) || (builtin && at.hides_builtin_var(name)) {
                 break;
             }
             match at.parent_type() {
@@ -4901,6 +4921,7 @@ fn sets_own_builtin(t: TypeRef, name: &str) -> bool {
 }
 
 fn inheriting(new: &Snapshot, n: TypeRef, name: &str) -> Vec<String> {
+    let builtin = is_builtin(n, name);
     let mut types = vec![];
     for ty in new.tree.iter_types() {
         let mut at = ty;
@@ -4910,7 +4931,7 @@ fn inheriting(new: &Snapshot, n: TypeRef, name: &str) -> Vec<String> {
                 types.push((depth, ty.get().path.clone()));
                 break;
             }
-            if at.get().vars.contains_key(name) {
+            if at.get().vars.contains_key(name) || (builtin && at.hides_builtin_var(name)) {
                 break;
             }
             depth += 1;

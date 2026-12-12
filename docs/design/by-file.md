@@ -607,6 +607,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): `declaration`, `declares`, `own_path`, `first_override`, `get_proc_index`, `get_type`, `type_of`
 - [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `type_value`, `added_type`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `get_resource_index`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `visible_ancestors`, `type_proc`, `proc_path`
 
 ### `debug_server/src/client_script.rs`
 
@@ -666,7 +667,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md): `NewEntry`, `empty_table`, `prepare_init_proc`
 - [Order of a reload plan and of its apply step](reload/0002-the-world-applies-a-plan-in-a-fixed-order.md): `apply`, `prepare`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `prepare_removal`, `prepare_new_var`, `renumber`, `world_lacks`
-- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `prepare_var_default`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `prepare_var_default`, `build_receiver_members`, `collect_builtin_receiver_members`, `receiver_proc_visible`
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `declared_global`, `prepare_new_var`, `prepare_redeclared`, `in_list_proc`
 
 ### `debug_server/src/instruction_hooking.rs`
@@ -956,6 +957,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `implicit_type` field, `assignment_destination`, `destination_type`, `place_type_name`, `implied_type`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): line handling at the start of `Compiler::emit_expr`
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `Compiler::emit_ins`, `Compiler::emit_inner_expr`, `names_other_file`
+- [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `builtin_object_tree`, `builtins_tree`
 - [Compiling `&&` and `||` chains and conditions around the test flag](compiler/0016-logic-chains-and-the-test-flag.md): `EvalKind::Flag`
 - [Emitting `PowSquare` for `x ** 2` and `x * x`](compiler/0017-multiplication-and-powsquare.md): `mul_lhs` field of `Compiler`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprScope`, `ExprGlobal`, `emit_global_by_name`, exit rewriting in `compile_statements`, `safe_place` field
@@ -1033,7 +1035,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `track_cache`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `VisitingOrder`, `is_global_member`, `last_scoped_static`, `const_lookup`, `is_const_global`, `is_builtin_const_var`, `field_of`, `constant_below`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `proc_path`, `compile_proc_as`
-- [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`, `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`, `lookup_parent`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`, `falls_back_to_another_types_global`, `sets_parent_type`
+- [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`, `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`, `lookup_parent`, `resolve_proc_path`, `type_proc_path`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`, `falls_back_to_another_types_global`, `sets_parent_type`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `expr_type`, `place_typed`
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `ProcSource::file`, `ProcSource::file_names`, and the `/type::var` read
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `vars` check in `const_lookup`
@@ -1099,7 +1101,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `keeps_safe_logical_null_tests`
-- [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates (including `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `ternary_waits_in_parentheses`, `declares_516_builtins`, `omits_empty_parens`, and `compiles_parent_defaults_first`), `ByondVersion::read_as`
+- [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates (including `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `legacy_movable_image_builtins`, `image_derived_mutable_appearance`, `mutable_appearance_without_builtin_procs`, `ternary_waits_in_parentheses`, `declares_516_builtins`, `omits_empty_parens`, and `compiles_parent_defaults_first`), `ByondVersion::read_as`, `BUILTIN_CONFIG_COUNT`, `builtin_config_index`
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
 - [Type filters and place variables in `for` loops](compiler/0024-for-list-loops.md): `keeps_loop_variable_deref_chain`, `evaluates_key_value_value_place`
@@ -1131,7 +1133,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Re-checking type-dependent lookups when declarations change](reload/0009-lookups-that-depend-on-declarations-are-checked-again.md): `Changes::colon_names`, `colon_fields`, `colon_calls`, `colon_names_of`, `implicit_type_changes` (`destination_casts`), return type check in `compare_types`
 - [Preserving runtime IDs when declarations move to an ancestor](reload/0011-declarations-moved-to-an-ancestor-keep-their-runtime-ids.md): `NewVar::moved_from`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `RemovedProc`, `RemovedVar`, `definition_retained`, `var_retained`, definition checks in `compare_types`
-- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`, `default_types`, `BUILTIN_DEFAULTS_CHECKED`, `builtin_defaults_checked`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`, `inheriting`, `var_default`, `default_types`, `defined_on`, `declared_elsewhere`, `BUILTIN_DEFAULTS_CHECKED`, `builtin_defaults_checked`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `declared_elsewhere`
 - [BYOND encodings for variable flags and verb `in` clauses](reload/0017-byond-encodings-for-var-flags-and-verb-in-clauses.md): `NewVar`, `Redeclared`, `byond_flags`, `InList`, `builtin_in_list`, `verb_src`, `ProcSettings::packed`
 
@@ -1155,17 +1157,20 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/reload/src/reload_moved.rs`
 
 - [Preserving runtime IDs when declarations move to an ancestor](reload/0011-declarations-moved-to-an-ancestor-keep-their-runtime-ids.md): `var_moved_up`, `var_moved`, `moved_from`, `proc_moved_up`, `moved_users`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `proc_moved_up`
 
 ### `dmasm/reload/src/reload_reparent.rs`
 
 - [Type record fields written by a reload](debug-server/0035-type-record-fields-a-reload-writes.md): `record_name`
 - [Parsing snapshots with a prelude and detecting moved code](reload/0003-snapshots-are-parsed-with-a-prelude-and-compared-by-place.md): `inherited_changes`
 - [Recompiling code affected by changed `const` values](reload/0007-code-that-reads-a-changed-const-is-compiled-again.md): `inherited_changes`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `builtin_base`
 - [Resolving type ancestry through parent links](reload/0015-type-ancestry-comes-from-parent-links.md): `builtin_base`, `reparent`
 
 ### `dmasm/reload/src/reload_retargeted.rs`
 
 - [Recompiling code when proc paths or bare names retarget](reload/0010-code-whose-paths-or-names-resolve-elsewhere-is-compiled-again.md): `Retargeted`, `resolve`, `last_definition`, `type_call`, `declared_from`, `proc_might_name`, `same_code`, `local_reads`, `walk_scopes`
+- [Built-in variable defaults and removed built-in overrides](reload/0014-built-in-var-defaults-and-removed-built-in-overrides.md): `type_call`, `declared_from`
 
 ## `editors/`
 
