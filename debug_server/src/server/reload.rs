@@ -105,10 +105,7 @@ impl Server {
 				let mut waiting = request.clone();
 				let mut early = vec![];
 				let mut failures = vec![];
-				let early_init = request
-					.global_init
-					.as_ref()
-					.map(|init| crate::hot_reload::early_global_init(init, request));
+				let (staged_next, early_init) = crate::hot_reload::stage_early_reload(request);
 				if let Some(Err(e)) = &early_init {
 					early.push(format!("{}: reboot will use the build's global and static initializers", e));
 				}
@@ -129,9 +126,8 @@ impl Server {
 						..Default::default()
 					};
 					if crate::world_resources::not_built(&alone).is_empty() {
-						let result = self.apply_hot_reload(&alone, from);
+						let result = self.apply_hot_reload(&alone, from, true);
 						if result.applied {
-							crate::hot_reload::reload_applied_ahead_of_its_procs();
 							waiting.global_init = None;
 							waiting.plan.new_vars = others;
 						}
@@ -139,6 +135,7 @@ impl Server {
 						failures = result.failures;
 					}
 				}
+				crate::hot_reload::commit_staged_deferred(staged_next);
 				self.reloads.waiting_reloads.push((from, waiting));
 				let why = if files.is_empty() {
 					"queued behind an earlier reload and will apply when world/New starts".to_owned()
@@ -158,10 +155,10 @@ impl Server {
 				};
 			}
 		}
-		self.apply_hot_reload(request, from)
+		self.apply_hot_reload(request, from, false)
 	}
 
-	fn apply_hot_reload(&mut self, request: &HotReloadRequest, from: Option<ClientId>) -> HotReloadResult {
+	fn apply_hot_reload(&mut self, request: &HotReloadRequest, from: Option<ClientId>, early: bool) -> HotReloadResult {
 		let mut id_warnings = vec![];
 		let mut with_ids;
 		let request = if request.resources.is_empty() {
@@ -207,7 +204,7 @@ impl Server {
 		let mut warnings = id_warnings;
 		let mut failures = vec![];
 		let mut skipped = vec![];
-		let prepared = Self::prepare_hot_reload(request, &mut warnings, &mut skipped);
+		let prepared = Self::prepare_hot_reload(request, early, &mut warnings, &mut skipped);
 		let result = match prepared {
 			Ok((appended, applied)) => {
 				warnings.extend(hot_reload::stale_text2path_warning(&appended));
@@ -256,6 +253,7 @@ impl Server {
 
 	fn prepare_hot_reload(
 		request: &HotReloadRequest,
+		early: bool,
 		warnings: &mut Vec<String>,
 		skipped: &mut Vec<String>
 	) -> Result<(hot_reload::Appended, resource_reload::Applied), Vec<String>> {
@@ -266,7 +264,7 @@ impl Server {
 			}
 			errors
 		};
-		let prepared = hot_reload::prepare(request, &added.reset, warnings, skipped).map_err(unused_types)?;
+		let prepared = hot_reload::prepare(request, &added.reset, early, warnings, skipped).map_err(unused_types)?;
 		let resources = resource_reload::prepare(&request.resources).map_err(unused_types)?;
 		let appended = hot_reload::append(prepared).map_err(unused_types)?;
 		match resource_reload::apply(&resources) {
@@ -276,6 +274,7 @@ impl Server {
 	}
 
 	pub fn world_data_loaded(&mut self) {
+		crate::hot_reload::deferred_reloads_starting();
 		self.apply_pending_script();
 		for (from, request) in std::mem::take(&mut self.reloads.waiting_reloads) {
 			let result = self.hot_reload(&request, from);
@@ -292,7 +291,6 @@ impl Server {
 				self.notify(format!("Hot reload: {}", warning));
 			}
 		}
-		crate::hot_reload::deferred_reloads_applied();
 		self.apply_pending_skin();
 	}
 

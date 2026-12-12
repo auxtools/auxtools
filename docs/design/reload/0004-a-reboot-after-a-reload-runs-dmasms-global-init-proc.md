@@ -11,10 +11,10 @@ Its code first writes changed variable-table defaults (setting any default that 
 `null`), then runs computed initializers in
 [dmasm's initializer order](0005-dmasm-orders-global-initializers-its-own-way.md).
 
-`owners` has one entry per `SetVar` in the code, in order: the running world's key of the proc
-whose static that `SetVar` writes, or `None` for a global, a type's static, or a static of a proc
-the running world does not have yet. The world uses `owners` to find each static's slot in the right
-override (see
+`owners` has one entry per `SetVar` in the code, in order: `Some(StaticOwner { proc, new })` for a
+proc static (`new: false` with the running world's proc key for an existing proc, or `new: true`
+with the new snapshot's proc key for a proc added by the reload), or `None` for a global or type
+static. The world uses `owners` to find each static's slot in the right override (see
 [finding the slots of statics and consts](../debug-server/0042-finding-the-slots-of-statics-and-consts.md)).
 
 Before old and new initializers are compared, `renumber_old_statics` renumbers old proc statics to
