@@ -1454,7 +1454,8 @@ fn params_table(
 			.zip(&in_lists)
 			.zip(current_words.chunks(4))
 			.all(|((param, &in_list), words)| {
-				words[0] == param.input && words[1] == in_list && words[3] == param.input_extra && name_of(words) == param.name.as_bytes()
+				let (input, input_extra) = param.input_words();
+				words[0] == input && words[1] == in_list && words[3] == input_extra && name_of(words) == param.name.as_bytes()
 			});
 	if unchanged {
 		return Ok(None);
@@ -1466,7 +1467,8 @@ fn params_table(
 	let mut words = vec![];
 	for (param, in_list) in params.iter().zip(in_lists) {
 		let id = added.param_name(&param.name).map_err(|e| format!("parameter {}: {}", param.name, e))?;
-		words.extend([param.input, in_list, id, param.input_extra]);
+		let (input, input_extra) = param.input_words();
+		words.extend([input, in_list, id, input_extra]);
 	}
 	unsafe { runtime_tables::intern_misc(&words) }.map(Some)
 }

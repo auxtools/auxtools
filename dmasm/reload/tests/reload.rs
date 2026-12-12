@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use dmasm_bytecode::{Instruction, Node};
 use dmasm_compiler::diagnostic::{Diagnostic, Id};
 use dmasm_reload::reload::{
-    diff, Changes, ClientScript, ConstValue, InList, NewVar, ParseOptions, ProcKey, ProcSettings,
-    Refusal, Snapshot, Until,
+    diff, Changes, ClientScript, ConstValue, InList, InputType, NewVar, ParseOptions, ProcKey,
+    ProcSettings, Refusal, Snapshot, Until,
 };
 
 struct World {
@@ -680,7 +680,7 @@ fn new_procs_are_compiled() {
         .iter()
         .find(|p| p.name == "h")
         .unwrap();
-    let params: Vec<(String, u32)> = h
+    let params: Vec<(String, InputType)> = h
         .code
         .params
         .iter()
@@ -689,9 +689,9 @@ fn new_procs_are_compiled() {
     assert_eq!(
         params,
         [
-            ("a".to_owned(), 0),
-            ("b".to_owned(), 2),
-            ("c".to_owned(), 8)
+            ("a".to_owned(), InputType::empty()),
+            ("b".to_owned(), InputType::OBJ),
+            ("c".to_owned(), InputType::NUM)
         ]
     );
 }
@@ -1041,12 +1041,18 @@ fn parameters_and_waitfor_can_change() {
     let changes = changes("signature", before, after);
     assert_eq!(reloaded(&changes), [key("/f", 0)]);
     let reload = &changes.plan.reloads[0];
-    let params: Vec<(String, u32)> = reload
+    let params: Vec<(String, InputType)> = reload
         .params
         .iter()
         .map(|p| (p.name.clone(), p.input))
         .collect();
-    assert_eq!(params, [("a".to_owned(), 0), ("b".to_owned(), 1)]);
+    assert_eq!(
+        params,
+        [
+            ("a".to_owned(), InputType::empty()),
+            ("b".to_owned(), InputType::MOB)
+        ]
+    );
     assert_eq!(
         reload.settings,
         Some(ProcSettings {
