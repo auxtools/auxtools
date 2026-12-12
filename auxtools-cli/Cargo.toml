@@ -28,7 +28,7 @@ interprocess = { workspace = true }
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
-winapi = { version = "0.3", features = ["handleapi", "ioapiset", "jobapi2", "libloaderapi", "memoryapi", "minwindef", "ntdef", "processthreadsapi", "synchapi", "tlhelp32", "winbase", "winerror", "winnt", "winreg"] }
+winapi = { version = "0.3", features = ["consoleapi", "handleapi", "ioapiset", "jobapi2", "libloaderapi", "memoryapi", "minwindef", "ntdef", "processthreadsapi", "synchapi", "tlhelp32", "winbase", "winerror", "winnt", "winreg"] }
 
 [dev-dependencies]
 test_support = { path = "../tests/support" }

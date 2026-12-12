@@ -437,11 +437,8 @@ mod interrupts {
 			}
 			1
 		}
-		extern "system" {
-			fn SetConsoleCtrlHandler(handler: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
-		}
 		unsafe {
-			SetConsoleCtrlHandler(Some(interrupted), 1);
+			winapi::um::consoleapi::SetConsoleCtrlHandler(Some(interrupted), 1);
 		}
 	}
 }

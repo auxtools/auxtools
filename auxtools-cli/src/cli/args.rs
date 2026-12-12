@@ -573,13 +573,17 @@ pub struct Version {
 	pub json: bool
 }
 
-pub const MANY_SECONDS: f64 = 1e9;
+pub const MAX_TIMEOUT_SECONDS: f64 = 1e9;
+
+pub fn parse_seconds(text: &str) -> Option<Duration> {
+	match text.trim().parse::<f64>() {
+		Ok(seconds) if seconds.is_finite() && seconds >= 0.0 => Some(Duration::from_secs_f64(seconds.min(MAX_TIMEOUT_SECONDS))),
+		_ => None
+	}
+}
 
 fn seconds(text: &str) -> Result<Duration, String> {
-	match text.trim().parse::<f64>() {
-		Ok(seconds) if seconds.is_finite() && seconds >= 0.0 => Ok(Duration::from_secs_f64(seconds.min(MANY_SECONDS))),
-		_ => Err("expected a non-negative number of seconds".to_owned())
-	}
+	parse_seconds(text).ok_or_else(|| "expected a non-negative number of seconds".to_owned())
 }
 
 fn whole<T: std::str::FromStr>(text: &str) -> Result<T, String> {
