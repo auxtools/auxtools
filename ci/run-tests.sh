@@ -55,11 +55,12 @@ panicked() {
 
 failed=
 report() {
-	if [ "$2" -eq 0 ]; then
-		echo "passed: $1 ($3 s)"
+	local name=$1 status=$2 seconds=$3
+	if [ "$status" -eq 0 ]; then
+		echo "passed: $name ($seconds s)"
 	else
-		echo "FAILED: $1 (exit status $2, $3 s)"
-		failed="$failed $1"
+		echo "FAILED: $name (exit status $status, $seconds s)"
+		failed="$failed $name"
 	fi
 }
 
