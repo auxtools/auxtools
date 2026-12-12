@@ -26,5 +26,9 @@ self-contained interactive report.
 An instruction's self time runs until the next instruction begins, including BYOND's internal work
 for that instruction (such as copying a list or freeing locals). For a call instruction, self time
 covers only entering the proc, while execution inside the callee is reported separately as callee
-time. Sleeping and engine work between DM runs are excluded, and timings are relative to an
-estimated hook-overhead baseline.
+time. Sleeping and engine work between DM runs are excluded.
+
+Timings are adjusted against a hook-overhead baseline estimated from the lowest average time among
+frequently executed instructions in the profile. In a short or narrowly filtered profile where no
+profiled instruction runs enough times to establish a baseline, the baseline is `0` and timings are
+reported unadjusted.

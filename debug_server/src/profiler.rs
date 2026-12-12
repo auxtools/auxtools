@@ -21,18 +21,6 @@ const CODE_CACHE_SLOTS: usize = 256;
 
 const FLOOR_HITS: u64 = 256;
 
-const SAMPLE_SLOTS: usize = 4096;
-
-const SAMPLE_PATIENCE: u8 = 16;
-
-#[derive(Clone, Copy)]
-struct Sample {
-	instruction: usize,
-	timed: u64,
-	ticks: u64,
-	passed: u8
-}
-
 #[derive(Clone, Copy, Default)]
 struct Counter {
 	hits: u64,
@@ -94,7 +82,6 @@ struct Trail {
 	last_parent: Frame,
 	last_counter: At,
 	last_opcode: u32,
-	last_instruction: usize,
 	calls: Vec<Call>,
 	ran: u64,
 	timed: u64
@@ -107,7 +94,6 @@ impl Default for Trail {
 			last_parent: Frame::NONE,
 			last_counter: At::NONE,
 			last_opcode: 0,
-			last_instruction: 0,
 			calls: Vec::new(),
 			ran: 0,
 			timed: 0
@@ -123,8 +109,6 @@ pub struct Profiler {
 	interrupted: Trail,
 	sleep: u32,
 	evaluating: bool,
-	samples: Box<[Sample]>,
-	replaced_floor: f64,
 	started: (Instant, u64),
 	stopped: Option<(Instant, u64, f64)>
 }
@@ -235,17 +219,6 @@ impl Profiler {
 			interrupted: Trail::default(),
 			sleep: dmasm::Opcode::Sleep.word(),
 			evaluating: false,
-			samples: vec![
-				Sample {
-					instruction: 0,
-					timed: 0,
-					ticks: 0,
-					passed: 0
-				};
-				SAMPLE_SLOTS
-			]
-			.into_boxed_slice(),
-			replaced_floor: f64::INFINITY,
 			started: (Instant::now(), timestamp()),
 			stopped: None
 		}
@@ -283,7 +256,6 @@ impl Profiler {
 		if let Some(spent) = spent.filter(|_| followed && self.trail.last_opcode != self.sleep) {
 			self.trail.ran += spent;
 			self.trail.timed += 1;
-			self.sample(spent);
 			if let Some(counter) = unsafe { self.trail.last_counter.counter() } {
 				counter.ticks += spent;
 				counter.timed += 1;
@@ -322,29 +294,6 @@ impl Profiler {
 		self.trail.last = frame;
 		self.trail.last_parent = parent;
 		self.trail.last_opcode = crate::instruction_hooking::original_opcode(unsafe { bytecode.add(offset) });
-		self.trail.last_instruction = bytecode as usize + offset * std::mem::size_of::<u32>();
-	}
-
-	fn sample(&mut self, spent: u64) {
-		let sample = &mut self.samples[(self.trail.last_instruction >> 2) % SAMPLE_SLOTS];
-		if sample.instruction == self.trail.last_instruction {
-			sample.passed = 0;
-		} else if sample.passed < SAMPLE_PATIENCE && sample.instruction != 0 {
-			sample.passed += 1;
-			return;
-		} else {
-			if sample.timed >= FLOOR_HITS {
-				self.replaced_floor = self.replaced_floor.min(sample.ticks as f64 / sample.timed as f64);
-			}
-			*sample = Sample {
-				instruction: self.trail.last_instruction,
-				timed: 0,
-				ticks: 0,
-				passed: 0
-			};
-		}
-		sample.timed += 1;
-		sample.ticks += spent;
 	}
 
 	fn code(&mut self, bytecode: *mut u32, proc: raw_types::procs::ProcId) -> *mut Code {
@@ -401,15 +350,14 @@ impl Profiler {
 		if let Some((.., floor)) = self.stopped {
 			return floor;
 		}
-		let floor = (self.samples.iter())
-			.filter(|sample| sample.timed >= FLOOR_HITS)
-			.map(|sample| sample.ticks as f64 / sample.timed as f64)
-			.fold(self.replaced_floor, f64::min);
-		if floor.is_finite() {
-			floor
-		} else {
-			0.0
-		}
+		self.codes
+			.values()
+			.flatten()
+			.flat_map(|code| &code.counters)
+			.filter(|counter| counter.timed >= FLOOR_HITS)
+			.map(|counter| counter.ticks as f64 / counter.timed as f64)
+			.reduce(f64::min)
+			.unwrap_or(0.0)
 	}
 }
 
@@ -501,18 +449,166 @@ pub fn instructions(byond: Byond, proc: u32, bytecode: usize) -> Option<Vec<Prof
 mod tests {
 	use super::*;
 
+	fn code_with(proc: u32, bytecode: usize, counters: Vec<Counter>) -> Option<Box<Code>> {
+		let offsets = (0..counters.len() as u16).collect();
+		Some(Box::new(Code {
+			proc,
+			bytecode,
+			calls: 0,
+			index: Box::new([]),
+			counters,
+			offsets
+		}))
+	}
+
+	fn timed_counter(hits: u64, timed: u64, ticks: u64) -> Counter {
+		Counter {
+			hits,
+			timed,
+			ticks,
+			callee_ticks: 0,
+			callee_timed: 0
+		}
+	}
+
 	#[test]
-	fn floor_keeps_samples_that_another_instruction_replaced() {
+	fn floor_is_zero_when_empty_or_below_threshold() {
 		let mut profiler = Profiler::new(None);
-		profiler.trail.last_instruction = 0x1000;
-		for _ in 0..FLOOR_HITS {
-			profiler.sample(100);
-		}
-		profiler.trail.last_instruction = 0x1000 + SAMPLE_SLOTS * 4;
-		for _ in 0..=SAMPLE_PATIENCE {
-			profiler.sample(500);
-		}
-		assert_eq!(profiler.samples[0x1000 >> 2].instruction, profiler.trail.last_instruction);
+		assert_eq!(profiler.floor(), 0.0);
+		profiler.codes.insert(
+			(1, 0x1000),
+			code_with(1, 0x1000, vec![
+				timed_counter(10, 10, 1_000),
+				timed_counter(FLOOR_HITS - 1, FLOOR_HITS - 1, (FLOOR_HITS - 1) * 50),
+			])
+		);
+		assert_eq!(profiler.floor(), 0.0);
+	}
+
+	#[test]
+	fn floor_requires_floor_hits_timed_intervals_not_hits() {
+		let mut profiler = Profiler::new(None);
+		profiler.codes.insert(
+			(1, 0x1000),
+			code_with(1, 0x1000, vec![timed_counter(FLOOR_HITS * 4, FLOOR_HITS - 1, (FLOOR_HITS - 1) * 10)])
+		);
+		assert_eq!(profiler.floor(), 0.0);
+
+		profiler.codes.insert(
+			(2, 0x2000),
+			code_with(2, 0x2000, vec![timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 80)])
+		);
+		assert_eq!(profiler.floor(), 80.0);
+	}
+
+	#[test]
+	fn floor_picks_lowest_fractional_average_across_offsets_procs_and_versions() {
+		let mut profiler = Profiler::new(None);
+		profiler.codes.insert(
+			(1, 0x1000),
+			code_with(1, 0x1000, vec![
+				timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 50 + 128),
+				timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 40 + 64),
+			])
+		);
+		profiler.codes.insert(
+			(1, 0x2000),
+			code_with(1, 0x2000, vec![timed_counter(
+				FLOOR_HITS * 2,
+				FLOOR_HITS * 2,
+				FLOOR_HITS * 2 * 30 + FLOOR_HITS
+			)])
+		);
+		profiler.codes.insert(
+			(2, 0x3000),
+			code_with(2, 0x3000, vec![timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 30 + 64)])
+		);
+		assert_eq!(profiler.floor(), 30.25);
+	}
+
+	#[test]
+	fn floor_ignores_excluded_and_helper_code_entries() {
+		let mut profiler = Profiler::new(None);
+		profiler.codes.insert((1, 0x1000), None);
+		profiler.codes.insert((2, 0x2000), None);
+		assert_eq!(profiler.floor(), 0.0);
+
+		profiler.codes.insert(
+			(3, 0x3000),
+			code_with(3, 0x3000, vec![timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 42)])
+		);
+		profiler.codes.insert((4, 0x4000), None);
+		assert_eq!(profiler.floor(), 42.0);
+	}
+
+	#[test]
+	fn floor_keeps_counters_separate_for_addresses_16kib_apart() {
+		let mut profiler = Profiler::new(None);
+		let first = 0x1000;
+		let second = first + 0x4000;
+		let third = second + 0x4000;
+		profiler.codes.insert(
+			(1, first),
+			code_with(1, first, vec![timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 100)])
+		);
+		profiler.codes.insert(
+			(2, second),
+			code_with(2, second, vec![timed_counter(FLOOR_HITS * 4, FLOOR_HITS * 4, FLOOR_HITS * 4 * 500)])
+		);
 		assert_eq!(profiler.floor(), 100.0);
+
+		profiler.codes.insert(
+			(3, third),
+			code_with(3, third, vec![timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 75)])
+		);
+		assert_eq!(profiler.floor(), 75.0);
+	}
+
+	#[test]
+	fn floor_stays_frozen_after_stop() {
+		let mut profiler = Profiler::new(None);
+		profiler.codes.insert(
+			(1, 0x1000),
+			code_with(1, 0x1000, vec![timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 120)])
+		);
+		let frozen = profiler.floor();
+		assert_eq!(frozen, 120.0);
+		profiler.stopped = Some((Instant::now(), timestamp(), frozen));
+
+		profiler.codes.insert(
+			(2, 0x2000),
+			code_with(2, 0x2000, vec![timed_counter(FLOOR_HITS, FLOOR_HITS, FLOOR_HITS * 10)])
+		);
+		assert_eq!(profiler.floor(), 120.0);
+	}
+
+	#[test]
+	fn counter_took_subtracts_floor_clamps_to_zero_and_handles_untimed_hits() {
+		let untimed = Counter {
+			hits: 10,
+			timed: 0,
+			ticks: 0,
+			callee_ticks: 0,
+			callee_timed: 0
+		};
+		assert_eq!(untimed.took(50.0, 2.0), (0, 0));
+
+		let below_floor = Counter {
+			hits: 10,
+			timed: 10,
+			ticks: 400,
+			callee_ticks: 150,
+			callee_timed: 5
+		};
+		assert_eq!(below_floor.took(50.0, 2.0), (0, 0));
+
+		let above_floor = Counter {
+			hits: 10,
+			timed: 4,
+			ticks: 400,
+			callee_ticks: 500,
+			callee_timed: 4
+		};
+		assert_eq!(above_floor.took(50.0, 2.0), (1000, 600));
 	}
 }
