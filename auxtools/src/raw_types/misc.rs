@@ -147,7 +147,10 @@ pub unsafe fn add_ref<T: AsMiscId>(id: &T) -> bool {
 	if misc.is_null() {
 		return false;
 	}
-	(*misc).locals.refcount += 1;
+	let Some(next) = (*misc).locals.refcount.checked_add(1) else {
+		return false;
+	};
+	(*misc).locals.refcount = next;
 	true
 }
 

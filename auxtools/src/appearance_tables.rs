@@ -1,5 +1,5 @@
 use std::{
-	collections::{HashMap, HashSet},
+	collections::{BTreeMap, HashMap, HashSet, VecDeque},
 	sync::OnceLock
 };
 
@@ -600,7 +600,6 @@ pub(crate) type RefFn = extern "C" fn(u32);
 #[cfg(unix)]
 type TurfGcFn = extern "C" fn(u8);
 
-#[allow(dead_code)]
 struct Tables {
 	manager_global: usize,
 	connection_count: usize,
@@ -1068,10 +1067,19 @@ pub unsafe fn repoint(mappings: &[(u32, u32)]) -> Result<Repointed, String> {
 
 		let mut warnings = vec![];
 		let holders = HolderTables::from_globals(tables.holders);
+		let mut changed_or_rebuilt: HashSet<u32> = changed_set;
+		let mut touched_for_bounds: HashSet<u32> = changing_ids.iter().copied().collect();
 		let mut released: HashSet<u32> = HashSet::new();
 		let mut warned_pairs: HashSet<(u32, u32)> = HashSet::new();
-		for &candidate_id in &changing_ids {
-			if released.contains(&candidate_id) {
+		let mut pending: VecDeque<u32> = changing_ids.iter().copied().collect();
+		let mut in_queue: HashSet<u32> = changing_ids.iter().copied().collect();
+		let mut any_rebuilt = false;
+		let max_merges = appearances.capacity.saturating_mul(2).max(16);
+		let mut merges = 0usize;
+
+		while let Some(candidate_id) = pending.pop_front() {
+			in_queue.remove(&candidate_id);
+			if released.contains(&candidate_id) || merges >= max_merges {
 				continue;
 			}
 			let Some(node) = appearances.lookup(candidate_id) else {
@@ -1081,14 +1089,15 @@ pub unsafe fn repoint(mappings: &[(u32, u32)]) -> Result<Repointed, String> {
 			if class.len() < 2 {
 				continue;
 			}
+			let misc_available = crate::runtime_tables::misc_intern_available();
 			let mut unmovable: HashSet<u32> = HashSet::new();
 			for &id in &class {
 				let census = appearances.census(id, &holders, |misc| crate::runtime_tables::misc_words(misc));
-				if !census.is_movable() || !census.parent_refs.is_empty() {
+				if !census.is_movable() || (!census.parent_refs.is_empty() && !misc_available) {
 					unmovable.insert(id);
 				}
 			}
-			let survivor = choose_survivor(&class, &changed_set, &unmovable);
+			let survivor = choose_survivor(&class, &changed_or_rebuilt, &unmovable);
 			let Some(survivor_node) = appearances.lookup(survivor) else {
 				released.insert(survivor);
 				continue;
@@ -1109,7 +1118,7 @@ pub unsafe fn repoint(mappings: &[(u32, u32)]) -> Result<Repointed, String> {
 			}
 			(tables.retain)(survivor);
 			for &dup_id in &class {
-				if dup_id == survivor || released.contains(&dup_id) {
+				if dup_id == survivor || released.contains(&dup_id) || merges >= max_merges {
 					continue;
 				}
 				if appearances.lookup(dup_id).is_none() {
@@ -1117,42 +1126,29 @@ pub unsafe fn repoint(mappings: &[(u32, u32)]) -> Result<Repointed, String> {
 					continue;
 				}
 				let census = appearances.census(dup_id, &holders, |misc| crate::runtime_tables::misc_words(misc));
-				if !census.is_movable() || !census.parent_refs.is_empty() {
-					let pair = if dup_id <= survivor { (dup_id, survivor) } else { (survivor, dup_id) };
-					if warned_pairs.insert(pair) {
-						warnings.push(duplicate_warning(dup_id, survivor, &census));
-					}
+				if !census.is_movable() || (!census.parent_refs.is_empty() && !misc_available) {
 					continue;
 				}
-				let Some(live_survivor) = appearances.lookup(survivor) else {
-					warnings.push(format!("appearance {survivor} disappeared while merging duplicate appearance {dup_id}"));
-					break;
-				};
-				let turf_check = appearances.collect_turf_misc_headroom(&census);
-				let has_headroom = match turf_check {
-					Ok((turf_miscs, child_refcounts)) => has_direct_merge_headroom(
-						census.live_refcount,
-						appearances.node_refcount(live_survivor),
-						survivor,
-						&census,
-						&turf_miscs,
-						&child_refcounts
-					),
-					Err(_) => false
-				};
-				if !has_headroom {
-					let pair = if dup_id <= survivor { (dup_id, survivor) } else { (survivor, dup_id) };
-					if warned_pairs.insert(pair) {
-						warnings.push(format!(
-							"appearance {dup_id} now duplicates appearance {survivor}, keeping both IDs (reference count headroom exhausted)"
-						));
-					}
-					continue;
+				let outcome = appearances.merge_duplicate(dup_id, survivor, &census, &holders);
+				if !outcome.rebuilt_parents.is_empty() {
+					any_rebuilt = true;
 				}
-				if let Err(why) = appearances.merge_direct_duplicate(dup_id, survivor, &census, &holders) {
-					warnings.push(why);
-				} else {
+				for parent_id in outcome.rebuilt_parents {
+					changed_or_rebuilt.insert(parent_id);
+					touched_for_bounds.insert(parent_id);
+					if in_queue.insert(parent_id) {
+						pending.push_back(parent_id);
+					}
+				}
+				if outcome.dup_released {
+					merges += 1;
 					released.insert(dup_id);
+					touched_for_bounds.insert(survivor);
+				}
+				if let Some(why) = outcome.error {
+					let pair = if dup_id <= survivor { (dup_id, survivor) } else { (survivor, dup_id) };
+					warned_pairs.insert(pair);
+					warnings.push(why);
 				}
 			}
 			(tables.release)(survivor);
@@ -1162,12 +1158,63 @@ pub unsafe fn repoint(mappings: &[(u32, u32)]) -> Result<Repointed, String> {
 			}
 		}
 
+		if any_rebuilt {
+			let shown_after = appearances.shown_in();
+			let surviving_touched: Vec<*mut u8> = touched_for_bounds
+				.iter()
+				.copied()
+				.filter(|id| !released.contains(id))
+				.filter_map(|id| appearances.lookup(id))
+				.collect();
+			for node in appearances.bounds_order(&surviving_touched, &shown_after) {
+				(tables.bounds)(node);
+			}
+		}
+
+		let mut sorted_touched: Vec<u32> = changed_or_rebuilt.iter().copied().collect();
+		sorted_touched.sort_unstable();
+		let misc_available = crate::runtime_tables::misc_intern_available();
+		for &id in &sorted_touched {
+			if released.contains(&id) {
+				continue;
+			}
+			let Some(node) = appearances.lookup(id) else {
+				continue;
+			};
+			let class = appearances.equal_class(node);
+			if class.len() < 2 {
+				continue;
+			}
+			let unmovable: HashSet<u32> = class.iter().copied().collect();
+			let survivor = choose_survivor(&class, &changed_or_rebuilt, &unmovable);
+			for &other_id in &class {
+				if other_id == survivor {
+					continue;
+				}
+				let pair = if other_id <= survivor {
+					(other_id, survivor)
+				} else {
+					(survivor, other_id)
+				};
+				if warned_pairs.insert(pair) {
+					let mut census = appearances.census(other_id, &holders, |misc| crate::runtime_tables::misc_words(misc));
+					if census.blocked.is_none() && !census.parent_refs.is_empty() && !misc_available {
+						census.blocked = Some(CensusBlock::MiscInternUnavailable);
+					}
+					warnings.push(duplicate_warning(other_id, survivor, &census));
+				}
+			}
+		}
+
 		if let Err(why) = appearances.check() {
 			warnings.push(format!(
 				"appearance-tree validation failed after reload ({why}). Restart the world to avoid incorrect behavior."
 			));
 		}
-		let mut remaining: Vec<u32> = changing_ids.into_iter().filter(|id| !released.contains(id)).collect();
+		let mut remaining: Vec<u32> = sorted_touched
+			.into_iter()
+			.filter(|id| !released.contains(id) && appearances.lookup(*id).is_some())
+			.collect();
 		remaining.sort_unstable();
 		remaining.dedup();
 		Ok(Repointed {
@@ -1290,15 +1337,238 @@ impl Appearances<'_> {
 		Ok((turf_miscs, child_refcounts))
 	}
 
-	unsafe fn merge_direct_duplicate(
-		&mut self,
+	unsafe fn prepare_misc_replacement(old_misc: u32, old_words: Vec<u32>, new_words: Vec<u32>) -> Result<PreparedMiscList, String> {
+		let new_misc = if new_words.is_empty() {
+			UNUSED_ID as u32
+		} else {
+			let id = crate::runtime_tables::intern_misc_unretained(&new_words)?;
+			if !crate::raw_types::misc::add_ref(&crate::raw_types::misc::MiscId::from_raw(id)) {
+				return Err(format!("could not retain rebuilt misc entry {id}"));
+			}
+			id
+		};
+		Ok(PreparedMiscList {
+			old_misc,
+			new_misc,
+			old_words,
+			new_words
+		})
+	}
+
+	unsafe fn commit_misc_replacement(&self, parent_node: *mut u8, field: usize, prepared: PreparedMiscList) {
+		let tables = self.tables;
+		if prepared.new_misc != UNUSED_ID as u32 {
+			for &word in &prepared.new_words {
+				if word != UNUSED_ID as u32 {
+					(tables.retain)(word);
+				}
+			}
+		}
+		*(parent_node.add(field) as *mut u32) = prepared.new_misc;
+		if prepared.old_misc != UNUSED_ID as u32 {
+			for &word in prepared.old_words.iter().rev() {
+				if word != UNUSED_ID as u32 {
+					(tables.release)(word);
+				}
+			}
+			(tables.misc_release)(prepared.old_misc);
+		}
+	}
+
+	unsafe fn rebuild_parent(&self, plan: ParentRebuildPlan, dup_id: u32, survivor_id: u32) -> Result<bool, String> {
+		let Some(parent_node) = self.lookup(plan.parent_id) else {
+			return Ok(false);
+		};
+		let layout = self.layout();
+		let tables = self.tables;
+		let prepared_overlays = match plan.overlays {
+			Some((old_misc, old_words, new_words)) => Some(Self::prepare_misc_replacement(old_misc, old_words, new_words)?),
+			None => None
+		};
+		let prepared_underlays = match plan.underlays {
+			Some((old_misc, old_words, new_words)) => match Self::prepare_misc_replacement(old_misc, old_words, new_words) {
+				Ok(prepared) => Some(prepared),
+				Err(why) => {
+					if let Some(ov) = prepared_overlays {
+						if ov.new_misc != UNUSED_ID as u32 {
+							(tables.misc_release)(ov.new_misc);
+						}
+					}
+					return Err(why);
+				}
+			},
+			None => None
+		};
+
+		let tree = self.tree as *mut u8;
+		let unlinked = (tables.unlink)(tree, parent_node);
+		if self.color(unlinked) != RED {
+			(tables.rebalance)(tree, unlinked);
+		}
+
+		if let Some(prepared) = prepared_overlays {
+			self.commit_misc_replacement(parent_node, layout.overlays, prepared);
+		}
+		if let Some(prepared) = prepared_underlays {
+			self.commit_misc_replacement(parent_node, layout.underlays, prepared);
+		}
+		for &slot in &plan.extra_slots {
+			let field = layout.extra_appearances[slot];
+			let ptr = parent_node.add(field) as *mut u32;
+			if *ptr == dup_id {
+				(tables.retain)(survivor_id);
+				*ptr = survivor_id;
+				(tables.release)(dup_id);
+			}
+		}
+
+		self.insert(parent_node);
+		Ok(true)
+	}
+
+	unsafe fn plan_parent_rebuilds(&self, dup_id: u32, survivor_id: u32, census: &OwnershipCensus) -> Result<Vec<ParentRebuildPlan>, String> {
+		let mut parent_updates: BTreeMap<u32, ParentUpdate> = BTreeMap::new();
+		for &entry in &census.parent_refs {
+			match entry {
+				ParentRef::Overlay { parent_id, .. } => {
+					parent_updates.entry(parent_id).or_default().overlays = true;
+				}
+				ParentRef::Underlay { parent_id, .. } => {
+					parent_updates.entry(parent_id).or_default().underlays = true;
+				}
+				ParentRef::Extra { parent_id, slot } => {
+					parent_updates.entry(parent_id).or_default().extra_slots.push(slot);
+				}
+			}
+		}
+		let layout = self.layout();
+		let mut plans = Vec::with_capacity(parent_updates.len());
+		for (parent_id, update) in parent_updates {
+			let Some(parent_node) = self.lookup(parent_id) else {
+				continue;
+			};
+			let overlays = if update.overlays {
+				let old_misc = *(parent_node.add(layout.overlays) as *const u32);
+				let old_words = crate::runtime_tables::misc_words(old_misc)
+					.ok_or_else(|| format!("could not read overlay misc entry {old_misc} on appearance {parent_id}"))?;
+				let new_words: Vec<u32> = old_words.iter().map(|&word| if word == dup_id { survivor_id } else { word }).collect();
+				Some((old_misc, old_words, new_words))
+			} else {
+				None
+			};
+			let underlays = if update.underlays {
+				let old_misc = *(parent_node.add(layout.underlays) as *const u32);
+				let old_words = crate::runtime_tables::misc_words(old_misc)
+					.ok_or_else(|| format!("could not read underlay misc entry {old_misc} on appearance {parent_id}"))?;
+				let new_words: Vec<u32> = old_words.iter().map(|&word| if word == dup_id { survivor_id } else { word }).collect();
+				Some((old_misc, old_words, new_words))
+			} else {
+				None
+			};
+			plans.push(ParentRebuildPlan {
+				parent_id,
+				overlays,
+				underlays,
+				extra_slots: update.extra_slots
+			});
+		}
+		Ok(plans)
+	}
+
+	unsafe fn check_merge_headroom(
+		&self,
 		dup_id: u32,
 		survivor_id: u32,
 		census: &OwnershipCensus,
-		holders: &HolderTables
+		plans: &[ParentRebuildPlan]
 	) -> Result<(), String> {
+		let Some(survivor_node) = self.lookup(survivor_id) else {
+			return Err(format!(
+				"appearance {survivor_id} disappeared before merging duplicate appearance {dup_id}"
+			));
+		};
+		let survivor_refcount = self.node_refcount(survivor_node);
+		let (turf_miscs, mut child_refcounts) = self.collect_turf_misc_headroom(census)?;
+		for plan in plans {
+			for list in [plan.overlays.as_ref(), plan.underlays.as_ref()].into_iter().flatten() {
+				for &word in &list.2 {
+					if word != UNUSED_ID as u32 && word != survivor_id && !child_refcounts.contains_key(&word) {
+						let Some(node) = self.lookup(word) else {
+							return Err(format!(
+								"child appearance {word} in parent {} disappeared before merging {dup_id} into {survivor_id}",
+								plan.parent_id
+							));
+						};
+						child_refcounts.insert(word, self.node_refcount(node));
+					}
+				}
+			}
+		}
+		if !has_full_merge_headroom(
+			census.live_refcount,
+			survivor_refcount,
+			survivor_id,
+			census,
+			plans,
+			&turf_miscs,
+			&child_refcounts
+		) {
+			return Err(format!(
+				"appearance {dup_id} now duplicates appearance {survivor_id}, keeping both IDs (reference count headroom exhausted)"
+			));
+		}
+		Ok(())
+	}
+
+	unsafe fn merge_duplicate(&mut self, dup_id: u32, survivor_id: u32, census: &OwnershipCensus, holders: &HolderTables) -> MergeOutcome {
+		let plans = match self.plan_parent_rebuilds(dup_id, survivor_id, census) {
+			Ok(plans) => plans,
+			Err(why) => {
+				return MergeOutcome {
+					rebuilt_parents: vec![],
+					dup_released: false,
+					error: Some(format!(
+						"could not rebuild parent appearance while merging {dup_id} into {survivor_id}: {why}"
+					))
+				};
+			}
+		};
+		if let Err(why) = self.check_merge_headroom(dup_id, survivor_id, census, &plans) {
+			return MergeOutcome {
+				rebuilt_parents: vec![],
+				dup_released: false,
+				error: Some(why)
+			};
+		}
+
 		let tables = self.tables;
 		(tables.retain)(dup_id);
+
+		let mut rebuilt_parents = Vec::with_capacity(plans.len());
+		let mut parent_error: Option<String> = None;
+		for plan in plans {
+			let parent_id = plan.parent_id;
+			match self.rebuild_parent(plan, dup_id, survivor_id) {
+				Ok(true) => rebuilt_parents.push(parent_id),
+				Ok(false) => {}
+				Err(why) => {
+					parent_error = Some(why);
+					break;
+				}
+			}
+		}
+
+		if let Some(why) = parent_error {
+			(tables.release)(dup_id);
+			self.refresh();
+			return MergeOutcome {
+				rebuilt_parents,
+				dup_released: self.lookup(dup_id).is_none(),
+				error: Some(format!(
+					"could not rebuild parent appearance while merging {dup_id} into {survivor_id}: {why}"
+				))
+			};
+		}
 
 		let mut need_turf_gc = false;
 		for owner in &census.direct_owners {
@@ -1348,11 +1618,19 @@ impl Appearances<'_> {
 		(tables.release)(dup_id);
 		self.refresh();
 		if self.lookup(dup_id).is_some() {
-			return Err(format!(
-				"appearance {dup_id} remained live after redirecting owners to appearance {survivor_id}"
-			));
+			return MergeOutcome {
+				rebuilt_parents,
+				dup_released: false,
+				error: Some(format!(
+					"appearance {dup_id} remained live after redirecting owners to appearance {survivor_id}"
+				))
+			};
 		}
-		Ok(())
+		MergeOutcome {
+			rebuilt_parents,
+			dup_released: true,
+			error: None
+		}
 	}
 
 	unsafe fn census(&self, target_id: u32, holders: &HolderTables, misc_words: impl Fn(u32) -> Option<Vec<u32>>) -> OwnershipCensus {
@@ -1556,7 +1834,13 @@ enum DirectOwner {
 	}
 }
 
-#[allow(dead_code)]
+#[derive(Default)]
+struct ParentUpdate {
+	overlays: bool,
+	underlays: bool,
+	extra_slots: Vec<usize>
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ParentRef {
 	Overlay { parent_id: u32, count: usize },
@@ -1582,6 +1866,7 @@ enum CensusBlock {
 	TurfRecordMiscRef,
 	SelfReference,
 	UnreadableMiscEntry,
+	MiscInternUnavailable,
 	UnaccountedRefs { live_refcount: u32, accounted: usize }
 }
 
@@ -1714,8 +1999,29 @@ struct TurfMiscHeadroom {
 	words: Vec<u32>
 }
 
+struct PreparedMiscList {
+	old_misc: u32,
+	new_misc: u32,
+	old_words: Vec<u32>,
+	new_words: Vec<u32>
+}
+
+struct ParentRebuildPlan {
+	parent_id: u32,
+	overlays: Option<(u32, Vec<u32>, Vec<u32>)>,
+	underlays: Option<(u32, Vec<u32>, Vec<u32>)>,
+	extra_slots: Vec<usize>
+}
+
+struct MergeOutcome {
+	rebuilt_parents: Vec<u32>,
+	dup_released: bool,
+	error: Option<String>
+}
+
 fn check_turf_misc_headroom(
 	turf_miscs: &[TurfMiscHeadroom],
+	parent_misc_adds: &HashMap<&[u32], u32>,
 	survivor_id: u32,
 	survivor_refcount: &mut u32,
 	child_refcounts: &HashMap<u32, u32>
@@ -1726,7 +2032,9 @@ fn check_turf_misc_headroom(
 		let Ok(turf_add) = u32::try_from(tm.turf_count) else {
 			return false;
 		};
-		let entry = misc_adds.entry(tm.misc_id).or_insert((tm.misc_refcount, 0));
+		let entry = misc_adds
+			.entry(tm.misc_id)
+			.or_insert_with(|| (tm.misc_refcount, parent_misc_adds.get(tm.words.as_slice()).copied().unwrap_or(0)));
 		let Some(next_misc_add) = entry.1.checked_add(turf_add) else {
 			return false;
 		};
@@ -1776,21 +2084,79 @@ fn direct_survivor_peak_add(census: &OwnershipCensus) -> Option<u32> {
 	add.checked_add(u32::try_from(census.type_caches.len()).ok()?)
 }
 
-fn has_direct_merge_headroom(
+fn has_full_merge_headroom(
 	dup_refcount: u32,
 	survivor_refcount: u32,
 	survivor_id: u32,
 	census: &OwnershipCensus,
+	plans: &[ParentRebuildPlan],
 	turf_miscs: &[TurfMiscHeadroom],
 	child_refcounts: &HashMap<u32, u32>
 ) -> bool {
 	if dup_refcount.checked_add(1).is_none() {
 		return false;
 	}
-	let Some(mut cur_survivor) = direct_survivor_peak_add(census).and_then(|delta| survivor_refcount.checked_add(delta)) else {
+	let mut cur_survivor = survivor_refcount;
+	let mut parent_misc_adds: HashMap<&[u32], u32> = HashMap::new();
+	for plan in plans {
+		let mut counts: HashMap<u32, u32> = HashMap::new();
+		let mut old_survivor: usize = 0;
+		let mut new_survivor: usize = 0;
+		for list in [plan.overlays.as_ref(), plan.underlays.as_ref()].into_iter().flatten() {
+			if !list.2.is_empty() {
+				let misc_entry = parent_misc_adds.entry(list.2.as_slice()).or_default();
+				let Some(next) = misc_entry.checked_add(1) else {
+					return false;
+				};
+				*misc_entry = next;
+			}
+			for &word in &list.2 {
+				if word != UNUSED_ID as u32 {
+					let entry = counts.entry(word).or_default();
+					let Some(next) = entry.checked_add(1) else {
+						return false;
+					};
+					*entry = next;
+				}
+			}
+			old_survivor += list.1.iter().filter(|&&w| w == survivor_id).count();
+			new_survivor += list.2.iter().filter(|&&w| w == survivor_id).count();
+		}
+		for (word, add) in counts {
+			if word == survivor_id {
+				if cur_survivor.checked_add(add).is_none() {
+					return false;
+				}
+			} else {
+				let Some(&base) = child_refcounts.get(&word) else {
+					return false;
+				};
+				if base.checked_add(add).is_none() {
+					return false;
+				}
+			}
+		}
+		let net_add = new_survivor.saturating_sub(old_survivor);
+		let Ok(net_add) = u32::try_from(net_add) else {
+			return false;
+		};
+		let Some(next) = cur_survivor.checked_add(net_add) else {
+			return false;
+		};
+		cur_survivor = next;
+		let Ok(extra) = u32::try_from(plan.extra_slots.len()) else {
+			return false;
+		};
+		let Some(next) = cur_survivor.checked_add(extra) else {
+			return false;
+		};
+		cur_survivor = next;
+	}
+	let Some(next) = direct_survivor_peak_add(census).and_then(|delta| cur_survivor.checked_add(delta)) else {
 		return false;
 	};
-	check_turf_misc_headroom(turf_miscs, survivor_id, &mut cur_survivor, child_refcounts)
+	cur_survivor = next;
+	check_turf_misc_headroom(turf_miscs, &parent_misc_adds, survivor_id, &mut cur_survivor, child_refcounts)
 }
 
 fn choose_survivor(class: &[u32], changed: &HashSet<u32>, unmovable: &HashSet<u32>) -> u32 {
@@ -1823,6 +2189,9 @@ fn duplicate_warning(id: u32, other_id: u32, census: &OwnershipCensus) -> String
 		}
 		Some(CensusBlock::UnreadableMiscEntry) => {
 			format!("appearance {id} now duplicates appearance {other_id}, keeping both IDs (unreadable overlay or underlay list)")
+		}
+		Some(CensusBlock::MiscInternUnavailable) => {
+			format!("appearance {id} now duplicates appearance {other_id}, keeping both IDs (misc interning is unavailable)")
 		}
 		Some(CensusBlock::MissingAppearance | CensusBlock::ZeroRefcount) => format!(
 			"appearance {id} now duplicates appearance {other_id}, keeping both IDs (live reference count is {})",
@@ -2708,9 +3077,9 @@ mod tests {
 		};
 		let empty_children = HashMap::new();
 		assert_eq!(direct_survivor_peak_add(&census), Some(4));
-		assert!(has_direct_merge_headroom(4, u32::MAX - 4, 1, &census, &[], &empty_children));
-		assert!(!has_direct_merge_headroom(4, u32::MAX - 3, 1, &census, &[], &empty_children));
-		assert!(!has_direct_merge_headroom(u32::MAX, 1, 1, &census, &[], &empty_children));
+		assert!(has_full_merge_headroom(4, u32::MAX - 4, 1, &census, &[], &[], &empty_children));
+		assert!(!has_full_merge_headroom(4, u32::MAX - 3, 1, &census, &[], &[], &empty_children));
+		assert!(!has_full_merge_headroom(u32::MAX, 1, 1, &census, &[], &[], &empty_children));
 
 		let turf_misc = TurfMiscHeadroom {
 			misc_id: 50,
@@ -2719,7 +3088,7 @@ mod tests {
 			words: vec![9, 9]
 		};
 		let ok_turf_children: HashMap<u32, u32> = [(9, u32::MAX - 4)].into_iter().collect();
-		assert!(has_direct_merge_headroom(4, 1, 1, &census, &[turf_misc], &ok_turf_children));
+		assert!(has_full_merge_headroom(4, 1, 1, &census, &[], &[turf_misc], &ok_turf_children));
 
 		let tight_misc = TurfMiscHeadroom {
 			misc_id: 50,
@@ -2727,7 +3096,7 @@ mod tests {
 			turf_count: 2,
 			words: vec![9, 9]
 		};
-		assert!(!has_direct_merge_headroom(4, 1, 1, &census, &[tight_misc], &ok_turf_children));
+		assert!(!has_full_merge_headroom(4, 1, 1, &census, &[], &[tight_misc], &ok_turf_children));
 
 		let tight_turf_child = TurfMiscHeadroom {
 			misc_id: 50,
@@ -2736,6 +3105,106 @@ mod tests {
 			words: vec![9, 9]
 		};
 		let tight_turf_children: HashMap<u32, u32> = [(9, u32::MAX - 3)].into_iter().collect();
-		assert!(!has_direct_merge_headroom(4, 1, 1, &census, &[tight_turf_child], &tight_turf_children));
+		assert!(!has_full_merge_headroom(4, 1, 1, &census, &[], &[tight_turf_child], &tight_turf_children));
+
+		let plan = ParentRebuildPlan {
+			parent_id: 10,
+			overlays: Some((5, vec![2, 1, 9, 9], vec![1, 1, 9, 9])),
+			underlays: None,
+			extra_slots: vec![]
+		};
+		let parent_census = OwnershipCensus {
+			appearance_id: 2,
+			live_refcount: 1,
+			direct_owners: vec![],
+			type_caches: vec![],
+			parent_refs: vec![ParentRef::Overlay { parent_id: 10, count: 1 }],
+			blocked: None
+		};
+		let ok_children: HashMap<u32, u32> = [(9, u32::MAX - 2)].into_iter().collect();
+		assert!(has_full_merge_headroom(1, u32::MAX - 2, 1, &parent_census, &[plan], &[], &ok_children));
+
+		let tight_plan = ParentRebuildPlan {
+			parent_id: 10,
+			overlays: Some((5, vec![2, 1, 9, 9], vec![1, 1, 9, 9])),
+			underlays: None,
+			extra_slots: vec![]
+		};
+		let tight_children: HashMap<u32, u32> = [(9, u32::MAX - 1)].into_iter().collect();
+		assert!(!has_full_merge_headroom(1, 5, 1, &parent_census, &[tight_plan], &[], &tight_children));
+
+		let tight_survivor_plan = ParentRebuildPlan {
+			parent_id: 10,
+			overlays: Some((5, vec![2, 1, 9, 9], vec![1, 1, 9, 9])),
+			underlays: None,
+			extra_slots: vec![]
+		};
+		assert!(!has_full_merge_headroom(
+			1,
+			u32::MAX - 1,
+			1,
+			&parent_census,
+			&[tight_survivor_plan],
+			&[],
+			&ok_children
+		));
+
+		let shared_census = OwnershipCensus {
+			appearance_id: 2,
+			live_refcount: 2,
+			direct_owners: vec![DirectOwner::TurfRecord {
+				record_id: 0,
+				turfs: vec![1],
+				misc_id: 60
+			}],
+			type_caches: vec![],
+			parent_refs: vec![ParentRef::Overlay { parent_id: 10, count: 1 }],
+			blocked: None
+		};
+		let shared_plan = ParentRebuildPlan {
+			parent_id: 10,
+			overlays: Some((61, vec![2], vec![1])),
+			underlays: None,
+			extra_slots: vec![]
+		};
+		let shared_turf_misc_tight = TurfMiscHeadroom {
+			misc_id: 60,
+			misc_refcount: u32::MAX - 1,
+			turf_count: 1,
+			words: vec![1]
+		};
+		assert!(has_full_merge_headroom(
+			2,
+			1,
+			1,
+			&shared_census,
+			&[],
+			std::slice::from_ref(&shared_turf_misc_tight),
+			&empty_children
+		));
+		assert!(!has_full_merge_headroom(
+			2,
+			1,
+			1,
+			&shared_census,
+			std::slice::from_ref(&shared_plan),
+			&[shared_turf_misc_tight],
+			&empty_children
+		));
+		let shared_turf_misc_ok = TurfMiscHeadroom {
+			misc_id: 60,
+			misc_refcount: u32::MAX - 2,
+			turf_count: 1,
+			words: vec![1]
+		};
+		assert!(has_full_merge_headroom(
+			2,
+			1,
+			1,
+			&shared_census,
+			std::slice::from_ref(&shared_plan),
+			&[shared_turf_misc_ok],
+			&empty_children
+		));
 	}
 }
