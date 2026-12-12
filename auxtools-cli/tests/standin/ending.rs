@@ -150,7 +150,11 @@ fn disconnect_interrupts_initial_byond_version_while_world_heartbeats() {
 #[cfg(unix)]
 #[test]
 fn second_interrupt_terminates_launched_world_while_world_heartbeats() {
-	use std::process::{Command, Stdio};
+	use std::{
+		io::{BufRead, BufReader},
+		process::{Command, Stdio},
+		sync::mpsc
+	};
 	use test_support::temp::TempDir;
 
 	let (_dir, dme) = code("second_interrupt_heartbeats", HELD);
@@ -190,6 +194,18 @@ fn second_interrupt_terminates_launched_world_while_world_heartbeats() {
 		.spawn()
 		.unwrap();
 
+	let stdout = child.stdout.take().unwrap();
+	let (said, lines) = mpsc::channel();
+	let reader = std::thread::spawn(move || {
+		let mut all = String::new();
+		for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+			all.push_str(&line);
+			all.push('\n');
+			let _ = said.send(line);
+		}
+		all
+	});
+
 	let world_pid = stand_in.started();
 	let mut world = stand_in.world();
 	world.next("ByondVersion", |request| matches!(request, Request::ByondVersion));
@@ -199,7 +215,19 @@ fn second_interrupt_terminates_launched_world_while_world_heartbeats() {
 	let started = Instant::now();
 	let pid_text = child.id().to_string();
 	assert!(Command::new("kill").args(["-TERM", &pid_text]).status().unwrap().success());
-	std::thread::sleep(Duration::from_millis(250));
+
+	let ack_deadline = Instant::now() + Duration::from_secs(5);
+	let mut first_ack = false;
+	while !first_ack && Instant::now() < ack_deadline {
+		let wait = ack_deadline.saturating_duration_since(Instant::now());
+		match lines.recv_timeout(wait) {
+			Ok(line) if line.contains("Interrupted: requesting graceful shutdown") => first_ack = true,
+			Ok(_) => {}
+			Err(_) => break
+		}
+	}
+	assert!(first_ack, "launcher did not acknowledge the first interrupt");
+
 	assert!(Command::new("kill").args(["-TERM", &pid_text]).status().unwrap().success());
 
 	let deadline = Instant::now() + Duration::from_secs(10);
@@ -218,7 +246,8 @@ fn second_interrupt_terminates_launched_world_while_world_heartbeats() {
 	heartbeats.join().unwrap();
 
 	let output = child.wait_with_output().unwrap();
-	let printed = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+	let stdout_text = reader.join().unwrap();
+	let printed = format!("{}{}", stdout_text, String::from_utf8_lossy(&output.stderr));
 	assert!(exited.is_some(), "launcher did not exit after second interrupt:\n{}", printed);
 	assert!(
 		printed.contains("Interrupted again: terminating the world"),

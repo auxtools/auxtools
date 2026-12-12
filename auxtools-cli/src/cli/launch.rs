@@ -391,7 +391,7 @@ mod interrupts {
 				if now == seen {
 					continue;
 				}
-				let asked = if seen == 0 {
+				let asked = if seen == 0 && now == 1 {
 					printer.line("Interrupted: requesting graceful shutdown. Interrupt again to terminate the world.");
 					Ask::Stop
 				} else {

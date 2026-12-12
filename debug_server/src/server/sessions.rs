@@ -534,13 +534,15 @@ mod tests {
 
 		let mut writer = Sessions::writer_with_interval(server_side, Duration::from_millis(20));
 		let ack = auxtools_protocol::frame(&ServerMessage::event(&Response::Ack)).unwrap();
+		while writer.outbox.try_send(ack.clone()).is_ok() {}
 		let stop = Arc::new(AtomicBool::new(false));
 		let feeding = stop.clone();
 		let outbox = writer.outbox.clone();
 		let feeder = thread::spawn(move || {
 			while !feeding.load(Ordering::Relaxed) {
-				let _ = outbox.try_send(ack.clone());
-				thread::sleep(Duration::from_millis(1));
+				if outbox.try_send(ack.clone()).is_err() {
+					thread::yield_now();
+				}
 			}
 		});
 

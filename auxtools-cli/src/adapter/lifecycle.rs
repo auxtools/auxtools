@@ -455,7 +455,7 @@ impl Adapter {
 	}
 
 	pub(super) fn catch_up_on_pause(&mut self) {
-		if self.debugging {
+		if self.debugging && !self.leaving.load(Ordering::Relaxed) {
 			let leaving = self.leaving.clone();
 			if let Some(debuggee) = &mut self.debuggee {
 				let _ = debuggee.catch_up_on_pause(Some(&leaving));

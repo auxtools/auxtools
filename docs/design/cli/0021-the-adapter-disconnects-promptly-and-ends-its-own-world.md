@@ -14,11 +14,12 @@ The stdin reader thread sets `leaving` as soon as it reads a `disconnect` reques
 (`asks_to_disconnect`), before the request reaches the loop, and also when stdin closes. The
 launcher's interrupt listener sets the same flag before queuing graceful shutdown or termination.
 Setting `leaving` inside the loop would be too late while the loop is blocked on the world. Every
-adapter request (including connection setup and pause catch-up) checks `leaving`, and once it is
-set, `Debuggee::request` waits only until `LEAVING_TIMEOUT` after the request was sent and then
-gives up, so a stuck world delays disconnection only briefly. Incoming heartbeats never extend
-`LEAVING_TIMEOUT`, so a user can always disconnect from or interrupt a world stuck inside a long
-call even while its writer thread keeps sending heartbeats.
+adapter request (including connection setup and pause catch-up) checks `leaving`: once it is set,
+no further adapter requests are started, and an in-flight `Debuggee::request` waits only until
+`LEAVING_TIMEOUT` after the request was sent and then gives up, so a stuck world delays
+disconnection only briefly. Incoming heartbeats never extend `LEAVING_TIMEOUT`, so a user can
+always disconnect from or interrupt a world stuck inside a long call even while its writer thread
+keeps sending heartbeats.
 
 A world launched by this session depends on the adapter to read its output, so on disconnect its
 process is terminated even if the client asked not to terminate it. An attached world is ended only

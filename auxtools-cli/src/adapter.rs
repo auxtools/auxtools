@@ -1154,6 +1154,9 @@ impl Adapter {
 	}
 
 	fn request(&mut self, request: &AuxRequest) -> Result<AuxResponse, String> {
+		if self.leaving.load(Ordering::Relaxed) {
+			return Err("stopped waiting for the debug server: the client asked to disconnect".to_owned());
+		}
 		let leaving = self.leaving.clone();
 		self.debuggee()?.request(request, Some(&leaving))
 	}
