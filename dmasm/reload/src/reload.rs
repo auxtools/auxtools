@@ -3687,15 +3687,18 @@ fn align(
     old_values: &[&ProcValue],
     new_values: &[&ProcValue],
 ) -> Vec<Option<usize>> {
+    const DIFFERENT_FILE: u32 = 0;
+    const SAME_FILE: u32 = 2;
+    const SAME_BODY: u32 = 3;
     let (n, m) = (old_values.len(), new_values.len());
     let weight = |i: usize, j: usize| -> u32 {
         if old.file_name(old_values[i].location.file) != new.file_name(new_values[j].location.file)
         {
-            0
+            DIFFERENT_FILE
         } else if old_values[i].code == new_values[j].code {
-            3
+            SAME_BODY
         } else {
-            2
+            SAME_FILE
         }
     };
     let mut best = vec![vec![0u32; m + 1]; n + 1];
@@ -4526,7 +4529,7 @@ fn visible_statics(
 ) -> Vec<(String, u32, String)> {
     declared
         .iter()
-        .position(|local| local.name == name && local.nth == nth)
+        .position(|local| local.name == name && local.nth_of_name == nth)
         .map(|at| locals::visible_at(declared, at))
         .unwrap_or_default()
 }
@@ -4534,7 +4537,7 @@ fn visible_statics(
 fn later_statics(declared: &[locals::Declared], name: &str, nth: u32) -> Vec<(String, String)> {
     declared
         .iter()
-        .position(|local| local.name == name && local.nth == nth)
+        .position(|local| local.name == name && local.nth_of_name == nth)
         .map(|at| locals::later_at(declared, at))
         .unwrap_or_default()
 }
