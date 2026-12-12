@@ -482,13 +482,13 @@ struct Scan<'r, 's> {
     own: Option<&'r str>,
     ty: Option<&'r str>,
     value: Option<&'r ProcValue>,
-    locals: Option<HashSet<(usize, String)>>,
+    locals: Option<HashSet<(NodeId, String)>>,
     resolved: HashSet<*const Follow>,
     found: bool,
 }
 
 impl<'r, 's> Scan<'r, 's> {
-    fn rebinds_var(&mut self, at: usize, name: &str) -> bool {
+    fn rebinds_var(&mut self, at: NodeId, name: &str) -> bool {
         if !self
             .ty
             .is_some_and(|ty| self.r.rebinds(&self.r.member_vars, ty, name))
@@ -547,13 +547,14 @@ impl<'r, 's> Scan<'r, 's> {
                     || (self.own.is_none() && r.changed_defaults.contains(name.as_str()))
             }
             syntax::Node::Term(Term::Prefab(prefab)) => r.prefab_might_name(prefab, self.ty),
-            syntax::Node::Term(term @ Term::Ident(name)) => self.rebinds_var(address(term), name),
+            syntax::Node::Term(term @ Term::Ident(name)) => {
+                self.rebinds_var(NodeId::term(term), name)
+            }
             syntax::Node::Term(term @ Term::NewMiniExpr { expr, .. }) => {
-                self.rebinds_var(address(term), &expr.ident)
+                self.rebinds_var(NodeId::term(term), &expr.ident)
             }
-            syntax::Node::Statement(statement) => {
-                assigned_names(statement).any(|name| self.rebinds_var(address(statement), name))
-            }
+            syntax::Node::Statement(statement) => assigned_names(statement)
+                .any(|name| self.rebinds_var(NodeId::statement(statement), name)),
             syntax::Node::Term(Term::Call(name, _)) => self
                 .ty
                 .is_some_and(|ty| r.rebinds(&r.member_procs, ty, name.as_str())),
@@ -571,15 +572,11 @@ impl<'r, 's> Scan<'r, 's> {
     }
 }
 
-fn address<T>(node: &T) -> usize {
-    node as *const T as usize
-}
-
-pub(super) fn local_reads(value: &ProcValue) -> HashSet<(usize, String)> {
+pub(super) fn local_reads(value: &ProcValue) -> HashSet<(NodeId, String)> {
     local_read_types(value).into_keys().collect()
 }
 
-pub(super) fn local_read_types(value: &ProcValue) -> HashMap<(usize, String), String> {
+pub(super) fn local_read_types(value: &ProcValue) -> HashMap<(NodeId, String), String> {
     walk_scopes(value, &mut |_, _| {})
 }
 
@@ -592,15 +589,15 @@ pub(super) struct InScope<'a> {
 pub(super) fn walk_scopes<'a>(
     value: &'a ProcValue,
     declared: &mut dyn FnMut(&'a VarStatement, &[Vec<InScope<'a>>]),
-) -> HashMap<(usize, String), String> {
+) -> HashMap<(NodeId, String), String> {
     struct Locals<'a, 'h> {
         scopes: Vec<Vec<InScope<'a>>>,
-        reads: HashMap<(usize, String), String>,
+        reads: HashMap<(NodeId, String), String>,
         declared: &'h mut dyn FnMut(&'a VarStatement, &[Vec<InScope<'a>>]),
     }
 
     impl<'a> Locals<'a, '_> {
-        fn read(&mut self, at: usize, name: &str) {
+        fn read(&mut self, at: NodeId, name: &str) {
             let declared = self
                 .scopes
                 .iter()
@@ -627,9 +624,9 @@ pub(super) fn walk_scopes<'a>(
 
         fn expression(&mut self, expression: &'a Expression) {
             syntax::walk_expression(expression, &mut |node| match node {
-                syntax::Node::Term(term @ Term::Ident(name)) => self.read(address(term), name),
+                syntax::Node::Term(term @ Term::Ident(name)) => self.read(NodeId::term(term), name),
                 syntax::Node::Term(term @ Term::NewMiniExpr { expr, .. }) => {
-                    self.read(address(term), &expr.ident)
+                    self.read(NodeId::term(term), &expr.ident)
                 }
                 _ => {}
             });
@@ -649,14 +646,14 @@ pub(super) fn walk_scopes<'a>(
             self.scopes.pop();
         }
 
-        fn target(&mut self, at: usize, declared: Option<&VarType>, name: &'a str) {
+        fn target(&mut self, at: NodeId, declared: Option<&VarType>, name: &'a str) {
             match declared {
                 Some(ty) => self.declare(name, Some(ty), None),
                 None => self.read(at, name),
             }
         }
 
-        fn loop_var(&mut self, at: usize, declared: Option<&VarType>, var: &'a ForListVar) {
+        fn loop_var(&mut self, at: NodeId, declared: Option<&VarType>, var: &'a ForListVar) {
             match var {
                 ForListVar::Name(name) => self.target(at, declared, name),
                 ForListVar::Place(place) => self.expression(place),
@@ -664,7 +661,7 @@ pub(super) fn walk_scopes<'a>(
         }
 
         fn statement(&mut self, statement: &'a Statement) {
-            let at = address(statement);
+            let at = NodeId::statement(statement);
             match statement {
                 Statement::Expr(value) | Statement::Throw(value) | Statement::Del(value) => {
                     self.expression(value)

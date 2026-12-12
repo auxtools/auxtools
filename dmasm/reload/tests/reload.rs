@@ -4,8 +4,8 @@ use std::path::PathBuf;
 use dmasm_bytecode::{Instruction, Node};
 use dmasm_compiler::diagnostic::{Diagnostic, Id};
 use dmasm_reload::reload::{
-    diff, Changes, ClientScript, ConstValue, InList, NewVar, ParseOptions, ProcKey, ProcSettings,
-    Refusal, Snapshot, Until,
+    diff, Changes, ClientScript, ConstValue, InList, InputType, NewVar, ParseOptions, ProcKey,
+    ProcSettings, Refusal, Snapshot, Until,
 };
 
 struct World {
@@ -680,7 +680,7 @@ fn new_procs_are_compiled() {
         .iter()
         .find(|p| p.name == "h")
         .unwrap();
-    let params: Vec<(String, u32)> = h
+    let params: Vec<(String, InputType)> = h
         .code
         .params
         .iter()
@@ -689,9 +689,9 @@ fn new_procs_are_compiled() {
     assert_eq!(
         params,
         [
-            ("a".to_owned(), 0),
-            ("b".to_owned(), 2),
-            ("c".to_owned(), 8)
+            ("a".to_owned(), InputType::empty()),
+            ("b".to_owned(), InputType::OBJ),
+            ("c".to_owned(), InputType::NUM)
         ]
     );
 }
@@ -1041,12 +1041,18 @@ fn parameters_and_waitfor_can_change() {
     let changes = changes("signature", before, after);
     assert_eq!(reloaded(&changes), [key("/f", 0)]);
     let reload = &changes.plan.reloads[0];
-    let params: Vec<(String, u32)> = reload
+    let params: Vec<(String, InputType)> = reload
         .params
         .iter()
         .map(|p| (p.name.clone(), p.input))
         .collect();
-    assert_eq!(params, [("a".to_owned(), 0), ("b".to_owned(), 1)]);
+    assert_eq!(
+        params,
+        [
+            ("a".to_owned(), InputType::empty()),
+            ("b".to_owned(), InputType::MOB)
+        ]
+    );
     assert_eq!(
         reload.settings,
         Some(ProcSettings {
@@ -4477,6 +4483,127 @@ fn global_init_after_a_reload_is_in_dmasms_order() {
         "var/a = c + 1\nvar/b = a\nvar/c = -3.25\n",
     );
     assert_eq!(sets(&reads_later), ["a", "a", "b"]);
+}
+
+#[test]
+fn global_init_uses_parsed_declaration_syntax_without_rereading_source() {
+    let source = concat!(
+        "#define ABS_GLOBAL(name) /var/global/list/name = list(1)\n",
+        "var/global { list/a = list(1); b = list(2); list/c = list(3) }\n",
+        "ABS_GLOBAL(m)\n",
+        "/var\n",
+        "\tlist/d = list(4)\n",
+        "\te = list(5)\n",
+        "\tlist/f = list(6)\n",
+    );
+    let world = World::new("global_init_parsed_syntax", source);
+    let snapshot = world.parse();
+    world.write("var/unrelated = 0\n");
+    let nodes = snapshot.global_init_proc().unwrap().code.nodes;
+    let set: Vec<String> = nodes
+        .iter()
+        .filter_map(|node| match node {
+            Node::Instruction(Instruction::SetVar(dmasm_bytecode::Variable::Global(var)), ()) => {
+                Some(String::from_utf8_lossy(&var.name.0).into_owned())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(set, ["m", "d", "f", "e", "a", "c", "b"]);
+}
+
+#[test]
+fn global_init_preserves_declaration_order_within_a_macro_expansion() {
+    let sets = |name: &str, source: &str| -> Vec<String> {
+        let world = World::new(name, source);
+        let nodes = world.parse().global_init_proc().unwrap().code.nodes;
+        nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Instruction(
+                    Instruction::SetVar(dmasm_bytecode::Variable::Global(var)),
+                    (),
+                ) => Some(String::from_utf8_lossy(&var.name.0).into_owned()),
+                _ => None,
+            })
+            .collect()
+    };
+
+    assert_eq!(
+        sets(
+            "global_init_macro_absolute_pair",
+            "#define PAIR /var/z = list(1); /var/a = list(2)\nPAIR\n",
+        ),
+        ["z", "a"]
+    );
+    assert_eq!(
+        sets(
+            "global_init_macro_block_list_first",
+            "#define TWO_VARS list/a = list(1); b = list(2)\nvar/global\n\tTWO_VARS\n\tlist/c = list(3)\n",
+        ),
+        ["a", "c", "b"]
+    );
+    assert_eq!(
+        sets(
+            "global_init_macro_block_plain_first",
+            "#define TWO_VARS b = list(2); list/a = list(1)\nvar/global\n\tTWO_VARS\n\tlist/c = list(3)\n",
+        ),
+        ["b", "a", "c"]
+    );
+    assert_eq!(
+        sets(
+            "global_init_macro_separate_blocks",
+            "#define TWO_BLOCKS var/global { list/a = list(1); b = list(2) }; var/global { list/c = list(3); d = list(4); list/e = list(5) }\nTWO_BLOCKS\n",
+        ),
+        ["a", "b", "c", "e", "d"]
+    );
+    assert_eq!(
+        sets(
+            "global_init_macro_mixed_standalone_and_block",
+            "#define MIX var/a = list(1); var/b = list(2); var { c = list(3) }\nMIX\n",
+        ),
+        ["a", "b", "c"]
+    );
+}
+
+#[test]
+fn incremental_reload_detects_declaration_syntax_changes() {
+    let file = std::path::Path::new("code/code.dm");
+
+    let world = World::new(
+        "incremental_leading_slash",
+        "var/a = list(1)\nvar/b = list(2)\n/proc/f()\n\treturn 1\n",
+    );
+    let mut old = world.parse();
+    let after = "var/a = list(1)\n/var/b = list(2)\n/proc/f()\n\treturn 1\n";
+    world.write(after);
+    let err = match old.reload_file(&world.dir, file) {
+        Ok(_) => panic!("leading-slash change reloaded on its own"),
+        Err(e) => e,
+    };
+    assert!(err.contains("file variables changed"), "{}", err);
+    let full = diff(&old, &world.parse(), None);
+    assert_eq!(global_init_sets(&full), [":b @2", ":a @1"]);
+
+    let world = World::new(
+        "incremental_var_block_regroup",
+        "/proc/f()\n\treturn 1\nvar/list/a = list(1)\nvar/b = list(2)\nvar/list/c = list(3)\n",
+    );
+    let mut old = world.parse();
+    let shifted =
+        "/proc/f()\n\tvar/x = 1\n\treturn x\nvar/list/a = list(1)\nvar/b = list(2)\nvar/list/c = list(3)\n";
+    world.write(shifted);
+    assert!(old.reload_file(&world.dir, file).is_ok());
+    let regrouped =
+        "/proc/f()\n\treturn 1\nvar\n\tlist/a = list(1)\n\tb = list(2)\n\tlist/c = list(3)\n";
+    world.write(regrouped);
+    let err = match old.reload_file(&world.dir, file) {
+        Ok(_) => panic!("var-block regrouping reloaded on its own"),
+        Err(e) => e,
+    };
+    assert!(err.contains("file variables changed"), "{}", err);
+    let full = diff(&old, &world.parse(), None);
+    assert_eq!(global_init_sets(&full), [":a @4", ":c @6", ":b @5"]);
 }
 
 #[test]

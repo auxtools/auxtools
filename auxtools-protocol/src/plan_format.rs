@@ -1,7 +1,7 @@
 use dmasm::{
 	diagnostic::{Diagnostic, Id},
 	reload::{
-		BuiltinInherited, ConstValue, GlobalInit, InList, InitProc, LineMove, NewProc, NewType, NewVar, Param, Plan, ProcKey, ProcReload,
+		BuiltinInherited, ConstValue, GlobalInit, InList, InitProc, InputType, LineMove, NewProc, NewType, NewVar, Param, Plan, ProcKey, ProcReload,
 		ProcSettings, Redeclared, RemovedProc, RemovedVar, Reparented, ReparentedType, SettingsChange, StaticOwner, StaticVar, VarDefault
 	},
 	DMString, GlobalVar, Instruction, Label, Node, StaticScope, Value, Variable
@@ -66,8 +66,7 @@ fn code(path: &str) -> ProcReload {
 	};
 	let param = |name: &str, in_list| Param {
 		name: name.to_owned(),
-		input: 4,
-		input_extra: 1,
+		input: InputType::TEXT | InputType::COMMAND_TEXT,
 		in_list
 	};
 	ProcReload {

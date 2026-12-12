@@ -31,5 +31,5 @@ syntax when launching the debug adapter, resolving configurations, and finding h
 - `editors/vscode/extension.js`: `ensureExecutable`,
   `ConfigurationProvider.provideDebugConfigurations`, `resolveDebugConfiguration`,
   `resolveDebugConfigurationWithSubstitutedVariables`
-- `editors/vscode/buildflags.js`: `defines`
+- `editors/vscode/buildflags.js`: `cliDefines`
 - `editors/vscode/expression.js`: `expressionAt`, `separates`, `ternaryOpenAt`

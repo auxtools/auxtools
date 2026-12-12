@@ -14,8 +14,8 @@ version = "4.1.4-dev"
 [workspace.dependencies]
 retour = { version = "=0.4.0-alpha.4", default-features = false }
 dmasm = { path = "dmasm", features = ["serde"] }
-dreammaker = { git = "https://github.com/auxtools/SpacemanDMM", branch = "builtins-377" }
-dap-types = { git = "https://github.com/auxtools/SpacemanDMM", branch = "builtins-377" }
+dreammaker = { git = "https://github.com/auxtools/SpacemanDMM", branch = "cleanup-199" }
+dap-types = { git = "https://github.com/auxtools/SpacemanDMM", branch = "cleanup-199" }
 interprocess = "=2.4.7"
 byond-scan = "0.2"
 

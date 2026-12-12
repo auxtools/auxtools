@@ -193,18 +193,11 @@ impl Snapshot {
             }
         }
         let mut computed = HashSet::new();
-        let mut declared: HashMap<FileId, Vec<u32>> = HashMap::new();
         for t in self.tree.iter_types() {
             for (name, var) in t.get().vars.iter() {
                 let Some(declaration) = &var.declaration else {
                     continue;
                 };
-                if procs && declaration.location.file != FileId::BUILTINS {
-                    declared
-                        .entry(declaration.location.file)
-                        .or_default()
-                        .push(declaration.location.line);
-                }
                 let flags = declaration.var_type.flags;
                 if declaration.location.file != FileId::BUILTINS
                     && !flags.is_const()
@@ -228,7 +221,6 @@ impl Snapshot {
         let mut walk = Walk {
             chains: self.include_chains(procs),
             computed,
-            declared,
             track_defaults: procs,
             ..Walk::default()
         };
@@ -615,13 +607,10 @@ struct Walk<'a> {
     computed: HashSet<(StaticScope, String)>,
     set: HashSet<(StaticScope, String)>,
     passed: HashSet<(StaticScope, String)>,
-    declared: HashMap<FileId, Vec<u32>>,
-    blocks: HashMap<FileId, HashMap<u32, Vec<u32>>>,
     types: HashSet<usize>,
     procs: HashSet<(usize, String)>,
     first: HashMap<usize, Option<Vec<u32>>>,
     chains: HashMap<FileId, Vec<u32>>,
-    texts: HashMap<FileId, Vec<String>>,
 }
 
 impl<'a> Walk<'a> {
@@ -634,32 +623,71 @@ impl<'a> Walk<'a> {
         at
     }
 
-    fn var_at(&mut self, snapshot: &Snapshot, location: Location) -> Vec<u32> {
-        if !self.blocks.contains_key(&location.file) {
-            self.line(snapshot, location);
-            let blocks = match (
-                self.texts.get(&location.file),
-                self.declared.get(&location.file),
-            ) {
-                (Some(lines), Some(declared)) => var_blocks(lines, declared),
-                _ => HashMap::new(),
-            };
-            self.blocks.insert(location.file, blocks);
-        }
-        let mut at = match self.chains.get(&location.file) {
-            Some(chain) => chain.clone(),
-            None => vec![u32::MAX],
-        };
-        if let Some(place) = self.blocks[&location.file].get(&location.line) {
-            at.extend(place);
-        }
-        at.extend([location.line, location.column as u32]);
+    fn at_ordered(&self, location: Location, order: u32) -> Vec<u32> {
+        let mut at = self.at(location);
+        at.push(order);
         at
     }
 
-    fn absolute_order(&mut self, snapshot: &Snapshot, root: TypeRef<'a>) -> HashMap<&'a str, u32> {
+    fn block_prefixes<'b>(
+        &self,
+        t: TypeRef<'b>,
+    ) -> HashMap<(dreammaker::objtree::VarBlock, Vec<&'b str>), Vec<u32>> {
+        let mut first: HashMap<(dreammaker::objtree::VarBlock, Vec<&'b str>), Vec<u32>> =
+            HashMap::new();
+        for var in t.get().vars.values() {
+            let Some(declaration) = &var.declaration else {
+                continue;
+            };
+            if declaration.location.file == FileId::BUILTINS
+                || (t.is_root() && declaration.syntax.absolute)
+            {
+                continue;
+            }
+            let Some(block) = declaration.syntax.block else {
+                continue;
+            };
+            let path = &declaration.syntax.path;
+            for n in 0..path.len() {
+                let prefix: Vec<&'b str> =
+                    path[..=n].iter().map(|(part, _)| part.as_str()).collect();
+                let at = self.at_ordered(path[n].1, declaration.syntax.parse_order);
+                first
+                    .entry((block, prefix))
+                    .and_modify(|seen| {
+                        if at < *seen {
+                            *seen = at.clone();
+                        }
+                    })
+                    .or_insert(at);
+            }
+        }
+        first
+    }
+
+    fn var_at(
+        &self,
+        declaration: &dreammaker::objtree::VarDeclaration,
+        block_prefixes: &HashMap<(dreammaker::objtree::VarBlock, Vec<&str>), Vec<u32>>,
+    ) -> Vec<u32> {
+        let Some(block) = declaration.syntax.block else {
+            return self.at_ordered(declaration.location, declaration.syntax.parse_order);
+        };
+        let mut at = self.at_ordered(block.location, block.parse_order);
+        let path = &declaration.syntax.path;
+        for n in 0..path.len() {
+            let prefix: Vec<&str> = path[..=n].iter().map(|(part, _)| part.as_str()).collect();
+            if let Some(first) = block_prefixes.get(&(block, prefix)) {
+                at.extend_from_slice(first);
+            }
+        }
+        at.extend(self.at_ordered(declaration.location, declaration.syntax.parse_order));
+        at
+    }
+
+    fn absolute_order(&self, root: TypeRef<'a>) -> HashMap<&'a str, u32> {
         enum Entry<'n> {
-            Node(String, Vec<Entry<'n>>),
+            Node(&'n str, Vec<Entry<'n>>),
             Var(&'n str),
         }
         fn number<'n>(entries: &[Entry<'n>], order: &mut HashMap<&'n str, u32>) {
@@ -673,31 +701,25 @@ impl<'a> Walk<'a> {
                 }
             }
         }
-        let mut declared: Vec<(Vec<u32>, Vec<String>, &'a str)> = vec![];
+        let mut declared: Vec<(Vec<u32>, Vec<&'a str>, &'a str)> = vec![];
         for (name, var) in root.get().vars.iter() {
             let Some(declaration) = &var.declaration else {
                 continue;
             };
-            if declaration.location.file == FileId::BUILTINS
-                || !self.absolute(snapshot, declaration.location)
-            {
+            if declaration.location.file == FileId::BUILTINS || !declaration.syntax.absolute {
                 continue;
             }
-            let line = self
-                .line(snapshot, declaration.location)
-                .unwrap_or_default();
-            let text = line.trim_start();
-            let end = text
-                .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '/'))
-                .unwrap_or(text.len());
-            let mut parts: Vec<String> = text[..end]
-                .split('/')
-                .filter(|part| !part.is_empty())
-                .skip(1)
-                .map(str::to_owned)
+            let parts = declaration
+                .syntax
+                .path
+                .iter()
+                .map(|(part, _)| part.as_str())
                 .collect();
-            parts.pop();
-            declared.push((self.at(declaration.location), parts, name.as_str()));
+            declared.push((
+                self.at_ordered(declaration.location, declaration.syntax.parse_order),
+                parts,
+                name.as_str(),
+            ));
         }
         declared.sort();
         let mut tree: Vec<Entry<'a>> = vec![];
@@ -734,16 +756,17 @@ impl<'a> Walk<'a> {
         }
         let mut items: Vec<(Vec<u32>, Item<'a>)> = vec![];
         let absolute = if t.is_root() {
-            self.absolute_order(snapshot, t)
+            self.absolute_order(t)
         } else {
             HashMap::new()
         };
+        let block_prefixes = self.block_prefixes(t);
         for (name, var) in t.get().vars.iter() {
             if let Some(declaration) = &var.declaration {
                 if declaration.location.file != FileId::BUILTINS {
                     let at = match absolute.get(name.as_str()) {
                         Some(place) => vec![0, *place],
-                        None => self.var_at(snapshot, declaration.location),
+                        None => self.var_at(declaration, &block_prefixes),
                     };
                     items.push((at, Item::Var(name.as_str(), var)));
                 }
@@ -814,7 +837,7 @@ impl<'a> Walk<'a> {
                             later: vec![],
                             params: vec![],
                             scoped_late: false,
-                            absolute: t.is_root() && self.absolute(snapshot, declaration.location),
+                            absolute: t.is_root() && declaration.syntax.absolute,
                         };
                         self.add(snapshot, init);
                     } else {
@@ -1163,30 +1186,6 @@ impl<'a> Walk<'a> {
         }
     }
 
-    fn absolute(&mut self, snapshot: &Snapshot, location: Location) -> bool {
-        self.line(snapshot, location)
-            .is_some_and(|line| line.trim_start().starts_with("/var/"))
-    }
-
-    fn line(&mut self, snapshot: &Snapshot, location: Location) -> Option<&str> {
-        let lines = self.texts.entry(location.file).or_insert_with(|| {
-            let Some(root) = &snapshot.root else {
-                return vec![];
-            };
-            std::fs::read(root.join(snapshot.file_name(location.file)))
-                .map(|text| {
-                    String::from_utf8_lossy(&text)
-                        .lines()
-                        .map(str::to_owned)
-                        .collect()
-                })
-                .unwrap_or_default()
-        });
-        lines
-            .get(location.line.saturating_sub(1) as usize)
-            .map(String::as_str)
-    }
-
     fn first(&mut self, t: TypeRef<'a>) -> Option<Vec<u32>> {
         if let Some(at) = self.first.get(&t.index().index()) {
             return at.clone();
@@ -1391,92 +1390,6 @@ impl<'a> Walk<'a> {
         });
         ready
     }
-}
-
-type Declared = (u32, u32, Vec<(String, u32)>);
-
-fn var_blocks(lines: &[String], declared: &[u32]) -> HashMap<u32, Vec<u32>> {
-    let indent = |line: &str| line.len() - line.trim_start().len();
-    let path = |line: &str| -> (Vec<String>, bool) {
-        let text = line.trim_start();
-        let end = text
-            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '/'))
-            .unwrap_or(text.len());
-        let rest = text[end..].trim_start();
-        let parts = text[..end]
-            .split('/')
-            .filter(|part| !part.is_empty())
-            .map(str::to_owned)
-            .collect();
-        (parts, rest.is_empty() || rest.starts_with("//"))
-    };
-    let mut found: Vec<Declared> = vec![];
-    for &line in declared {
-        let Some(own) = lines.get(line.saturating_sub(1) as usize) else {
-            continue;
-        };
-        let (mut parts, _) = path(own);
-        parts.pop();
-        if parts.iter().any(|part| part == "var") {
-            continue;
-        }
-        let mut parts: Vec<(String, u32)> = parts.into_iter().map(|part| (part, line)).collect();
-        let mut within = indent(own);
-        let mut root = None;
-        for above in (0..line.saturating_sub(1) as usize).rev() {
-            if within == 0 {
-                break;
-            }
-            let text = lines[above].trim();
-            if text.is_empty()
-                || text.starts_with('#')
-                || text.starts_with("//")
-                || text.starts_with("/*")
-                || text.starts_with('*')
-                || indent(&lines[above]) >= within
-            {
-                continue;
-            }
-            let (header, alone) = path(&lines[above]);
-            if !alone || header.is_empty() {
-                continue;
-            }
-            within = indent(&lines[above]);
-            let number = above as u32 + 1;
-            let var = header.iter().position(|part| part == "var");
-            let below = match var {
-                Some(var) => &header[var + 1..],
-                None => &header[..],
-            };
-            parts.splice(0..0, below.iter().map(|part| (part.clone(), number)));
-            if var.is_some() {
-                root = Some(number);
-                break;
-            }
-        }
-        if let Some(root) = root {
-            found.push((line, root, parts));
-        }
-    }
-    let mut first: HashMap<(u32, Vec<&str>), u32> = HashMap::new();
-    for (_, root, parts) in &found {
-        for n in 0..parts.len() {
-            let node: Vec<&str> = parts[..=n].iter().map(|(part, _)| part.as_str()).collect();
-            let at = first.entry((*root, node)).or_insert(parts[n].1);
-            *at = (*at).min(parts[n].1);
-        }
-    }
-    found
-        .iter()
-        .map(|(line, root, parts)| {
-            let mut place = vec![*root];
-            for n in 0..parts.len() {
-                let node: Vec<&str> = parts[..=n].iter().map(|(part, _)| part.as_str()).collect();
-                place.push(first[&(*root, node)]);
-            }
-            (*line, place)
-        })
-        .collect()
 }
 
 fn literal(expression: &Expression) -> bool {

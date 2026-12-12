@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+pub use dreammaker::ast::InputType;
 use dreammaker::ast::{Block, Parameter, Statement};
 use dreammaker::objtree::{ObjectTree, ProcValue, TypeRef};
 use dreammaker::preprocessor::DefineHistory;
@@ -68,13 +69,63 @@ pub struct StaticVar {
     pub constant: bool,
 }
 
+const EXTRA_INPUT_FLAGS: InputType = InputType::COMMAND_TEXT.union(InputType::COLOR);
+
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(from = "ParamWire", into = "ParamWire")
+)]
 pub struct Param {
     pub name: String,
-    pub input: u32,
-    pub input_extra: u32,
+    pub input: InputType,
     pub in_list: InList,
+}
+
+impl Param {
+    pub const fn input_words(&self) -> (u32, u32) {
+        let valid = self.input.difference(InputType::LIST);
+        let low = valid.bits() & 0xFFFF;
+        let extra = valid.intersection(EXTRA_INPUT_FLAGS).bits() >> 16;
+        (low, extra)
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename = "Param")]
+struct ParamWire {
+    name: String,
+    input: u32,
+    input_extra: u32,
+    in_list: InList,
+}
+
+#[cfg(feature = "serde")]
+impl From<Param> for ParamWire {
+    fn from(param: Param) -> Self {
+        let (input, input_extra) = param.input_words();
+        ParamWire {
+            name: param.name,
+            input,
+            input_extra,
+            in_list: param.in_list,
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl From<ParamWire> for Param {
+    fn from(wire: ParamWire) -> Self {
+        let extra = (wire.input_extra << 16) & EXTRA_INPUT_FLAGS.bits();
+        let bits = (wire.input & 0xFFFF) | extra;
+        Param {
+            name: wire.name,
+            input: InputType::from_bits_truncate(bits),
+            in_list: wire.in_list,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -933,7 +984,7 @@ impl Snapshot {
             }
             new.add(ty, id);
         }
-        if old.vars != new.vars {
+        if !old.same_vars(&new) {
             return Err("file variables changed".to_owned());
         }
         if old.declarations != new.declarations {
@@ -2466,17 +2517,38 @@ fn local_const_users(old: &Snapshot, new: &Snapshot, realigned: &Realigned, chan
     }
 }
 
-fn read_alone(s: &Snapshot, value: &ProcValue) -> HashSet<usize> {
+#[derive(Copy, Clone, Eq, PartialEq, Hash)]
+enum NodeId {
+    Expression(*const dreammaker::ast::Expression),
+    Term(*const dreammaker::ast::Term),
+    Statement(*const dreammaker::ast::Statement),
+}
+
+impl NodeId {
+    const fn expression(expression: &dreammaker::ast::Expression) -> Self {
+        Self::Expression(std::ptr::from_ref(expression))
+    }
+
+    const fn term(term: &dreammaker::ast::Term) -> Self {
+        Self::Term(std::ptr::from_ref(term))
+    }
+
+    const fn statement(statement: &dreammaker::ast::Statement) -> Self {
+        Self::Statement(std::ptr::from_ref(statement))
+    }
+}
+
+fn read_alone(s: &Snapshot, value: &ProcValue) -> HashSet<NodeId> {
     use dreammaker::ast::{BinaryOp, Expression, Follow, Statement, Term};
-    let mut alone: HashSet<usize> = HashSet::new();
-    let mark = |alone: &mut HashSet<usize>, e: &Expression| {
-        alone.insert(e as *const Expression as usize);
+    let mut alone: HashSet<NodeId> = HashSet::new();
+    let mark = |alone: &mut HashSet<NodeId>, e: &Expression| {
+        alone.insert(NodeId::expression(e));
     };
-    let local_value = |alone: &mut HashSet<usize>, var: &dreammaker::ast::VarStatement| {
+    let local_value = |alone: &mut HashSet<NodeId>, var: &dreammaker::ast::VarStatement| {
         let flags = var.var_type.flags;
         if let Some(e) = var.value.as_ref() {
             if !flags.is_static() && !flags.is_const() {
-                alone.insert(e as *const Expression as usize);
+                alone.insert(NodeId::expression(e));
             }
         }
     };
@@ -2515,15 +2587,14 @@ fn read_alone(s: &Snapshot, value: &ProcValue) -> HashSet<usize> {
         syntax::Node::Expression(expression) => match expression {
             Expression::AssignOp { rhs, .. } => mark(&mut alone, rhs),
             Expression::TernaryOp { if_, else_, .. }
-                if alone.contains(&(expression as *const Expression as usize)) =>
+                if alone.contains(&NodeId::expression(expression)) =>
             {
                 mark(&mut alone, if_);
                 mark(&mut alone, else_);
             }
             Expression::Base { term, follow } => {
-                if follow.is_empty() && alone.contains(&(expression as *const Expression as usize))
-                {
-                    alone.insert(&term.elem as *const Term as usize);
+                if follow.is_empty() && alone.contains(&NodeId::expression(expression)) {
+                    alone.insert(NodeId::term(&term.elem));
                     if let Term::Expr(inner) = &term.elem {
                         mark(&mut alone, inner);
                     }
@@ -2607,9 +2678,7 @@ fn folds_changed(
             follow: chain.to_vec().into_boxed_slice(),
         };
         let head = match &term.elem {
-            Term::Ident(head) => {
-                local_types.get(&(&term.elem as *const Term as usize, head.to_string()))
-            }
+            Term::Ident(head) => local_types.get(&(NodeId::term(&term.elem), head.to_string())),
             _ => None,
         };
         let locals: Vec<(&str, &str)> = match (&term.elem, head) {
@@ -2628,11 +2697,11 @@ fn folds_changed(
         };
         folded(old) != folded(new)
     };
-    let locals: HashSet<(usize, String)> = local_types.keys().cloned().collect();
+    let locals: HashSet<(NodeId, String)> = local_types.keys().cloned().collect();
     let alone = read_alone(new, value);
     let read_alone = |e: &Expression, chain: usize| {
         matches!(e, Expression::Base { follow, .. } if follow.len() == chain)
-            && alone.contains(&(e as *const Expression as usize))
+            && alone.contains(&NodeId::expression(e))
     };
     let mut found = false;
     syntax::walk_proc(value, &mut |node| {
@@ -2640,12 +2709,12 @@ fn folds_changed(
             || match node {
                 syntax::Node::Term(term @ Term::Ident(name)) => {
                     consts.contains(name.as_str())
-                        && !locals.contains(&(term as *const Term as usize, name.to_string()))
-                        && !alone.contains(&(term as *const Term as usize))
+                        && !locals.contains(&(NodeId::term(term), name.to_string()))
+                        && !alone.contains(&NodeId::term(term))
                         && bound_value(old, name) != bound_value(new, name)
                 }
                 syntax::Node::Term(term @ Term::GlobalIdent(name)) => {
-                    !alone.contains(&(term as *const Term as usize)) && global_changed(name)
+                    !alone.contains(&NodeId::term(term)) && global_changed(name)
                 }
                 syntax::Node::Expression(expression @ Expression::Base { term, follow }) => {
                     let field = |f: &Spanned<Follow>| {
@@ -2713,7 +2782,7 @@ fn chain_rebinds(
         }
         let locals: Vec<(&str, &str)> = match &term.elem {
             Term::Ident(head) => local_types
-                .get(&(&term.elem as *const Term as usize, head.to_string()))
+                .get(&(NodeId::term(&term.elem), head.to_string()))
                 .map(|path| vec![(head.as_str(), path.as_str())])
                 .unwrap_or_default(),
             _ => vec![],
@@ -2781,11 +2850,11 @@ fn implicit_type_changes(
         });
         used
     }
-    fn destination_casts(expr: &Expression, casts: &mut HashSet<usize>) {
+    fn destination_casts(expr: &Expression, casts: &mut HashSet<NodeId>) {
         match expr {
             Expression::Base { term, follow } if follow.is_empty() => match &term.elem {
                 Term::Call(name, args) if name.as_str() == "astype" && args.len() == 1 => {
-                    casts.insert(&term.elem as *const Term as usize);
+                    casts.insert(NodeId::term(&term.elem));
                 }
                 Term::Expr(inner) => destination_casts(inner, casts),
                 _ => {}
@@ -2805,7 +2874,7 @@ fn implicit_type_changes(
             _ => {}
         }
     }
-    fn declared_casts(vars: &[VarStatement], casts: &mut HashSet<usize>) {
+    fn declared_casts(vars: &[VarStatement], casts: &mut HashSet<NodeId>) {
         for var in vars.iter().filter(|var| !var.var_type.type_path.is_empty()) {
             if let Some(value) = &var.value {
                 destination_casts(value, casts);
@@ -2834,7 +2903,7 @@ fn implicit_type_changes(
             }
             syntax::Node::Term(term @ Term::Call(name, args))
                 if matches!(name.as_str(), "astype" | "istype")
-                    && ((args.len() == 1 && !casts.contains(&(term as *const Term as usize)))
+                    && ((args.len() == 1 && !casts.contains(&NodeId::term(term)))
                         || (args.len() == 2 && uses_implied_type(&args[1]))) =>
             {
                 (&args[0], false)
@@ -2849,7 +2918,7 @@ fn implicit_type_changes(
         }
         let locals: Vec<(&str, &str)> = match &term.elem {
             Term::Ident(head) => local_types
-                .get(&(&term.elem as *const Term as usize, head.to_string()))
+                .get(&(NodeId::term(&term.elem), head.to_string()))
                 .map(|path| vec![(head.as_str(), path.as_str())])
                 .unwrap_or_default(),
             _ => vec![],
@@ -2979,7 +3048,6 @@ fn signature(
 }
 
 fn params(v: &ProcValue) -> Vec<Param> {
-    use dreammaker::ast::InputType;
     v.parameters
         .iter()
         .filter(|p| !p.absolute && p.name.as_str() != "...")
@@ -2999,28 +3067,93 @@ fn params(v: &ProcValue) -> Vec<Param> {
             }
             Param {
                 name: p.name.as_str().to_owned(),
-                input: input.bits() & 0xFFFF,
-                input_extra: (input.bits() >> 16) & 0x3,
+                input: input.difference(InputType::LIST),
                 in_list: builtin_in_list(p.in_list.as_ref()).map_or(InList::Kept, InList::Builtin),
             }
         })
         .collect()
 }
 
+struct FileVar {
+    declaration: Option<(
+        dreammaker::ast::VarType,
+        dreammaker::objtree::VarDeclarationSyntax,
+    )>,
+    expression: Option<dreammaker::ast::Expression>,
+}
+
+#[derive(PartialEq)]
+struct VarShape {
+    var_type: Option<dreammaker::ast::VarType>,
+    absolute: bool,
+    block: Option<usize>,
+    path: Vec<dreammaker::ast::Ident>,
+    order: Option<usize>,
+    expression: Option<dreammaker::ast::Expression>,
+}
+
 #[derive(Default)]
 struct FileContents<'a> {
-    vars: BTreeMap<
-        (String, String),
-        (
-            Option<dreammaker::ast::VarType>,
-            Option<dreammaker::ast::Expression>,
-        ),
-    >,
+    vars: BTreeMap<(String, String), FileVar>,
     declarations: BTreeMap<(String, String), ProcDeclaration>,
     procs: BTreeMap<(String, String), Vec<KeyedProc<'a>>>,
 }
 
 impl<'a> FileContents<'a> {
+    fn same_vars(&self, other: &Self) -> bool {
+        self.var_shapes() == other.var_shapes()
+    }
+
+    fn var_shapes(&self) -> BTreeMap<(String, String), VarShape> {
+        let mut declared: Vec<(
+            &(String, String),
+            &dreammaker::objtree::VarDeclarationSyntax,
+        )> = self
+            .vars
+            .iter()
+            .filter_map(|(key, var)| Some((key, &var.declaration.as_ref()?.1)))
+            .collect();
+        declared.sort_by_key(|(_, syntax)| syntax.parse_order);
+        let mut block_ids: HashMap<dreammaker::objtree::VarBlock, usize> = HashMap::new();
+        let mut ranks: HashMap<&(String, String), (Option<usize>, usize)> = HashMap::new();
+        for (rank, (key, syntax)) in declared.into_iter().enumerate() {
+            let block = syntax.block.map(|block| {
+                let next = block_ids.len();
+                *block_ids.entry(block).or_insert(next)
+            });
+            ranks.insert(key, (block, rank));
+        }
+        self.vars
+            .iter()
+            .map(|(key, var)| {
+                let (var_type, absolute, block, path, order) = match &var.declaration {
+                    Some((var_type, syntax)) => {
+                        let (block, rank) = ranks[key];
+                        (
+                            Some(var_type.clone()),
+                            syntax.absolute,
+                            block,
+                            syntax.path.iter().map(|(ident, _)| ident.clone()).collect(),
+                            Some(rank),
+                        )
+                    }
+                    None => (None, false, None, vec![], None),
+                };
+                (
+                    key.clone(),
+                    VarShape {
+                        var_type,
+                        absolute,
+                        block,
+                        path,
+                        order,
+                        expression: var.expression.clone(),
+                    },
+                )
+            })
+            .collect()
+    }
+
     fn add(&mut self, ty: TypeRef<'a>, file: FileId) {
         let path = &ty.get().path;
         for (name, var) in ty.get().vars.iter() {
@@ -3028,10 +3161,10 @@ impl<'a> FileContents<'a> {
             if var.value.location.file == file || declared.is_some() {
                 self.vars.insert(
                     (path.clone(), name.to_string()),
-                    (
-                        declared.map(|d| d.var_type.clone()),
-                        var.value.expression.clone(),
-                    ),
+                    FileVar {
+                        declaration: declared.map(|d| (d.var_type.clone(), d.syntax.clone())),
+                        expression: var.value.expression.clone(),
+                    },
                 );
             }
         }
@@ -3554,15 +3687,18 @@ fn align(
     old_values: &[&ProcValue],
     new_values: &[&ProcValue],
 ) -> Vec<Option<usize>> {
+    const DIFFERENT_FILE: u32 = 0;
+    const SAME_FILE: u32 = 2;
+    const SAME_BODY: u32 = 3;
     let (n, m) = (old_values.len(), new_values.len());
     let weight = |i: usize, j: usize| -> u32 {
         if old.file_name(old_values[i].location.file) != new.file_name(new_values[j].location.file)
         {
-            0
+            DIFFERENT_FILE
         } else if old_values[i].code == new_values[j].code {
-            3
+            SAME_BODY
         } else {
-            2
+            SAME_FILE
         }
     };
     let mut best = vec![vec![0u32; m + 1]; n + 1];
@@ -4393,7 +4529,7 @@ fn visible_statics(
 ) -> Vec<(String, u32, String)> {
     declared
         .iter()
-        .position(|local| local.name == name && local.nth == nth)
+        .position(|local| local.name == name && local.nth_of_name == nth)
         .map(|at| locals::visible_at(declared, at))
         .unwrap_or_default()
 }
@@ -4401,7 +4537,7 @@ fn visible_statics(
 fn later_statics(declared: &[locals::Declared], name: &str, nth: u32) -> Vec<(String, String)> {
     declared
         .iter()
-        .position(|local| local.name == name && local.nth == nth)
+        .position(|local| local.name == name && local.nth_of_name == nth)
         .map(|at| locals::later_at(declared, at))
         .unwrap_or_default()
 }
@@ -5576,5 +5712,54 @@ mod tests {
             .map(|((_, name), ty)| format!("{name} {ty}"))
             .collect();
         assert_eq!(read, ["e /datum/c"]);
+    }
+
+    #[test]
+    fn param_input_words_encode_low_and_high_flags_without_list() {
+        let param = |input: InputType| Param {
+            name: "x".to_owned(),
+            input,
+            in_list: InList::Kept,
+        };
+        assert_eq!(param(InputType::empty()).input_words(), (0, 0));
+        assert_eq!(
+            param(InputType::TEXT | InputType::NUM).input_words(),
+            (12, 0)
+        );
+        assert_eq!(param(InputType::COMMAND_TEXT).input_words(), (0, 1));
+        assert_eq!(param(InputType::COLOR).input_words(), (0, 2));
+        assert_eq!(
+            param(InputType::TEXT | InputType::COMMAND_TEXT | InputType::COLOR).input_words(),
+            (4, 3)
+        );
+        assert_eq!(
+            param(InputType::NUM | InputType::COLOR | InputType::LIST).input_words(),
+            (8, 2)
+        );
+    }
+
+    #[test]
+    fn params_preserve_combined_input_flags_and_drop_parser_list() {
+        let project = Project::new(
+            "param-input-flags",
+            &[(
+                "code.dm",
+                "/proc/f(a as text|command_text|color, b as num|color, c as list)\n\treturn a\n",
+            )],
+        );
+        let s = project.parse();
+        let key = s.procs().find(|key| key.path == "/f").unwrap().clone();
+        let (_, value) = s.find(&key).unwrap();
+        let found = params(value);
+        assert_eq!(found.len(), 3);
+        assert_eq!(
+            found[0].input,
+            InputType::TEXT | InputType::COMMAND_TEXT | InputType::COLOR
+        );
+        assert_eq!(found[0].input_words(), (4, 3));
+        assert_eq!(found[1].input, InputType::NUM | InputType::COLOR);
+        assert_eq!(found[1].input_words(), (8, 2));
+        assert_eq!(found[2].input, InputType::empty());
+        assert_eq!(found[2].input_words(), (0, 0));
     }
 }
