@@ -122,3 +122,33 @@ var/list/slots = list("slot (left)" = counted)
 
 /image/tasted
 	var/flavour = "sweet"
+
+/proc/sc_database_query()
+	var/path = "auxtools_db_test.db"
+	fdel(path)
+	var/database/db = new(path)
+	var/database/query/setup = new("CREATE TABLE items (name TEXT, answer TEXT)")
+	setup.Execute(db)
+	setup.Close()
+	var/database/query/seed = new("INSERT INTO items (name, answer) VALUES (?, ?)", "test", "test")
+	seed.Execute(db)
+	seed.Close()
+	var/database/query/q = new("SELECT answer FROM items WHERE name = ?", "test") // @db_query_new
+	var/list/row
+	if (q.Execute(db) && q.NextRow()) // @db_query_exec
+		row = q.GetRowData() // @db_query_row
+	var/combined = row ? row["answer"] : null // @db_query_after
+	q.Close() // @db_query_close
+	var/database/query/split_q = new("SELECT ? AS answer", "test") // @db_split_new
+	var/ran = split_q.Execute(db) // @db_split_exec
+	var/has_row = ran && split_q.NextRow() // @db_split_next
+	var/list/split_row
+	if (has_row) // @db_split_if
+		split_row = split_q.GetRowData() // @db_split_row
+	var/split = split_row ? split_row["answer"] : null // @db_split_after
+	split_q.Close()
+	q = null
+	split_q = null
+	del(db)
+	fdel(path)
+	world.log << "dap: database_query [combined] [split] [!fexists(path)]"
