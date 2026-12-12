@@ -76,6 +76,40 @@ impl ProcStatics {
 			.iter()
 			.any(|((_, had, _), slot)| had.as_slice() == name && matches!(slot, SlotState::Unresolved { .. }))
 	}
+
+	pub(super) fn record_owned(&mut self, proc_id: u32, name: Vec<u8>, nth: u32, var_id: u32) {
+		self.slots.insert((proc_id, name, nth), SlotState::Resolved(var_id));
+		self.owned_ids.insert(var_id);
+	}
+
+	pub(super) fn retire_proc(&mut self, proc_id: u32) {
+		self.slots.retain(|(proc, ..), _| *proc != proc_id);
+	}
+
+	pub(super) fn apply_kept(&mut self, proc_id: u32, name: &[u8], kept: &[(u32, u32)], fallback: Option<&HashMap<u32, u32>>) {
+		if !self.initialized {
+			if let Some(fallback) = fallback {
+				self.owned_ids.extend(fallback.values().copied());
+			}
+		}
+		let next: Vec<(u32, SlotState)> = kept
+			.iter()
+			.filter_map(|&(new_nth, old_nth)| match self.slots.get(&(proc_id, name.to_vec(), old_nth)).copied() {
+				Some(slot) => Some((new_nth, slot)),
+				None if self.initialized => Some((new_nth, SlotState::Unresolved { replaceable: false })),
+				None => fallback
+					.and_then(|map| map.get(&old_nth).copied())
+					.map(|id| (new_nth, SlotState::Resolved(id)))
+			})
+			.collect();
+		self.slots.retain(|(proc, had, _), _| !(*proc == proc_id && had.as_slice() == name));
+		for (new_nth, slot) in next {
+			if let SlotState::Resolved(id) = slot {
+				self.owned_ids.insert(id);
+			}
+			self.slots.insert((proc_id, name.to_vec(), new_nth), slot);
+		}
+	}
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1511,5 +1545,28 @@ mod tests {
 		assert_eq!(resolved.slot(1, b"a", 0), SlotLookup::Resolved(80));
 		assert_eq!(resolved.slot(1, b"b", 0), SlotLookup::Resolved(82));
 		assert_eq!(resolved.owned_ids, BTreeSet::from([80, 82]));
+	}
+
+	#[test]
+	fn apply_kept_renumbers_and_retains_retired_slots_in_owned_ids() {
+		let mut statics = ProcStatics {
+			initialized: true,
+			..ProcStatics::new()
+		};
+		statics.record_owned(10, b"x".to_vec(), 0, 50);
+		statics.record_owned(10, b"x".to_vec(), 1, 51);
+		statics.slots.insert((10, b"x".to_vec(), 2), SlotState::Unresolved { replaceable: true });
+		statics.slots.insert((10, b"x".to_vec(), 3), SlotState::Unresolved { replaceable: false });
+		statics.apply_kept(10, b"x", &[(1, 0), (3, 2), (4, 3)], None);
+		assert_eq!(statics.slot(10, b"x", 0), SlotLookup::Absent);
+		assert_eq!(statics.slot(10, b"x", 1), SlotLookup::Resolved(50));
+		assert_eq!(statics.slot(10, b"x", 2), SlotLookup::Absent);
+		assert_eq!(statics.slot(10, b"x", 3), SlotLookup::Unresolved { replaceable: true });
+		assert_eq!(statics.slot(10, b"x", 4), SlotLookup::Unresolved { replaceable: false });
+		assert_eq!(statics.owned_ids, BTreeSet::from([50, 51]));
+
+		statics.retire_proc(10);
+		assert!(statics.slots.is_empty());
+		assert_eq!(statics.owned_ids, BTreeSet::from([50, 51]));
 	}
 }
