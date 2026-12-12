@@ -2517,17 +2517,38 @@ fn local_const_users(old: &Snapshot, new: &Snapshot, realigned: &Realigned, chan
     }
 }
 
-fn read_alone(s: &Snapshot, value: &ProcValue) -> HashSet<usize> {
+#[derive(Copy, Clone, Eq, PartialEq, Hash)]
+enum NodeId {
+    Expression(*const dreammaker::ast::Expression),
+    Term(*const dreammaker::ast::Term),
+    Statement(*const dreammaker::ast::Statement),
+}
+
+impl NodeId {
+    const fn expression(expression: &dreammaker::ast::Expression) -> Self {
+        Self::Expression(std::ptr::from_ref(expression))
+    }
+
+    const fn term(term: &dreammaker::ast::Term) -> Self {
+        Self::Term(std::ptr::from_ref(term))
+    }
+
+    const fn statement(statement: &dreammaker::ast::Statement) -> Self {
+        Self::Statement(std::ptr::from_ref(statement))
+    }
+}
+
+fn read_alone(s: &Snapshot, value: &ProcValue) -> HashSet<NodeId> {
     use dreammaker::ast::{BinaryOp, Expression, Follow, Statement, Term};
-    let mut alone: HashSet<usize> = HashSet::new();
-    let mark = |alone: &mut HashSet<usize>, e: &Expression| {
-        alone.insert(e as *const Expression as usize);
+    let mut alone: HashSet<NodeId> = HashSet::new();
+    let mark = |alone: &mut HashSet<NodeId>, e: &Expression| {
+        alone.insert(NodeId::expression(e));
     };
-    let local_value = |alone: &mut HashSet<usize>, var: &dreammaker::ast::VarStatement| {
+    let local_value = |alone: &mut HashSet<NodeId>, var: &dreammaker::ast::VarStatement| {
         let flags = var.var_type.flags;
         if let Some(e) = var.value.as_ref() {
             if !flags.is_static() && !flags.is_const() {
-                alone.insert(e as *const Expression as usize);
+                alone.insert(NodeId::expression(e));
             }
         }
     };
@@ -2566,15 +2587,14 @@ fn read_alone(s: &Snapshot, value: &ProcValue) -> HashSet<usize> {
         syntax::Node::Expression(expression) => match expression {
             Expression::AssignOp { rhs, .. } => mark(&mut alone, rhs),
             Expression::TernaryOp { if_, else_, .. }
-                if alone.contains(&(expression as *const Expression as usize)) =>
+                if alone.contains(&NodeId::expression(expression)) =>
             {
                 mark(&mut alone, if_);
                 mark(&mut alone, else_);
             }
             Expression::Base { term, follow } => {
-                if follow.is_empty() && alone.contains(&(expression as *const Expression as usize))
-                {
-                    alone.insert(&term.elem as *const Term as usize);
+                if follow.is_empty() && alone.contains(&NodeId::expression(expression)) {
+                    alone.insert(NodeId::term(&term.elem));
                     if let Term::Expr(inner) = &term.elem {
                         mark(&mut alone, inner);
                     }
@@ -2658,9 +2678,7 @@ fn folds_changed(
             follow: chain.to_vec().into_boxed_slice(),
         };
         let head = match &term.elem {
-            Term::Ident(head) => {
-                local_types.get(&(&term.elem as *const Term as usize, head.to_string()))
-            }
+            Term::Ident(head) => local_types.get(&(NodeId::term(&term.elem), head.to_string())),
             _ => None,
         };
         let locals: Vec<(&str, &str)> = match (&term.elem, head) {
@@ -2679,11 +2697,11 @@ fn folds_changed(
         };
         folded(old) != folded(new)
     };
-    let locals: HashSet<(usize, String)> = local_types.keys().cloned().collect();
+    let locals: HashSet<(NodeId, String)> = local_types.keys().cloned().collect();
     let alone = read_alone(new, value);
     let read_alone = |e: &Expression, chain: usize| {
         matches!(e, Expression::Base { follow, .. } if follow.len() == chain)
-            && alone.contains(&(e as *const Expression as usize))
+            && alone.contains(&NodeId::expression(e))
     };
     let mut found = false;
     syntax::walk_proc(value, &mut |node| {
@@ -2691,12 +2709,12 @@ fn folds_changed(
             || match node {
                 syntax::Node::Term(term @ Term::Ident(name)) => {
                     consts.contains(name.as_str())
-                        && !locals.contains(&(term as *const Term as usize, name.to_string()))
-                        && !alone.contains(&(term as *const Term as usize))
+                        && !locals.contains(&(NodeId::term(term), name.to_string()))
+                        && !alone.contains(&NodeId::term(term))
                         && bound_value(old, name) != bound_value(new, name)
                 }
                 syntax::Node::Term(term @ Term::GlobalIdent(name)) => {
-                    !alone.contains(&(term as *const Term as usize)) && global_changed(name)
+                    !alone.contains(&NodeId::term(term)) && global_changed(name)
                 }
                 syntax::Node::Expression(expression @ Expression::Base { term, follow }) => {
                     let field = |f: &Spanned<Follow>| {
@@ -2764,7 +2782,7 @@ fn chain_rebinds(
         }
         let locals: Vec<(&str, &str)> = match &term.elem {
             Term::Ident(head) => local_types
-                .get(&(&term.elem as *const Term as usize, head.to_string()))
+                .get(&(NodeId::term(&term.elem), head.to_string()))
                 .map(|path| vec![(head.as_str(), path.as_str())])
                 .unwrap_or_default(),
             _ => vec![],
@@ -2832,11 +2850,11 @@ fn implicit_type_changes(
         });
         used
     }
-    fn destination_casts(expr: &Expression, casts: &mut HashSet<usize>) {
+    fn destination_casts(expr: &Expression, casts: &mut HashSet<NodeId>) {
         match expr {
             Expression::Base { term, follow } if follow.is_empty() => match &term.elem {
                 Term::Call(name, args) if name.as_str() == "astype" && args.len() == 1 => {
-                    casts.insert(&term.elem as *const Term as usize);
+                    casts.insert(NodeId::term(&term.elem));
                 }
                 Term::Expr(inner) => destination_casts(inner, casts),
                 _ => {}
@@ -2856,7 +2874,7 @@ fn implicit_type_changes(
             _ => {}
         }
     }
-    fn declared_casts(vars: &[VarStatement], casts: &mut HashSet<usize>) {
+    fn declared_casts(vars: &[VarStatement], casts: &mut HashSet<NodeId>) {
         for var in vars.iter().filter(|var| !var.var_type.type_path.is_empty()) {
             if let Some(value) = &var.value {
                 destination_casts(value, casts);
@@ -2885,7 +2903,7 @@ fn implicit_type_changes(
             }
             syntax::Node::Term(term @ Term::Call(name, args))
                 if matches!(name.as_str(), "astype" | "istype")
-                    && ((args.len() == 1 && !casts.contains(&(term as *const Term as usize)))
+                    && ((args.len() == 1 && !casts.contains(&NodeId::term(term)))
                         || (args.len() == 2 && uses_implied_type(&args[1]))) =>
             {
                 (&args[0], false)
@@ -2900,7 +2918,7 @@ fn implicit_type_changes(
         }
         let locals: Vec<(&str, &str)> = match &term.elem {
             Term::Ident(head) => local_types
-                .get(&(&term.elem as *const Term as usize, head.to_string()))
+                .get(&(NodeId::term(&term.elem), head.to_string()))
                 .map(|path| vec![(head.as_str(), path.as_str())])
                 .unwrap_or_default(),
             _ => vec![],
