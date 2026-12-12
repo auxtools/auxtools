@@ -2820,8 +2820,10 @@ pub(super) fn emit_safe_chain_write<'a>(
                 }
                 compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
             } else {
-                compiler.emit_ins(Instruction::PopCache);
-                holder_saved = false;
+                if !restores_itself {
+                    compiler.emit_ins(Instruction::PopCache);
+                    holder_saved = false;
+                }
                 compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
                 compiler.emit_ins(Instruction::SetVar(Variable::Cache));
             }
@@ -3546,6 +3548,92 @@ impl SavedReceivers {
     }
 }
 
+fn emit_safe_deref_statement(
+    compiler: &mut Compiler,
+    expr: &Expression,
+) -> Result<bool, CompileError> {
+    let Expression::Base { term, follow } = expr else {
+        return Ok(false);
+    };
+    if !matches!(
+        follow.last().map(|f| &f.elem),
+        Some(Follow::Unary(UnaryOp::Dereference))
+    ) {
+        return Ok(false);
+    }
+    let (term, follow) = match (follow.first().map(|f| &f.elem), &term.elem) {
+        (Some(Follow::Unary(UnaryOp::Dereference)), Term::Expr(inner)) => {
+            match strip_parens(inner) {
+                Expression::Base {
+                    term: inner_term,
+                    follow: inner_follow,
+                } if !inner_follow.iter().any(|f| matches!(f.elem, Follow::Unary(_)))
+                    || super::unary::is_safe_change(inner_follow) =>
+                {
+                    let combined: Box<[_]> =
+                        inner_follow.iter().chain(follow.iter()).cloned().collect();
+                    (inner_term.clone(), combined)
+                }
+                _ => (term.clone(), follow.clone()),
+            }
+        }
+        _ => (term.clone(), follow.clone()),
+    };
+    let read = |var: Variable| vec![Instruction::GetVar(var), Instruction::Pop];
+    if let [prefix @ .., op_node, _deref] = follow.as_ref() {
+        if let Follow::Unary(
+            op @ (UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr),
+        ) = op_node.elem
+        {
+            if let Some(first) = prefix.iter().position(|f| is_safe_follow(&f.elem)) {
+                if !compiler.byond.keeps_operators_under_deref() {
+                    let (term, follow) =
+                        super::unary::as_dreammaker_dereferences(compiler, term, follow);
+                    let normalized = Expression::Base { term, follow };
+                    return Ok(safe_place(&normalized).is_some_and(|(_, c)| c.deref)
+                        && emit_safe_write(
+                            compiler,
+                            &normalized,
+                            None,
+                            SafeWrite::Change(&read),
+                            false,
+                        )?);
+                }
+                let rest: Vec<Follow> = prefix[first..].iter().map(|f| f.elem.clone()).collect();
+                if let Some(chain) = safe_chain(&rest) {
+                    let check = |_: Variable| vec![];
+                    if chain.writable(&SafeWrite::Change(&check)) {
+                        let base = Expression::Base {
+                            term: term.clone(),
+                            follow: prefix[..first].to_vec().into_boxed_slice(),
+                        };
+                        let place = Expression::Base {
+                            term,
+                            follow: prefix.to_vec().into_boxed_slice(),
+                        };
+                        let static_var = static_place(compiler, &place, chain.index.is_some());
+                        emit_value(compiler, &base)?;
+                        let start = safe_start(compiler, &base);
+                        return super::follow::emit_safe_deref_change(
+                            compiler, chain, start, static_var, op, false,
+                        );
+                    }
+                }
+                return Ok(false);
+            }
+        }
+    }
+    let flattened = Expression::Base { term, follow };
+    Ok(safe_place(&flattened).is_some_and(|(_, chain)| chain.deref)
+        && emit_safe_write(
+            compiler,
+            &flattened,
+            None,
+            SafeWrite::Change(&read),
+            false,
+        )?)
+}
+
 fn emit_expr_statement(compiler: &mut Compiler, expr: &Expression) -> Result<(), CompileError> {
     if matches!(expr, Expression::Base { term, follow }
         if follow.is_empty() && matches!(&term.elem, Term::Prefab(p) if p.vars.is_empty()))
@@ -3568,16 +3656,7 @@ fn emit_expr_statement(compiler: &mut Compiler, expr: &Expression) -> Result<(),
             return Ok(());
         }
     }
-    let read = |var: Variable| vec![Instruction::GetVar(var), Instruction::Pop];
-    if safe_place(strip_parens(expr)).is_some_and(|(_, chain)| chain.deref)
-        && emit_safe_write(
-            compiler,
-            strip_parens(expr),
-            None,
-            SafeWrite::Change(&read),
-            false,
-        )?
-    {
+    if emit_safe_deref_statement(compiler, expr)? {
         return Ok(());
     }
     if let Expression::AssignOp { op, lhs, .. } = expr {

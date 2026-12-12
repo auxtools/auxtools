@@ -96,6 +96,67 @@ var/list/gl
 	return (*a.o?.v &&= 2)
 /proc/t32(datum/w/a, datum/w/b, list/l, p, i)
 	return (*a?.sv ||= 2)
+/proc/t33(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.v++
+	return 1
+/proc/t34(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.v--
+	return 1
+/proc/t35(datum/w/a, datum/w/b, list/l, p, i)
+	*++a?.v
+	return 1
+/proc/t36(datum/w/a, datum/w/b, list/l, p, i)
+	*--a?.v
+	return 1
+/proc/t37(datum/w/a, datum/w/b, list/l, p, i)
+	*(a?.v++)
+	return 1
+/proc/t38(datum/w/a, datum/w/b, list/l, p, i)
+	*(a?.o.v--)
+	return 1
+/proc/t39(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.o?.v++
+	return 1
+/proc/t40(datum/w/a, datum/w/b, list/l, p, i)
+	return *a?.o?.v++
+/proc/t41(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.l[1]++
+	return 1
+/proc/t42(datum/w/a, datum/w/b, list/l, p, i)
+	*l?[1]++
+	return 1
+/proc/t43(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.g().l[1]++
+	return 1
+/proc/t44(datum/w/a, datum/w/b, list/l, p, i)
+	return *a?.g().l[1]++
+/proc/t45(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.l[1][2]++
+	return 1
+/proc/t46(datum/w/a, datum/w/b, list/l, p, i)
+	return *a?.l[1][2]++
+/proc/t47(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.o::sv++
+	return 1
+/proc/t48(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.sv++
+	return 1
+/proc/t49(datum/w/a, datum/w/b, list/l, p, i)
+	*a?.g().v++
+	return 1
+/proc/t50(datum/w/a, datum/w/b, list/l, p, i)
+	return *a?.g().v++
+/proc/t51(datum/w/a, datum/w/b, list/l, p, i)
+	*(a?.v)
+	return 1
+/proc/t52(datum/w/a, datum/w/b, list/l, p, i)
+	(*a?.v++)
+	return 1
+/proc/t53(datum/w/a, datum/w/b, list/l, p, i)
+	*((a?.v++))
+	return 1
+/proc/t54(datum/w/a, datum/w/b, list/l, p, i)
+	return *--a?.v
 // Guards: `*` through `?.` on calls, fields of call results, list elements, and `*a?.X++` from 516.1668
 // Builds: 516.1668-
 // Known -516.1672: /proc/t05  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them

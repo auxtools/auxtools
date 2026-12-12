@@ -784,44 +784,19 @@ fn emit_safe<'a>(
         let op = *op;
         let mut follows = vec![first.clone()];
         follows.extend(rest.iter().cloned());
-        let step = move |var: Variable| {
-            let place = Variable::PtrDeref(Box::new(Variable::CacheKey));
-            vec![
-                match op {
-                    UnaryOp::PostIncr => Instruction::PostInc(var),
-                    UnaryOp::PostDecr => Instruction::PostDec(var),
-                    UnaryOp::PreIncr => Instruction::PreInc(var),
-                    _ => Instruction::PreDec(var),
-                },
-                Instruction::PopCache,
-                Instruction::SetVar(Variable::CacheKey),
-                Instruction::GetVar(place),
-            ]
-        };
-        let write = super::statements::SafeWrite::Change(&step);
         if let Some(chain) = super::statements::safe_chain(&follows) {
-            if chain.writable(&write) {
-                let static_var = super::statements::static_member(
-                    compiler,
-                    ty,
-                    &follows,
-                    matches!(follows.last(), Some(Follow::Index(..))),
-                    after,
-                );
-                let applied = applied.to_vec();
-                super::statements::emit_safe_chain_write(
-                    compiler,
-                    chain,
-                    (ty, after),
-                    static_var,
-                    None,
-                    write,
-                    true,
-                )?;
+            let static_var = super::statements::static_member(
+                compiler,
+                ty,
+                &follows,
+                matches!(follows.last(), Some(Follow::Index(..))),
+                after,
+            );
+            if emit_safe_deref_change(compiler, chain, (ty, after), static_var, op, true)? {
                 if applied.is_empty() {
                     return Ok(EvalKind::Stack);
                 }
-                return emit(compiler, applied, EvalKind::Stack);
+                return emit(compiler, applied.to_vec(), EvalKind::Stack);
             }
         }
     }
@@ -845,6 +820,42 @@ fn emit_safe<'a>(
         return Ok(kind);
     }
     emit(compiler, unary, kind)
+}
+
+pub(super) fn emit_safe_deref_change<'a>(
+    compiler: &mut Compiler<'a>,
+    chain: super::statements::SafeChain,
+    start: (Option<dreammaker::objtree::TypeRef<'a>>, After),
+    static_var: Option<Variable>,
+    op: UnaryOp,
+    value_form: bool,
+) -> Result<bool, CompileError> {
+    let step = move |var: Variable| {
+        let place = Variable::PtrDeref(Box::new(Variable::CacheKey));
+        let mut ins = vec![
+            match op {
+                UnaryOp::PostIncr => Instruction::PostInc(var),
+                UnaryOp::PostDecr => Instruction::PostDec(var),
+                UnaryOp::PreIncr => Instruction::PreInc(var),
+                _ => Instruction::PreDec(var),
+            },
+            Instruction::PopCache,
+            Instruction::SetVar(Variable::CacheKey),
+            Instruction::GetVar(place),
+        ];
+        if !value_form {
+            ins.push(Instruction::Pop);
+        }
+        ins
+    };
+    let write = super::statements::SafeWrite::Change(&step);
+    if !chain.writable(&write) {
+        return Ok(false);
+    }
+    super::statements::emit_safe_chain_write(
+        compiler, chain, start, static_var, None, write, value_form,
+    )?;
+    Ok(true)
 }
 
 fn call_on_kept_receiver(
