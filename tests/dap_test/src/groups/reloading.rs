@@ -391,6 +391,16 @@ fn saved_without_reloading() {
 	world.set_breakpoints(&file, json!([]));
 	world.resume_through("middle");
 	ok("changed-source warning without hot reload");
+	assert_eq!(world.eval_global("TWICE(21)"), "42");
+	let said = world.refused("evaluate", json!({ "expression": "twice_or_not", "context": "repl" }));
+	assert_eq!(said, "undefined variable: twice_or_not");
+	ok("project macros without hot reload");
+	world.end();
+
+	let dir = TempDir::new("dap_test_no_dme");
+	std::fs::copy(host_file("dap_test_host.dmb"), dir.join("dap_test_host.dmb")).unwrap();
+	let mut world = World::launch_in(dir.to_path_buf(), json!({ "dmb": dir.join("dap_test_host.dmb"), "hotReload": false }));
+	world.configure();
 	for (expression, error) in [
 		("TWICE(21)", "proc not found: /proc/TWICE"),
 		("twice_or_not", "undefined variable: twice_or_not")
@@ -399,8 +409,29 @@ fn saved_without_reloading() {
 		let name = expression.trim_end_matches("(21)");
 		assert_eq!(said, crate::without_macros(error, name));
 	}
-	ok("missing-macro diagnostic without hot reload");
+	ok("missing-macro diagnostic without project .dme");
 	world.end();
+
+	for hot_reload in [false, true] {
+		let mut world = World::launch(json!({ "hotReload": hot_reload }));
+		world.catch_runtimes(false);
+		let (file, line_ok) = world.marks.place("leaf_1");
+		let (_, line_bad) = world.marks.place("leaf_2");
+		let _ = world.set_breakpoints(
+			&file,
+			json!([
+				{ "line": line_ok, "condition": "TWICE(x) == 16" },
+				{ "line": line_bad, "condition": "nowhere_at_all == 1" }
+			])
+		);
+		world.configure();
+		world.run("middle");
+		world.stop_on("breakpoint", "/leaf", "leaf_1");
+		assert_eq!(world.argument("x"), "8");
+		world.resume_through("middle");
+		world.end();
+	}
+	ok("macro-dependent breakpoint set before configuration");
 }
 
 fn starting_at_world_new() {

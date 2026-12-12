@@ -1133,7 +1133,7 @@ fn debugger(built: Built) {
 	let changes = source.edit(
 		"reload.dm",
 		"/proc/runtime_target()\n",
-		"/datum/cache_probe/proc/probe()\n\treturn 1\n\n/datum/cache_probe/sub\n\tvar/extra = 5\n\n/proc/runtime_target()\n"
+		"/datum/cache_probe/proc/probe()\n\treturn 1\n\n/datum/cache_probe/sub\n\tvar/extra = 5\n\tvar/cache_global = 3\n\n/proc/runtime_target()\n"
 	);
 	reload(&mut watcher, &changes);
 	let line = source.line_of("reload.dm", "/datum/cache_probe/proc/probe()") + 1;
@@ -1171,17 +1171,22 @@ fn debugger(built: Built) {
 			other => panic!("expected a log message, got {:?}", other)
 		}
 	};
-	let sub = logged(&mut client, "/datum/cache_probe/sub");
-	assert!(sub.starts_with("extra 5, global {cache_global: "), "{}", sub);
+	assert_eq!(logged(&mut client, "/datum/cache_probe/sub"), "extra 5, global 3");
 	let base = logged(&mut client, "/datum/cache_probe");
-	assert!(base.starts_with("extra {extra: "), "{}", base);
+	assert!(
+		base.starts_with("extra {extra: ") && base.contains(", global {cache_global: "),
+		"{}",
+		base
+	);
 	let changes = source.edit(
 		"reload.dm",
 		"/datum/cache_probe/sub\n",
 		"var/cache_global = 7\n\n/datum/cache_probe/sub\n"
 	);
 	reload(&mut watcher, &changes);
-	assert_eq!(logged(&mut client, "/datum/cache_probe/sub"), "extra 5, global 7");
+	assert_eq!(logged(&mut client, "/datum/cache_probe/sub"), "extra 5, global 3");
+	let base = logged(&mut client, "/datum/cache_probe");
+	assert!(base.starts_with("extra {extra: ") && base.ends_with(", global 7"), "{}", base);
 	println!("ok: logpoint expressions compiled once, for each type of src and reload");
 
 	let changes = source.edit(

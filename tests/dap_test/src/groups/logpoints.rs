@@ -94,13 +94,10 @@ pub fn run() {
 	world.set_breakpoints(&file, json!([]));
 	ok("logpoint and breakpoint that resolve to one instruction");
 
-	log_on(&mut world, "leaf_1", json!({ "logMessage": "{x} has {x.len} and {nowhere_at_all}" }));
+	log_on(&mut world, "leaf_1", json!({ "logMessage": "{x} has {x.len}" }));
 	let from = world.outputs.len();
 	world.run_through("middle");
-	assert_eq!(
-		logged(&mut world, from, 2)[0],
-		"3 has {x.len: runtime error: Cannot read 3.len} and {nowhere_at_all: undefined variable: nowhere_at_all}\n"
-	);
+	assert_eq!(logged(&mut world, from, 2)[0], "3 has {x.len: runtime error: Cannot read 3.len}\n");
 	ok("inline evaluation errors");
 
 	let set = log_on(&mut world, "leaf_1", json!({ "logMessage": "x is {x +}" }));
@@ -112,6 +109,18 @@ pub fn run() {
 			.starts_with("log message expression {x +} failed to compile: parse error: "),
 		"{}",
 		set
+	);
+	let set = log_on(&mut world, "leaf_1", json!({ "logMessage": "{x} and {nowhere_at_all}" }));
+	assert_eq!(set["verified"], false, "{}", set);
+	assert_eq!(
+		set["message"].as_str().unwrap(),
+		"log message expression {nowhere_at_all} failed to compile: undefined variable: nowhere_at_all"
+	);
+	let set = log_on(&mut world, "leaf_1", json!({ "logMessage": "{missing_proc()}" }));
+	assert_eq!(set["verified"], false, "{}", set);
+	assert_eq!(
+		set["message"].as_str().unwrap(),
+		"log message expression {missing_proc()} failed to compile: proc not found: /proc/missing_proc"
 	);
 	world.run_through("middle");
 	ok("logpoint compile error rejection");

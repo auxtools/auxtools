@@ -101,20 +101,23 @@ fn eval_failures(pid: &str, code: &Path) {
 	assert!(said.contains("use `new` and assign the variables"), "unexpected eval output: {}", said);
 	println!("ok: eval's type proc references");
 
+	let background_msg = "evaluation aborted: BYOND moved the code to the background. The code is still running. Use `auxtools eval --spawn --wait` \
+	                      to wait for a result";
+	let slept_msg = "evaluation aborted: the code slept. The code is still running. Use `auxtools eval --spawn --wait` to wait for a result";
+	let slept = fails(pid, &["eval", "sleep(1)"]);
+	assert_eq!(slept.trim(), slept_msg, "unexpected eval output for sleep: {}", slept);
 	let looped = "var/x = 0; for(var/i in 1 to 2000000) x++; return x";
 	let said = fails(pid, &["eval", looped]);
-	assert!(
-		said.starts_with("evaluation aborted") && said.contains("background") && said.contains("eval --spawn --wait"),
-		"unexpected eval output: {}",
-		said
-	);
+	assert_eq!(said.trim(), background_msg, "unexpected eval output: {}", said);
 	assert_eq!(run(pid, &["eval", "--spawn", "--wait", looped], 0).out, "2000000\n");
 	let said = fails(pid, &["eval", "spin()"]);
-	assert!(
-		said.starts_with("evaluation aborted") && said.contains("BYOND moved") && !said.contains("the code slept."),
+	assert_eq!(
+		said.trim(),
+		background_msg,
 		"unexpected eval output for a loop in a called proc: {}",
 		said
 	);
+	assert_eq!(run(pid, &["eval", "1 + 1"], 0).out, "2\n");
 	println!("ok: background loop evaluation");
 
 	assert_eq!(run(pid, &["eval", "\"\\improper AI \\bold Chamber\""], 0).out, "\"AI Chamber\"\n");

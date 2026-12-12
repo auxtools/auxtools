@@ -4,7 +4,7 @@ use std::{
 	rc::Rc,
 	sync::{
 		atomic::{AtomicBool, Ordering},
-		Mutex
+		Arc, Mutex
 	}
 };
 
@@ -1510,6 +1510,150 @@ pub(crate) fn image_type(path: &str) -> Option<u32> {
 pub(crate) fn ancestry(path: &str) -> Option<Vec<String>> {
 	let id = find_type(path).ok()?;
 	Some(type_and_ancestors(id).into_iter().map(type_path).collect())
+}
+
+pub(crate) enum ReceiverMembers {
+	Known { vars: HashSet<String>, procs: HashSet<String> },
+	Unknown
+}
+
+impl ReceiverMembers {
+	pub(crate) fn has_var(&self, name: &str) -> bool {
+		match self {
+			Self::Known { vars, .. } => vars.contains(name),
+			Self::Unknown => true
+		}
+	}
+
+	pub(crate) fn has_proc(&self, name: &str) -> bool {
+		match self {
+			Self::Known { procs, .. } => procs.contains(name),
+			Self::Unknown => true
+		}
+	}
+}
+
+fn builtin_object_tree(byond: dmasm::ByondVersion) -> &'static dreammaker::objtree::ObjectTree {
+	static TREES: [std::sync::OnceLock<dreammaker::objtree::ObjectTree>; 2] = [std::sync::OnceLock::new(), std::sync::OnceLock::new()];
+	TREES[usize::from(byond.declares_516_builtins())].get_or_init(|| {
+		let ctx = dreammaker::Context::default();
+		byond.read_as(&ctx);
+		let pp = dreammaker::Preprocessor::from_buffer(&ctx, std::path::PathBuf::from("<builtins>"), "");
+		dreammaker::Parser::new(&ctx, pp).parse_object_tree()
+	})
+}
+
+fn collect_declared_var_names(type_id: u32, vars: &mut HashSet<String>) -> Result<(), String> {
+	let field = unsafe { runtime_tables::type_field(type_id, type_fields::DECLARED_VARS) }?;
+	if field == NONE {
+		return Ok(());
+	}
+	let words = unsafe { runtime_tables::misc_words(field) }.ok_or_else(|| format!("could not read variables of type {}", type_id))?;
+	for pair in words.as_chunks::<2>().0 {
+		if let Some(name_id) = unsafe { runtime_tables::variable_name(pair[0]) } {
+			vars.insert(String::from(unsafe { StringRef::from_id(raw_types::strings::StringId::new(name_id)) }));
+		}
+	}
+	Ok(())
+}
+
+static RECEIVER_MEMBERS: Mutex<Option<(u32, HashMap<String, Arc<ReceiverMembers>>)>> = Mutex::new(None);
+
+pub(crate) fn receiver_members(owner: &str) -> Arc<ReceiverMembers> {
+	let generation = code_generation();
+	{
+		let mut cache = RECEIVER_MEMBERS.lock().unwrap();
+		if let Some((cached_gen, entries)) = cache.as_mut() {
+			if *cached_gen == generation {
+				if let Some(found) = entries.get(owner) {
+					return Arc::clone(found);
+				}
+			} else {
+				entries.clear();
+				*cached_gen = generation;
+			}
+		}
+	}
+
+	let built = Arc::new(build_receiver_members(owner));
+	if matches!(&*built, ReceiverMembers::Known { .. }) {
+		let mut cache = RECEIVER_MEMBERS.lock().unwrap();
+		let entries = match &mut *cache {
+			Some((cached_gen, entries)) if *cached_gen == generation => entries,
+			slot => &mut slot.insert((generation, HashMap::new())).1
+		};
+		entries.insert(owner.to_owned(), Arc::clone(&built));
+	}
+	built
+}
+
+fn build_receiver_members(owner: &str) -> ReceiverMembers {
+	if runtime_tables::available().is_err() {
+		return ReceiverMembers::Unknown;
+	}
+	let mut possible_types = HashSet::new();
+	possible_types.insert(owner.to_owned());
+	let mut vars = HashSet::new();
+	let mut procs = HashSet::new();
+
+	match find_type(owner) {
+		Ok(type_id) => {
+			let mut type_vars = TypeVars::default();
+			let Ok(subtypes) = type_vars.subtree(type_id) else {
+				return ReceiverMembers::Unknown;
+			};
+			let mut ids: HashSet<u32> = type_and_ancestors(type_id).into_iter().collect();
+			ids.extend(subtypes);
+			for id in ids {
+				possible_types.insert(type_path(id));
+				if collect_declared_var_names(id, &mut vars).is_err() {
+					return ReceiverMembers::Unknown;
+				}
+			}
+		}
+		Err(_) => {
+			if builtin_object_tree(crate::world_byond()).find(owner).is_none() {
+				return ReceiverMembers::Unknown;
+			}
+			if owner == "/world" {
+				if let Ok(world_vars) = crate::byond().world().get("vars").and_then(|v| v.as_list()) {
+					for i in 1..=world_vars.len() {
+						if let Ok(name) = crate::entry(&world_vars, i).and_then(|v| v.to_string_lossy()) {
+							vars.insert(name);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	let builtins = builtin_object_tree(crate::world_byond());
+	for path in &possible_types {
+		let mut at = builtins.find(path);
+		while let Some(ty) = at {
+			vars.extend(ty.vars.keys().map(|name| name.as_str().to_owned()));
+			procs.extend(ty.procs.keys().map(|name| name.as_str().to_owned()));
+			at = ty.parent_type();
+		}
+	}
+
+	for id in 0..unsafe { runtime_tables::proc_count() } {
+		let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(id)) else {
+			continue;
+		};
+		let Some((proc_owner, name)) = proc.path().rsplit_once('/') else {
+			continue;
+		};
+		if name.is_empty() || name.ends_with(')') || !possible_types.contains(proc_owner) {
+			continue;
+		}
+		if !crate::byond().proc_overrides(proc.path()).iter().any(|linked| linked.id() == proc.id()) {
+			continue;
+		}
+		procs.insert(name.to_owned());
+	}
+
+	ReceiverMembers::Known { vars, procs }
 }
 
 fn type_path(type_id: u32) -> String {
@@ -3813,6 +3957,7 @@ fn forget_world(_: auxtools::Byond) {
 	UNSETTLED_TYPES.lock().unwrap().clear();
 	RELOADED.lock().unwrap().clear();
 	*WORLD_HAS_DEBUG_INFO.lock().unwrap() = None;
+	*RECEIVER_MEMBERS.lock().unwrap() = None;
 	WAITING_WORLD_EDITS.lock().unwrap().clear();
 	PINNED_WORLD_PROCS.lock().unwrap().clear();
 }

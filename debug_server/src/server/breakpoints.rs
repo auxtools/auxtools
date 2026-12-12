@@ -41,8 +41,40 @@ impl Breakpoints {
 		}
 	}
 
-	pub(super) fn expression_error(proc: &Proc, condition: &str) -> Option<String> {
-		let mut names = vec![".".to_owned(), "usr".to_owned(), "src".to_owned()];
+	pub(super) fn proc_owner(proc: &Proc) -> Option<&str> {
+		let path = proc.path();
+		if let Some(ty) = path.strip_suffix(" (init)") {
+			return ty.starts_with('/').then_some(ty);
+		}
+		let (owner, _) = path.rsplit_once('/')?;
+		let owner = owner.strip_suffix("/proc").or_else(|| owner.strip_suffix("/verb")).unwrap_or(owner);
+		(!owner.is_empty()).then_some(owner)
+	}
+
+	fn unresolved_global_call(nodes: &[dmasm::Node]) -> Option<String> {
+		for node in nodes {
+			let dmasm::Node::Instruction(instruction, _) = node else {
+				continue;
+			};
+			let path = match instruction {
+				dmasm::Instruction::CallGlob(_, proc) | dmasm::Instruction::CallGlobalArgList(proc) => &proc.0,
+				_ => continue
+			};
+			if crate::assemble_env::AssembleEnv::proc_index(path).is_none() {
+				return Some(path.clone());
+			}
+		}
+		None
+	}
+
+	fn expression_error(proc: &Proc, condition: &str, receiver: &std::cell::OnceCell<std::sync::Arc<hot_reload::ReceiverMembers>>) -> Option<String> {
+		let mut names = vec![
+			".".to_owned(),
+			"usr".to_owned(),
+			"src".to_owned(),
+			"args".to_owned(),
+			eval::GLOBALS.to_owned(),
+		];
 		names.extend(proc.parameter_names().iter().map(String::from));
 		names.extend(proc.local_names().iter().map(String::from));
 		let names: Vec<&str> = names.iter().map(String::as_str).collect();
@@ -53,20 +85,39 @@ impl Breakpoints {
 			Ok(condition) => condition,
 			Err(e) => return Some(e)
 		};
-		dmasm::compiler::compile_expr_for(&condition, &names, crate::world_byond())
-			.err()
-			.map(|e| e.to_string())
+		let owner = Self::proc_owner(proc);
+		let members = || {
+			receiver.get_or_init(|| {
+				owner.map(hot_reload::receiver_members).unwrap_or_else(|| {
+					std::sync::Arc::new(hot_reload::ReceiverMembers::Known {
+						vars: std::collections::HashSet::new(),
+						procs: std::collections::HashSet::new()
+					})
+				})
+			})
+		};
+		let has_src_var = |name: &str| owner.is_some() && members().has_var(name);
+		let has_src_proc = |name: &str| owner.is_some() && members().has_proc(name);
+		let compiled = eval::with_expr_scope(Some(proc), &has_src_var, &has_src_proc, |scope| {
+			dmasm::compiler::compile_expr_in(&condition, &names, Some(scope), crate::world_byond())
+		});
+		let nodes = match compiled {
+			Ok(nodes) => nodes,
+			Err(e) => return Some(eval::CodeError::compiled(e).into_message())
+		};
+		Self::unresolved_global_call(&nodes)
+			.map(|path| eval::CodeError::assembled(dmasm::assembler::AssembleError::ProcNotFound(path)).into_message())
 	}
 
 	fn trigger_error(proc: &Proc, condition: Option<&str>, log: Option<&[LogPart]>) -> Option<String> {
+		let receiver = std::cell::OnceCell::new();
 		let condition_error = condition
-			.and_then(|condition| Self::expression_error(proc, condition))
+			.and_then(|condition| Self::expression_error(proc, condition, &receiver))
 			.map(|e| format!("condition failed to compile: {}", e));
 		condition_error.or_else(|| {
 			log.into_iter().flatten().find_map(|part| match part {
-				LogPart::Expr(expression) => {
-					Self::expression_error(proc, expression).map(|e| format!("log message expression {{{}}} failed to compile: {}", expression, e))
-				}
+				LogPart::Expr(expression) => Self::expression_error(proc, expression, &receiver)
+					.map(|e| format!("log message expression {{{}}} failed to compile: {}", expression, e)),
 				LogPart::Text(_) => None
 			})
 		})
@@ -262,7 +313,7 @@ impl Server {
 			match part {
 				LogPart::Text(text) => message.push_str(text),
 				LogPart::Expr(expression) => {
-					match self.eval_expr_plain(EvalRequest::new(Some(0), expression)).value {
+					match self.eval_expr(EvalRequest::new(Some(0), expression)).value {
 						Ok(value) => message.push_str(&value.to_string_lossy().unwrap_or_else(|_| values::stringify(&value))),
 						Err(error) => message.push_str(&format!("{{{}: {}}}", expression, error))
 					}

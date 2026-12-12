@@ -78,6 +78,7 @@ pub enum Event {
 		macros: Option<Vec<Macro>>
 	},
 	Macros(Vec<Macro>),
+	MacrosFailed,
 	SourceGlobals(SourceGlobals),
 	Skin {
 		request: SkinRequest,
@@ -240,6 +241,9 @@ impl Code {
 				return;
 			}
 		};
+		if !self.give_globals(&built) || !self.give_macros(Some(&built)) {
+			return;
+		}
 		if !self.send(Event::Changed(None)) || !self.send(Event::Ready) || !self.options.hot_reload {
 			return;
 		}
@@ -270,9 +274,6 @@ impl Code {
 			},
 			resources
 		};
-		if !self.give_macros(Some(&watching.built)) || !self.give_globals(&watching.built) {
-			return;
-		}
 		self.out.console("Hot reload active");
 		if !self.send(Event::Watching) {
 			return;
@@ -736,7 +737,7 @@ impl Code {
 					Ok(macros) => macros,
 					Err(e) => {
 						self.log(format!("source macros unavailable for evaluation: {}", e));
-						return true;
+						return self.send(Event::MacrosFailed);
 					}
 				}
 			}
@@ -1218,11 +1219,27 @@ pub fn look_for_later_edits(options: Options, byond: (u32, u32), inputs: mpsc::S
 				defines: options.defines,
 				byond: Some(byond)
 			};
-			let Ok(files) = included_files(&dme, &parse) else {
-				return;
+			let preprocessed = match preprocess_project(&dme, &parse) {
+				Ok(preprocessed) => preprocessed,
+				Err(_) => {
+					let _ = inputs.send(Input::Code {
+						worker,
+						event: Event::MacrosFailed
+					});
+					return;
+				}
 			};
-			let resources = Resources::read(&root, &options.dmb, &files).unwrap_or_default();
-			let later = later_edits(&root, &files, &resources, built);
+			if inputs
+				.send(Input::Code {
+					worker,
+					event: Event::Macros(preprocessed.macros)
+				})
+				.is_err()
+			{
+				return;
+			}
+			let resources = Resources::read(&root, &options.dmb, &preprocessed.files).unwrap_or_default();
+			let later = later_edits(&root, &preprocessed.files, &resources, built);
 			if !later.is_empty() {
 				let _ = inputs.send(Input::Code {
 					worker,
@@ -1385,14 +1402,16 @@ const BUILT_IN_MACROS: [&str; 4] = ["DM_VERSION", "DM_BUILD", "FILE_DIR", "SPACE
 
 const DEFINES_FILE: &str = "<auxtools defines>";
 
-fn preprocessed_macros(dme: &Path, options: &ParseOptions) -> Result<Vec<Macro>, String> {
-	let ctx = dreammaker::Context::default();
-	let mut pp = preprocessor(&ctx, dme, options)?;
-	pp.by_ref().for_each(drop);
-	Ok(source_macros(&pp.finalize()))
+struct Preprocessed {
+	files: Vec<PathBuf>,
+	macros: Vec<Macro>
 }
 
-fn included_files(dme: &Path, options: &ParseOptions) -> Result<Vec<PathBuf>, String> {
+fn preprocessed_macros(dme: &Path, options: &ParseOptions) -> Result<Vec<Macro>, String> {
+	preprocess_project(dme, options).map(|preprocessed| preprocessed.macros)
+}
+
+fn preprocess_project(dme: &Path, options: &ParseOptions) -> Result<Preprocessed, String> {
 	let ctx = dreammaker::Context::default();
 	let mut pp = preprocessor(&ctx, dme, options)?;
 	pp.by_ref().for_each(drop);
@@ -1405,10 +1424,12 @@ fn included_files(dme: &Path, options: &ParseOptions) -> Result<Vec<PathBuf>, St
 	files.extend(pp.skins().last().cloned());
 	files.extend(pp.scripts().iter().cloned());
 	let root = dme.parent().unwrap_or(Path::new(""));
-	Ok(files
+	let files = files
 		.into_iter()
 		.map(|file| file.strip_prefix(root).map(Path::to_owned).unwrap_or(file))
-		.collect())
+		.collect();
+	let macros = source_macros(&pp.finalize());
+	Ok(Preprocessed { files, macros })
 }
 
 fn preprocessor<'ctx>(ctx: &'ctx dreammaker::Context, dme: &Path, options: &ParseOptions) -> Result<dreammaker::Preprocessor<'ctx>, String> {
@@ -2305,9 +2326,66 @@ mod tests {
 		match events.recv_timeout(Duration::from_secs(30)) {
 			Ok(Input::Code {
 				worker: 7,
+				event: Event::Macros(macros)
+			}) => assert!(macros.is_empty(), "expected no macros, got {:?}", macros),
+			_ => panic!("expected empty macro table before outdated files")
+		}
+		match events.recv_timeout(Duration::from_secs(30)) {
+			Ok(Input::Code {
+				worker: 7,
 				event: Event::Outdated(files)
 			}) => assert_eq!(files, ["code/a.dm", "ui/macros.dms"]),
 			_ => panic!("no files reported as edited after the build")
 		}
+	}
+
+	#[test]
+	fn later_edits_pass_delivers_project_macros_with_defines() {
+		let project = Project::new("later_edits_macros", &[
+			(
+				"world.dme",
+				concat!(
+					"#define TWICE(x) ((x) * 2)\n",
+					"#define REMOVED 1\n",
+					"#undef REMOVED\n",
+					"#ifdef EXTRA\n",
+					"#include \"code/extra.dm\"\n",
+					"#endif\n",
+					"#if DM_VERSION == 516 && DM_BUILD == 1689\n",
+					"#define BUILD_OK 1\n",
+					"#endif\n",
+					"#include \"code/a.dm\"\n"
+				)
+			),
+			("code/a.dm", &body("a", "return 1")),
+			("code/extra.dm", "#define FROM_EXTRA EXTRA\n"),
+			("world.dmb", "")
+		]);
+		let now = SystemTime::now();
+		for (file, ago) in [("world.dme", 60), ("code/a.dm", 60), ("code/extra.dm", 60), ("world.dmb", 0)] {
+			let file = std::fs::File::options().write(true).open(project.root.join(file)).unwrap();
+			file.set_modified(now - Duration::from_secs(ago)).unwrap();
+		}
+		let (inputs, events) = mpsc::channel();
+		let options = Options {
+			dme: project.dme(),
+			dmb: project.root.join("world.dmb"),
+			defines: vec![("EXTRA".to_owned(), Some("9".to_owned()))],
+			hot_reload: false
+		};
+		look_for_later_edits(options, BYOND, inputs, 11);
+		let macros = match events.recv_timeout(Duration::from_secs(30)) {
+			Ok(Input::Code {
+				worker: 11,
+				event: Event::Macros(macros)
+			}) => macros,
+			_ => panic!("expected macros from later_edits pass")
+		};
+		let names: Vec<&str> = macros.iter().map(|m| m.name.as_str()).collect();
+		assert!(names.contains(&"TWICE"), "missing TWICE: {:?}", names);
+		assert!(names.contains(&"BUILD_OK"), "missing BUILD_OK: {:?}", names);
+		assert!(names.contains(&"FROM_EXTRA"), "missing FROM_EXTRA: {:?}", names);
+		assert!(!names.contains(&"REMOVED"), "unexpected REMOVED: {:?}", names);
+		assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
 	}
 }

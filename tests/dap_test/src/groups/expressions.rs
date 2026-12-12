@@ -1,7 +1,7 @@
 use serde_json::{json, Value};
 use test_support::dap::{named, value_of};
 
-use crate::{ok, without_macros, world::World};
+use crate::{ok, world::World};
 
 fn offered(world: &mut World, text: &str, frame: Option<&serde_json::Value>) -> Vec<(String, String)> {
 	let targets = world.request(
@@ -191,7 +191,7 @@ fn bodies(world: &mut World) {
 	assert_eq!(world.argument("by"), "4");
 	let frame = world.frame_id();
 	let why = world.refused("evaluate", json!({ "expression": "q", "frameId": frame, "context": "repl" }));
-	assert_eq!(why, without_macros("undefined variable: q", "q"));
+	assert_eq!(why, "undefined variable: q");
 	ok("body writes frame variables");
 
 	let frame = world.frame_id();
@@ -231,7 +231,7 @@ fn bodies(world: &mut World) {
 		"7"
 	);
 	let why = world.refused("evaluate", json!({ "expression": "var/x = by\nx", "context": "repl" }));
-	assert_eq!(why, without_macros("line 1: undefined variable: by", "by"));
+	assert_eq!(why, "line 1: undefined variable: by");
 	ok("body evaluation without a frame");
 }
 
@@ -480,13 +480,13 @@ pub fn run() {
 	assert_eq!(world.evaluate_in(&caller, "in_caller = 78", "repl")["result"], "78");
 	assert_eq!(world.evaluate_in(&caller, "s.name", "watch")["result"], "\"S\"");
 	let why = world.refused("evaluate", json!({ "expression": "n", "frameId": caller, "context": "watch" }));
-	assert_eq!(why, without_macros("undefined variable: n", "n"));
+	assert_eq!(why, "undefined variable: n");
 	ok("caller-frame name resolution");
 
 	assert_eq!(world.eval_global("global_number"), "5");
 	assert_eq!(world.eval_global("leaf(1)"), "4");
 	let why = world.refused("evaluate", json!({ "expression": "by", "context": "repl" }));
-	assert_eq!(why, without_macros("undefined variable: by", "by"));
+	assert_eq!(why, "undefined variable: by");
 	ok("global evaluation while paused");
 
 	let made = crate::world::host_file("eval_made.txt");

@@ -329,6 +329,7 @@ impl Adapter {
 		self.world.rebooting = false;
 		self.record_coverage();
 		self.send_output();
+		let passive_refreshed = self.refresh_passive_macros(byond);
 		self.give_macros();
 		self.follow_reloads();
 		if !self.debugging {
@@ -361,12 +362,14 @@ impl Adapter {
 				self.out.console("Reconnected to the world");
 			}
 		}
+		let wait_for_macros =
+			self.world.startup != Startup::Starting && self.macros_pending && (!self.hot_reload || self.has_pending_macro_breakpoints());
 		self.world.waiting_for_code = match &self.code {
 			Some(code) => {
 				let world = self.world.generation;
-				code.send(code::Command::Connected { byond, world }).is_ok() && self.code_read
+				code.send(code::Command::Connected { byond, world }).is_ok() && (self.code_read || wait_for_macros)
 			}
-			None => false
+			None => passive_refreshed || wait_for_macros
 		};
 		if !self.world.waiting_for_code {
 			self.ready();
@@ -448,7 +451,7 @@ impl Adapter {
 	}
 
 	pub(super) fn say_ready(&mut self) {
-		if self.world.startup == Startup::Configured && (self.code.is_none() || self.watching) {
+		if self.world.startup == Startup::Configured && ((self.code.is_none() && !self.macros_pending) || self.watching) {
 			self.world.startup = Startup::Ready;
 			self.out.ready();
 		}

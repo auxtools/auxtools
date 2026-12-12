@@ -158,7 +158,7 @@ using the ended server.
 - `debug_server/src/server/sessions.rs`: `Server::abandon`, `Server::stop_accepting`
 - `debug_server/src/server/eval.rs`: `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`,
   `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`,
-  `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr_plain`,
+  `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`,
   `Server::evaluating`, `Server::lend`
 - `debug_server/src/server/reading.rs`: `read_expr`
 - `debug_server/src/server/reload.rs`: `apply_hot_reload`
