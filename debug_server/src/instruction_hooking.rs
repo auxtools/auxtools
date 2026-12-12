@@ -352,7 +352,16 @@ fn handle_runtime(byond: Byond, error: &str) {
 	let ctx = unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT };
 	if crate::server_held() {
 		if !unsafe { in_try_above_expression(byond, ctx) } {
-			let _ = crate::guard(|| Evaluation::runtime(byond, error, ctx));
+			let inspect = crate::guard(|| {
+				Evaluation::runtime(byond, error, ctx);
+				Evaluation::take_interactive_stop(byond, error, ctx)
+			})
+			.unwrap_or(false);
+			if inspect {
+				crate::on_server(|server| {
+					server.inspect_eval_runtime(byond, ctx, error);
+				});
+			}
 		}
 		return;
 	}

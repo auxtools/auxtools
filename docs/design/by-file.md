@@ -774,12 +774,12 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `GLOBALS`, `compile_and_run_expr`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `Evaluation::runtime`, `Evaluation::forget_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
-- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `handle_eval`, `handle_eval_interactive`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Evaluation::run_stub`, `eval_code`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `Server::evaluating`, `Server::lend`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `INTERACTIVE_POLICY`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::take_interactive_stop`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `handle_eval_interactive`, `Server::evaluating`, `Server::lend`
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): `handle_eval`
 
 ### `debug_server/src/server/journaling.rs`
@@ -793,16 +793,18 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `handle_breakpoint`, `let_hold_go`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): ending path of `handle_breakpoint`
-- [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `SLEEPING_FRAMES`, `SleepingFrame`, `State::sleeping_frame_id`, `thread_of`, `shown`
+- [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `EVAL_FRAMES`, `SLEEPING_FRAMES`, `EVAL_VARS_BASE`, `SleepingFrame`, `State::active_frame_id`, `State::active_frame_depth`, `State::get_ref`, `State::get_variables`, `State::sleeping_frame_id`, `thread_of`, `shown`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `Server::handle_breakpoint`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `capture_eval_stack`, `Server::inspect_eval_runtime`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `Pausing::only_runs_spawns`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `EvalInspection`, `Server::inspect_eval_runtime`, `inspection_action`
 
 ### `debug_server/src/server/reading.rs`
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr`, `read`, `RUNS_CODE`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `global`, `named`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr_in`, `handle_read_in`
 
 ### `debug_server/src/server/reload.rs`
 
@@ -828,7 +830,7 @@ file after adding a note or changing an `## Applies to` list.
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `remove_client`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`, `world_shutting_down`, `wait_until_sent`, `COVERAGE_PATIENCE`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::abandon`, `Server::stop_accepting`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::abandon`, `Server::stop_accepting`, `Wait::Owner`, `Server::answer_to`, `Server::send_event_to`
 
 ### `debug_server/src/server/spawn.rs`
 

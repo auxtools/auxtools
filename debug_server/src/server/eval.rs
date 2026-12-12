@@ -18,10 +18,15 @@ pub(crate) struct Evaluation {
 }
 
 #[derive(Default)]
-struct EvalErrors {
+pub(super) struct EvalErrors {
 	error: Option<String>,
 	callee_errors: Vec<String>,
 	callee_more: usize
+}
+
+struct InteractivePolicy {
+	filter: RuntimeFilter,
+	armed: bool
 }
 
 static EVAL_RAN: AtomicPtr<raw_types::procs::ExecutionContext> = AtomicPtr::new(std::ptr::null_mut());
@@ -31,6 +36,28 @@ static EVAL_ERRORS: Mutex<EvalErrors> = Mutex::new(EvalErrors {
 	callee_errors: Vec::new(),
 	callee_more: 0
 });
+
+static INTERACTIVE_POLICY: Mutex<Option<InteractivePolicy>> = Mutex::new(None);
+
+#[shutdown(world)]
+fn clear_interactive_policy_on_shutdown(_: Byond) {
+	Evaluation::clear_interactive_policy();
+}
+
+struct InteractivePolicyGuard;
+
+impl InteractivePolicyGuard {
+	fn install(filter: RuntimeFilter) -> Self {
+		*INTERACTIVE_POLICY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(InteractivePolicy { filter, armed: true });
+		Self
+	}
+}
+
+impl Drop for InteractivePolicyGuard {
+	fn drop(&mut self) {
+		Evaluation::clear_interactive_policy();
+	}
+}
 
 pub(crate) struct ExprReturn(List);
 
@@ -131,12 +158,20 @@ pub(super) fn with_expr_scope<R>(
 	work(&scope)
 }
 
+pub(super) struct InteractiveEval {
+	pub(super) owner: ClientId,
+	pub(super) asking: Asking,
+	pub(super) token: u64,
+	pub(super) filter: RuntimeFilter
+}
+
 pub(super) struct EvalRequest<'a> {
 	pub(super) frame: Option<u32>,
 	pub(super) command: &'a str,
 	pub(super) src: Option<Value>,
 	pub(super) given: Vec<(String, Value)>,
-	pub(super) mode: EvalMode
+	pub(super) mode: EvalMode,
+	pub(super) interactive: Option<InteractiveEval>
 }
 
 pub(super) enum EvalMode {
@@ -151,7 +186,8 @@ impl<'a> EvalRequest<'a> {
 			command,
 			src: None,
 			given: vec![],
-			mode: EvalMode::Run
+			mode: EvalMode::Run,
+			interactive: None
 		}
 	}
 }
@@ -209,6 +245,33 @@ impl Evaluation {
 
 	pub(super) fn take_error() -> Option<String> {
 		Self::errors().error.take()
+	}
+
+	pub(super) fn take_all_errors() -> EvalErrors {
+		std::mem::take(&mut *Self::errors())
+	}
+
+	pub(super) fn restore_all_errors(errors: EvalErrors) {
+		*Self::errors() = errors;
+	}
+
+	pub(super) fn clear_interactive_policy() {
+		*INTERACTIVE_POLICY.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+	}
+
+	pub(crate) fn take_interactive_stop(byond: Byond, message: &str, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
+		if ctx.is_null() || expr_stub_in_chain(byond, ctx).is_none() {
+			return false;
+		}
+		let mut slot = INTERACTIVE_POLICY.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+		let Some(policy) = slot.as_mut() else {
+			return false;
+		};
+		if !policy.armed || !policy.filter.takes(message) {
+			return false;
+		}
+		policy.armed = false;
+		true
 	}
 
 	pub(crate) fn runtime(byond: Byond, message: &str, ctx: *mut raw_types::procs::ExecutionContext) {
@@ -444,6 +507,13 @@ impl Evaluation {
 
 impl Server {
 	pub(super) fn send_callee_errors(&mut self, notes: EvalNotes) {
+		let Some(client) = self.sessions.requester() else {
+			return;
+		};
+		self.send_callee_errors_to(client, notes);
+	}
+
+	pub(super) fn send_callee_errors_to(&mut self, client: ClientId, notes: EvalNotes) {
 		let EvalNotes {
 			warnings,
 			callee_errors: errors,
@@ -458,9 +528,6 @@ impl Server {
 		if more > 0 {
 			notes.push(format!("and {} more runtime errors in called procs", more));
 		}
-		let Some(client) = self.sessions.requester() else {
-			return;
-		};
 		for message in notes {
 			self.tell(client, Response::Notification { message });
 		}
@@ -526,7 +593,13 @@ impl Server {
 
 	pub(super) fn frame_place(&self, frame_id: Option<u32>) -> (Option<String>, Option<u32>) {
 		let frame = frame_id.and_then(|frame_id| Some((self.pause.get_stack_frame(frame_id)?, self.pause.frame_asleep(frame_id))));
-		frame.map_or((None, None), |(frame, asleep)| self.codes.frame_place(frame, asleep))
+		frame.map_or((None, None), |(frame, asleep)| {
+			if self.pause.is_eval_stub(frame) {
+				(None, None)
+			} else {
+				self.codes.frame_place(frame, asleep)
+			}
+		})
 	}
 
 	pub(super) fn eval_expr(&mut self, request: EvalRequest) -> EvalOutcome {
@@ -549,6 +622,13 @@ impl Server {
 
 		let result = self.compile_and_run_expr(request, &mut outcome);
 		self.refresh_watches();
+
+		if self.eval_inspection.is_abandoned() {
+			let _ = Evaluation::callee_notes();
+			let _ = Evaluation::take_error();
+			outcome.value = result;
+			return outcome;
+		}
 
 		let EvalNotes {
 			callee_errors, callee_more, ..
@@ -581,7 +661,8 @@ impl Server {
 			command,
 			src: given_src,
 			given,
-			mode
+			mode,
+			interactive
 		} = request;
 
 		let (file, line) = self.frame_place(frame_id);
@@ -697,11 +778,24 @@ impl Server {
 			.proc("/proc/auxtools_expr_stub")
 			.ok_or("this world has no /proc/auxtools_expr_stub for evaluating expressions")?;
 
-		match Evaluation::run_stub(&proc, assembly, &locals, &arg_values, |call| self.lend(call))? {
+		let _interactive_guard = interactive.map(|interactive| {
+			self.eval_inspection = EvalInspection::Running {
+				owner: interactive.owner,
+				asking: interactive.asking,
+				token: interactive.token,
+				arg_names: arg_names.iter().map(|name| (*name).to_owned()).collect()
+			};
+			InteractivePolicyGuard::install(interactive.filter)
+		});
+
+		let run = Evaluation::run_stub(&proc, assembly, &locals, &arg_values, |call| self.lend(call))?;
+		drop(_interactive_guard);
+		match run {
 			StubRun::WorldEnded => {
 				std::mem::forget(args);
 				std::panic::resume_unwind(Box::new(crate::WorldEnded));
 			}
+			_ if self.eval_inspection.is_abandoned() => Err("evaluation canceled".to_owned()),
 			StubRun::Returned(returned) => {
 				if frame_id.is_some() && !Evaluation::frame_is_live(ctx) {
 					return Err("evaluation ended the selected frame".to_owned());
@@ -774,6 +868,23 @@ impl Server {
 		}
 	}
 
+	fn eval_response(
+		&self,
+		value: Result<Value, String>,
+		still_running: bool,
+		reached: Option<String>,
+		frame_id: Option<u32>
+	) -> Result<EvalResponse, EvalError> {
+		value
+			.map(|result| EvalResponse {
+				value: values::stringify(&result),
+				variables: self.pause.value_to_variables_ref(&result, reached, frame_id),
+				kind: values::kind(&result),
+				entries: values::entries(&result)
+			})
+			.map_err(|message| EvalError { message, still_running })
+	}
+
 	pub(super) fn handle_eval(&mut self, frame_id: Option<u32>, command: &str) -> bool {
 		#[cfg(feature = "test-commands")]
 		if command == "#panic" {
@@ -794,18 +905,94 @@ impl Server {
 		let EvalOutcome {
 			value, still_running, notes, ..
 		} = self.eval_expr(EvalRequest::new(frame_id, command));
-		let response = value
-			.map(|result| EvalResponse {
-				value: values::stringify(&result),
-				variables: self.pause.value_to_variables_ref(&result, reached, frame_id),
-				kind: values::kind(&result),
-				entries: values::entries(&result)
-			})
-			.map_err(|message| EvalError { message, still_running });
+		let response = self.eval_response(value, still_running, reached, frame_id);
 		let still_running = matches!(&response, Err(error) if error.still_running);
 		self.send_callee_errors(notes);
 		self.answer(Response::Eval(response));
 		still_running
+	}
+
+	pub(super) fn handle_eval_interactive(&mut self, frame_id: Option<u32>, command: &str, filter: RuntimeFilter) {
+		if self.waiting_to_start || self.pause.ending() || command.starts_with('#') {
+			self.handle_eval(frame_id, command);
+			return;
+		}
+		let Some(asking) = self.sessions.asking else {
+			self.handle_eval(frame_id, command);
+			return;
+		};
+		self.next_eval_token = self.next_eval_token.wrapping_add(1).max(1);
+		let token = self.next_eval_token;
+		let reached = (!dmasm::compiler::is_body(command)).then(|| format!("({})", command));
+		let EvalOutcome {
+			value, still_running, notes, ..
+		} = self.eval_expr(EvalRequest {
+			interactive: Some(InteractiveEval {
+				owner: asking.client,
+				asking,
+				token,
+				filter
+			}),
+			..EvalRequest::new(frame_id, command)
+		});
+		match std::mem::replace(&mut self.eval_inspection, EvalInspection::Idle) {
+			EvalInspection::Idle => {
+				let response = self.eval_response(value, still_running, reached, frame_id);
+				self.send_callee_errors(notes);
+				self.answer(Response::Eval(response));
+			}
+			EvalInspection::Running { asking, .. } => {
+				if let Some(state) = self.pause.state.as_mut() {
+					state.invalidate_stacks();
+				}
+				self.sessions.asking = Some(asking);
+				let response = self.eval_response(value, still_running, reached, frame_id);
+				self.send_callee_errors(notes);
+				self.answer(Response::Eval(response));
+			}
+			EvalInspection::Finishing {
+				owner,
+				finish_asking,
+				abandoned,
+				deferred_ending
+			} => {
+				if let Some(state) = self.pause.state.as_mut() {
+					state.invalidate_stacks();
+				}
+				if let Some(finish_asking) = finish_asking {
+					let response = if abandoned {
+						Err(EvalError {
+							message: "evaluation canceled".to_owned(),
+							still_running: false
+						})
+					} else {
+						self.send_callee_errors_to(owner, notes);
+						self.eval_response(value, still_running, reached, frame_id)
+					};
+					let outer = self.stop_for(Some(owner));
+					let _ = self.answer_to(finish_asking, Response::EvalFinished { result: response, outer });
+				}
+				if let Some(DeferredEnding { asking, command }) = deferred_ending {
+					self.sessions.asking = Some(asking);
+					self.handle_eval_request(None, &command, true);
+					self.sessions.request_over();
+					if finish_asking.is_none() {
+						let outer = (!self.pause.ending()).then(|| self.stop_for(Some(owner))).flatten();
+						self.send_event_to(owner, Response::EvalFinished {
+							result: Err(EvalError {
+								message: "evaluation canceled".to_owned(),
+								still_running: false
+							}),
+							outer
+						});
+					}
+				}
+			}
+			EvalInspection::Inspecting { outer_pause, .. } => {
+				self.pause = *outer_pause;
+			}
+			EvalInspection::Abandoned => {}
+		}
 	}
 
 	pub(super) fn handle_eval_on(&mut self, object: &str, expression: &str, depth: Option<u32>) {
@@ -872,6 +1059,17 @@ pub(crate) fn is_expression_frame(byond: Byond, ctx: *mut raw_types::procs::Exec
 	["/proc/auxtools_expr_stub", "/proc/auxtools_spawn_stub"]
 		.into_iter()
 		.any(|path| byond.proc(path).is_some_and(|stub| stub.id() == id))
+}
+
+pub(super) fn expr_stub_in_chain(byond: Byond, mut ctx: *mut raw_types::procs::ExecutionContext) -> Option<*mut raw_types::procs::ExecutionContext> {
+	let stub = byond.proc("/proc/auxtools_expr_stub")?;
+	while !ctx.is_null() {
+		if unsafe { (**(*ctx).proc_instance()).proc } == stub.id() {
+			return Some(ctx);
+		}
+		ctx = unsafe { *(*ctx).parent_context() };
+	}
+	None
 }
 
 fn texts(diagnostics: &[dmasm::diagnostic::Diagnostic]) -> Vec<String> {

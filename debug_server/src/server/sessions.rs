@@ -43,7 +43,8 @@ pub(super) enum Wait {
 	No,
 	WhileClients,
 	Forever,
-	Until(Option<Instant>)
+	Until(Option<Instant>),
+	Owner(ClientId)
 }
 
 struct Acceptor {
@@ -277,7 +278,10 @@ impl Server {
 				Event::Disconnected(id) => {
 					self.remove_client(id);
 
-					if (wait == Wait::WhileClients && !self.sessions.has_debuggers()) || matches!(wait, Wait::Until(_)) {
+					if (wait == Wait::WhileClients && !self.sessions.has_debuggers())
+						|| matches!(wait, Wait::Until(_))
+						|| matches!(wait, Wait::Owner(owner) if id == owner || !self.sessions.clients.contains_key(&owner))
+					{
 						return None;
 					}
 				}
@@ -313,11 +317,37 @@ impl Server {
 			return;
 		};
 		let id = asking.client;
+		let _ = self.answer_to(
+			Asking {
+				client: id,
+				id: Some(request)
+			},
+			response
+		);
+	}
+
+	pub(super) fn answer_to(&mut self, mut asking: Asking, response: Response) -> bool {
+		let Some(request) = asking.id.take() else {
+			return true;
+		};
+		let id = asking.client;
 		let Some(client) = self.sessions.clients.get_mut(&id) else {
-			return;
+			return false;
 		};
 
 		if !Sessions::post(client, Some(request), &response) {
+			eprintln!("Debug server failed to send a message to a client");
+			self.remove_client(id);
+			return false;
+		}
+		true
+	}
+
+	pub(super) fn send_event_to(&mut self, id: ClientId, response: Response) {
+		let Some(client) = self.sessions.clients.get_mut(&id) else {
+			return;
+		};
+		if !Sessions::deliver(client, &response) {
 			eprintln!("Debug server failed to send a message to a client");
 			self.remove_client(id);
 		}
@@ -351,7 +381,7 @@ impl Server {
 		if self.sessions.requester() == Some(id) {
 			self.sessions.request_over();
 		}
-		if self.sessions.hold == Some(id) && self.pause.paused.is_none() {
+		if self.sessions.hold == Some(id) && !self.outer_paused() {
 			self.sessions.hold = None;
 			self.sessions.hold_max = None;
 		}

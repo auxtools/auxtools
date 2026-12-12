@@ -12,10 +12,13 @@ That ID survives the first sleep, while a `spawn` copy of a call gets a differen
 ## Frame IDs, threads, and sleeping stacks
 
 Because the protocol's frame IDs are plain integers, the frame kind is encoded in the numeric
-range: below `SLEEPING_FRAMES` for running-stack depths (innermost first), and at or above it for
-sleeping frames. A stack's thread ID comes from its outermost proc instance's BYOND ID, skipping
-frames of the launcher's spawn helpers when finding that frame, and thread `0` is the running
-stack.
+range: below `EVAL_FRAMES` for ordinary running-stack depths (innermost first), `EVAL_FRAMES` to
+below `SLEEPING_FRAMES` for evaluation runtime inspection frames, and at or above `SLEEPING_FRAMES`
+for sleeping frames. Inspection variable references similarly use a disjoint positive range starting
+at `EVAL_VARS_BASE`, so references from an evaluation stop are rejected once the outer pause is
+restored and outer references are rejected during inspection. A stack's thread ID comes from its
+outermost proc instance's BYOND ID, skipping frames of the launcher's spawn helpers when finding
+that frame, and thread `0` is the running stack.
 
 Evaluations can end sleeping procs and create new ones, shifting other procs' positions in BYOND's
 sleep queue, and deleting the `src` of a sleeping proc also moves the sleeping procs in memory,
@@ -45,8 +48,9 @@ a freed context address does not match, and the profiler applies the same offset
 
 ## Applies to
 
-- `debug_server/src/server/pause.rs`: `SLEEPING_FRAMES`, `SleepingFrame`,
-  `State::sleeping_frame_id`, `thread_of`, `shown`
+- `debug_server/src/server/pause.rs`: `EVAL_FRAMES`, `SLEEPING_FRAMES`, `EVAL_VARS_BASE`,
+  `SleepingFrame`, `State::active_frame_id`, `State::active_frame_depth`, `State::get_ref`,
+  `State::get_variables`, `State::sleeping_frame_id`, `thread_of`, `shown`
 - `debug_server/src/instruction_hooking.rs`: `get_proc_ctx`, `starts_call`, `Stepper::last_frame`
 - `debug_server/src/server/watches.rs`: `Place::Slot`, `instance_id`, `watched_changes`
 - `debug_server/src/profiler.rs`: `Frame`, `can_jump`, the `followed` test

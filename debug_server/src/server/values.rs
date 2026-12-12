@@ -494,12 +494,12 @@ pub(super) fn entry_number(name: &str) -> Option<u32> {
 impl Server {
 	pub(super) fn handle_scopes(&mut self, frame_id: u32) {
 		let response = match &self.pause.state {
-			Some(state) => Response::Scopes {
+			Some(state) if self.pause.get_stack_frame(frame_id).is_some() => Response::Scopes {
 				arguments: Some(state.get_ref(Variables::Arguments { frame: frame_id })),
 				locals: Some(state.get_ref(Variables::Locals { frame: frame_id })),
 				globals: Some(state.get_ref(Variables::Globals { frame: frame_id }))
 			},
-			None => Response::Scopes {
+			_ => Response::Scopes {
 				arguments: None,
 				locals: None,
 				globals: None
@@ -523,10 +523,14 @@ impl Server {
 	}
 
 	pub(super) fn complete(&mut self, frame_id: Option<u32>, base: Option<&str>, prefix: &str) -> Vec<Completion> {
+		self.complete_in(frame_id, base, prefix, true)
+	}
+
+	pub(super) fn complete_in(&mut self, frame_id: Option<u32>, base: Option<&str>, prefix: &str, allow_type_paths: bool) -> Vec<Completion> {
 		let mut found: BTreeMap<String, bool> = BTreeMap::new();
 		match base {
 			Some(base) => {
-				let Ok(value) = self.read_expr(frame_id, base) else {
+				let Ok(value) = self.read_expr_in(frame_id, base, allow_type_paths) else {
 					return vec![];
 				};
 				if value == crate::byond().global() {
@@ -583,7 +587,9 @@ impl Server {
 			.ok_or("variable reference expired after execution resumed")?;
 		let outcome = self.eval_expr(EvalRequest::new(container.frame(), value));
 		*notes = outcome.notes;
-		self.pause.state.as_mut().unwrap().invalidate_stacks();
+		if let Some(state) = self.pause.state.as_mut() {
+			state.invalidate_stacks();
+		}
 		let value = outcome.value?;
 
 		auxtools::internals::instruction_hook::hear_all();
@@ -592,7 +598,9 @@ impl Server {
 		let written = self.pause.write_variable(&container, name, &value);
 		world.stop_if_ended();
 		self.refresh_watches();
-		self.pause.state.as_mut().unwrap().invalidate_stacks();
+		if let Some(state) = self.pause.state.as_mut() {
+			state.invalidate_stacks();
+		}
 		if let Some(error) = Evaluation::take_error() {
 			return Err(format!("runtime error: {}", error));
 		}

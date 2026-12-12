@@ -317,7 +317,9 @@ impl Server {
 						Ok(value) => message.push_str(&value.to_string_lossy().unwrap_or_else(|_| values::stringify(&value))),
 						Err(error) => message.push_str(&format!("{{{}: {}}}", expression, error))
 					}
-					self.pause.state.as_mut().unwrap().invalidate_stacks();
+					if let Some(state) = self.pause.state.as_mut() {
+						state.invalidate_stacks();
+					}
 				}
 			}
 		}
@@ -357,7 +359,9 @@ impl Server {
 					.value
 					.map(|result| result.is_truthy());
 
-				self.pause.state.as_mut().unwrap().invalidate_stacks();
+				if let Some(state) = self.pause.state.as_mut() {
+					state.invalidate_stacks();
+				}
 				match passed {
 					Ok(true) => {}
 					Ok(false) => continue,

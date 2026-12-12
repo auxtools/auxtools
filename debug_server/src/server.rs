@@ -49,9 +49,9 @@ use breakpoints::Breakpoints;
 use code::Codes;
 pub(crate) use eval::{is_expression_frame, Evaluation, ExprReturn, StubRun};
 use eval::{EvalMode, EvalNotes, EvalRequest};
-use pause::{Pausing, State};
+use pause::{DeferredEnding, EvalInspection, Pausing, State};
 use reload::Reloads;
-use sessions::{ClientId, Sessions, Wait};
+use sessions::{Asking, ClientId, Sessions, Wait};
 use spawn::{Spawn, Spawns};
 use values::Variables;
 use watches::Watches;
@@ -66,6 +66,8 @@ pub struct Server {
 	reloads: Reloads,
 	waiting_to_start: bool,
 	codes: Codes,
+	eval_inspection: EvalInspection,
+	next_eval_token: u64,
 	pub(crate) stepping: Stepper
 }
 
@@ -81,6 +83,8 @@ impl Server {
 			reloads: Reloads::new(),
 			waiting_to_start: false,
 			codes: Codes::new(),
+			eval_inspection: EvalInspection::Idle,
+			next_eval_token: 0,
 			stepping: Stepper::new()
 		})
 	}
@@ -136,9 +140,7 @@ impl Server {
 				self.answer(Response::SetVariable(result));
 			}
 			Request::Eval { frame_id, command, ending } => self.handle_eval_request(frame_id, &command, ending),
-			Request::EvalInteractive { frame_id, command, .. } => {
-				self.handle_eval(frame_id, &command);
-			}
+			Request::EvalInteractive { frame_id, command, filter } => self.handle_eval_interactive(frame_id, &command, filter),
 			Request::FinishEval { .. } => {
 				self.answer(Response::EvalBusy {
 					message: "no evaluation runtime stop is active".to_owned()
@@ -320,6 +322,12 @@ impl Server {
 	pub fn recover_from_panic(&mut self) {
 		eprintln!("Debug server panicked, disconnecting all clients");
 		self.waiting_to_start = false;
+		Evaluation::clear_interactive_policy();
+		self.eval_inspection = if crate::server_held() && !matches!(self.eval_inspection, EvalInspection::Idle) {
+			EvalInspection::Abandoned
+		} else {
+			EvalInspection::Idle
+		};
 		self.pause.state = None;
 		self.pause.paused = None;
 		self.disconnect_all();

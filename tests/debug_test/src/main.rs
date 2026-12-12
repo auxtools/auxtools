@@ -5,7 +5,7 @@ use std::{
 
 use auxtools_protocol::{
 	BreakpointReason, BreakpointSetResult, ContinueKind, DataChange, InstructionRef, JournalEvent, JournalKind, LogPart, ProcRef, ProfileReply,
-	ProfileRequest, ProfileTotals, ProfiledCode, Request, Response, RuntimeFilter, VariablesRef, WatchPlace
+	ProfileRequest, ProfileTotals, ProfiledCode, Request, Response, RuntimeFilter, VariablesRef, WatchPlace, EVALUATION_FRAME
 };
 use test_support::{
 	debug::{breakpoint_id, Client, World},
@@ -1547,6 +1547,258 @@ fn panics() {
 	println!("ok: a request that panics while the world runs or is paused drops the client, and the world carries on");
 }
 
+fn interactive_eval_stops() {
+	let world = World::start(&host_file("debug_test_host.dmb"), &[]);
+	let mut owner = world.connect_silent();
+	let pre_config = owner.request(Request::EvalInteractive {
+		frame_id: None,
+		command: "list()[1]".to_owned(),
+		filter: RuntimeFilter::default()
+	});
+	assert!(
+		matches!(&pre_config, Response::Eval(Err(why)) if why.message.starts_with("runtime error: ")),
+		"pre-configuration interactive eval got {:?}",
+		pre_config
+	);
+	assert!(matches!(owner.request(Request::Configured), Response::Ack));
+
+	let mut other = world.connect();
+	let mut watcher = world.connect_watcher();
+	owner.send(Request::CatchRuntimes {
+		uncaught: Some(RuntimeFilter::default()),
+		caught: None
+	});
+	set_breakpoint(&mut owner, BREAKPOINT_TARGET, None);
+	expect_breakpoint_in(&mut owner, BREAKPOINT_TARGET);
+	assert_eq!(other.expect_pause(), BreakpointReason::Breakpoint);
+
+	let ordinary = owner.request(Request::Eval {
+		frame_id: Some(0),
+		command: "make_runtime()".to_owned(),
+		ending: false
+	});
+	assert!(
+		matches!(&ordinary, Response::Eval(Ok(res)) if res.value == "null"),
+		"ordinary eval with runtime filters enabled got {:?}",
+		ordinary
+	);
+
+	let outer_locals = match owner.request(Request::Scopes { frame_id: 0 }) {
+		Response::Scopes { locals: Some(vars), .. } => vars,
+		other => panic!("expected outer scopes, got {:?}", other)
+	};
+
+	let paused = owner.request(Request::EvalInteractive {
+		frame_id: Some(0),
+		command: "make_runtime()".to_owned(),
+		filter: RuntimeFilter::default()
+	});
+	let Response::EvalPaused { token, stop } = paused else {
+		panic!("expected EvalPaused, got {:?}", paused);
+	};
+	assert!(
+		matches!(&stop.reason, BreakpointReason::Runtime { message, caught: false } if message == "Cannot read null.len"),
+		"unexpected eval stop: {:?}",
+		stop
+	);
+
+	assert!(matches!(
+		status(&mut owner),
+		Some(BreakpointReason::Runtime { message, caught: false }) if message == "Cannot read null.len"
+	));
+	assert_eq!(status(&mut other), Some(BreakpointReason::Breakpoint));
+	assert_eq!(status(&mut watcher), Some(BreakpointReason::Breakpoint));
+
+	for request in [
+		Request::Stacks { sleeping: None },
+		Request::Eval {
+			frame_id: Some(0),
+			command: "1 + 1".to_owned(),
+			ending: false
+		},
+		Request::Eval {
+			frame_id: None,
+			command: "1 + 1".to_owned(),
+			ending: true
+		},
+		Request::Continue {
+			kind: ContinueKind::Continue
+		},
+		Request::FinishEval { token, abandon: false }
+	] {
+		assert!(
+			matches!(other.request(request), Response::EvalBusy { .. }),
+			"other client request was not refused with EvalBusy"
+		);
+	}
+
+	let Response::Stacks { stacks, sleeping } = owner.request(Request::Stacks { sleeping: None }) else {
+		panic!("expected evaluation stacks");
+	};
+	assert_eq!((stacks.len(), sleeping), (1, 0), "{:?}", stacks);
+	assert_eq!(stacks[0].name, "/make_runtime");
+
+	let Response::StackFrames { frames, total_count } = owner.request(Request::StackFrames {
+		stack_id: stop.thread,
+		start_frame: None,
+		count: None
+	}) else {
+		panic!("expected evaluation frames");
+	};
+	assert_eq!(total_count, 2);
+	assert_eq!(frames[0].instruction.proc.path, "/make_runtime");
+	assert_eq!(frames[1].instruction.proc.path, EVALUATION_FRAME);
+	assert_eq!((&frames[1].file, frames[1].line), (&None, None));
+	let eval_frame_id = frames[0].id;
+	assert!(((1 << 29)..(1 << 30)).contains(&eval_frame_id), "frame id {}", eval_frame_id);
+
+	let eval_locals = match owner.request(Request::Scopes { frame_id: eval_frame_id }) {
+		Response::Scopes { locals: Some(vars), .. } => vars,
+		other => panic!("expected eval scopes, got {:?}", other)
+	};
+	assert!(eval_locals.0 > (1 << 28), "eval vars ref {:?}", eval_locals);
+	let Response::Variables { vars } = owner.request(Request::Variables {
+		vars: eval_locals.clone(),
+		start: None,
+		count: None
+	}) else {
+		panic!("expected eval variables");
+	};
+	assert!(
+		vars.iter().any(|var| var.name == "nothing" && var.value == "null"),
+		"eval locals: {:?}",
+		vars
+	);
+	let Response::Variables { vars: stale_outer } = owner.request(Request::Variables {
+		vars: outer_locals.clone(),
+		start: None,
+		count: None
+	}) else {
+		panic!("expected Variables");
+	};
+	assert!(stale_outer.is_empty(), "outer vars leaked into inspection: {:?}", stale_outer);
+
+	let type_read = owner.request(Request::Read {
+		frame_id: Some(eval_frame_id),
+		expression: "/datum".to_owned()
+	});
+	assert!(
+		matches!(&type_read, Response::Eval(Err(why)) if why.message.contains("type paths")),
+		"type path read during inspection got {:?}",
+		type_read
+	);
+	let var_read = owner.request(Request::Read {
+		frame_id: Some(eval_frame_id),
+		expression: "nothing".to_owned()
+	});
+	assert!(
+		matches!(&var_read, Response::Eval(Ok(res)) if res.value == "null"),
+		"variable read during inspection got {:?}",
+		var_read
+	);
+	let stub_frame_id = frames[1].id;
+	let stub_args = owner.request(Request::Read {
+		frame_id: Some(stub_frame_id),
+		expression: "args.len".to_owned()
+	});
+	assert!(
+		matches!(&stub_args, Response::Eval(Ok(res)) if res.value == "0"),
+		"stub args.len read got {:?}",
+		stub_args
+	);
+
+	assert!(matches!(
+		owner.request(Request::Continue {
+			kind: ContinueKind::StepOver { stack_id: stop.thread }
+		}),
+		Response::EvalBusy { message } if message.contains("Continue or abandon")
+	));
+	assert!(matches!(
+		owner.request(Request::FinishEval {
+			token: token + 999,
+			abandon: false
+		}),
+		Response::EvalBusy { .. }
+	));
+
+	let finished = owner.request(Request::FinishEval { token, abandon: false });
+	assert!(
+		matches!(
+			&finished,
+			Response::EvalFinished {
+				result: Ok(res),
+				outer: Some(outer_stop)
+			} if res.value == "null" && outer_stop.reason == BreakpointReason::Breakpoint
+		),
+		"expected EvalFinished with restored outer stop, got {:?}",
+		finished
+	);
+	assert!(matches!(
+		owner.request(Request::FinishEval { token, abandon: false }),
+		Response::EvalBusy { .. }
+	));
+
+	let Response::Variables { vars: stale_eval } = owner.request(Request::Variables {
+		vars: eval_locals,
+		start: None,
+		count: None
+	}) else {
+		panic!("expected Variables");
+	};
+	assert!(stale_eval.is_empty(), "stale eval vars ref survived restoration: {:?}", stale_eval);
+	assert!(matches!(owner.request(Request::Scopes { frame_id: eval_frame_id }), Response::Scopes {
+		arguments: None,
+		locals: None,
+		globals: None
+	}));
+	let Response::Variables { vars: restored_outer } = owner.request(Request::Variables {
+		vars: outer_locals,
+		start: None,
+		count: None
+	}) else {
+		panic!("expected Variables");
+	};
+	assert!(!restored_outer.is_empty(), "outer vars ref was lost after restoration");
+	println!("ok: interactive evaluation pause isolates stack, variables, other clients and tokens");
+
+	let paused = owner.request(Request::EvalInteractive {
+		frame_id: Some(0),
+		command: "make_runtime()".to_owned(),
+		filter: RuntimeFilter::default()
+	});
+	assert!(matches!(paused, Response::EvalPaused { .. }), "{:?}", paused);
+	owner.leave();
+	let deadline = Instant::now() + Duration::from_secs(5);
+	loop {
+		match other.request(Request::Eval {
+			frame_id: Some(0),
+			command: "1 + 1".to_owned(),
+			ending: false
+		}) {
+			Response::Eval(Ok(res)) if res.value == "2" => break,
+			Response::EvalBusy { .. } if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+			other_reply => panic!("unexpected reply after owner disconnect: {:?}", other_reply)
+		}
+	}
+	assert_eq!(status(&mut other), Some(BreakpointReason::Breakpoint));
+	println!("ok: owner disconnect abandons evaluation inspection and keeps outer pause for remaining debugger");
+
+	watcher.leave();
+	assert!(matches!(other.request(Request::HoldMax { seconds: Some(0.5) }), Response::Ack));
+	assert!(matches!(other.request(Request::HoldPause), Response::Ack));
+	let mut inspector = world.connect();
+	let paused = inspector.request(Request::EvalInteractive {
+		frame_id: Some(0),
+		command: "make_runtime()".to_owned(),
+		filter: RuntimeFilter::default()
+	});
+	assert!(matches!(paused, Response::EvalPaused { .. }), "{:?}", paused);
+	other.leave();
+	inspector.leave();
+	expect_carries_on(&world);
+	println!("ok: hold timeout survives evaluation inspection and resumes once no debuggers remain");
+}
+
 fn main() {
 	paths::compile(&host_file("debug_test_host.dme"));
 	paths::compile(&host_file("debug_test_plain.dme"));
@@ -1663,6 +1915,7 @@ fn main() {
 	waiting_world_ends();
 	released_while_paused();
 	released_after_a_panic();
+	interactive_eval_stops();
 	panics();
 
 	println!("Debug server tests succeeded");

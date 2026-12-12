@@ -80,11 +80,15 @@ breakpoints are removed. It handles no requests, takes no step actions, and neve
 cannot interrupt a long-running evaluation.
 
 While held, `handle_runtime` records the error for the evaluation (unless a `try` above the
-expression catches it) and never pauses, because pausing on a runtime error inside an evaluation
-would require nested pauses. Because holding the server is the only condition, these paths cover
-every DM run while held with no separate flag. Setup waiting for the debugger
-(`process_until_configured`) also runs inside `guard_server`, so an evaluation run before the server
-is installed still records its runtime error instead of reporting that the code slept.
+expression catches it). Ordinary evaluations never pause. An interactive evaluation
+(`Request::EvalInteractive`) installs a one-shot `INTERACTIVE_POLICY` filter around its lent stub
+call. On the first matching uncaught runtime whose active stack includes `/proc/auxtools_expr_stub`,
+`handle_runtime` consumes the policy, releases `EVAL_ERRORS`, and re-enters the server through
+`on_server` to run `Server::inspect_eval_runtime`. Later errors in the same evaluation accumulate as
+ordinary diagnostics without stopping again. Setup waiting for the debugger
+(`process_until_configured`) runs inside `guard_server` with `waiting_to_start` set, so
+pre-configuration evaluations never install the interactive policy and still record their runtime
+error instead of reporting that the code slept.
 
 `Server::process` handles every pending request in one pass and pauses afterward if any asked to,
 combining the flag with `|=` rather than `||` so short-circuiting does not dequeue and drop every
@@ -95,14 +99,41 @@ request after the first that asked for a pause.
 Only an evaluation's call into its stub (`compile_and_run_expr`) lends the server across the call
 into BYOND, because launcher hooks must reach `Server` when that DM ends or reboots the world
 (`world.Del()`, `world.Reboot()`) to notify and disconnect clients, wait for a coverage report
-before a reboot, or note that the world continues after a failed `world/Del()`. While held,
-`on_server` uses `SERVER_LENT` if present: deriving the inner reference from the innermost live one
-satisfies Rust's aliasing rules, whereas taking a second from `DEBUG_SERVER` does not. On return,
-`lend` restores the previously lent server to `SERVER_LENT` only if the world did not end during the
-call. While held and not lent, `on_server` does nothing, so launcher hooks and the crash handler do
-nothing from other server-run DM (reloads, reads, writes, assembly, and `Server::evaluating` paths
-such as skin and script reloads, `Reconnect`, `#skin` and `#script` console commands, and in-list
-values).
+before a reboot, or note that the world continues after a failed `world/Del()`, and because an
+interactive evaluation's runtime callback reaches `Server::inspect_eval_runtime` through the same
+loan. While held, `on_server` uses `SERVER_LENT` if present: deriving the inner reference from the
+innermost live one satisfies Rust's aliasing rules, whereas taking a second from `DEBUG_SERVER` does
+not. On return, `lend` restores the previously lent server to `SERVER_LENT` only if the world did
+not end during the call. While held and not lent, `on_server` does nothing, so launcher hooks and
+the crash handler do nothing from other server-run DM (reloads, reads, writes, assembly, and
+`Server::evaluating` paths such as skin and script reloads, `Reconnect`, `#skin` and `#script`
+console commands, and in-list values).
+
+## Inspecting an evaluation runtime error
+
+`inspect_eval_runtime` never clears `SERVER_HELD` or takes a second `&mut Server`. It saves and
+restores `EVAL_RAN` and `EVAL_ERRORS`, swaps the outer `Pausing` into `EvalInspection::Inspecting`
+so outer variable references, sleeping-frame IDs, holds, claimants, and stepper state stay intact,
+and replies to the initiating `EvalInteractive` with `Response::EvalPaused` before entering a
+restricted receive loop (`Wait::Owner`). While inspecting:
+
+- Only the owning client may read the truncated evaluation stack, its scopes, variables, and
+  read-only expressions. Other clients receive the outer pause status from `Request::Status` and
+  `Response::EvalBusy` for conflicting requests.
+- DM execution, stepping, writes, reloads, and breakpoint or watch edits are refused with
+  `Response::EvalBusy`. Read-only hovers and completions also refuse type paths (`Term::Prefab`)
+  because `AssembleEnv::type_value` invokes `text2path` through `/proc/auxtools_expr_stub`.
+- Shutdown and reboot requests (`world.Del()` and `world.Reboot()` with `frame_id: None` and
+  `ending: true`) leave inspection and defer execution until the original stub returns. If the
+  ending returns without terminating the world (such as a declined reboot), the server sends an
+  unsolicited canceled `Response::EvalFinished` event to the owner. Arbitrary `ending: true`
+  commands are refused with `Response::EvalBusy`. Owner disconnect abandons inspection
+  automatically even when another debugger stays connected.
+- **Abandonment limit:** After `inspect_eval_runtime` returns, BYOND runs its original runtime
+  handler and continues unwinding normally. Abandoning inspection (`FinishEval { abandon: true }`)
+  suppresses further stops, discards the return value, skips frame parameter writeback, and returns
+  a cancellation error, but it cannot reverse earlier side effects or forcibly stop enclosing DM
+  code from executing later instructions.
 
 ## World end while held
 
@@ -155,12 +186,16 @@ using the ended server.
   `rearm_stepped_over_while_held`, `unhook_all`
 - `auxtools/src/instruction_hook.rs`: `hear_all`
 - `debug_server/src/server.rs`: `Server::process`, `Server::handle_request`, `Server::stepping`
-- `debug_server/src/server/sessions.rs`: `Server::abandon`, `Server::stop_accepting`
-- `debug_server/src/server/eval.rs`: `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`,
-  `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`,
-  `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`,
+- `debug_server/src/server/sessions.rs`: `Server::abandon`, `Server::stop_accepting`, `Wait::Owner`,
+  `Server::answer_to`, `Server::send_event_to`
+- `debug_server/src/server/pause.rs`: `EvalInspection`, `Server::inspect_eval_runtime`,
+  `inspection_action`
+- `debug_server/src/server/eval.rs`: `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `INTERACTIVE_POLICY`,
+  `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`,
+  `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::take_interactive_stop`,
+  `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `handle_eval_interactive`,
   `Server::evaluating`, `Server::lend`
-- `debug_server/src/server/reading.rs`: `read_expr`
+- `debug_server/src/server/reading.rs`: `read_expr_in`, `handle_read_in`
 - `debug_server/src/server/reload.rs`: `apply_hot_reload`
 - `debug_server/src/launched.rs`: `start`, `world_new`, `world_del`, `world_reboot_declined`,
   `spawn_inbox`, `spawn_next`, `spawn_done`
