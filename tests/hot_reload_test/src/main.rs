@@ -338,6 +338,7 @@ const SECTIONS: &[(&str, fn(Built))] = &[
 	("definitions", definitions),
 	("types", types),
 	("declarations", declarations),
+	("bounds", bounds),
 	("dependents", dependents::dependents),
 	("statics", statics::statics),
 	("resources", resources)
@@ -380,6 +381,30 @@ struct Built {
 
 fn build(section: &str) -> Built {
 	let source = Source::copy_host(section);
+	if section == "bounds" {
+		let main = source.text("main.dm");
+		assert_eq!(main.matches("\tfps = 100\n").count(), 1);
+		std::fs::write(
+			source.dir.join("main.dm"),
+			main.replace("\tfps = 100\n", "\tfps = 100\n\ticon_size = \"48x16\"\n")
+		)
+		.unwrap();
+		let reload_dm = source.text("reload.dm");
+		assert_eq!(reload_dm.matches("/proc/first_def()\n").count(), 1);
+		std::fs::write(
+			source.dir.join("reload.dm"),
+			reload_dm.replace(
+				"/proc/first_def()\n",
+				"/obj/ns_a\n\tbound_x = 2\n\tbound_y = 3\n\tbound_width = 10\n\tbound_height = 12\n\tstep_x = 1\n\tstep_y = \
+				 2\n\n/obj/ns_b\n\tbound_x = 4\n\tbound_y = 5\n\tbound_width = 20\n\tbound_height = 24\n\tstep_x = 6\n\tstep_y = \
+				 7\n\n/obj/ns_pair\n\tparent_type = /obj/ns_a\n\tbounds = \"64,48\"\n\n/obj/ns_colon\n\tparent_type = /obj/ns_a\n\tbounds = \
+				 \"2:5,3:9 to 4:20,5:24\"\n\n/obj/ns_wxh\n\tparent_type = /obj/ns_a\n\tbounds = \"64x48\"\n\n/obj/ns_null\n\tparent_type = \
+				 /obj/ns_a\n\tbounds = null\n\n/obj/ns_num\n\tparent_type = /obj/ns_a\n\tbounds = 18\n\n/obj/ns_inherit\n\tparent_type = \
+				 /obj/ns_a\n\n/proc/first_def()\n"
+			)
+		)
+		.unwrap();
+	}
 	paths::compile(&source.dme());
 	let world = World::start(&source.dir.join("hot_reload_test_host.dmb"), &[]);
 	Built { world, source }
@@ -3439,6 +3464,115 @@ fn declarations(built: Built) {
 	let changes = source.edit(
 		"reload.dm",
 		"/proc/first_def()\n",
+		"/obj/hr_ba\n\tbound_x = 1\n\tbound_y = 2\n\tbound_width = 12\n\tbound_height = 14\n\tstep_x = 3\n\tstep_y = 4\n\n/obj/hr_bb\n\tbound_x = \
+		 5\n\tbound_y = 6\n\tbound_width = 20\n\tbound_height = 22\n\tstep_x = 7\n\tstep_y = 8\n\n/obj/hr_b_pair\n\tparent_type = \
+		 /obj/hr_ba\n\tbounds = \"64,48\"\n\n/obj/hr_b_pair/sub\n\n/obj/hr_b_pair/override\n\tbound_height = 10\n\n/obj/hr_b_range\n\tparent_type = \
+		 /obj/hr_ba\n\tbounds = \"20,24 to 5,9\"\n\n/obj/hr_b_colon\n\tparent_type = /obj/hr_ba\n\tbounds = \"1:1,1:1 to \
+		 2:32,2:32\"\n\n/obj/hr_b_num\n\tparent_type = /obj/hr_ba\n\tbounds = 24\n\n/obj/hr_b_invalid\n\tparent_type = /obj/hr_ba\n\tbounds = \
+		 \"64x48\"\n\n/obj/hr_b_null\n\tparent_type = /obj/hr_ba\n\tbounds = null\n\n/obj/hr_b_order\n\tparent_type = /obj/hr_ba\n\tbounds = \"5,9 \
+		 to 20,24\"\n\tbound_x = 11\n\tbound_height = 99\n\n/obj/hr_b_order_before\n\tparent_type = /obj/hr_ba\n\tbound_x = 11\n\tbound_height = \
+		 99\n\tbounds = \"5,9 to 20,24\"\n\n/obj/hr_b_unsupported\n\tparent_type = /obj/hr_ba\n\tbounds = \
+		 \"NORTH,WEST\"\n\nvar/obj/hr_b_pair/hr_b_kept\n\n/proc/hr_b_keep()\n\thr_b_kept = new\n\n/proc/hr_b_fields(obj/o)\n\treturn \"[o.bound_x] \
+		 [o.bound_y] [o.bound_width] [o.bound_height] [o.step_x] [o.step_y]\"\n\n/proc/hr_b_state(path)\n\treturn hr_b_fields(new \
+		 path)\n\n/proc/first_def()\n"
+	);
+	reload(&mut watcher, &changes);
+	eval(&mut client, "hr_b_keep()");
+	assert_eq!(eval(&mut client, "istype(hr_b_kept, /obj/hr_ba)"), "1");
+	assert_eq!(eval(&mut client, "hr_b_fields(hr_b_kept)"), "\"0 0 64 48 3 4\"");
+	let changes = source.edit_many("reload.dm", &[
+		(
+			"/obj/hr_b_pair\n\tparent_type = /obj/hr_ba\n",
+			"/obj/hr_b_pair\n\tparent_type = /obj/hr_bb\n"
+		),
+		(
+			"/obj/hr_b_range\n\tparent_type = /obj/hr_ba\n",
+			"/obj/hr_b_range\n\tparent_type = /obj/hr_bb\n"
+		),
+		(
+			"/obj/hr_b_colon\n\tparent_type = /obj/hr_ba\n",
+			"/obj/hr_b_colon\n\tparent_type = /obj/hr_bb\n"
+		),
+		(
+			"/obj/hr_b_num\n\tparent_type = /obj/hr_ba\n",
+			"/obj/hr_b_num\n\tparent_type = /obj/hr_bb\n"
+		),
+		(
+			"/obj/hr_b_invalid\n\tparent_type = /obj/hr_ba\n",
+			"/obj/hr_b_invalid\n\tparent_type = /obj/hr_bb\n"
+		),
+		(
+			"/obj/hr_b_null\n\tparent_type = /obj/hr_ba\n",
+			"/obj/hr_b_null\n\tparent_type = /obj/hr_bb\n"
+		),
+		(
+			"/obj/hr_b_order\n\tparent_type = /obj/hr_ba\n",
+			"/obj/hr_b_order\n\tparent_type = /obj/hr_bb\n"
+		),
+		(
+			"/obj/hr_b_order_before\n\tparent_type = /obj/hr_ba\n",
+			"/obj/hr_b_order_before\n\tparent_type = /obj/hr_bb\n"
+		)
+	]);
+	assert_eq!(changes.plan.reparented.len(), 8, "{:?}", changes.plan.reparented);
+	let result = reload(&mut watcher, &changes);
+	assert!(
+		!result
+			.warnings
+			.iter()
+			.any(|w| w.contains("unsupported bounds") || w.contains("world.icon_size")),
+		"unexpected bounds warning: {:?}",
+		result.warnings
+	);
+	assert_eq!(eval(&mut client, "istype(hr_b_kept, /obj/hr_bb)"), "1");
+	assert_eq!(eval(&mut client, "hr_b_fields(hr_b_kept)"), "\"0 0 64 48 3 4\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair)"), "\"0 0 64 48 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair/sub)"), "\"0 0 64 48 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair/override)"), "\"0 0 64 10 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_range)"), "\"4 8 16 16 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_colon)"), "\"0 0 2 2 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_num)"), "\"0 0 24 24 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_invalid)"), "\"0 0 32 32 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_null)"), "\"0 0 32 32 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_order)"), "\"11 8 16 99 7 8\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_order_before)"), "\"4 8 16 16 7 8\"");
+	let changes = source.edit(
+		"reload.dm",
+		"/obj/hr_b_pair\n\tparent_type = /obj/hr_bb\n",
+		"/obj/hr_b_pair\n\tparent_type = /obj/hr_ba\n"
+	);
+	let result = reload(&mut watcher, &changes);
+	assert!(
+		!result
+			.warnings
+			.iter()
+			.any(|w| w.contains("unsupported bounds") || w.contains("world.icon_size")),
+		"unexpected bounds warning: {:?}",
+		result.warnings
+	);
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair)"), "\"0 0 64 48 3 4\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair/sub)"), "\"0 0 64 48 3 4\"");
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair/override)"), "\"0 0 64 10 3 4\"");
+	let changes = source.edit(
+		"reload.dm",
+		"/obj/hr_b_unsupported\n\tparent_type = /obj/hr_ba\n",
+		"/obj/hr_b_unsupported\n\tparent_type = /obj/hr_bb\n"
+	);
+	let result = reload(&mut watcher, &changes);
+	assert!(
+		result
+			.warnings
+			.iter()
+			.any(|w| w.contains("/obj/hr_b_unsupported: unsupported bounds \"NORTH,WEST\"")),
+		"{:?}",
+		result.warnings
+	);
+	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_unsupported)"), "\"-1 -1 2 2 7 8\"");
+	println!("ok: bounds on parent type change");
+
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/first_def()\n",
 		"/datum/mv_hud\n\n/datum/mv_hud/human\n\tvar/tmp/list/sue = list(\"human\")\n\n/datum/mv_hud/human/sub\n\n/datum/mv_hud/robot\n\tvar/sue = \
 		 2\n\n/datum/mv_hud/plain\n\n/datum/mv_hud/human/proc/upd()\n\treturn \
 		 \"human\"\n\nvar/datum/mv_hud/human/mv_kept\n\n/proc/mv_keep()\n\tmv_kept = new\n\n/proc/first_def()\n"
@@ -3877,4 +4011,52 @@ fn resources(built: Built) {
 		std::thread::sleep(Duration::from_millis(100));
 	}
 	println!("ok: reload without a debugger");
+}
+
+fn bounds(built: Built) {
+	let (mut source, _world, mut client, mut watcher) = start(built);
+	assert_eq!(eval(&mut client, "world.icon_size"), "\"48x16\"");
+	let state = |client: &mut Client, path: &str| {
+		eval(
+			client,
+			&format!(
+				"\"[(new {p}).bound_x] [(new {p}).bound_y] [(new {p}).bound_width] [(new {p}).bound_height] [(new {p}).step_x] [(new {p}).step_y]\"",
+				p = path
+			)
+		)
+	};
+	assert_eq!(state(&mut client, "/obj/ns_pair"), "\"0 0 64 48 1 2\"");
+	assert_eq!(state(&mut client, "/obj/ns_colon"), "\"1 2 3 3 1 2\"");
+	assert_eq!(state(&mut client, "/obj/ns_wxh"), "\"0 0 48 16 1 2\"");
+	assert_eq!(state(&mut client, "/obj/ns_null"), "\"0 0 48 16 1 2\"");
+	assert_eq!(state(&mut client, "/obj/ns_num"), "\"0 0 18 18 1 2\"");
+	assert_eq!(state(&mut client, "/obj/ns_inherit"), "\"2 3 10 12 1 2\"");
+	let changes = source.edit_many("reload.dm", &[
+		("/obj/ns_pair\n\tparent_type = /obj/ns_a\n", "/obj/ns_pair\n\tparent_type = /obj/ns_b\n"),
+		("/obj/ns_colon\n\tparent_type = /obj/ns_a\n", "/obj/ns_colon\n\tparent_type = /obj/ns_b\n"),
+		("/obj/ns_wxh\n\tparent_type = /obj/ns_a\n", "/obj/ns_wxh\n\tparent_type = /obj/ns_b\n"),
+		("/obj/ns_null\n\tparent_type = /obj/ns_a\n", "/obj/ns_null\n\tparent_type = /obj/ns_b\n"),
+		("/obj/ns_num\n\tparent_type = /obj/ns_a\n", "/obj/ns_num\n\tparent_type = /obj/ns_b\n"),
+		(
+			"/obj/ns_inherit\n\tparent_type = /obj/ns_a\n",
+			"/obj/ns_inherit\n\tparent_type = /obj/ns_b\n"
+		)
+	]);
+	assert_eq!(changes.plan.reparented.len(), 6, "{:?}", changes.plan.reparented);
+	let result = reload(&mut watcher, &changes);
+	assert!(
+		!result
+			.warnings
+			.iter()
+			.any(|w| w.contains("unsupported bounds") || w.contains("world.icon_size")),
+		"unexpected bounds warning: {:?}",
+		result.warnings
+	);
+	assert_eq!(state(&mut client, "/obj/ns_pair"), "\"0 0 64 48 6 7\"");
+	assert_eq!(state(&mut client, "/obj/ns_colon"), "\"1 2 3 3 6 7\"");
+	assert_eq!(state(&mut client, "/obj/ns_wxh"), "\"0 0 48 16 6 7\"");
+	assert_eq!(state(&mut client, "/obj/ns_null"), "\"0 0 48 16 6 7\"");
+	assert_eq!(state(&mut client, "/obj/ns_num"), "\"0 0 18 18 6 7\"");
+	assert_eq!(state(&mut client, "/obj/ns_inherit"), "\"4 5 20 24 6 7\"");
+	println!("ok: bounds with non-square world.icon_size");
 }
