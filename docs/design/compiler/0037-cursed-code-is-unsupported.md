@@ -38,7 +38,7 @@ Refusals are recorded in the notes covering each form:
 - [Loop variables, range loop steps, and key-value values](0024-for-list-loops.md)
 - [`catch` parameters, `del`, and `input()` with two `in` lists](0026-statement-details-copied-from-dreammaker.md)
 - [`:=` through dereferenced or scoped safe chains](0003-safe-navigation-chains.md)
-- [`&` of a dereference before 516.1668](0028-pointers.md)
+- [`&`, `initial()`, and `issaved()` of a dereference before 516.1668, `*(-p)++`, and value-used assignments to dereferenced unary safe chains](0028-pointers.md)
 - [Typed `:` lookups and worlds that reparent engine types](0006-chain-lookup-of-vars-and-procs.md)
 - [Text macros followed by a digit](0019-text-macros.md)
 

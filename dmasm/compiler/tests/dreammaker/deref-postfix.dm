@@ -1,4 +1,7 @@
 // Guards: unary operators under `*`: prefix operators and postfix `++`/`--` on variables, fields, statics, list elements, and calls, with and without parentheses
+// Known -516.1667: /proc/t55  before 516.1668, dmasm emits `GetVar cache = arg(0); *cache["v"]` where DreamMaker emits `GetVar arg(0); SetVar cache; GetVar *cache["v"]`, which runs the same way
+// Known -516.1667: /proc/t56  before 516.1668, dmasm emits `GetVar cache = arg(0); cache = cache["o"]; *cache["v"]` where DreamMaker emits `GetVar arg(0); SetVar cache; GetVar cache = cache["o"]; *cache["v"]`, which runs the same way
+// Known -516.1667: /proc/t57  before 516.1668, dmasm emits `GetVar cache = arg(0); *cache["v"]` where DreamMaker emits `GetVar arg(0); SetVar cache; PushCache; PopCache; GetVar *cache["v"]`, which runs the same way
 /datum/w
 	var/v
 	var/x
@@ -126,6 +129,12 @@ var/list/gl
 	return *(a?.o.v--)
 /proc/t54(datum/w/a, datum/w/b, list/l, p, i)
 	return *a?.v++
+/proc/t55(datum/w/a, datum/w/b, list/l, p, i)
+	return *-a?.v
+/proc/t56(datum/w/a, datum/w/b, list/l, p, i)
+	return *!a?.o.v
+/proc/t57(datum/w/a, datum/w/b, list/l, p, i)
+	return *-++a?.v
 // Guards: Dropping both operators in `*(-p)++` before 516.1668
 // Builds: -516.1667
 /datum/w

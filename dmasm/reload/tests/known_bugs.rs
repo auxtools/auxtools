@@ -238,3 +238,24 @@ fn findings_have_their_bugs_ids() {
         ]
     );
 }
+
+#[test]
+fn pre_1668_deref_field_updates_appear_in_known_bugs() {
+    let src = "/datum/box\n\tvar/v\n/proc/bump(datum/box/a)\n\t*a.v += 1\n\t(*a.v)++\n\t*a.v ||= 1\n\t*a.v = 2\n";
+    let run = |byond: ByondVersion| {
+        let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
+        let pp = dreammaker::Preprocessor::from_buffer(&ctx, "box.dm".into(), src);
+        let mut parser = dreammaker::Parser::new(&ctx, pp);
+        parser.enable_procs();
+        let tree = parser.parse_object_tree();
+        let mut snapshot = Snapshot::from_tree(ctx, tree);
+        snapshot.set_byond(byond);
+        snapshot.known_bugs().bugs
+    };
+    let old = run(ByondVersion::new(516, 1667));
+    assert_eq!(old.len(), 3, "{:?}", old);
+    assert!(old.iter().all(|b| b.id == Id::ByondDerefUpdateReceiver));
+    assert!(old.iter().all(|b| !b.text.contains("dmasm")));
+    assert!(run(ByondVersion::new(516, 1668)).is_empty());
+}

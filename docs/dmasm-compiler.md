@@ -133,8 +133,9 @@ details and compatibility-only differences. It covers the bugs listed under
 [Bugs affecting both DreamMaker and reloads](#bugs-affecting-both-dreammaker-and-reloads), division
 in parameter defaults, safe-call objects, logical assignment before 516.1673, `:=` through safe
 chains where DreamMaker writes to the first object, indexed pointers from 516.1668, `*(&x)` and
-related `&` forms before 516.1668, the copied quirks below, and `pick()` ending in a zero weight
-before 516.1689. `Snapshot::known_bugs` collects these across a project for `auxtools check`.
+related `&` forms before 516.1668, in-place updates of dereferenced fields before 516.1668, the
+copied quirks below, and `pick()` ending in a zero weight before 516.1689. `Snapshot::known_bugs`
+collects these across a project for `auxtools check`.
 
 Every warning is a `diagnostic::Diagnostic` carrying a source line and an ID. Compatibility
 differences each have a distinct ID, while each BYOND bug has a `Byond` ID shared by its warning and
@@ -142,12 +143,13 @@ its `byond_bugs` entry.
 
 Specifically, the compiler warns on division in parameter defaults, safe-call objects, logical
 assignment before 516.1673, `:=` through safe chains where DreamMaker writes to the first object,
-indexed pointer assignment from 516.1668, `*(&x)` and related `&` forms before 516.1668, unary
-operators under `*` that DreamMaker omits, multi-segment safe chains ending in a field or a
-non-static `::` variable inside `initial()` or `issaved()`, in-place updates of non-static `::`
-variables, `*` dereferences of non-static `::` variables before 516.1668, out-of-range bit
-operands, `pick()` ending in a zero weight before 516.1689, angles that fold differently on
-glibc 2.41, colors that fold differently on Windows, and the other copied quirks below.
+indexed pointer assignment from 516.1668, `*(&x)` and related `&` forms before 516.1668, in-place
+updates of dereferenced fields before 516.1668, unary operators under `*` that DreamMaker omits,
+multi-segment safe chains ending in a field or a non-static `::` variable inside `initial()` or
+`issaved()`, in-place updates of non-static `::` variables, `*` dereferences of non-static `::`
+variables before 516.1668, out-of-range bit operands, `pick()` ending in a zero weight before
+516.1689, angles that fold differently on glibc 2.41, colors that fold differently on Windows, and
+the other copied quirks below.
 
 Differences only in debug locations or encoding do not emit warnings. Across the validation
 codebases, most warnings come from divisions in tgstation's parameter defaults, while older builds

@@ -89,10 +89,16 @@ fn emit_single(
             };
 
             match op {
-                UnaryOp::PreIncr => compiler.emit_ins(Instruction::PreInc(var)),
-                UnaryOp::PostIncr => compiler.emit_ins(Instruction::PostInc(var)),
-                UnaryOp::PreDecr => compiler.emit_ins(Instruction::PreDec(var)),
-                UnaryOp::PostDecr => compiler.emit_ins(Instruction::PostDec(var)),
+                UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr => {
+                    warn_deref_update_receiver(compiler, &var);
+                    match op {
+                        UnaryOp::PreIncr => compiler.emit_ins(Instruction::PreInc(var)),
+                        UnaryOp::PostIncr => compiler.emit_ins(Instruction::PostInc(var)),
+                        UnaryOp::PreDecr => compiler.emit_ins(Instruction::PreDec(var)),
+                        UnaryOp::PostDecr => compiler.emit_ins(Instruction::PostDec(var)),
+                        _ => unreachable!(),
+                    }
+                }
                 UnaryOp::Reference => {
                     if is_dereference(&var) && !compiler.byond.derefs_made_pointer() {
                         return Err(CompileError::UnsupportedStatement(REFERENCE_OF_DEREFERENCE));
@@ -138,6 +144,72 @@ enum Dropped {
     Nothing,
     AsDreamMaker,
     ReadingAnotherPlace,
+}
+
+pub(super) fn refuse_unsupported_deref(
+    compiler: &Compiler,
+    follow: &[Spanned<Follow>],
+) -> Result<(), CompileError> {
+    if !compiler.byond.keeps_operators_under_deref() {
+        return Ok(());
+    }
+    let change_of_unary = follow.windows(3).any(|w| {
+        matches!(
+            (&w[0].elem, &w[1].elem, &w[2].elem),
+            (
+                Follow::Unary(UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot),
+                Follow::Unary(
+                    UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr
+                ),
+                Follow::Unary(UnaryOp::Dereference),
+            )
+        )
+    });
+    if change_of_unary {
+        return Err(CompileError::UnsupportedStatement(DEREF_CHANGE_OF_UNARY));
+    }
+    Ok(())
+}
+
+fn strip_parens(mut expr: &Expression) -> &Expression {
+    while let Expression::Base { term, follow } = expr {
+        if follow.is_empty() {
+            if let Term::Expr(inner) = &term.elem {
+                expr = inner;
+                continue;
+            }
+        }
+        break;
+    }
+    expr
+}
+
+pub(super) fn is_deref_unary_safe(expr: &Expression) -> bool {
+    let Expression::Base { term, follow } = strip_parens(expr) else {
+        return false;
+    };
+    let (base_term, prefix, op) = match follow.as_ref() {
+        [prefix @ .., op, deref] if matches!(deref.elem, Follow::Unary(UnaryOp::Dereference)) => {
+            (term, prefix, op)
+        }
+        [deref] if matches!(deref.elem, Follow::Unary(UnaryOp::Dereference)) => {
+            let Term::Expr(inner) = &term.elem else {
+                return false;
+            };
+            let Expression::Base { term, follow } = strip_parens(inner) else {
+                return false;
+            };
+            let [prefix @ .., op] = follow.as_ref() else {
+                return false;
+            };
+            (term, prefix, op)
+        }
+        _ => return false,
+    };
+    matches!(
+        op.elem,
+        Follow::Unary(UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot)
+    ) && (prefix.iter().any(|f| is_safe_access(&f.elem)) || has_safe_access_inside(base_term))
 }
 
 pub(super) fn as_dreammaker_dereferences(
@@ -364,18 +436,47 @@ pub(super) fn is_safe_change(follow: &[Spanned<Follow>]) -> bool {
     ) && follow[..follow.len() - 1]
         .iter()
         .all(|f| !matches!(f.elem, Follow::Unary(_)))
-        && follow.iter().any(|f| {
-            matches!(
-                f.elem,
-                Follow::Field(
-                    PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon,
-                    _
-                ) | Follow::Call(
-                    PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon,
-                    ..
-                ) | Follow::Index(dreammaker::ast::ListAccessKind::Safe, _)
+        && follow.iter().any(|f| is_safe_access(&f.elem))
+}
+
+pub(super) fn is_safe_deref(follow: &[Spanned<Follow>]) -> bool {
+    let mut end = follow.len();
+    while end > 0 && matches!(follow[end - 1].elem, Follow::Unary(UnaryOp::Dereference)) {
+        end -= 1;
+    }
+    if end == follow.len() {
+        return false;
+    }
+    if end > 0
+        && matches!(
+            follow[end - 1].elem,
+            Follow::Unary(
+                UnaryOp::PostIncr | UnaryOp::PostDecr | UnaryOp::PreIncr | UnaryOp::PreDecr
             )
-        })
+        )
+    {
+        end -= 1;
+    }
+    follow[..end]
+        .iter()
+        .all(|f| !matches!(f.elem, Follow::Unary(_)))
+        && follow[..end].iter().any(|f| is_safe_access(&f.elem))
+}
+
+pub(super) fn is_flattenable_deref_operand(expr: &Expression) -> bool {
+    if let Expression::Base { follow, .. } = expr {
+        if !follow.iter().any(|f| matches!(f.elem, Follow::Unary(_))) {
+            return true;
+        }
+    }
+    let flat = super::statements::flatten_deref_operand(expr);
+    let Expression::Base { follow, .. } = &flat else {
+        return false;
+    };
+    is_safe_change(follow)
+        || is_safe_deref(follow)
+        || (!follow.iter().any(|f| matches!(f.elem, Follow::Unary(_)))
+            && follow.iter().any(|f| is_safe_access(&f.elem)))
 }
 
 pub(super) fn has_postfix_under_deref(follow: &[Spanned<Follow>]) -> bool {
@@ -385,6 +486,14 @@ pub(super) fn has_postfix_under_deref(follow: &[Spanned<Follow>]) -> bool {
             Follow::Unary(UnaryOp::PostIncr | UnaryOp::PostDecr)
         ) && matches!(pair[1].elem, Follow::Unary(UnaryOp::Dereference))
     })
+}
+
+pub(super) fn warn_deref_drops_operator(compiler: &Compiler) {
+    compiler.warn_bug(
+        crate::diagnostic::Id::ByondDerefDropsOperator,
+        DEREF_OPERATOR_BUG,
+        DEREF_OPERATOR_OURS,
+    );
 }
 
 const DEREF_OPERATOR_BUG: &str =
@@ -421,4 +530,21 @@ pub(super) fn is_dereference(var: &Variable) -> bool {
     }
 }
 
+pub(super) fn warn_deref_update_receiver(compiler: &Compiler, var: &Variable) {
+    if !compiler.byond.loads_deref_update_receiver()
+        && is_dereference(var)
+        && !super::follow::receiver_in_cache(var)
+    {
+        compiler.warn_bug(
+            crate::diagnostic::Id::ByondDerefUpdateReceiver,
+            DEREF_UPDATE_RECEIVER_BUG,
+            DEREF_UPDATE_RECEIVER_OURS,
+        );
+    }
+}
+
+const DEREF_UPDATE_RECEIVER_BUG: &str = "in-place update of a dereferenced field (such as `*a.v += 1`, `(*a.v)++`, or `*a.v ||= 1`): before 516.1668, DreamMaker omits loading the receiver into the cache and operates on whatever object the cache happens to hold";
+const DEREF_UPDATE_RECEIVER_OURS: &str = ", whereas dmasm loads the receiver first";
+
 const REFERENCE_OF_DEREFERENCE: &str = "`&` on a dereference before 516.1668 (such as `&*a.v`): DreamMaker omits `&` and reads through whatever the cache last held";
+const DEREF_CHANGE_OF_UNARY: &str = "`++` or `--` on a negated or inverted value under `*` from 516.1668 (such as `*(-p)++`, `*++(-a?.v)`, or `*(-a?.v)++`): DreamMaker omits the inner unary operator and any `?.` `null` tests, incrementing the inner variable directly before dereferencing";

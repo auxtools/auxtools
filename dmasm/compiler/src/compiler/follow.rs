@@ -689,47 +689,73 @@ fn emit_safe<'a>(
     }
     if let [Follow::Unary(
         op @ (UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr),
-    )] = unary.as_slice()
+    ), applied @ ..] = unary.as_slice()
     {
-        let op = *op;
-        let mut follows = vec![first.clone()];
-        follows.extend(rest.iter().cloned());
-        let step = move |var: Variable| {
-            vec![match op {
-                UnaryOp::PreIncr => Instruction::PreInc(var),
-                UnaryOp::PostIncr => Instruction::PostInc(var),
-                UnaryOp::PreDecr => Instruction::PreDec(var),
-                _ => Instruction::PostDec(var),
-            }]
-        };
-        let write = super::statements::SafeWrite::Change(&step);
-        if let Some(chain) = super::statements::safe_chain(&follows) {
-            if chain.writable(&write) {
-                let static_var = super::statements::static_member(
-                    compiler,
-                    ty,
-                    &follows,
-                    matches!(follows.last(), Some(Follow::Index(..))),
-                    after,
-                );
-                super::statements::emit_safe_chain_write(
-                    compiler,
-                    chain,
-                    (ty, after),
-                    static_var,
-                    None,
-                    write,
-                    true,
-                )?;
-                return Ok(EvalKind::Stack);
+        if !matches!(applied.first(), Some(Follow::Unary(UnaryOp::Dereference))) {
+            let op = *op;
+            let applied = applied.to_vec();
+            let mut follows = vec![first.clone()];
+            follows.extend(rest.iter().cloned());
+            let step = move |var: Variable| {
+                vec![match op {
+                    UnaryOp::PreIncr => Instruction::PreInc(var),
+                    UnaryOp::PostIncr => Instruction::PostInc(var),
+                    UnaryOp::PreDecr => Instruction::PreDec(var),
+                    _ => Instruction::PostDec(var),
+                }]
+            };
+            let write = super::statements::SafeWrite::Change(&step);
+            if let Some(chain) = super::statements::safe_chain(&follows) {
+                if chain.writable(&write) {
+                    let static_var = super::statements::static_member(
+                        compiler,
+                        ty,
+                        &follows,
+                        matches!(follows.last(), Some(Follow::Index(..))),
+                        after,
+                    );
+                    super::statements::emit_safe_chain_write(
+                        compiler,
+                        chain,
+                        (ty, after),
+                        static_var,
+                        None,
+                        write,
+                        true,
+                    )?;
+                    if applied.is_empty() {
+                        return Ok(EvalKind::Stack);
+                    }
+                    return emit(compiler, applied, EvalKind::Stack);
+                }
             }
         }
     }
-    if let [Follow::Unary(UnaryOp::Dereference), applied @ ..] = unary.as_slice() {
+    let deref_prefix = {
+        let mut i = 0;
+        let inner_change = match unary.first() {
+            Some(Follow::Unary(
+                op @ (UnaryOp::PostIncr | UnaryOp::PostDecr | UnaryOp::PreIncr | UnaryOp::PreDecr),
+            )) => {
+                i = 1;
+                Some(*op)
+            }
+            _ => None,
+        };
+        let deref_start = i;
+        while matches!(unary.get(i), Some(Follow::Unary(UnaryOp::Dereference))) {
+            i += 1;
+        }
+        (i > deref_start).then_some((inner_change, i - deref_start, &unary[i..]))
+    };
+    if let Some((inner_change, derefs, applied)) = deref_prefix {
         let (change, applied) = match applied {
             [Follow::Unary(
-                op @ (UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr),
-            ), applied @ ..] => (Some(*op), applied),
+                outer @ (UnaryOp::PreIncr
+                | UnaryOp::PostIncr
+                | UnaryOp::PreDecr
+                | UnaryOp::PostDecr),
+            ), applied @ ..] => (Some(*outer), applied),
             _ => (None, applied),
         };
         let mut place = vec![first.clone()];
@@ -741,7 +767,12 @@ fn emit_safe<'a>(
             matches!(place.last(), Some(Follow::Index(..))),
             after,
         );
-        place.push(Follow::Unary(UnaryOp::Dereference));
+        if let Some(op) = inner_change {
+            place.push(Follow::Unary(op));
+        }
+        for _ in 0..derefs {
+            place.push(Follow::Unary(UnaryOp::Dereference));
+        }
         let step = move |var: Variable| {
             vec![match change {
                 None => Instruction::GetVar(var),
@@ -754,54 +785,6 @@ fn emit_safe<'a>(
         let write = super::statements::SafeWrite::Change(&step);
         if let Some(chain) = super::statements::safe_chain(&place) {
             if chain.writable(&write) {
-                let applied = applied.to_vec();
-                super::statements::emit_safe_chain_write(
-                    compiler,
-                    chain,
-                    (ty, after),
-                    static_var,
-                    None,
-                    write,
-                    true,
-                )?;
-                if applied.is_empty() {
-                    return Ok(EvalKind::Stack);
-                }
-                return emit(compiler, applied, EvalKind::Stack);
-            }
-        }
-    }
-    if let [Follow::Unary(
-        op @ (UnaryOp::PostIncr | UnaryOp::PostDecr | UnaryOp::PreIncr | UnaryOp::PreDecr),
-    ), Follow::Unary(UnaryOp::Dereference), applied @ ..] = unary.as_slice()
-    {
-        let op = *op;
-        let mut follows = vec![first.clone()];
-        follows.extend(rest.iter().cloned());
-        let step = move |var: Variable| {
-            let place = Variable::PtrDeref(Box::new(Variable::CacheKey));
-            vec![
-                match op {
-                    UnaryOp::PostIncr => Instruction::PostInc(var),
-                    UnaryOp::PostDecr => Instruction::PostDec(var),
-                    UnaryOp::PreIncr => Instruction::PreInc(var),
-                    _ => Instruction::PreDec(var),
-                },
-                Instruction::PopCache,
-                Instruction::SetVar(Variable::CacheKey),
-                Instruction::GetVar(place),
-            ]
-        };
-        let write = super::statements::SafeWrite::Change(&step);
-        if let Some(chain) = super::statements::safe_chain(&follows) {
-            if chain.writable(&write) {
-                let static_var = super::statements::static_member(
-                    compiler,
-                    ty,
-                    &follows,
-                    matches!(follows.last(), Some(Follow::Index(..))),
-                    after,
-                );
                 let applied = applied.to_vec();
                 super::statements::emit_safe_chain_write(
                     compiler,

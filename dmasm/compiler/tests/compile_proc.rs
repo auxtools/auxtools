@@ -6500,3 +6500,315 @@ fn dot_on_untyped_field_after_list_element_or_untyped_call_compiles() {
         );
     }
 }
+
+#[test]
+fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_into() {
+    let types = "/datum/w\n\tvar/v\n";
+    let src = format!("{types}/proc/f(datum/w/a, datum/w/b)\n\t*a?.v++ = b.v\n");
+    let code = compile(&src, "", "f");
+    assert_has(
+        &code,
+        &[
+            "SetCachePopJmpIfNull LAB_0001",
+            "PushCache",
+            "GetVar cache = arg(1); cache[\"v\"]",
+            "PopCache",
+            "PushCache",
+            "PostInc cache[\"v\"]",
+            "SetVar cache_key",
+            "SetVar *cache_key",
+            "PopCache",
+        ],
+    );
+    let bugs: Vec<_> = compiled_of(&src, "", "f", dmasm_compiler::ByondVersion::LATEST)
+        .byond_bugs
+        .into_iter()
+        .map(|bug| bug.id)
+        .collect();
+    assert_eq!(
+        bugs,
+        [dmasm_compiler::diagnostic::Id::ByondSafeChainReceiver]
+    );
+    let err = compile_error(&format!("{types}/proc/g(datum/w/a)\n\t*a?.v++ := 1\n"));
+    assert!(
+        err.contains("unsupported:"),
+        "expected unsupported error for `*a?.v++ := 1`: {}",
+        err
+    );
+}
+
+#[test]
+fn safe_dereferences_handle_scoped_nested_parenthesized_and_loop_forms() {
+    let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n";
+    let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
+    let b1689 = dmasm_compiler::ByondVersion::LATEST;
+    for body in ["*a?.o::v++", "*(a?.o::v++)", "*(a?.o::v)", "*a?.o::v++ = 1"] {
+        let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
+        assert!(
+            !compiled_of(&src, "", "f", b1667).nodes.is_empty(),
+            "516.1667 `{}`",
+            body
+        );
+        assert!(
+            !compiled_of(&src, "", "f", b1689).nodes.is_empty(),
+            "516.1689 `{}`",
+            body
+        );
+    }
+    for body in [
+        "return (*(*a?.v) = 2)",
+        "return (*(*(*a?.v)) = 2)",
+        "*(*a?.l[1]) = 2",
+        "*(*a?.o::v) = 2",
+        "*++(a?.v) = 1",
+        "*(a?.v)++ = 1",
+        "return (*++(a?.v) = 1)",
+        "return (*(a?.v)++ = 1)",
+        "return (*(*(a?.v)++) = 2)",
+        "return (*(*++(a?.v)) = 2)",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
+        let code = compile(&src, "", "f");
+        assert!(
+            code.contains("SetVar *cache_key"),
+            "`{}` did not write through `*cache_key`:\n{}",
+            body,
+            code
+        );
+    }
+    for (body, op) in [
+        ("return *(*(a?.v)++)", "PostInc cache[\"v\"]"),
+        ("return *(*++(a?.v))", "PreInc cache[\"v\"]"),
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
+        let code = compile(&src, "", "f");
+        assert_has(
+            &code,
+            &[
+                "SetCacheJmpIfNull LAB_0003",
+                "PushCache",
+                op,
+                "SetVar cache_key",
+                "GetVar *cache_key",
+                "PopCache",
+                "SetVar cache_key",
+                "GetVar *cache_key",
+                "LAB_0003:",
+                "Ret",
+            ],
+        );
+    }
+    for body in [
+        "for (*a?.v++ in l)\n\t\treturn 1",
+        "for (*++a?.v in l)\n\t\treturn 1",
+        "for (*(a?.v++) in l)\n\t\treturn 1",
+        "for (*(*a?.v) in l)\n\t\treturn 1",
+    ] {
+        let src = format!("{types}/proc/g(datum/w/a, list/l)\n\t{body}\n");
+        let err = compile_error(&src);
+        assert!(
+            err.contains("unsupported:"),
+            "expected unsupported error for `{}`: {}",
+            body,
+            err
+        );
+    }
+}
+
+#[test]
+fn cursed_dereference_forms_are_refused_as_unsupported() {
+    let types = "/datum/w\n\tvar/v\n";
+    let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
+    let b1668 = dmasm_compiler::ByondVersion::new(516, 1668);
+    let err_on = |src: &str, byond: dmasm_compiler::ByondVersion| {
+        let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
+        let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), src.to_owned());
+        let mut parser = dreammaker::Parser::new(&ctx, pp);
+        parser.enable_procs();
+        let tree = parser.parse_object_tree();
+        let ty = tree.root();
+        let value = &ty.get().procs.get("f").unwrap().value[0];
+        let order = dmasm_compiler::compiler::VisitingOrder::new(&tree);
+        let source = dmasm_compiler::compiler::ProcSource {
+            tree: &tree,
+            order: &order,
+            ty,
+            name: "f",
+            value,
+            file: "test.dm",
+            debug_info: false,
+            index: None,
+            byond,
+            file_names: None,
+        };
+        dmasm_compiler::compiler::compile_proc(&source)
+            .unwrap_err()
+            .to_string()
+    };
+    for body in [
+        "return initial(*a.v)",
+        "return initial(*p)",
+        "return issaved(*a.v)",
+        "return issaved(*p)",
+        "return &*a.v",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
+        let err = err_on(&src, b1667);
+        assert!(err.contains("unsupported:"), "516.1667 `{}`: {}", body, err);
+    }
+    for body in ["return initial(*a.v)", "return issaved(*a.v)"] {
+        let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
+        let err = err_on(&src, b1668);
+        assert!(
+            err.contains("expected a variable, field, or list element"),
+            "516.1668 `{}`: {}",
+            body,
+            err
+        );
+    }
+    for body in [
+        "return *(-p)++",
+        "return *(!p)++",
+        "return *(~p)--",
+        "return *++(-a?.v)",
+        "return *(-a?.v)++",
+        "return *(!a?.v)++",
+        "return (*-a?.v = 2)",
+        "return (*-a?.v ||= 2)",
+        "return (*!a?.v &&= 2)",
+        "return (*(-a?.v) = 2)",
+        "return (*(-a?.v) ||= 2)",
+        "return (*((-a?.v)) = 2)",
+        "return (*-(a?.v) = 2)",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
+        let err = err_on(&src, b1668);
+        assert!(err.contains("unsupported:"), "516.1668 `{}`: {}", body, err);
+    }
+}
+
+#[test]
+fn pre_1668_deref_of_negated_multi_safe_chain_warns_without_claiming_parity() {
+    let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n";
+    let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
+    for expr in [
+        "*-a?.o?.v",
+        "*!a?.o?.v",
+        "*~a?.o?.v",
+        "*-a?.o.o?.v",
+        "*!a?.o.o?.v",
+        "*-a?.l[1]",
+        "*!a?.l[1]",
+        "*~a?.l[1]",
+        "*-a?[1]",
+        "*!a?[1]",
+        "*-l?[1]",
+        "*~l?[1]",
+        "*-(a?.v++)",
+        "*!(a?.v++)",
+        "*~(a?.v++)",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a, list/l)\n\treturn {expr}\n");
+        let compiled = compiled_of(&src, "", "f", b1667);
+        assert_eq!(
+            compiled.byond_bugs.len(),
+            1,
+            "{}: {:?}",
+            expr,
+            compiled.byond_bugs
+        );
+        assert_eq!(
+            compiled.byond_bugs[0].id,
+            dmasm_compiler::diagnostic::Id::ByondDerefDropsOperator,
+            "{}",
+            expr
+        );
+        assert_eq!(
+            compiled.warnings.len(),
+            1,
+            "{}: {:?}",
+            expr,
+            compiled.warnings
+        );
+        assert!(
+            compiled.warnings[0]
+                .message
+                .contains("does not reproduce DreamMaker on this form"),
+            "{}: {}",
+            expr,
+            compiled.warnings[0].message
+        );
+    }
+}
+
+#[test]
+fn pre_1668_in_place_deref_field_updates_warn_once_and_later_builds_stay_silent() {
+    let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n\tvar/static/sv\n\tvar/static/datum/w/s\n/datum/w/proc/g() as /datum/w\n\treturn src\nvar/gp\n";
+    let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
+    let b1668 = dmasm_compiler::ByondVersion::new(516, 1668);
+    let warns = |ty: &str, src: &str, byond| -> Vec<dmasm_compiler::diagnostic::Id> {
+        compiled_of(src, ty, "f", byond)
+            .byond_bugs
+            .into_iter()
+            .map(|b| b.id)
+            .collect()
+    };
+    for (ty, sig, body) in [
+        ("", "/proc/f(datum/w/a)", "*a.v += 1"),
+        ("", "/proc/f(datum/w/a)", "(*a.v)++"),
+        ("", "/proc/f(datum/w/a)", "++*a.v"),
+        ("", "/proc/f(datum/w/a)", "return ++*a.v"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v)++"),
+        ("", "/proc/f(datum/w/a)", "*a.o.o.v -= 1"),
+        ("", "/proc/f(datum/w/a)", "*a.v ||= 1"),
+        ("", "/proc/f(datum/w/a)", "*a.v &&= 1"),
+        ("", "/proc/f(datum/w/a)", "*a.v := 1"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v := 1)"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v ||= 1)"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v &&= 1)"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v += 2)"),
+        ("", "/proc/f(datum/w/a)", "*a.s.v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "(*v)++"),
+        ("/datum/w", "/datum/w/proc/f()", "*v ||= 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*v := 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*o.v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*src.v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "(*src.v)++"),
+    ] {
+        let src = format!("{types}{sig}\n\t{body}\n");
+        assert_eq!(
+            warns(ty, &src, b1667),
+            [dmasm_compiler::diagnostic::Id::ByondDerefUpdateReceiver],
+            "516.1667 `{}`",
+            body
+        );
+        assert_eq!(warns(ty, &src, b1668), [], "516.1668 `{}`", body);
+    }
+    for (ty, sig, body) in [
+        ("", "/proc/f(datum/w/a, list/l, p)", "return *a.v"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a.v = 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "return (*a.v = 1)"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*p += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "(*p)++"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*gp += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a.sv += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a::sv += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a?.v += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "(*a?.v)++"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*l[1] += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a.g().v += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a.g().o.v += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a::s.v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*sv += 1"),
+    ] {
+        let src = format!("{types}{sig}\n\t{body}\n");
+        assert!(
+            !warns(ty, &src, b1667)
+                .contains(&dmasm_compiler::diagnostic::Id::ByondDerefUpdateReceiver),
+            "516.1667 `{}` should not warn ByondDerefUpdateReceiver",
+            body
+        );
+    }
+}

@@ -650,6 +650,9 @@ fn a_unary_operator_applies_to_a_safe_chain_that_stops() {
         ("!a?.f()", Instruction::Not),
         ("-a?.f()", Instruction::UnaryNeg),
         ("!a?.b", Instruction::Not),
+        ("~a?.b", Instruction::Bnot),
+        ("-a?.b++", Instruction::UnaryNeg),
+        ("!++a?.b", Instruction::Not),
     ] {
         let nodes = compile_expr(code, &["a"]).expect("expression compilation failed");
         let target = nodes

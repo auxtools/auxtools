@@ -438,6 +438,14 @@ fn emit_code(
                 EvalKind::Field(builder, field) => {
                     builder.get_leaf(Variable::IsSaved(Box::new(field.var())))
                 }
+                EvalKind::Var(var) if super::unary::is_dereference(&var) => {
+                    if !compiler.byond.derefs_made_pointer() {
+                        return Err(CompileError::UnsupportedStatement(
+                            INITIAL_OR_ISSAVED_OF_DEREFERENCE,
+                        ));
+                    }
+                    return Err(CompileError::ExpectedFieldReference);
+                }
                 EvalKind::Var(var) => Variable::IsSaved(Box::new(var)),
                 _ => return Err(CompileError::ExpectedFieldReference),
             };
@@ -661,6 +669,15 @@ fn emit_code(
                     | Variable::Dot),
                 ) => Variable::Initial(Box::new(var)),
 
+                EvalKind::Var(var) if super::unary::is_dereference(&var) => {
+                    if !compiler.byond.derefs_made_pointer() {
+                        return Err(CompileError::UnsupportedStatement(
+                            INITIAL_OR_ISSAVED_OF_DEREFERENCE,
+                        ));
+                    }
+                    return Err(CompileError::ExpectedFieldReference);
+                }
+
                 EvalKind::ListRef => {
                     compiler.emit_ins(Instruction::SetVar(Variable::CacheKey));
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -676,6 +693,9 @@ fn emit_code(
     }
     Ok(Some(EvalKind::Stack))
 }
+
+const INITIAL_OR_ISSAVED_OF_DEREFERENCE: &str =
+    "`initial()` or `issaved()` on a dereference before 516.1668 (such as `initial(*a.v)` or `issaved(*p)`): DreamMaker omits `initial()` and `issaved()`, reading `*p` directly or dereferencing through whatever the cache last held for `*a.v`";
 
 fn declared_world_type(compiler: &Compiler, arg: &Expression) -> Option<String> {
     if !compiler.debugger {
