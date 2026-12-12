@@ -3883,15 +3883,172 @@ fn resources(built: Built) {
 	println!("ok: resource reload after a reboot");
 
 	let lamp = lamp.id;
+	let crate_before = resource_id(&eval(&mut client, "crate_ref()"));
+	let result = reload_resource(&mut watcher, &source, "crate.dmi", "crate_edited.dmi", vec![crate_before]);
+	assert_no_tree_warning(&result);
+	let crate_id = result.resources[0].id;
+	assert_eq!(eval(&mut client, "make_dedup_fixtures()"), "\"made\"");
+	let app_id = |client: &mut Client, expr: &str| eval(client, &format!("appearance_id_of({expr})"));
+	let assert_no_dup_warning = |result: &HotReloadResult| {
+		assert!(
+			result
+				.warnings
+				.iter()
+				.all(|w| !w.contains("now duplicates appearance") && !w.contains("remained live")),
+			"{:?}",
+			result.warnings
+		);
+	};
+
+	for (a, b) in [
+		("dedup_obj_a", "dedup_obj_b"),
+		("dedup_mob_a", "dedup_mob_b"),
+		("dedup_area_a", "dedup_area_b"),
+		("dedup_img_a", "dedup_img_b"),
+		("dedup_turf_a1", "dedup_turf_b"),
+		("dedup_turf_a2", "dedup_turf_b"),
+		("dedup_cached_inst_a", "dedup_cached_inst_b"),
+		("dedup_ov_a", "dedup_ov_b"),
+		("dedup_nested_a", "dedup_nested_b"),
+		("dedup_held_a", "dedup_held_b")
+	] {
+		assert_ne!(app_id(&mut client, a), app_id(&mut client, b), "{a} and {b} matched before collision");
+	}
+	assert_eq!(eval(&mut client, "check_dedup_cache_only_equal()"), "0");
+
+	let result = reload_resource(&mut watcher, &source, "crate.dmi", "lamp_edited.dmi", vec![crate_id]);
+	assert_no_tree_warning(&result);
+	assert!(result.warnings.iter().all(|w| !w.contains("remained live")), "{:?}", result.warnings);
+	let dup_warnings: Vec<&String> = result.warnings.iter().filter(|w| w.contains("now duplicates appearance")).collect();
+	assert_eq!(
+		dup_warnings.len(),
+		1,
+		"expected exactly one duplicate warning for retained 0x3A appearance, got {:?}",
+		result.warnings
+	);
+	assert!(
+		dup_warnings[0].contains("references accounted for"),
+		"expected unaccounted-ref warning, got {:?}",
+		dup_warnings
+	);
+	for (a, b) in [
+		("dedup_obj_a", "dedup_obj_b"),
+		("dedup_mob_a", "dedup_mob_b"),
+		("dedup_area_a", "dedup_area_b"),
+		("dedup_img_a", "dedup_img_b"),
+		("dedup_turf_a1", "dedup_turf_b"),
+		("dedup_turf_a2", "dedup_turf_b"),
+		("dedup_cached_inst_a", "dedup_cached_inst_b"),
+		("dedup_ov_a", "dedup_ov_b"),
+		("dedup_nested_a", "dedup_nested_b")
+	] {
+		assert_eq!(
+			app_id(&mut client, a),
+			app_id(&mut client, b),
+			"{a} and {b} did not converge to the same appearance ID"
+		);
+	}
+	assert_eq!(eval(&mut client, "check_dedup_cache_only_equal()"), "1");
+	assert_eq!(eval(&mut client, "check_dedup_cached_new_equal()"), "1");
+	assert_ne!(
+		app_id(&mut client, "dedup_held_a"),
+		app_id(&mut client, "dedup_held_b"),
+		"retained 0x3A appearance should not be merged"
+	);
+	assert_eq!(eval(&mut client, "states_of(dedup_held_a.icon)"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "states_of(dedup_held_b.icon)"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "states_of(dedup_saved_appearance:icon)"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "churn_dedup_objects()"), "1");
+	println!(
+		"ok: duplicate appearances merge across direct holders, type caches, overlays, underlays, and nested parents while warning on retained DM \
+		 appearance values"
+	);
+
+	eval(&mut client, "dedup_saved_appearance = null");
+	let result = reload_resource(&mut watcher, &source, "crate.dmi", "crate_edited.dmi", vec![]);
+	assert_no_tree_warning(&result);
+	let crate_edited = result.resources[0].id;
+	assert_eq!(eval(&mut client, "reset_dedup_a_to_crate()"), "\"reset\"");
+	assert_ne!(app_id(&mut client, "dedup_held_a"), app_id(&mut client, "dedup_held_b"));
+	let result = reload_resource(&mut watcher, &source, "crate.dmi", "lamp_edited.dmi", vec![crate_edited]);
+	assert_no_tree_warning(&result);
+	assert_no_dup_warning(&result);
+	for (a, b) in [
+		("dedup_obj_a", "dedup_obj_b"),
+		("dedup_mob_a", "dedup_mob_b"),
+		("dedup_area_a", "dedup_area_b"),
+		("dedup_img_a", "dedup_img_b"),
+		("dedup_turf_a1", "dedup_turf_b"),
+		("dedup_turf_a2", "dedup_turf_b"),
+		("dedup_ov_a", "dedup_ov_b"),
+		("dedup_nested_a", "dedup_nested_b"),
+		("dedup_held_a", "dedup_held_b")
+	] {
+		assert_eq!(
+			app_id(&mut client, a),
+			app_id(&mut client, b),
+			"{a} and {b} did not converge on repeated reload"
+		);
+	}
+	assert_eq!(eval(&mut client, "churn_dedup_objects()"), "1");
+	println!("ok: repeated collision reload converges with zero duplicate warnings and healthy ID reuse");
+
+	let result = reload_resource(&mut watcher, &source, "crate.dmi", "crate_edited.dmi", vec![]);
+	assert_no_tree_warning(&result);
+	let crate_3way = result.resources[0].id;
+	assert_eq!(eval(&mut client, "make_dedup_3way()"), "\"made\"");
+	assert_ne!(
+		app_id(&mut client, "dedup_3way_obj"),
+		eval(&mut client, "dedup_3way_survivor_id"),
+		"3-way collision object matched survivor before reload"
+	);
+	let result = reload_resource(&mut watcher, &source, "crate.dmi", "lamp_edited.dmi", vec![crate_3way]);
+	assert_no_tree_warning(&result);
+	assert_no_dup_warning(&result);
+	assert_eq!(
+		app_id(&mut client, "dedup_3way_obj"),
+		eval(&mut client, "dedup_3way_survivor_id"),
+		"3-way collision live object did not converge to obsolete-turf survivor"
+	);
+	assert_eq!(eval(&mut client, "states_of(dedup_3way_obj.icon)"), "\"on,off,new\"");
+	assert_eq!(resource_id(&eval(&mut client, "\"\\ref[dedup_3way_obj.mouse_over_pointer]\"")), lamp);
+	println!("ok: three-way collision keeps obsolete-turf survivor pinned for live object owner");
+
+	let result = reload_resource(&mut watcher, &source, "crate.dmi", "crate_edited.dmi", vec![]);
+	assert_no_tree_warning(&result);
+	let crate_edited = result.resources[0].id;
+	assert_eq!(eval(&mut client, "reset_dedup_a_to_crate()"), "\"reset\"");
 	assert_eq!(eval(&mut client, "make_many_appearances()"), "\"made\"");
 	let result = reload_resource(&mut watcher, &source, "lamp.dmi", "lamp_third.dmi", vec![lamp]);
 	assert_no_tree_warning(&result);
+	assert_no_dup_warning(&result);
 	assert!(result.resources.first().is_some_and(|lamp| lamp.appearances >= 3), "{:?}", result);
 	assert_eq!(eval(&mut client, "states_of(placed_lamp.icon)"), "\"on,off,third\"");
+	let result = reload_resource(&mut watcher, &source, "crate.dmi", "lamp_third.dmi", vec![crate_edited]);
+	assert_no_tree_warning(&result);
+	assert_no_dup_warning(&result);
+	for (a, b) in [
+		("dedup_obj_a", "dedup_obj_b"),
+		("dedup_mob_a", "dedup_mob_b"),
+		("dedup_area_a", "dedup_area_b"),
+		("dedup_img_a", "dedup_img_b"),
+		("dedup_turf_a1", "dedup_turf_b"),
+		("dedup_turf_a2", "dedup_turf_b"),
+		("dedup_ov_a", "dedup_ov_b"),
+		("dedup_nested_a", "dedup_nested_b"),
+		("dedup_held_a", "dedup_held_b")
+	] {
+		assert_eq!(
+			app_id(&mut client, a),
+			app_id(&mut client, b),
+			"{a} and {b} did not converge past 65,535 appearances"
+		);
+	}
+	assert_eq!(eval(&mut client, "churn_dedup_objects()"), "1");
 	eval(&mut client, "many_appearances = null");
 	watcher.send(Request::Disconnect);
 	watcher.wait_closed();
-	println!("ok: resource reload past 65,535 appearances");
+	println!("ok: resource reload and duplicate merge past 65,535 appearances");
 
 	client.send(Request::Disconnect);
 	client.wait_closed();
