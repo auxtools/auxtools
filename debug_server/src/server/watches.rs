@@ -60,7 +60,7 @@ unsafe fn frames_from(mut ctx: *mut raw_types::procs::ExecutionContext) -> Vec<(
 		while !ctx.is_null() {
 			let instance = *(*ctx).proc_instance();
 			frames.push((instance_id(instance), (*instance).proc));
-			ctx = *(*ctx).parent_context();
+			ctx = *(*ctx).next_context();
 		}
 	}
 	frames

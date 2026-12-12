@@ -116,7 +116,7 @@ impl Pausing {
 			if !proc.is_some_and(|proc| crate::launched::runs_spawns(&proc)) {
 				return false;
 			}
-			ctx = unsafe { *(*ctx).parent_context() };
+			ctx = unsafe { *(*ctx).next_context() };
 		}
 		true
 	}
