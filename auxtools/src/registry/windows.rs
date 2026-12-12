@@ -1,6 +1,12 @@
-use byond_scan::{Anchor, Extract, OperandSelect, Recipe, RegMemDispSelect, Register, SignatureTreatment, VersionRange};
+use byond_scan::{
+	Anchor, Extract, Module, OperandSelect, Recipe, RegMemDispSelect, Register, ResolvedRecipe, Signature, SignatureTreatment, VersionRange
+};
 
-use super::builds::{since, until, FIRST_515, FIRST_516, TYPEPATHS, TYPEPATH_NONE_CHECK};
+use super::{
+	branch_target,
+	builds::{since, until, FIRST_515, FIRST_516, TYPEPATHS, TYPEPATH_NONE_CHECK},
+	module_slice, read_u32
+};
 
 const EVERY_BUILD: VersionRange = since(FIRST_515);
 const SINCE_516: VersionRange = since(FIRST_516);
@@ -70,6 +76,22 @@ const APPEARANCE_TREE_UNLINK: &str = "55 8B EC 56 8B 75 08 57 8B F9 85 F6 0F 84 
 
 const APPEARANCE_TREE_REBALANCE: &str = "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 53 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 \
                                          00 00 00 8B D9 8B 43 1C 85 C0 75 ?? 68 F0 00 00 00";
+
+const APPEARANCE_RETAIN_PROLOGUE: &str = "55 8B EC 56 8B 75 08 81 FE FF FF 00 00";
+
+const APPEARANCE_RETAIN_BODY: &str =
+	"A1 ?? ?? ?? ?? 3B 70 44 73 DF 8B 40 40 8B 34 B0 85 F6 74 D5 8B 8E ?? 00 00 00 8D 41 01 89 86 ?? 00 00 00 85 C9 75 C2";
+
+const APPEARANCE_RELEASE_PROLOGUE: &str = "55 8B EC 53 8B 5D 08 81 FB FF FF 00 00";
+
+const APPEARANCE_RELEASE_BODY: &str =
+	"A1 ?? ?? ?? ?? 3B 58 44 0F 83 ?? ?? ?? ?? 8B 40 40 8B 0C 98 89 4D 08 85 C9 0F 84 ?? ?? ?? ?? 83 81 ?? 00 00 00 FF";
+
+const APPEARANCE_SET: &str = "55 8B EC 8B 45 08 83 EC 08 0F B6 C8 53 8D 41 FF 56 57 83 F8 53 0F 87 ?? ?? ?? ?? 0F B6 80 ?? ?? ?? ?? FF 24 85";
+
+const APPEARANCE_TURF_GC: &str = "55 8B EC 80 7D 08 00 8B 0D ?? ?? ?? ?? 8B 15 ?? ?? ?? ?? 56 8B 35 ?? ?? ?? ?? 74 0C 81 FE FF FF FF 00";
+
+const APPEARANCE_MISC_RELEASE: &str = "55 8B EC 83 EC 24 57 8B 7D 08 3B 3D ?? ?? ?? ?? 73 6B A1 ?? ?? ?? ?? 56 8B 34 B8 85 F6 74 5D 83 46 04 FF";
 
 const SKIN: &str = "68 AF 00 00 00 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 56 C7 45 FC ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B D8 83 C4 04 85 DB 0F 84 ?? ?? ?? ?? \
                     A1 ?? ?? ?? ?? 8B 48 0C 8B 41 ?? 3D FF FF 00 00";
@@ -869,6 +891,270 @@ pub(super) const RECIPES: &[Recipe] = &[
 		})
 	},
 	Recipe {
+		name: "appearance_retain",
+		versions: EVERY_BUILD,
+		anchor: Anchor::Signature(
+			SignatureTreatment::RewindTo {
+				mask: APPEARANCE_RETAIN_PROLOGUE,
+				window: 0x100
+			},
+			APPEARANCE_RETAIN_BODY
+		),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_release",
+		versions: EVERY_BUILD,
+		anchor: Anchor::Signature(
+			SignatureTreatment::RewindTo {
+				mask: APPEARANCE_RELEASE_PROLOGUE,
+				window: 0x100
+			},
+			APPEARANCE_RELEASE_BODY
+		),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_node_refcount",
+		versions: EVERY_BUILD,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RETAIN_BODY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ESI })
+	},
+	Recipe {
+		name: "appearance_extra_0",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_retain"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_extra_1",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_retain"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_extra_2",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_retain"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_set",
+		versions: EVERY_BUILD,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_SET),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_set",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_table",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_table",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_area_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_area_table",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_image_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_image_table",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_set"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(0))
+	},
+	Recipe {
+		name: "appearance_turf_indices",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_set"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(1))
+	},
+	Recipe {
+		name: "appearance_turf_records",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_set"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(2))
+	},
+	Recipe {
+		name: "appearance_turf_gc",
+		versions: EVERY_BUILD,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_TURF_GC),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_record_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(2))
+	},
+	Recipe {
+		name: "appearance_turf_gc_last",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(1))
+	},
+	Recipe {
+		name: "appearance_misc_release",
+		versions: EVERY_BUILD,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_MISC_RELEASE),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_secondary_0",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_secondary_1",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_secondary_0",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_secondary_1",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_area_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_image_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_node_step_x",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_node_step_y",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_record_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_record_misc",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_record_pinned",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
 		name: "execute_instruction",
 		versions: EVERY_BUILD,
 		anchor: Anchor::Signature(
@@ -928,6 +1214,48 @@ pub(super) const RECIPES: &[Recipe] = &[
 		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ECX })
 	}
 ];
+
+pub(super) fn resolve_custom(
+	module: &Module,
+	recipe: &Recipe,
+	resolve_dep: impl Fn(&str) -> Result<usize, String>
+) -> Option<Result<ResolvedRecipe, String>> {
+	let slot = match recipe.name {
+		"appearance_extra_0" => 0,
+		"appearance_extra_1" => 1,
+		"appearance_extra_2" => 2,
+		_ => return None
+	};
+	Some(resolve_appearance_extra(module, slot, resolve_dep))
+}
+
+fn resolve_appearance_extra(module: &Module, slot: usize, resolve_dep: impl Fn(&str) -> Result<usize, String>) -> Result<ResolvedRecipe, String> {
+	let wrapper = resolve_dep("appearance_retain")?;
+	let body = Signature::new(SignatureTreatment::NoOffset, APPEARANCE_RETAIN_BODY)
+		.find(module, "appearance_retain")
+		.map_err(|err| err.to_string())?;
+	let slice = module_slice(module, body, 0x120).ok_or_else(|| "appearance_retain body is truncated".to_owned())?;
+	for off in 0..slice.len().saturating_sub(33) {
+		if slice[off..off + 2] == [0xFF, 0xB6]
+			&& slice[off + 6] == 0xE8
+			&& slice[off + 11..off + 13] == [0xFF, 0xB6]
+			&& slice[off + 17] == 0xE8
+			&& slice[off + 22..off + 24] == [0xFF, 0xB6]
+			&& slice[off + 28] == 0xE8
+			&& branch_target(module, body + off + 6, 1) == Some(wrapper)
+			&& branch_target(module, body + off + 17, 1) == Some(wrapper)
+			&& branch_target(module, body + off + 28, 1) == Some(wrapper)
+		{
+			let insn = body + off + slot * 11;
+			let disp = read_u32(module, insn + 2).ok_or_else(|| "appearance_extra displacement unreadable".to_owned())?;
+			return Ok(ResolvedRecipe {
+				value: disp,
+				extraction_address: insn
+			});
+		}
+	}
+	Err("could not locate extra appearance-ID retain calls in appearance_retain".to_owned())
+}
 
 #[cfg(test)]
 mod tests {

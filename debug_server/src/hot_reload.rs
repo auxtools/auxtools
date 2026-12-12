@@ -3237,7 +3237,12 @@ pub fn apply<K: Claimant, T>(
 	}
 	inherit::apply(&prepared.builtin_inherits, failures);
 	for &type_id in &prepared.appearances {
-		let _ = unsafe { runtime_tables::forget_type_appearance(type_id) };
+		if let Err(e) = unsafe { runtime_tables::forget_type_appearance(type_id) } {
+			let msg = format!("could not clear cached type appearance: {}", e);
+			if !failures.contains(&msg) {
+				failures.push(msg);
+			}
+		}
 	}
 
 	for (id, (tag, data), text) in prepared.global_values {
