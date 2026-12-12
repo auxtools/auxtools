@@ -6500,3 +6500,118 @@ fn dot_on_untyped_field_after_list_element_or_untyped_call_compiles() {
         );
     }
 }
+
+#[test]
+fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_into() {
+    let types = "/datum/w\n\tvar/v\n";
+    let src = format!("{types}/proc/f(datum/w/a, datum/w/b)\n\t*a?.v++ = b.v\n");
+    let code = compile(&src, "", "f");
+    assert_has(
+        &code,
+        &[
+            "SetCachePopJmpIfNull LAB_0001",
+            "PushCache",
+            "GetVar cache = arg(1); cache[\"v\"]",
+            "PopCache",
+            "PushCache",
+            "PostInc cache[\"v\"]",
+            "SetVar cache_key",
+            "SetVar *cache_key",
+            "PopCache",
+        ],
+    );
+    let bugs: Vec<_> = compiled_of(&src, "", "f", dmasm_compiler::ByondVersion::LATEST)
+        .byond_bugs
+        .into_iter()
+        .map(|bug| bug.id)
+        .collect();
+    assert_eq!(
+        bugs,
+        [dmasm_compiler::diagnostic::Id::ByondSafeChainReceiver]
+    );
+    let err = compile_error(&format!("{types}/proc/g(datum/w/a)\n\t*a?.v++ := 1\n"));
+    assert!(
+        err.contains("unsupported:"),
+        "expected unsupported error for `*a?.v++ := 1`: {}",
+        err
+    );
+}
+
+#[test]
+fn safe_dereferences_handle_scoped_nested_parenthesized_and_loop_forms() {
+    let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n";
+    let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
+    let b1689 = dmasm_compiler::ByondVersion::LATEST;
+    for body in ["*a?.o::v++", "*(a?.o::v++)", "*(a?.o::v)", "*a?.o::v++ = 1"] {
+        let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
+        assert!(
+            !compiled_of(&src, "", "f", b1667).nodes.is_empty(),
+            "516.1667 `{}`",
+            body
+        );
+        assert!(
+            !compiled_of(&src, "", "f", b1689).nodes.is_empty(),
+            "516.1689 `{}`",
+            body
+        );
+    }
+    for body in [
+        "return (*(*a?.v) = 2)",
+        "return (*(*(*a?.v)) = 2)",
+        "*(*a?.l[1]) = 2",
+        "*(*a?.o::v) = 2",
+        "*++(a?.v) = 1",
+        "*(a?.v)++ = 1",
+        "return (*++(a?.v) = 1)",
+        "return (*(a?.v)++ = 1)",
+        "return (*(*(a?.v)++) = 2)",
+        "return (*(*++(a?.v)) = 2)",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
+        let code = compile(&src, "", "f");
+        assert!(
+            code.contains("SetVar *cache_key"),
+            "`{}` did not write through `*cache_key`:\n{}",
+            body,
+            code
+        );
+    }
+    for (body, op) in [
+        ("return *(*(a?.v)++)", "PostInc cache[\"v\"]"),
+        ("return *(*++(a?.v))", "PreInc cache[\"v\"]"),
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
+        let code = compile(&src, "", "f");
+        assert_has(
+            &code,
+            &[
+                "SetCacheJmpIfNull LAB_0003",
+                "PushCache",
+                op,
+                "SetVar cache_key",
+                "GetVar *cache_key",
+                "PopCache",
+                "SetVar cache_key",
+                "GetVar *cache_key",
+                "LAB_0003:",
+                "Ret",
+            ],
+        );
+    }
+    for body in [
+        "for (*a?.v++ in l)\n\t\treturn 1",
+        "for (*++a?.v in l)\n\t\treturn 1",
+        "for (*(a?.v++) in l)\n\t\treturn 1",
+        "for (*(*a?.v) in l)\n\t\treturn 1",
+    ] {
+        let src = format!("{types}/proc/g(datum/w/a, list/l)\n\t{body}\n");
+        let err = compile_error(&src);
+        assert!(
+            err.contains("unsupported:"),
+            "expected unsupported error for `{}`: {}",
+            body,
+            err
+        );
+    }
+}
+

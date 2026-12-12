@@ -86,7 +86,26 @@ var/catch_global = "start"
 /proc/deref_postfix()
 	return 0
 
+/datum/deref_stepper
+	var/ptr
+	var/steps = 0
+
+/datum/deref_stepper/proc/operator++()
+	steps++
+	return ptr
+
+/proc/deref_box_eval(datum/deref_box/a, list/counts)
+	counts[1]++
+	return a
+
+/proc/deref_rhs_eval(list/counts, val)
+	counts[2]++
+	return val
+
 /proc/deref_safe_chain()
+	return 0
+
+/proc/deref_safe_inc_write()
 	return 0
 
 /datum/del_holder

@@ -364,18 +364,47 @@ pub(super) fn is_safe_change(follow: &[Spanned<Follow>]) -> bool {
     ) && follow[..follow.len() - 1]
         .iter()
         .all(|f| !matches!(f.elem, Follow::Unary(_)))
-        && follow.iter().any(|f| {
-            matches!(
-                f.elem,
-                Follow::Field(
-                    PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon,
-                    _
-                ) | Follow::Call(
-                    PropertyAccessKind::SafeDot | PropertyAccessKind::SafeColon,
-                    ..
-                ) | Follow::Index(dreammaker::ast::ListAccessKind::Safe, _)
+        && follow.iter().any(|f| is_safe_access(&f.elem))
+}
+
+pub(super) fn is_safe_deref(follow: &[Spanned<Follow>]) -> bool {
+    let mut end = follow.len();
+    while end > 0 && matches!(follow[end - 1].elem, Follow::Unary(UnaryOp::Dereference)) {
+        end -= 1;
+    }
+    if end == follow.len() {
+        return false;
+    }
+    if end > 0
+        && matches!(
+            follow[end - 1].elem,
+            Follow::Unary(
+                UnaryOp::PostIncr | UnaryOp::PostDecr | UnaryOp::PreIncr | UnaryOp::PreDecr
             )
-        })
+        )
+    {
+        end -= 1;
+    }
+    follow[..end]
+        .iter()
+        .all(|f| !matches!(f.elem, Follow::Unary(_)))
+        && follow[..end].iter().any(|f| is_safe_access(&f.elem))
+}
+
+pub(super) fn is_flattenable_deref_operand(expr: &Expression) -> bool {
+    if let Expression::Base { follow, .. } = expr {
+        if !follow.iter().any(|f| matches!(f.elem, Follow::Unary(_))) {
+            return true;
+        }
+    }
+    let flat = super::statements::flatten_deref_operand(expr);
+    let Expression::Base { follow, .. } = &flat else {
+        return false;
+    };
+    is_safe_change(follow)
+        || is_safe_deref(follow)
+        || (!follow.iter().any(|f| matches!(f.elem, Follow::Unary(_)))
+            && follow.iter().any(|f| is_safe_access(&f.elem)))
 }
 
 pub(super) fn has_postfix_under_deref(follow: &[Spanned<Follow>]) -> bool {
@@ -385,6 +414,14 @@ pub(super) fn has_postfix_under_deref(follow: &[Spanned<Follow>]) -> bool {
             Follow::Unary(UnaryOp::PostIncr | UnaryOp::PostDecr)
         ) && matches!(pair[1].elem, Follow::Unary(UnaryOp::Dereference))
     })
+}
+
+pub(super) fn warn_deref_drops_operator(compiler: &Compiler) {
+    compiler.warn_bug(
+        crate::diagnostic::Id::ByondDerefDropsOperator,
+        DEREF_OPERATOR_BUG,
+        DEREF_OPERATOR_OURS,
+    );
 }
 
 const DEREF_OPERATOR_BUG: &str =

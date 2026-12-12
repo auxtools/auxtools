@@ -7,6 +7,9 @@ use crate::{
 };
 
 fn peek_is_conditional(expr: &Expression) -> bool {
+    if super::statements::safe_place(expr).is_some() {
+        return true;
+    }
     match expr {
         Expression::Base { term: _, follow } => {
             for follow in follow {

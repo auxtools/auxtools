@@ -579,6 +579,71 @@ fn procs(built: Built) {
 	);
 	println!("ok: dereferencing through a null safe chain skips reads and writes without error");
 
+	let build: u32 = eval(&mut client, "world.byond_build").parse().unwrap();
+	let body = if build >= 1668 {
+		[
+			"/proc/deref_safe_inc_write()",
+			"var/x = 5",
+			"var/y = 10",
+			"var/z = 0",
+			"var/list/counts = list(0, 0)",
+			"var/list/l = list(88)",
+			"var/datum/deref_box/none",
+			"var/datum/deref_box/a = new",
+			"var/datum/deref_box/b = new",
+			"b.v = 123",
+			"a.v = &x",
+			"*deref_box_eval(a, counts)?.v++ = deref_rhs_eval(counts, 40)",
+			"var/after_eq = \"[x]:[a.v]:[counts[1]]:[counts[2]]\"",
+			"*deref_box_eval(none, counts)?.v++ = deref_rhs_eval(counts, 99)",
+			"var/datum/deref_stepper/step = new",
+			"step.ptr = &y",
+			"a.v = step",
+			"*++a?.v = 50",
+			"a.v = &y",
+			"*a?.v++ += 7",
+			"a.v = &z",
+			"*a?.v++ ||= l[1]",
+			"a.v = &z",
+			"*a?.v++ ||= deref_rhs_eval(counts, 77)",
+			"a.v = &z",
+			"var/r = (*a?.v++)++",
+			"*none?.v++ += deref_rhs_eval(counts, 1)",
+			"*none?.v++ ||= deref_rhs_eval(counts, 1)",
+			"var/rn = (*none?.v++)++",
+			"a.v = &x",
+			"*a?.v++ = b.v",
+			"return \"[after_eq] [y]:[z]:[r]:[isnull(rn)]:[step.steps]:[counts[1]]:[counts[2]] [x]:[a.v]:[b.v]\""
+		]
+		.join("\n\t")
+	} else {
+		[
+			"/proc/deref_safe_inc_write()",
+			"var/x = 5",
+			"var/list/counts = list(0, 0)",
+			"var/datum/deref_box/none",
+			"var/datum/deref_box/a = new",
+			"a.v = &x",
+			"*a?.v++ = 40",
+			"*none?.v++ = deref_rhs_eval(counts, 99)",
+			"return \"[x] [*a.v] [counts[2]]\""
+		]
+		.join("\n\t")
+	};
+	let changes = source.edit("reload.dm", "/proc/deref_safe_inc_write()\n\treturn 0", &body);
+	reload(&mut watcher, &changes);
+	let expected = if build >= 1668 {
+		"\"40:1:1:1 57:89:88:1:1:2:1 123:1:123\""
+	} else {
+		"\"40 40 0\""
+	};
+	assert_eq!(
+		eval(&mut client, "deref_safe_inc_write()"),
+		expected,
+		"writes through safe increment dereference results"
+	);
+	println!("ok: writing through safe increment dereferences updates targets and preserves receivers");
+
 	let changes = source.edit(
 		"reload.dm",
 		"/proc/del_computed()\n\treturn 0",

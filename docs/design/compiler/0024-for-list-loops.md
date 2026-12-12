@@ -80,7 +80,9 @@ Safe-access loop variables (`?.`, `?:`, or `?[`) reuse `del PLACE`'s safe-store 
 item from `IterNext` on the stack (see [safe navigation chains](0003-safe-navigation-chains.md)),
 skipping the store when a receiver is `null`. They get no declared-type filter or `istype()` check
 (an explicit `as` type still sets the filter), and dmasm refuses them whenever it refuses
-`PLACE = null`.
+`PLACE = null`. Dereferenced safe increments, decrements, and nested dereferences as loop variables
+(`for (*a?.v++ in L)`, `for (*(*a?.v) in L)`) are unsupported: DreamMaker skips storing through the
+pointer on `null` without popping the item pushed by `IterNext`.
 
 On every build and in every loop form, DreamMaker and dmasm (`refuse_dereferenced_proc_call`) refuse
 `*` of a user-defined proc call (`*h(a)`, `*global.h(a)`), a `.name()` call without a parenthesized

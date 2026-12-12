@@ -731,11 +731,31 @@ fn emit_safe<'a>(
             }
         }
     }
-    if let [Follow::Unary(UnaryOp::Dereference), applied @ ..] = unary.as_slice() {
+    let deref_prefix = {
+        let mut i = 0;
+        let inner_change = match unary.first() {
+            Some(Follow::Unary(
+                op @ (UnaryOp::PostIncr | UnaryOp::PostDecr | UnaryOp::PreIncr | UnaryOp::PreDecr),
+            )) => {
+                i = 1;
+                Some(*op)
+            }
+            _ => None,
+        };
+        let deref_start = i;
+        while matches!(unary.get(i), Some(Follow::Unary(UnaryOp::Dereference))) {
+            i += 1;
+        }
+        (i > deref_start).then_some((inner_change, i - deref_start, &unary[i..]))
+    };
+    if let Some((inner_change, derefs, applied)) = deref_prefix {
         let (change, applied) = match applied {
             [Follow::Unary(
-                op @ (UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr),
-            ), applied @ ..] => (Some(*op), applied),
+                outer @ (UnaryOp::PreIncr
+                | UnaryOp::PostIncr
+                | UnaryOp::PreDecr
+                | UnaryOp::PostDecr),
+            ), applied @ ..] => (Some(*outer), applied),
             _ => (None, applied),
         };
         let mut place = vec![first.clone()];
@@ -747,7 +767,12 @@ fn emit_safe<'a>(
             matches!(place.last(), Some(Follow::Index(..))),
             after,
         );
-        place.push(Follow::Unary(UnaryOp::Dereference));
+        if let Some(op) = inner_change {
+            place.push(Follow::Unary(op));
+        }
+        for _ in 0..derefs {
+            place.push(Follow::Unary(UnaryOp::Dereference));
+        }
         let step = move |var: Variable| {
             vec![match change {
                 None => Instruction::GetVar(var),
@@ -777,29 +802,6 @@ fn emit_safe<'a>(
             }
         }
     }
-    if let [Follow::Unary(
-        op @ (UnaryOp::PostIncr | UnaryOp::PostDecr | UnaryOp::PreIncr | UnaryOp::PreDecr),
-    ), Follow::Unary(UnaryOp::Dereference), applied @ ..] = unary.as_slice()
-    {
-        let op = *op;
-        let mut follows = vec![first.clone()];
-        follows.extend(rest.iter().cloned());
-        if let Some(chain) = super::statements::safe_chain(&follows) {
-            let static_var = super::statements::static_member(
-                compiler,
-                ty,
-                &follows,
-                matches!(follows.last(), Some(Follow::Index(..))),
-                after,
-            );
-            if emit_safe_deref_change(compiler, chain, (ty, after), static_var, op, true)? {
-                if applied.is_empty() {
-                    return Ok(EvalKind::Stack);
-                }
-                return emit(compiler, applied.to_vec(), EvalKind::Stack);
-            }
-        }
-    }
     let ends_in_call = matches!(rest.last().unwrap_or(&first), Follow::Call(..));
     let deref_len = match unary.as_slice() {
         [Follow::Unary(UnaryOp::Dereference), Follow::Unary(
@@ -820,42 +822,6 @@ fn emit_safe<'a>(
         return Ok(kind);
     }
     emit(compiler, unary, kind)
-}
-
-pub(super) fn emit_safe_deref_change<'a>(
-    compiler: &mut Compiler<'a>,
-    chain: super::statements::SafeChain,
-    start: (Option<dreammaker::objtree::TypeRef<'a>>, After),
-    static_var: Option<Variable>,
-    op: UnaryOp,
-    value_form: bool,
-) -> Result<bool, CompileError> {
-    let step = move |var: Variable| {
-        let place = Variable::PtrDeref(Box::new(Variable::CacheKey));
-        let mut ins = vec![
-            match op {
-                UnaryOp::PostIncr => Instruction::PostInc(var),
-                UnaryOp::PostDecr => Instruction::PostDec(var),
-                UnaryOp::PreIncr => Instruction::PreInc(var),
-                _ => Instruction::PreDec(var),
-            },
-            Instruction::PopCache,
-            Instruction::SetVar(Variable::CacheKey),
-            Instruction::GetVar(place),
-        ];
-        if !value_form {
-            ins.push(Instruction::Pop);
-        }
-        ins
-    };
-    let write = super::statements::SafeWrite::Change(&step);
-    if !chain.writable(&write) {
-        return Ok(false);
-    }
-    super::statements::emit_safe_chain_write(
-        compiler, chain, start, static_var, None, write, value_form,
-    )?;
-    Ok(true)
 }
 
 fn call_on_kept_receiver(
