@@ -319,8 +319,8 @@ pub struct Adapter {
 	breakpoint_texts: HashMap<String, Option<Vec<String>>>,
 	unsaved: HashSet<String>,
 	world_texts: HashMap<String, Option<Vec<String>>>,
-	caught_up: Option<code::Texts>,
-	running_built: code::Texts,
+	texts_read_while_rebooting: Option<code::Texts>,
+	built_code_files: code::Texts,
 	world_as_of: Option<std::time::SystemTime>,
 	deferred: HashSet<String>,
 	waiting: HashSet<String>,
@@ -331,7 +331,7 @@ pub struct Adapter {
 	function_breakpoints: Vec<FunctionBreakpoint>,
 	instruction_breakpoints: Vec<(i64, InstructionBreakpoint)>,
 	removed_by_reload: HashSet<i64>,
-	refused_at: HashMap<i64, InstructionRef>,
+	refused_breakpoint_places: HashMap<i64, InstructionRef>,
 	relocated: HashSet<String>,
 	claims: u32,
 	function_breakpoint_ids: Vec<i64>,
@@ -410,15 +410,15 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		reload_seen: None,
 		reloaded_resources: vec![],
 		world_texts: HashMap::new(),
-		caught_up: None,
-		running_built: code::Texts::new(),
+		texts_read_while_rebooting: None,
+		built_code_files: code::Texts::new(),
 		world_as_of: None,
 		said_changed: HashSet::new(),
 		next_breakpoint_id: 1,
 		function_breakpoints: vec![],
 		instruction_breakpoints: vec![],
 		removed_by_reload: HashSet::new(),
-		refused_at: HashMap::new(),
+		refused_breakpoint_places: HashMap::new(),
 		relocated: HashSet::new(),
 		claims: 0,
 		function_breakpoint_ids: vec![],
@@ -788,7 +788,7 @@ impl Adapter {
 			code::Event::Ready => {
 				if self.world.waiting_for_code {
 					self.world.waiting_for_code = false;
-					if let Some(texts) = self.caught_up.take() {
+					if let Some(texts) = self.texts_read_while_rebooting.take() {
 						self.reapply_breakpoints(Some(&texts));
 					}
 					self.ready();
@@ -830,7 +830,7 @@ impl Adapter {
 			code::Event::NotReloaded {
 				refused, warnings, built, ..
 			} if !refused.is_empty() => {
-				self.running_built.extend(built.into_iter().map(|file| (file, None)));
+				self.built_code_files.extend(built.into_iter().map(|file| (file, None)));
 				self.refused(refused, texts(&warnings));
 			}
 			code::Event::NotReloaded {
@@ -840,7 +840,7 @@ impl Adapter {
 				built,
 				..
 			} => {
-				self.running_built.extend(built.into_iter().map(|file| (file, None)));
+				self.built_code_files.extend(built.into_iter().map(|file| (file, None)));
 				self.reload_state("failed", Some(summary.clone()));
 				self.journal_reload(false, summary, errors, texts(&warnings));
 			}
@@ -893,14 +893,14 @@ impl Adapter {
 
 	fn code_changed(&mut self, texts: Option<&code::Texts>) {
 		match texts {
-			Some(texts) => self.running_built.retain(|file, _| !texts.contains_key(file)),
-			None => self.running_built.clear()
+			Some(texts) => self.built_code_files.retain(|file, _| !texts.contains_key(file)),
+			None => self.built_code_files.clear()
 		}
 		self.world_as_of = self.reload_seen.take().or_else(|| Some(std::time::SystemTime::now()));
 		if self.code_read && self.debuggee.is_some() && self.debugging {
 			match (self.world.waiting_for_code, texts) {
 				(false, _) => self.reapply_breakpoints(texts),
-				(true, Some(texts)) => self.caught_up.get_or_insert_default().extend(texts.clone()),
+				(true, Some(texts)) => self.texts_read_while_rebooting.get_or_insert_default().extend(texts.clone()),
 				(true, None) => {}
 			}
 		}
@@ -1018,7 +1018,7 @@ impl Adapter {
 	}
 
 	fn follow_reloaded_breakpoints(&mut self) {
-		self.refused_at.clear();
+		self.refused_breakpoint_places.clear();
 		if !self.debugging || self.debuggee.is_none() {
 			return;
 		}
@@ -1035,10 +1035,10 @@ impl Adapter {
 				if breakpoint.at.is_none() {
 					return true;
 				}
-				let now = placed.iter().find(|placed| placed.id == breakpoint.claim);
+				let now = placed.iter().find(|placed| placed.id == breakpoint.world_id);
 				let renumbered = |now: &aux::PlacedBreakpoint| breakpoint.at.as_ref().is_some_and(|at| at.proc != now.at.proc);
 				if by_name && now.is_some_and(|now| now.unlinked || renumbered(now)) {
-					find_again.push(breakpoint.claim);
+					find_again.push(breakpoint.world_id);
 					return false;
 				}
 				if now.is_some_and(|now| breakpoint.at.as_ref() == Some(&now.at) && breakpoint.file == now.file && breakpoint.line == now.line) {
@@ -1046,7 +1046,7 @@ impl Adapter {
 				}
 				changed.insert(key.clone());
 				if exact {
-					instructions.push((breakpoint.id, now.is_none()));
+					instructions.push((breakpoint.client_id, now.is_none()));
 				}
 				let Some(now) = now else {
 					return false;
@@ -1252,7 +1252,7 @@ impl Adapter {
 	}
 
 	fn runs_built(&self, path: &str) -> bool {
-		!self.running_built.is_empty() && reloaded_text(&self.running_built, path).is_some()
+		!self.built_code_files.is_empty() && reloaded_text(&self.built_code_files, path).is_some()
 	}
 
 	fn waiting_for_the_world(wanted: &[(i64, SourceBreakpoint)]) -> Vec<Breakpoint> {
@@ -1386,7 +1386,7 @@ impl Adapter {
 
 			let moved: Vec<SetBreakpoint> = live
 				.extract_if(.., |b| {
-					b.id == number && b.file.as_ref().is_some_and(|file| !same_file(file, &world_name))
+					b.client_id == number && b.file.as_ref().is_some_and(|file| !same_file(file, &world_name))
 				})
 				.collect();
 			for kept in moved {
@@ -1420,7 +1420,7 @@ impl Adapter {
 				};
 				for instruction in instructions {
 					let kept = (live.iter())
-						.position(|b| b.id == number && b.at.as_ref() == Some(&instruction))
+						.position(|b| b.client_id == number && b.at.as_ref() == Some(&instruction))
 						.map(|at| live.remove(at));
 					let claimed = match kept.map(|kept| self.keep(kept, &trigger, log.clone())) {
 						Some(Ok(None)) | None => self.claim(number, &instruction, &trigger, log.clone(), false),
@@ -1477,8 +1477,8 @@ impl Adapter {
 			Placed::Refused(reason) => return Err(reason)
 		};
 		Ok(Some(SetBreakpoint {
-			id,
-			claim,
+			client_id: id,
+			world_id: claim,
 			at: Some(at),
 			file,
 			line,
@@ -1492,7 +1492,7 @@ impl Adapter {
 		if kept.trigger == *trigger && kept.log == log {
 			return Ok(Some(kept));
 		}
-		match self.edit_breakpoint(kept.claim, trigger, log.as_deref().map(aux::LogPart::parse))? {
+		match self.edit_breakpoint(kept.world_id, trigger, log.as_deref().map(aux::LogPart::parse))? {
 			Placed::Set { at, file, line } => {
 				kept.at = Some(at);
 				kept.file = file;
@@ -1503,7 +1503,7 @@ impl Adapter {
 			}
 			Placed::Nowhere => Ok(None),
 			Placed::Refused(reason) => {
-				let _ = self.remove_breakpoint(kept.claim);
+				let _ = self.remove_breakpoint(kept.world_id);
 				Err(reason)
 			}
 		}
@@ -1511,7 +1511,7 @@ impl Adapter {
 
 	fn release(&mut self, breakpoints: Vec<SetBreakpoint>) {
 		for breakpoint in breakpoints {
-			let _ = self.remove_breakpoint(breakpoint.claim);
+			let _ = self.remove_breakpoint(breakpoint.world_id);
 		}
 	}
 
@@ -1584,7 +1584,7 @@ impl Adapter {
 		};
 		let claimed = hit_condition(hit).and_then(|hit| {
 			let trigger = Trigger { condition, hit };
-			let kept = live.iter().position(|b| b.id == id).map(|at| live.remove(at));
+			let kept = live.iter().position(|b| b.client_id == id).map(|at| live.remove(at));
 			match kept.map(|kept| self.keep(kept, &trigger, None)) {
 				Some(Ok(None)) | None => self.claim(id, &instruction, &trigger, None, false),
 				Some(kept) => kept
@@ -1621,7 +1621,7 @@ impl Adapter {
 			self.function_breakpoints
 				.iter()
 				.zip(&self.function_breakpoint_ids)
-				.filter(|(_, id)| !in_world.iter().any(|b| b.id == **id))
+				.filter(|(_, id)| !in_world.iter().any(|b| b.client_id == **id))
 				.map(|(b, id)| (*id, b.name.clone(), b.condition.clone(), b.hitCondition.clone()))
 				.collect()
 		};
@@ -1646,8 +1646,8 @@ impl Adapter {
 
 	fn live_address(&self, id: i64, breakpoint: &InstructionBreakpoint) -> Option<u64> {
 		let set = self.set.lock().unwrap();
-		let claimed = set.get(INSTRUCTION_BREAKPOINTS).and_then(|set| set.iter().find(|b| b.id == id));
-		let at = claimed.and_then(|b| b.at.as_ref()).or_else(|| self.refused_at.get(&id))?;
+		let claimed = set.get(INSTRUCTION_BREAKPOINTS).and_then(|set| set.iter().find(|b| b.client_id == id));
+		let at = claimed.and_then(|b| b.at.as_ref()).or_else(|| self.refused_breakpoint_places.get(&id))?;
 		Some(Self::requested_address(breakpoint)? & !0xFFFF | u64::from(at.offset))
 	}
 
@@ -1698,7 +1698,7 @@ impl Adapter {
 			return InstructionShown::unverified(id, reference, REMOVED_BY_RELOAD.to_owned());
 		}
 		let line = (self.set.lock().unwrap().get(INSTRUCTION_BREAKPOINTS))
-			.and_then(|set| set.iter().find(|b| b.id == id))
+			.and_then(|set| set.iter().find(|b| b.client_id == id))
 			.map(|b| b.line);
 		match (line, self.live_address(id, breakpoint)) {
 			(Some(line), Some(address)) => InstructionShown {
@@ -1715,7 +1715,8 @@ impl Adapter {
 	fn apply_instruction_breakpoints(&mut self) -> Vec<InstructionShown> {
 		let wanted = self.instruction_breakpoints.clone();
 		self.removed_by_reload.retain(|id| wanted.iter().any(|(wanted, _)| wanted == id));
-		self.refused_at.retain(|id, _| wanted.iter().any(|(wanted, _)| wanted == id));
+		self.refused_breakpoint_places
+			.retain(|id, _| wanted.iter().any(|(wanted, _)| wanted == id));
 		let mut live = self.set.lock().unwrap().remove(INSTRUCTION_BREAKPOINTS).unwrap_or_default();
 		let mut breakpoints = vec![];
 		let mut set = vec![];
@@ -1735,13 +1736,13 @@ impl Adapter {
 				breakpoints.push(unverified(format!("invalid instruction address: {:?}", reference)));
 				continue;
 			};
-			let kept = live.iter().position(|b| b.id == id).map(|at| live.remove(at));
+			let kept = live.iter().position(|b| b.client_id == id).map(|at| live.remove(at));
 			let hit = match hit_condition(breakpoint.hit_condition.as_deref()) {
 				Ok(hit) => hit,
 				Err(e) => {
 					if let Some(kept) = kept {
-						self.refused_at.extend(kept.at.map(|at| (id, at)));
-						let _ = self.remove_breakpoint(kept.claim);
+						self.refused_breakpoint_places.extend(kept.at.map(|at| (id, at)));
+						let _ = self.remove_breakpoint(kept.world_id);
 					}
 					breakpoints.push(unverified(e));
 					continue;
@@ -1772,16 +1773,16 @@ impl Adapter {
 						unverified(REMOVED_BY_RELOAD.to_owned())
 					}
 					Err(e) => {
-						self.refused_at.extend(at.map(|at| (id, at)));
+						self.refused_breakpoint_places.extend(at.map(|at| (id, at)));
 						unverified(e)
 					}
 				});
 				continue;
 			}
-			if let Some(at) = self.refused_at.get(&id).cloned() {
+			if let Some(at) = self.refused_breakpoint_places.get(&id).cloned() {
 				breakpoints.push(match self.claim(id, &at, &trigger, None, true) {
 					Ok(Some(claimed)) => {
-						self.refused_at.remove(&id);
+						self.refused_breakpoint_places.remove(&id);
 						let reply = shown(&claimed);
 						set.push(claimed);
 						reply
@@ -2445,7 +2446,7 @@ fn hit_condition(text: Option<&str>) -> Result<Option<aux::HitCondition>, String
 }
 
 fn same_file(one: &str, other: &str) -> bool {
-	one.replace('\\', "/").eq_ignore_ascii_case(&other.replace('\\', "/"))
+	aux::file_names::normalized(one) == aux::file_names::normalized(other)
 }
 
 fn address_text(address: u64) -> String {

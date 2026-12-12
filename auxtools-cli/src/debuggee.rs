@@ -40,8 +40,8 @@ pub const fn error_kind(caught: bool) -> &'static str {
 
 #[derive(Clone)]
 pub struct SetBreakpoint {
-	pub id: i64,
-	pub claim: u32,
+	pub client_id: i64,
+	pub world_id: u32,
 	pub at: Option<InstructionRef>,
 	pub file: Option<String>,
 	pub line: Option<u32>,
@@ -73,9 +73,9 @@ fn announce_stop(out: &Output, last_error: &Mutex<LastError>, set: &SetBreakpoin
 			let mut by_instruction = true;
 			for (key, breakpoints) in set.lock().unwrap().iter() {
 				let exact = key == INSTRUCTION_BREAKPOINTS;
-				let paused = |breakpoint: &&SetBreakpoint| breakpoint.at.is_some() && stop.paused_by.contains(&breakpoint.claim);
+				let paused = |breakpoint: &&SetBreakpoint| breakpoint.at.is_some() && stop.paused_by.contains(&breakpoint.world_id);
 				for breakpoint in breakpoints.iter().filter(paused) {
-					hit.push(breakpoint.id);
+					hit.push(breakpoint.client_id);
 					by_instruction &= exact;
 				}
 			}
@@ -102,7 +102,7 @@ fn announce_stop(out: &Output, last_error: &Mutex<LastError>, set: &SetBreakpoin
 				.values()
 				.flatten()
 				.filter(|breakpoint| breakpoint.watch.is_some_and(|watch| changes.iter().any(|change| change.id == watch)))
-				.map(|breakpoint| breakpoint.id)
+				.map(|breakpoint| breakpoint.client_id)
 				.collect();
 			hit.sort_unstable();
 			out.console(changes_text(&changes));
