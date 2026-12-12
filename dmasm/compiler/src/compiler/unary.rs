@@ -140,6 +140,72 @@ enum Dropped {
     ReadingAnotherPlace,
 }
 
+pub(super) fn refuse_unsupported_deref(
+    compiler: &Compiler,
+    follow: &[Spanned<Follow>],
+) -> Result<(), CompileError> {
+    if !compiler.byond.keeps_operators_under_deref() {
+        return Ok(());
+    }
+    let change_of_unary = follow.windows(3).any(|w| {
+        matches!(
+            (&w[0].elem, &w[1].elem, &w[2].elem),
+            (
+                Follow::Unary(UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot),
+                Follow::Unary(
+                    UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr
+                ),
+                Follow::Unary(UnaryOp::Dereference),
+            )
+        )
+    });
+    if change_of_unary {
+        return Err(CompileError::UnsupportedStatement(DEREF_CHANGE_OF_UNARY));
+    }
+    Ok(())
+}
+
+fn strip_parens(mut expr: &Expression) -> &Expression {
+    while let Expression::Base { term, follow } = expr {
+        if follow.is_empty() {
+            if let Term::Expr(inner) = &term.elem {
+                expr = inner;
+                continue;
+            }
+        }
+        break;
+    }
+    expr
+}
+
+pub(super) fn is_deref_unary_safe(expr: &Expression) -> bool {
+    let Expression::Base { term, follow } = strip_parens(expr) else {
+        return false;
+    };
+    let (base_term, prefix, op) = match follow.as_ref() {
+        [prefix @ .., op, deref] if matches!(deref.elem, Follow::Unary(UnaryOp::Dereference)) => {
+            (term, prefix, op)
+        }
+        [deref] if matches!(deref.elem, Follow::Unary(UnaryOp::Dereference)) => {
+            let Term::Expr(inner) = &term.elem else {
+                return false;
+            };
+            let Expression::Base { term, follow } = strip_parens(inner) else {
+                return false;
+            };
+            let [prefix @ .., op] = follow.as_ref() else {
+                return false;
+            };
+            (term, prefix, op)
+        }
+        _ => return false,
+    };
+    matches!(
+        op.elem,
+        Follow::Unary(UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot)
+    ) && (prefix.iter().any(|f| is_safe_access(&f.elem)) || has_safe_access_inside(base_term))
+}
+
 pub(super) fn as_dreammaker_dereferences(
     compiler: &mut Compiler,
     term: Box<Spanned<Term>>,
@@ -459,3 +525,4 @@ pub(super) fn is_dereference(var: &Variable) -> bool {
 }
 
 const REFERENCE_OF_DEREFERENCE: &str = "`&` on a dereference before 516.1668 (such as `&*a.v`): DreamMaker omits `&` and reads through whatever the cache last held";
+const DEREF_CHANGE_OF_UNARY: &str = "`++` or `--` on a negated or inverted value under `*` from 516.1668 (such as `*(-p)++`, `*++(-a?.v)`, or `*(-a?.v)++`): DreamMaker omits the inner unary operator and any `?.` `null` tests, incrementing the inner variable directly before dereferencing";

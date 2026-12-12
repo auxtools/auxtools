@@ -6615,3 +6615,143 @@ fn safe_dereferences_handle_scoped_nested_parenthesized_and_loop_forms() {
     }
 }
 
+#[test]
+fn cursed_dereference_forms_are_refused_as_unsupported() {
+    let types = "/datum/w\n\tvar/v\n";
+    let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
+    let b1668 = dmasm_compiler::ByondVersion::new(516, 1668);
+    let err_on = |src: &str, byond: dmasm_compiler::ByondVersion| {
+        let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
+        let pp =
+            dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), src.to_owned());
+        let mut parser = dreammaker::Parser::new(&ctx, pp);
+        parser.enable_procs();
+        let tree = parser.parse_object_tree();
+        let ty = tree.root();
+        let value = &ty.get().procs.get("f").unwrap().value[0];
+        let order = dmasm_compiler::compiler::VisitingOrder::new(&tree);
+        let source = dmasm_compiler::compiler::ProcSource {
+            tree: &tree,
+            order: &order,
+            ty,
+            name: "f",
+            value,
+            file: "test.dm",
+            debug_info: false,
+            index: None,
+            byond,
+            file_names: None,
+        };
+        dmasm_compiler::compiler::compile_proc(&source)
+            .unwrap_err()
+            .to_string()
+    };
+    for body in [
+        "return initial(*a.v)",
+        "return initial(*p)",
+        "return issaved(*a.v)",
+        "return issaved(*p)",
+        "return &*a.v",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
+        let err = err_on(&src, b1667);
+        assert!(
+            err.contains("unsupported:"),
+            "516.1667 `{}`: {}",
+            body,
+            err
+        );
+    }
+    for body in [
+        "return initial(*a.v)",
+        "return issaved(*a.v)",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
+        let err = err_on(&src, b1668);
+        assert!(
+            err.contains("expected a variable, field, or list element"),
+            "516.1668 `{}`: {}",
+            body,
+            err
+        );
+    }
+    for body in [
+        "return *(-p)++",
+        "return *(!p)++",
+        "return *(~p)--",
+        "return *++(-a?.v)",
+        "return *(-a?.v)++",
+        "return *(!a?.v)++",
+        "return (*-a?.v = 2)",
+        "return (*-a?.v ||= 2)",
+        "return (*!a?.v &&= 2)",
+        "return (*(-a?.v) = 2)",
+        "return (*(-a?.v) ||= 2)",
+        "return (*((-a?.v)) = 2)",
+        "return (*-(a?.v) = 2)",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
+        let err = err_on(&src, b1668);
+        assert!(
+            err.contains("unsupported:"),
+            "516.1668 `{}`: {}",
+            body,
+            err
+        );
+    }
+}
+
+#[test]
+fn pre_1668_deref_of_negated_multi_safe_chain_warns_without_claiming_parity() {
+    let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n";
+    let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
+    for expr in [
+        "*-a?.o?.v",
+        "*!a?.o?.v",
+        "*~a?.o?.v",
+        "*-a?.o.o?.v",
+        "*!a?.o.o?.v",
+        "*-a?.l[1]",
+        "*!a?.l[1]",
+        "*~a?.l[1]",
+        "*-a?[1]",
+        "*!a?[1]",
+        "*-l?[1]",
+        "*~l?[1]",
+        "*-(a?.v++)",
+        "*!(a?.v++)",
+        "*~(a?.v++)",
+    ] {
+        let src = format!("{types}/proc/f(datum/w/a, list/l)\n\treturn {expr}\n");
+        let compiled = compiled_of(&src, "", "f", b1667);
+        assert_eq!(
+            compiled.byond_bugs.len(),
+            1,
+            "{}: {:?}",
+            expr,
+            compiled.byond_bugs
+        );
+        assert_eq!(
+            compiled.byond_bugs[0].id,
+            dmasm_compiler::diagnostic::Id::ByondDerefDropsOperator,
+            "{}",
+            expr
+        );
+        assert_eq!(
+            compiled.warnings.len(),
+            1,
+            "{}: {:?}",
+            expr,
+            compiled.warnings
+        );
+        assert!(
+            compiled.warnings[0]
+                .message
+                .contains("does not reproduce DreamMaker on this form"),
+            "{}: {}",
+            expr,
+            compiled.warnings[0].message
+        );
+    }
+}

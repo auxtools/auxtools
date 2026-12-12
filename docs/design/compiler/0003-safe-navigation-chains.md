@@ -89,10 +89,11 @@ segment consists of plain fields, the write omits the `PushCache` and `PopCache`
 assignment or `++` through the same chain. A segment with a call, a `::` static, or a list element
 still saves the cache around its write. `del` through a dereferenced safe chain (`del *a?.v`,
 `del *a?.o?.v`, `del *a?.o.v`, `del *a?.l[1]`) clears the place the same way, writing `null` through
-the dereference inside the skip. DreamMaker refuses `del *a?.l[1]` in 516.1668–516.1672. Still
-different in bytecode: `del *a?.v++`, and `del` through a dereferenced safe chain ending in a call's
-field, a `::` static, or a call (`del *a?.g().v`, `del *a?.o::sv`, `del *a?.g()`, differing in
-cache-restore order).
+the dereference inside the skip. DreamMaker refuses `del *a?.l[1]` in 516.1668–516.1672. `del *a?.v++` is refused as unsupported
+(see [statement details copied from DreamMaker](0026-statement-details-copied-from-dreammaker.md)).
+Still different in bytecode: `del` through a dereferenced safe chain ending in a call's field, a
+`::` static, or a call (`del *a?.g().v`, `del *a?.o::sv`, `del *a?.g()`, differing in cache-restore
+order).
 
 ## `:=` through a safe chain
 

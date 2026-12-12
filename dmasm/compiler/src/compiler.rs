@@ -1320,6 +1320,7 @@ impl<'a> Compiler<'a> {
         let expr = match expr {
             Expression::Base { term, follow } => {
                 let (term, follow) = unary::as_dreammaker_dereferences(self, term, follow);
+                unary::refuse_unsupported_deref(self, &follow)?;
                 Expression::Base { term, follow }
             }
             expr => expr,

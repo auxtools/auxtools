@@ -7,7 +7,7 @@ use crate::{
 };
 
 fn peek_is_conditional(expr: &Expression) -> bool {
-    if super::statements::safe_place(expr).is_some() {
+    if super::statements::safe_place(expr).is_some() || super::unary::is_deref_unary_safe(expr) {
         return true;
     }
     match expr {
@@ -258,6 +258,9 @@ fn emit_assignment(
         }
     }
     if peek_is_conditional(&lhs) {
+        if super::unary::is_deref_unary_safe(&lhs) {
+            return Err(CompileError::UnsupportedStatement(ASSIGN_DEREF_UNARY_SAFE));
+        }
         return emit_conditional(compiler, op, lhs, rhs);
     }
     super::statements::warn_pointer_index(compiler, &lhs);
@@ -409,3 +412,5 @@ fn emit_value_assignment(
     }
     Ok(Some(EvalKind::Stack))
 }
+
+const ASSIGN_DEREF_UNARY_SAFE: &str = "value-used assignment to a dereferenced unary expression over a safe chain (such as `(*-a?.v = 2)` or `(*-a?.v ||= 2)`): before 516.1668 DreamMaker drops the operator and `null` test (or refuses `||=`), and from 516.1668 it dereferences the negated or inverted result through `cache_key`";

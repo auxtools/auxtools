@@ -973,7 +973,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_assignment`, `emit_value_assignment`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `emit_value_assignment`
-- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_value_assignment`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_assignment`, `emit_value_assignment`
 
 ### `dmasm/compiler/src/compiler/binary_ops.rs`
 
@@ -992,6 +992,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `rgb2num_space`, `rgb2num_const`
 - [Compiling built-in proc calls to match DreamMaker's arguments](compiler/0021-builtin-proc-calls.md): `browse`, `gradient`, and `animate` arms of `emit_code`
 - [Copying BYOND's shared scratch list after `range()` and `orange()`](compiler/0022-shared-scratch-list.md): `range` and `orange` case in `emit`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `initial()` and `issaved()` dereference refusal
 
 ### `dmasm/compiler/src/compiler/builtins.rs`
 
@@ -1076,7 +1077,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/unary.rs`
 
-- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_single`, `at_last_field`, `is_dereference`, `as_dreammaker_dereferences`, `has_postfix_under_deref`, `warn_made_pointer`
+- [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_single`, `at_last_field`, `is_dereference`, `as_dreammaker_dereferences`, `refuse_unsupported_deref`, `is_deref_unary_safe`, `has_postfix_under_deref`, `warn_made_pointer`
 
 ### `dmasm/compiler/src/compiler/versions.rs`
 
