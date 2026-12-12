@@ -179,13 +179,13 @@ mod tests {
 		}
 	}
 
-	fn at(path: &str, offset: u32) -> InstructionRef {
+	fn at(path: &str, offset_words: u32) -> InstructionRef {
 		InstructionRef {
 			proc: ProcRef {
 				path: path.to_owned(),
 				override_id: 0
 			},
-			offset
+			offset_words
 		}
 	}
 
@@ -215,7 +215,7 @@ mod tests {
 			hit: Some(HitCondition::parse(">= 3").unwrap())
 		};
 		let placed = world.place_breakpoint(5, &here, &trigger, None, true).unwrap();
-		assert!(matches!(placed, Placed::Set { at: set, file: Some(file), line: Some(7) } if set.offset == 2 && file == "main.dm"));
+		assert!(matches!(placed, Placed::Set { at: set, file: Some(file), line: Some(7) } if set.offset_words == 2 && file == "main.dm"));
 		assert!(matches!(
 			&world.asked[0],
 			Request::BreakpointSet { instruction, condition: Some(condition), hit: Some(_), log: None, exact: true, id: 5 }

@@ -104,8 +104,8 @@ fn a_wait_for_a_reboot_gives_up_at_its_timeout_while_the_next_world_doesnt_answe
 fn a_wait_for_a_reboot_from_a_journal_entry_survives_a_reboot_while_it_registers() {
 	let loaded = JournalEntry {
 		number: 8,
-		time: 0,
-		world_time: 0.0,
+		unix_ms: 0,
+		world_time_ds: 0.0,
 		event: JournalEvent::Loaded { load: 2 }
 	};
 	let mut watchers = 0;
@@ -125,7 +125,7 @@ fn a_wait_for_a_reboot_from_a_journal_entry_survives_a_reboot_while_it_registers
 		Request::Uptime => Answer::Reply(Response::Uptime {
 			loaded: 0,
 			up: 1.0,
-			world_time: 0.0,
+			world_time_ds: 0.0,
 			loads: 2,
 			last_reload: None,
 			started: true
@@ -155,8 +155,8 @@ fn a_wait_for_a_reboot_survives_the_ending_worlds_listener_taking_its_reconnect(
 	let rebooted = Arc::new(AtomicBool::new(false));
 	let loaded = JournalEntry {
 		number: 6,
-		time: 0,
-		world_time: 0.0,
+		unix_ms: 0,
+		world_time_ds: 0.0,
 		event: JournalEvent::Loaded { load: 2 }
 	};
 	let flag = rebooted.clone();
@@ -180,7 +180,7 @@ fn a_wait_for_a_reboot_survives_the_ending_worlds_listener_taking_its_reconnect(
 			Request::Uptime => Answer::Reply(Response::Uptime {
 				loaded: 0,
 				up: 1.0,
-				world_time: 0.0,
+				world_time_ds: 0.0,
 				loads: 2,
 				last_reload: None,
 				started: true
@@ -215,8 +215,8 @@ fn rebooting(cut: fn(&Request) -> bool) -> (StandIn, Arc<AtomicBool>) {
 	let rebooted = Arc::new(AtomicBool::new(false));
 	let loaded = JournalEntry {
 		number: 6,
-		time: 0,
-		world_time: 0.0,
+		unix_ms: 0,
+		world_time_ds: 0.0,
 		event: JournalEvent::Loaded { load: 2 }
 	};
 	let flag = rebooted.clone();
@@ -233,7 +233,7 @@ fn rebooting(cut: fn(&Request) -> bool) -> (StandIn, Arc<AtomicBool>) {
 			Request::Uptime => Answer::Reply(Response::Uptime {
 				loaded: 0,
 				up: 1.0,
-				world_time: 0.0,
+				world_time_ds: 0.0,
 				loads: if rebooted { 2 } else { 1 },
 				last_reload: None,
 				started: true
@@ -359,7 +359,7 @@ fn a_wait_for_runtime_errors_says_it_catches_them_once_the_world_has_set_its_fil
 				path: "/proc/fail".to_owned(),
 				override_id: 0
 			},
-			offset: 0
+			offset_words: 0
 		},
 		paused_by: vec![]
 	}));

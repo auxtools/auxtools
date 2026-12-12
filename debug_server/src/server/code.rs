@@ -83,7 +83,7 @@ impl Codes {
 				line = Some(*at);
 			}
 			instructions.push(BytecodeInstruction {
-				offset: debug.offset as u16,
+				offset_words: debug.offset as u16,
 				words: debug.bytecode.to_vec(),
 				text: ins.to_string(),
 				line
@@ -92,7 +92,7 @@ impl Codes {
 		}
 		for (at, word) in bytecode.iter().enumerate().skip(read) {
 			instructions.push(BytecodeInstruction {
-				offset: at as u16,
+				offset_words: at as u16,
 				words: vec![*word],
 				text: String::new(),
 				line: None
@@ -188,7 +188,7 @@ impl Codes {
 			id,
 			instruction: InstructionRef {
 				proc: unnamed::proc_ref(&frame.proc),
-				offset: frame.offset as u32
+				offset_words: frame.offset as u32
 			},
 			line,
 			file,
@@ -239,8 +239,8 @@ impl Codes {
 			if !lines.contains(&line) {
 				continue;
 			}
-			if let Some(offset) = self.offset_of(proc.clone(), line, Some(&files)) {
-				found.push(InstructionRef { proc, offset });
+			if let Some(offset_words) = self.offset_of(proc.clone(), line, Some(&files)) {
+				found.push(InstructionRef { proc, offset_words });
 			}
 		}
 		found

@@ -289,7 +289,7 @@ fn paused_offset(client: &mut Client) -> (String, u32) {
 	}) {
 		Response::StackFrames { frames, .. } => {
 			let frame = frames.into_iter().next().expect("paused with no frames");
-			(frame.instruction.proc.path, frame.instruction.offset)
+			(frame.instruction.proc.path, frame.instruction.offset_words)
 		}
 		other => panic!("expected StackFrames, got {:?}", other)
 	}
@@ -303,7 +303,9 @@ fn offset_of(client: &mut Client, proc: &str, line: u32) -> u32 {
 		},
 		line
 	}) {
-		Response::Offset { offset: Some(offset) } => offset,
+		Response::Offset {
+			offset_words: Some(offset_words)
+		} => offset_words,
 		other => panic!("no offset for line {} of {}: {:?}", line, proc, other)
 	}
 }
@@ -684,7 +686,7 @@ fn debugger(built: Built) {
 			path: "/breakpoint_target".to_owned(),
 			override_id: 0
 		},
-		offset: old_offset
+		offset_words: old_offset
 	};
 	let response = client.request(Request::BreakpointSet {
 		id: breakpoint_id(&old_at, false),
@@ -754,7 +756,7 @@ fn debugger(built: Built) {
 			path: "/caught_target".to_owned(),
 			override_id: 0
 		},
-		offset
+		offset_words: offset
 	};
 	let response = client.request(Request::BreakpointSet {
 		id: breakpoint_id(&at, false),
@@ -791,7 +793,7 @@ fn debugger(built: Built) {
 			path: "/breakpoint_target".to_owned(),
 			override_id: 0
 		},
-		offset
+		offset_words: offset
 	};
 	let response = client.request(Request::BreakpointSet {
 		id: breakpoint_id(&at, false),
@@ -886,7 +888,7 @@ fn debugger(built: Built) {
 	let after = located(&mut client, "reload.dm", line + 1);
 	assert_eq!(after.len(), 1, "{:?}", after);
 	assert_eq!(after[0].proc, before[0].proc);
-	assert!(after[0].offset > before[0].offset, "{:?} isn't after {:?}", after, before);
+	assert!(after[0].offset_words > before[0].offset_words, "{:?} isn't after {:?}", after, before);
 	stops_on(&mut client, &after[0], line + 1);
 	println!("ok: lines are located in a proc's new code");
 
@@ -916,13 +918,13 @@ fn debugger(built: Built) {
 	assert_eq!(lines_with_code(&mut client, "reload.dm", line - 1, line + 5), [line - 1, line, line + 1]);
 	println!("ok: lines are located where a reload moved them");
 
-	let breakpoint = |client: &mut Client, offset: u32, set: bool| {
+	let breakpoint = |client: &mut Client, offset_words: u32, set: bool| {
 		let instruction = InstructionRef {
 			proc: ProcRef {
 				path: "/breakpoint_target".to_owned(),
 				override_id: 0
 			},
-			offset
+			offset_words
 		};
 		match client.request(if set {
 			Request::BreakpointSet {
@@ -987,12 +989,12 @@ fn debugger(built: Built) {
 
 	let line = source.line_of("resources.dm", "\treturn \"last [");
 	let old_offset = offset_of(&mut client, "/last_in_file", line);
-	let last_in_file = |offset: u32| InstructionRef {
+	let last_in_file = |offset_words: u32| InstructionRef {
 		proc: ProcRef {
 			path: "/last_in_file".to_owned(),
 			override_id: 0
 		},
-		offset
+		offset_words
 	};
 	let set = |client: &mut Client, offset: u32| {
 		let response = client.request(Request::BreakpointSet {
@@ -1063,7 +1065,7 @@ fn debugger(built: Built) {
 		.iter()
 		.position(|at| at.text.starts_with("DbgFile") && at.text.contains(".dme"))
 		.unwrap_or_else(|| panic!("/last_in_file has no .dme record: {:?}", instructions));
-	let after_dme_line = instructions[dme_at + 2].offset as u32;
+	let after_dme_line = instructions[dme_at + 2].offset_words as u32;
 	match client.request(Request::BreakpointSet {
 		id: breakpoint_id(&last_in_file(after_dme_line), true),
 		instruction: last_in_file(after_dme_line),
@@ -1140,7 +1142,7 @@ fn debugger(built: Built) {
 			path: "/datum/cache_probe/probe".to_owned(),
 			override_id: 0
 		},
-		offset: offset_of(&mut client, "/datum/cache_probe/probe", line)
+		offset_words: offset_of(&mut client, "/datum/cache_probe/probe", line)
 	};
 	let response = client.request(Request::BreakpointSet {
 		id: breakpoint_id(&instruction, false),
@@ -1499,12 +1501,12 @@ fn debugger(built: Built) {
 	);
 	reload(&mut watcher, &changes);
 	let line = source.line_of("reload.dm", "\ttwin_runs += claimed_step");
-	let claimed = |offset: u32| InstructionRef {
+	let claimed = |offset_words: u32| InstructionRef {
 		proc: ProcRef {
 			path: "/claimed_target".to_owned(),
 			override_id: 0
 		},
-		offset
+		offset_words
 	};
 	let on_line: Vec<u32> = line_instructions(&mut client, "/claimed_target", line)
 		.into_iter()
@@ -1613,12 +1615,12 @@ fn debugger(built: Built) {
 	};
 	let before = after_assignment(&mut client);
 	assert!(before > offset_of(&mut client, "/exact_target", line), "twin_runs++ starts line {}", line);
-	let exact = |offset: u32| InstructionRef {
+	let exact = |offset_words: u32| InstructionRef {
 		proc: ProcRef {
 			path: "/exact_target".to_owned(),
 			override_id: 0
 		},
-		offset
+		offset_words
 	};
 	let response = client.request(Request::BreakpointSet {
 		id: breakpoint_id(&exact(before), true),
@@ -1910,7 +1912,7 @@ fn line_instructions(client: &mut Client, proc: &str, line: u32) -> Vec<(u32, St
 	};
 	(disassembly.instructions.into_iter())
 		.filter(|at| at.line == Some(line) && !at.text.starts_with("Dbg"))
-		.map(|at| (at.offset as u32, at.text))
+		.map(|at| (at.offset_words as u32, at.text))
 		.collect()
 }
 
@@ -2047,7 +2049,7 @@ fn twin_breakpoints(client: &mut Client, source: &Source, step: u32) {
 		.rev()
 		.find(|at| at.text.contains("twin_runs"))
 		.unwrap_or_else(|| panic!("/twin_a has no instruction with twin_runs: {:?}", disassembly.instructions))
-		.offset as u32;
+		.offset_words as u32;
 
 	let waiting = twin_number(client, "twin_waiting");
 	eval(client, "twin_hold = TRUE");
@@ -2071,13 +2073,13 @@ fn twin_breakpoints(client: &mut Client, source: &Source, step: u32) {
 	twin_run(client, "twin_b", line, step, false);
 }
 
-fn twin_breakpoint(client: &mut Client, twin: &str, offset: u32, set: bool) {
+fn twin_breakpoint(client: &mut Client, twin: &str, offset_words: u32, set: bool) {
 	let instruction = InstructionRef {
 		proc: ProcRef {
 			path: format!("/{}", twin),
 			override_id: 0
 		},
-		offset
+		offset_words
 	};
 	match client.request(if set {
 		Request::BreakpointSet {
@@ -2100,7 +2102,7 @@ fn twin_breakpoint(client: &mut Client, twin: &str, offset: u32, set: bool) {
 		other => panic!(
 			"couldn't {} the breakpoint at {} in {}: {:?}",
 			if set { "set" } else { "take away" },
-			offset,
+			offset_words,
 			twin,
 			other
 		)
@@ -2141,7 +2143,7 @@ fn definitions(built: Built) {
 		},
 		line: source.line_of("reload.dm", "\treturn 7")
 	});
-	assert!(matches!(response, Response::Offset { offset: Some(_) }), "{:?}", response);
+	assert!(matches!(response, Response::Offset { offset_words: Some(_) }), "{:?}", response);
 	println!("ok: new global proc");
 
 	let changes = source.edit(
@@ -3585,7 +3587,7 @@ fn declarations(built: Built) {
 				},
 				line
 			}),
-			Response::Offset { offset: Some(_) }
+			Response::Offset { offset_words: Some(_) }
 		)
 	};
 	assert!(definition_at(&mut client, 1, source.line_of("main.dm", "\treturn ..() + \"2\"")));
@@ -3650,7 +3652,7 @@ fn declarations(built: Built) {
 				},
 				line
 			}),
-			Response::Offset { offset: Some(_) }
+			Response::Offset { offset_words: Some(_) }
 		)
 	};
 	assert_eq!(eval(&mut client, "verb_chain.speak()"), "\"ac\"");

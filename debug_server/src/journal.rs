@@ -43,8 +43,8 @@ pub fn add(event: JournalEvent) -> JournalEntry {
 	let mut journal = JOURNAL.lock().unwrap();
 	let entry = JournalEntry {
 		number: journal.next_number,
-		time: now_ms(),
-		world_time,
+		unix_ms: now_ms(),
+		world_time_ds: world_time,
 		event
 	};
 	journal.next_number += 1;

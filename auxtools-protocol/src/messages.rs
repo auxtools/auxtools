@@ -179,7 +179,7 @@ pub enum Response {
 		skipped: u32
 	},
 	Offset {
-		offset: Option<u32>
+		offset_words: Option<u32>
 	},
 	Stacks {
 		stacks: Vec<Stack>,
@@ -254,7 +254,7 @@ pub enum Response {
 	Uptime {
 		loaded: u64,
 		up: f64,
-		world_time: f64,
+		world_time_ds: f64,
 		loads: u32,
 		last_reload: Option<JournalEntry>,
 		started: bool
@@ -356,7 +356,7 @@ pub struct ProfiledTotal {
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProfiledInstruction {
-	pub offset: u16,
+	pub offset_words: u16,
 	pub hits: u64,
 	pub own_ns: u64,
 	pub callee_ns: u64
@@ -388,8 +388,8 @@ pub enum Reconnected {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct JournalEntry {
 	pub number: u64,
-	pub time: u64,
-	pub world_time: f64,
+	pub unix_ms: u64,
+	pub world_time_ds: f64,
 	pub event: JournalEvent
 }
 
@@ -467,7 +467,7 @@ pub struct ProcRef {
 #[derive(Serialize, Deserialize, Debug, Hash, PartialEq, Eq, Clone)]
 pub struct InstructionRef {
 	pub proc: ProcRef,
-	pub offset: u32
+	pub offset_words: u32
 }
 
 #[derive(Serialize, Deserialize, Debug, Hash, PartialEq, Eq, Clone, Copy)]
@@ -498,7 +498,7 @@ pub struct Disassembly {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BytecodeInstruction {
-	pub offset: u16,
+	pub offset_words: u16,
 	pub words: Vec<u32>,
 	pub text: String,
 	pub line: Option<u32>

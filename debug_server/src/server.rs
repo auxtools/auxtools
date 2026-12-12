@@ -146,7 +146,7 @@ impl Server {
 
 			Request::Offset { proc, line } => {
 				self.answer(Response::Offset {
-					offset: self.codes.get_offset(proc, line)
+					offset_words: self.codes.get_offset(proc, line)
 				});
 			}
 
@@ -273,7 +273,7 @@ impl Server {
 				self.answer(Response::Uptime {
 					loaded,
 					up,
-					world_time: journal::world_time(),
+					world_time_ds: journal::world_time(),
 					loads,
 					last_reload,
 					started: !self.waiting_to_start

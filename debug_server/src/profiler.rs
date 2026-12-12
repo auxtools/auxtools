@@ -486,14 +486,14 @@ pub fn instructions(byond: Byond, proc: u32, bytecode: usize) -> Option<Vec<Prof
 		.map(|(counter, offset)| {
 			let (own_ns, callee_ns) = counter.took(floor, ns);
 			ProfiledInstruction {
-				offset: *offset,
+				offset_words: *offset,
 				hits: counter.hits,
 				own_ns,
 				callee_ns
 			}
 		})
 		.collect();
-	instructions.sort_by_key(|instruction| instruction.offset);
+	instructions.sort_by_key(|instruction| instruction.offset_words);
 	Some(instructions)
 }
 

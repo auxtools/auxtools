@@ -236,6 +236,19 @@ impl StepArguments {
 	}
 }
 
+#[derive(Deserialize, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(transparent)]
+struct WordOffset(i64);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DisassembleRequestArguments {
+	memory_reference: String,
+	offset: Option<WordOffset>,
+	instruction_offset: Option<i64>,
+	instruction_count: i64
+}
+
 #[derive(Deserialize)]
 struct InstructionBreakpointsArguments {
 	breakpoints: Vec<InstructionBreakpoint>
@@ -245,7 +258,7 @@ struct InstructionBreakpointsArguments {
 #[serde(rename_all = "camelCase")]
 struct InstructionBreakpoint {
 	instruction_reference: String,
-	offset: Option<i64>,
+	offset: Option<WordOffset>,
 	condition: Option<String>,
 	hit_condition: Option<String>
 }
@@ -1580,7 +1593,7 @@ impl Adapter {
 	) -> (Breakpoint, Option<SetBreakpoint>) {
 		let instruction = InstructionRef {
 			proc: named_proc(name),
-			offset: 0
+			offset_words: 0
 		};
 		let claimed = hit_condition(hit).and_then(|hit| {
 			let trigger = Trigger { condition, hit };
@@ -1641,14 +1654,14 @@ impl Adapter {
 	}
 
 	fn requested_address(breakpoint: &InstructionBreakpoint) -> Option<u64> {
-		parse_address(&breakpoint.instruction_reference).map(|address| address.wrapping_add_signed(breakpoint.offset.unwrap_or(0)))
+		parse_address(&breakpoint.instruction_reference).map(|address| address.wrapping_add_signed(breakpoint.offset.unwrap_or_default().0))
 	}
 
 	fn live_address(&self, id: i64, breakpoint: &InstructionBreakpoint) -> Option<u64> {
 		let set = self.set.lock().unwrap();
 		let claimed = set.get(INSTRUCTION_BREAKPOINTS).and_then(|set| set.iter().find(|b| b.client_id == id));
 		let at = claimed.and_then(|b| b.at.as_ref()).or_else(|| self.refused_breakpoint_places.get(&id))?;
-		Some(Self::requested_address(breakpoint)? & !0xFFFF | u64::from(at.offset))
+		Some(Self::requested_address(breakpoint)? & !0xFFFF | u64::from(at.offset_words))
 	}
 
 	fn set_instruction_breakpoints(&mut self, args: InstructionBreakpointsArguments) -> Handled {
@@ -1757,7 +1770,7 @@ impl Adapter {
 				verified: true,
 				message: None,
 				line: claimed.line,
-				instruction_reference: address_text(address & !0xFFFF | u64::from(claimed.at.as_ref().map_or(0, |at| at.offset)))
+				instruction_reference: address_text(address & !0xFFFF | u64::from(claimed.at.as_ref().map_or(0, |at| at.offset_words)))
 			};
 
 			if let Some(kept) = kept {
@@ -1812,12 +1825,12 @@ impl Adapter {
 				.instructions
 				.iter()
 				.rev()
-				.find(|instruction| instruction.offset <= offset)
-				.map(|instruction| instruction.offset);
+				.find(|instruction| instruction.offset_words <= offset)
+				.map(|instruction| instruction.offset_words);
 			let past_end = disassembly
 				.instructions
 				.last()
-				.is_none_or(|last| usize::from(offset) >= usize::from(last.offset) + last.words.len());
+				.is_none_or(|last| usize::from(offset) >= usize::from(last.offset_words) + last.words.len());
 			match starts {
 				_ if past_end => {
 					breakpoints.push(unverified(format!("{} is past the end of {}", address_text(address), proc.path)));
@@ -1835,7 +1848,10 @@ impl Adapter {
 				_ => {}
 			}
 
-			let instruction = InstructionRef { proc, offset: offset.into() };
+			let instruction = InstructionRef {
+				proc,
+				offset_words: offset.into()
+			};
 			breakpoints.push(match self.claim(id, &instruction, &trigger, None, true) {
 				Ok(Some(claimed)) => {
 					let reply = shown(&claimed);
@@ -1968,7 +1984,7 @@ impl Adapter {
 				} else {
 					proc.path.clone()
 				},
-				instructionPointerReference: Some(address_text(aux::address(frame.code, frame.instruction.offset as u16))),
+				instructionPointerReference: Some(address_text(aux::address(frame.code, frame.instruction.offset_words as u16))),
 				column: if i == 0 { 1 } else { 0 },
 				..Default::default()
 			};
@@ -2200,10 +2216,10 @@ impl Adapter {
 		}
 	}
 
-	fn disassemble(&mut self, args: DisassembleArguments) -> Handled {
-		let count = usize::try_from(args.instructionCount).map_err(|_| "instruction count cannot be negative".to_owned())?;
-		let reference = parse_address(&args.memoryReference).ok_or_else(|| format!("invalid instruction address: {:?}", args.memoryReference))?;
-		let reference = reference.wrapping_add_signed(args.offset.unwrap_or(0));
+	fn disassemble(&mut self, args: DisassembleRequestArguments) -> Handled {
+		let count = usize::try_from(args.instruction_count).map_err(|_| "instruction count cannot be negative".to_owned())?;
+		let reference = parse_address(&args.memory_reference).ok_or_else(|| format!("invalid instruction address: {:?}", args.memory_reference))?;
+		let reference = reference.wrapping_add_signed(args.offset.unwrap_or_default().0);
 		let (code, offset) = aux::from_address(reference);
 		let disassembly = match self.request(&AuxRequest::Disassemble { code })? {
 			AuxResponse::Disassemble(Ok(disassembly)) => Some(disassembly),
@@ -2228,7 +2244,7 @@ impl Adapter {
 		let error = disassembly.as_ref().and_then(|disassembly| disassembly.error.clone());
 
 		let instructions: Vec<DisassembledInstruction> =
-			instruction_window(reference, code, offset, listed, args.instructionOffset.unwrap_or(0), count)
+			instruction_window(reference, code, offset, listed, args.instruction_offset.unwrap_or(0), count)
 				.into_iter()
 				.map(|place| match place {
 					Ok(index) => {
@@ -2239,7 +2255,7 @@ impl Adapter {
 							(_, None) => "(not read)".to_owned()
 						};
 						DisassembledInstruction {
-							address: address_text(aux::address(code, instruction.offset)),
+							address: address_text(aux::address(code, instruction.offset_words)),
 							instructionBytes: Some(instruction.words.iter().map(|word| format!("{:08X}", word)).collect::<Vec<_>>().join(" ")),
 							instruction: text,
 							symbol: symbol.clone(),
@@ -2473,12 +2489,12 @@ fn instruction_window(
 		return (0..count as i64).map(|k| Err(reference.wrapping_add_signed(shift + k))).collect();
 	};
 	let start = aux::address(code, 0);
-	let length = i64::from(last.offset) + last.words.len() as i64;
+	let length = i64::from(last.offset_words) + last.words.len() as i64;
 	let listed = instructions.len() as i64;
 	let at = if i64::from(offset) >= length {
 		listed + i64::from(offset) - length
 	} else {
-		instructions.partition_point(|instruction| instruction.offset <= offset) as i64 - 1
+		instructions.partition_point(|instruction| instruction.offset_words <= offset) as i64 - 1
 	};
 	(0..count as i64)
 		.map(|k| {
@@ -2848,8 +2864,8 @@ mod tests {
 	fn three() -> Vec<auxtools_protocol::BytecodeInstruction> {
 		[(0, 2), (2, 1), (3, 3)]
 			.into_iter()
-			.map(|(offset, length)| auxtools_protocol::BytecodeInstruction {
-				offset,
+			.map(|(offset_words, length)| auxtools_protocol::BytecodeInstruction {
+				offset_words,
 				words: vec![0; length],
 				text: "x".to_owned(),
 				line: None

@@ -140,17 +140,17 @@ pub fn name(code: &ProfiledCode) -> String {
 }
 
 pub fn listing(disassembly: &Disassembly, measured: &[ProfiledInstruction], mut source: impl FnMut(u32) -> Option<String>) -> Vec<Row> {
-	let measured: HashMap<u16, &ProfiledInstruction> = measured.iter().map(|instruction| (instruction.offset, instruction)).collect();
+	let measured: HashMap<u16, &ProfiledInstruction> = measured.iter().map(|instruction| (instruction.offset_words, instruction)).collect();
 	let mut line = None;
 	disassembly
 		.instructions
 		.iter()
 		.map(|instruction| {
-			let took = measured.get(&instruction.offset);
+			let took = measured.get(&instruction.offset_words);
 			let new_line = instruction.line != line;
 			line = instruction.line;
 			Row {
-				offset: instruction.offset,
+				offset: instruction.offset_words,
 				text: match (&instruction.text, &disassembly.error) {
 					(text, _) if !text.is_empty() => text.clone(),
 					(_, Some(error)) => format!("(not disassembled: {})", error),
@@ -265,9 +265,9 @@ mod tests {
 		}
 	}
 
-	fn instruction(offset: u16, text: &str, line: Option<u32>) -> BytecodeInstruction {
+	fn instruction(offset_words: u16, text: &str, line: Option<u32>) -> BytecodeInstruction {
 		BytecodeInstruction {
-			offset,
+			offset_words,
 			words: vec![],
 			text: text.to_owned(),
 			line
@@ -294,8 +294,8 @@ mod tests {
 			],
 			error: None
 		};
-		let took = |offset, hits, own_ns, callee_ns| ProfiledInstruction {
-			offset,
+		let took = |offset_words, hits, own_ns, callee_ns| ProfiledInstruction {
+			offset_words,
 			hits,
 			own_ns,
 			callee_ns
@@ -344,7 +344,7 @@ mod tests {
 					Response::Profile(Err("/b: debugger reached its limit of 65534 old code versions".to_owned()))
 				}
 				Request::Profile(ProfileRequest::Code { .. }) => Response::Profile(Ok(ProfileReply::Code(vec![ProfiledInstruction {
-					offset: 0,
+					offset_words: 0,
 					hits: 4,
 					own_ns: 300,
 					callee_ns: 0
