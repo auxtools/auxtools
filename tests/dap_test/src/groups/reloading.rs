@@ -669,7 +669,9 @@ fn completion_after_a_rename() {
 fn edited_during_a_reboot() {
 	let (mut world, _dir) = watched_world("edited_during_a_reboot");
 	let at = world.marks.clone();
-	world.break_on(&["leaf_2"]);
+	let initial = world.try_break_if(&[("leaf_2", "")]);
+	assert_eq!(initial[0]["verified"], true, "{}", initial[0]);
+	let leaf_id = initial[0]["id"].as_u64().unwrap();
 	let before = at.line("leaf_2");
 	edit(
 		&mut world,
@@ -683,15 +685,47 @@ fn edited_during_a_reboot() {
 	world.run("edit_and_reboot");
 	rebooted(&mut world, 2, restarts);
 	assert_eq!(at.line("leaf_2"), before + 3);
-	assert_eq!(moved(&mut world), (before + 3, true));
+	let event = world.event("breakpoint");
+	assert_eq!(event["body"]["reason"], "changed", "{}", event);
+	let breakpoint = &event["body"]["breakpoint"];
+	assert_eq!(
+		(breakpoint["id"].as_u64(), breakpoint["line"].as_u64(), breakpoint["verified"].as_bool()),
+		(Some(leaf_id), Some(before + 3), Some(true)),
+		"{}",
+		event
+	);
+	world.run("middle");
+	for _ in 0..2 {
+		let stop = world.stop();
+		assert_eq!(
+			(stop.reason.as_str(), stop.proc.as_str(), stop.line, stop.hit.as_slice()),
+			("breakpoint", "/leaf", before + 3, &[leaf_id][..]),
+			"restored breakpoint stopped somewhere else"
+		);
+		world.resume();
+	}
+	world.finish("middle");
+	assert!(!world.has_event("stopped"), "the world stopped again during middle");
 	let set = world.try_break_if(&[("leaf_2", ""), ("early_value", "")]);
-	assert_eq!((&set[0]["line"], &set[0]["verified"]), (&json!(before + 3), &json!(true)), "{}", set[0]);
+	assert_eq!(
+		(&set[0]["id"], &set[0]["line"], &set[0]["verified"]),
+		(&json!(leaf_id), &json!(before + 3), &json!(true)),
+		"{}",
+		set[0]
+	);
 	assert_eq!(set[1]["verified"], true, "{}", set[1]);
 	world.run("middle");
-	world.stop_on("breakpoint", "/leaf", "leaf_2");
-	world.resume();
-	world.stop_on("breakpoint", "/leaf", "leaf_2");
-	world.resume_through("middle");
+	for _ in 0..2 {
+		let stop = world.stop();
+		assert_eq!(
+			(stop.reason.as_str(), stop.proc.as_str(), stop.line, stop.hit.as_slice()),
+			("breakpoint", "/leaf", before + 3, &[leaf_id][..]),
+			"resent breakpoint stopped somewhere else"
+		);
+		world.resume();
+	}
+	world.finish("middle");
+	assert!(!world.has_event("stopped"), "the world stopped again during middle");
 	ok("breakpoints follow an edit read after a reboot");
 	world.end();
 }
