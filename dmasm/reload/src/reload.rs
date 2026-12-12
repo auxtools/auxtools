@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+pub use dreammaker::ast::InputType;
 use dreammaker::ast::{Block, Parameter, Statement};
 use dreammaker::objtree::{ObjectTree, ProcValue, TypeRef};
 use dreammaker::preprocessor::DefineHistory;
@@ -68,13 +69,63 @@ pub struct StaticVar {
     pub constant: bool,
 }
 
+const EXTRA_INPUT_FLAGS: InputType = InputType::COMMAND_TEXT.union(InputType::COLOR);
+
 #[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(from = "ParamWire", into = "ParamWire")
+)]
 pub struct Param {
     pub name: String,
-    pub input: u32,
-    pub input_extra: u32,
+    pub input: InputType,
     pub in_list: InList,
+}
+
+impl Param {
+    pub const fn input_words(&self) -> (u32, u32) {
+        let valid = self.input.difference(InputType::LIST);
+        let low = valid.bits() & 0xFFFF;
+        let extra = valid.intersection(EXTRA_INPUT_FLAGS).bits() >> 16;
+        (low, extra)
+    }
+}
+
+#[cfg(feature = "serde")]
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(rename = "Param")]
+struct ParamWire {
+    name: String,
+    input: u32,
+    input_extra: u32,
+    in_list: InList,
+}
+
+#[cfg(feature = "serde")]
+impl From<Param> for ParamWire {
+    fn from(param: Param) -> Self {
+        let (input, input_extra) = param.input_words();
+        ParamWire {
+            name: param.name,
+            input,
+            input_extra,
+            in_list: param.in_list,
+        }
+    }
+}
+
+#[cfg(feature = "serde")]
+impl From<ParamWire> for Param {
+    fn from(wire: ParamWire) -> Self {
+        let extra = (wire.input_extra << 16) & EXTRA_INPUT_FLAGS.bits();
+        let bits = (wire.input & 0xFFFF) | extra;
+        Param {
+            name: wire.name,
+            input: InputType::from_bits_truncate(bits),
+            in_list: wire.in_list,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -2979,7 +3030,6 @@ fn signature(
 }
 
 fn params(v: &ProcValue) -> Vec<Param> {
-    use dreammaker::ast::InputType;
     v.parameters
         .iter()
         .filter(|p| !p.absolute && p.name.as_str() != "...")
@@ -2999,8 +3049,7 @@ fn params(v: &ProcValue) -> Vec<Param> {
             }
             Param {
                 name: p.name.as_str().to_owned(),
-                input: input.bits() & 0xFFFF,
-                input_extra: (input.bits() >> 16) & 0x3,
+                input: input.difference(InputType::LIST),
                 in_list: builtin_in_list(p.in_list.as_ref()).map_or(InList::Kept, InList::Builtin),
             }
         })
@@ -5642,5 +5691,54 @@ mod tests {
             .map(|((_, name), ty)| format!("{name} {ty}"))
             .collect();
         assert_eq!(read, ["e /datum/c"]);
+    }
+
+    #[test]
+    fn param_input_words_encode_low_and_high_flags_without_list() {
+        let param = |input: InputType| Param {
+            name: "x".to_owned(),
+            input,
+            in_list: InList::Kept,
+        };
+        assert_eq!(param(InputType::empty()).input_words(), (0, 0));
+        assert_eq!(
+            param(InputType::TEXT | InputType::NUM).input_words(),
+            (12, 0)
+        );
+        assert_eq!(param(InputType::COMMAND_TEXT).input_words(), (0, 1));
+        assert_eq!(param(InputType::COLOR).input_words(), (0, 2));
+        assert_eq!(
+            param(InputType::TEXT | InputType::COMMAND_TEXT | InputType::COLOR).input_words(),
+            (4, 3)
+        );
+        assert_eq!(
+            param(InputType::NUM | InputType::COLOR | InputType::LIST).input_words(),
+            (8, 2)
+        );
+    }
+
+    #[test]
+    fn params_preserve_combined_input_flags_and_drop_parser_list() {
+        let project = Project::new(
+            "param-input-flags",
+            &[(
+                "code.dm",
+                "/proc/f(a as text|command_text|color, b as num|color, c as list)\n\treturn a\n",
+            )],
+        );
+        let s = project.parse();
+        let key = s.procs().find(|key| key.path == "/f").unwrap().clone();
+        let (_, value) = s.find(&key).unwrap();
+        let found = params(value);
+        assert_eq!(found.len(), 3);
+        assert_eq!(
+            found[0].input,
+            InputType::TEXT | InputType::COMMAND_TEXT | InputType::COLOR
+        );
+        assert_eq!(found[0].input_words(), (4, 3));
+        assert_eq!(found[1].input, InputType::NUM | InputType::COLOR);
+        assert_eq!(found[1].input_words(), (8, 2));
+        assert_eq!(found[2].input, InputType::empty());
+        assert_eq!(found[2].input_words(), (0, 0));
     }
 }
