@@ -28,6 +28,11 @@ pub(super) struct Breakpoints {
 	pub(super) claims: Claims
 }
 
+struct Removal {
+	success: bool,
+	skipped: u32
+}
+
 impl Breakpoints {
 	pub(super) fn new() -> Self {
 		Self { claims: HashMap::new() }
@@ -129,15 +134,15 @@ impl Breakpoints {
 			.find_map(|(&at, claims)| claims.keys().find(|who| who.client == client && who.id == id).map(|&who| (at, who)))
 	}
 
-	fn remove(&mut self, (key, who): ((raw_types::procs::ProcId, u16), Claimant)) -> (bool, u32) {
+	fn remove(&mut self, (key, who): ((raw_types::procs::ProcId, u16), Claimant)) -> Removal {
 		let claims = self.claims.entry(key).or_default();
 		let skipped = claims.remove(&who).map_or(0, |claim| claim.skipped);
 		if !claims.is_empty() {
-			return (true, skipped);
+			return Removal { success: true, skipped };
 		}
 		self.claims.remove(&key);
-		let unhooked = crate::proc_by_id(key.0).is_some_and(|proc| unhook_instruction(&proc, key.1.into()).is_ok());
-		(unhooked, skipped)
+		let success = crate::proc_by_id(key.0).is_some_and(|proc| unhook_instruction(&proc, key.1.into()).is_ok());
+		Removal { success, skipped }
 	}
 
 	pub(super) fn forget_client(&mut self, id: ClientId) {
@@ -193,7 +198,7 @@ impl Server {
 			return;
 		}
 		if let Some(old) = self.breakpoints.find(client, id) {
-			self.breakpoints.remove(old);
+			let _ = self.breakpoints.remove(old);
 		}
 		if hook_instruction(&proc, instruction.offset_words).is_err() {
 			self.answer(Response::BreakpointSet {
@@ -276,7 +281,7 @@ impl Server {
 			self.answer(Response::BreakpointUnset { success: false, skipped: 0 });
 			return;
 		};
-		let (success, skipped) = self.breakpoints.remove((key, who));
+		let Removal { success, skipped } = self.breakpoints.remove((key, who));
 		self.answer(Response::BreakpointUnset { success, skipped });
 	}
 
