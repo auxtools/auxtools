@@ -72,15 +72,31 @@ struct PreparedNewVar {
 	text: Option<StringRef>
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct StaticKey {
+	scope: StaticScope,
+	name: Vec<u8>
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct ProcStaticKey {
+	proc: ProcKey,
+	name: Vec<u8>,
+	nth: u32
+}
+
+type StaticSlots = HashMap<StaticKey, u32>;
+type NewStatics = HashMap<ProcStaticKey, Option<u32>>;
+
 struct AddedVars {
 	first: u32,
 	vars: Vec<PreparedNewVar>,
 	param_names: HashMap<String, u32>,
-	run_once: Vec<(u32, String, ProcReload, HashMap<(StaticScope, Vec<u8>), u32>)>,
+	run_once: Vec<(u32, String, ProcReload, StaticSlots)>,
 	in_lists_before: u32,
 	in_lists: Vec<(u32, ProcEntryWords)>,
 	instances: StagedInstances,
-	statics: HashMap<(StaticScope, Vec<u8>), u32>,
+	statics: StaticSlots,
 	owned_statics: NewStatics,
 	const_values: Vec<(u32, (u32, u32), Option<StringRef>)>,
 	proc_locals: Vec<u32>,
@@ -206,7 +222,7 @@ impl StagedProcs {
 struct Pending {
 	procs: Vec<PendingProc>,
 	removed: HashSet<(String, u32)>,
-	globals: HashMap<(StaticScope, Vec<u8>), u32>
+	globals: StaticSlots
 }
 
 struct PendingProc {
@@ -722,9 +738,9 @@ pub fn prepare(
 	prepared.new_globals = pending
 		.globals
 		.iter()
-		.filter(|((scope, _), _)| *scope == StaticScope::Global)
-		.map(|((_, name), id)| {
-			let name = String::from_utf8_lossy(name).into_owned();
+		.filter(|(key, _)| key.scope == StaticScope::Global)
+		.map(|(key, id)| {
+			let name = String::from_utf8_lossy(&key.name).into_owned();
 			let flags = request
 				.plan
 				.new_vars
@@ -784,7 +800,7 @@ fn assemble_with(
 	name: &str,
 	code: &ProcReload,
 	original: Option<&Proc>,
-	known: HashMap<(StaticScope, Vec<u8>), u32>,
+	known: StaticSlots,
 	pending: &Pending,
 	world_globals: &mut WorldGlobals,
 	added: &mut AddedVars
@@ -980,19 +996,21 @@ fn prepare_global_init(
 }
 
 pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadRequest) -> Result<(dmasm::reload::GlobalInit, usize), String> {
-	let later: HashSet<(StaticScope, Vec<u8>)> = rest
+	let later: HashSet<StaticKey> = rest
 		.plan
 		.reloads
 		.iter()
 		.chain(rest.plan.new_procs.iter().map(|new| &new.code))
-		.flat_map(|code| code.statics.iter().map(|s| (s.scope.clone(), s.name.as_bytes().to_vec())))
-		.chain(
-			rest.plan
-				.new_vars
-				.iter()
-				.filter(|var| !var.type_path.is_empty())
-				.map(|var| (StaticScope::Type(var.type_path.clone()), var.var.as_bytes().to_vec()))
-		)
+		.flat_map(|code| {
+			code.statics.iter().map(|s| StaticKey {
+				scope: s.scope.clone(),
+				name: s.name.as_bytes().to_vec()
+			})
+		})
+		.chain(rest.plan.new_vars.iter().filter(|var| !var.type_path.is_empty()).map(|var| StaticKey {
+			scope: StaticScope::Type(var.type_path.clone()),
+			name: var.var.as_bytes().to_vec()
+		}))
 		.collect();
 	let added = AddedVars {
 		first: unsafe { runtime_tables::variable_count() },
@@ -1017,7 +1035,14 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 	let allocated_later: NewStatics = (rest.plan.reloads.iter())
 		.flat_map(|code| {
 			code.statics.iter().filter(|s| !s.constant).filter_map(|s| match s.scope {
-				StaticScope::Proc { nth, .. } => Some(((code.proc.clone(), s.name.as_bytes().to_vec(), nth), None)),
+				StaticScope::Proc { nth, .. } => Some((
+					ProcStaticKey {
+						proc: code.proc.clone(),
+						name: s.name.as_bytes().to_vec(),
+						nth
+					},
+					None
+				)),
 				_ => None
 			})
 		})
@@ -1027,7 +1052,10 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 	let known = global_slots(&code, &init, &Pending::default(), &mut world_globals, &added);
 	let (mut left, mut set) = (0, 0);
 	let init = init.without(|var| {
-		let key = (var.scope.clone().unwrap_or_default(), var.name.0.clone());
+		let key = StaticKey {
+			scope: var.scope.clone().unwrap_or_default(),
+			name: var.name.0.clone()
+		};
 		let owned = init.owners.get(set).is_some_and(Option::is_some);
 		let leave = waits[set] || !owned && var.id.is_none() && later.contains(&key) && !known.contains_key(&key);
 		set += 1;
@@ -1043,7 +1071,7 @@ fn global_slots(
 	pending: &Pending,
 	world_globals: &mut WorldGlobals,
 	added: &AddedVars
-) -> HashMap<(StaticScope, Vec<u8>), u32> {
+) -> StaticSlots {
 	let mut known = HashMap::new();
 	let mut set = 0;
 	for node in &code.nodes {
@@ -1058,24 +1086,25 @@ fn global_slots(
 			}
 			_ => continue
 		};
-		let (scope, name) = (global.scope.clone().unwrap_or_default(), global.name.0.clone());
-		let key = (scope, name);
+		let key = StaticKey {
+			scope: global.scope.clone().unwrap_or_default(),
+			name: global.name.0.clone()
+		};
 		if known.contains_key(&key) {
 			continue;
 		}
-		let (scope, name) = &key;
 		let id = pending
 			.globals
 			.get(&key)
 			.or_else(|| added.statics.get(&key))
 			.copied()
-			.or_else(|| match scope {
-				StaticScope::Global => match world_globals.global_slot(name, &[]) {
+			.or_else(|| match &key.scope {
+				StaticScope::Global => match world_globals.global_slot(&key.name, &[]) {
 					GlobalSlot::Found(id) => Some(id),
 					GlobalSlot::Missing | GlobalSlot::Ambiguous(_) => None
 				},
 				StaticScope::Proc { .. } => None,
-				StaticScope::Type(path) => declared_global(path, &String::from_utf8_lossy(name))
+				StaticScope::Type(path) => declared_global(path, &String::from_utf8_lossy(&key.name))
 			});
 		if let Some(id) = id {
 			known.insert(key, id);
@@ -1083,8 +1112,6 @@ fn global_slots(
 	}
 	known
 }
-
-type NewStatics = HashMap<(ProcKey, Vec<u8>, u32), Option<u32>>;
 
 fn owned_slots(
 	init: &dmasm::reload::GlobalInit,
@@ -1111,7 +1138,11 @@ fn owned_slots(
 						continue;
 					};
 					let name = &global.name.0;
-					global.id = match new.get(&(owner.proc.clone(), name.clone(), *nth)) {
+					global.id = match new.get(&ProcStaticKey {
+						proc: owner.proc.clone(),
+						name: name.clone(),
+						nth: *nth
+					}) {
 						Some(Some(id)) => Some(*id),
 						Some(None) => {
 							later.push(name.clone());
@@ -2038,12 +2069,7 @@ fn world_keys(entry: &ProcEntryWords) -> Vec<u32> {
 	keys
 }
 
-fn new_statics(
-	code: &ProcReload,
-	proc_globals: &ProcGlobals,
-	pending: &Pending,
-	added: &mut AddedVars
-) -> Result<HashMap<(StaticScope, Vec<u8>), u32>, String> {
+fn new_statics(code: &ProcReload, proc_globals: &ProcGlobals, pending: &Pending, added: &mut AddedVars) -> Result<StaticSlots, String> {
 	let mut out = HashMap::new();
 	for local in &code.statics {
 		let name = local.name.as_bytes().to_vec();
@@ -2055,11 +2081,23 @@ fn new_statics(
 		if let (true, Some(id), Some(value)) = (local.constant, existing, &local.value) {
 			let (value, text) = owned_value(value, pending).map_err(|e| format!("local const {}: {}", local.name, e))?;
 			added.const_values.push((id, value, text));
-			out.insert((local.scope.clone(), name), id);
+			out.insert(
+				StaticKey {
+					scope: local.scope.clone(),
+					name
+				},
+				id
+			);
 			continue;
 		}
 		if let (false, Some(id)) = (local.constant, existing) {
-			out.insert((local.scope.clone(), name), id);
+			out.insert(
+				StaticKey {
+					scope: local.scope.clone(),
+					name
+				},
+				id
+			);
 			continue;
 		}
 		let value = match (&local.value, &local.init) {
@@ -2075,10 +2113,21 @@ fn new_statics(
 		}
 		if let StaticScope::Proc { nth, .. } = local.scope {
 			added.proc_locals.push(id);
-			added.owned_statics.insert((code.proc.clone(), name.clone(), nth), Some(id));
+			added.owned_statics.insert(
+				ProcStaticKey {
+					proc: code.proc.clone(),
+					name: name.clone(),
+					nth
+				},
+				Some(id)
+			);
 		}
-		added.statics.insert((local.scope.clone(), name.clone()), id);
-		out.insert((local.scope.clone(), name), id);
+		let key = StaticKey {
+			scope: local.scope.clone(),
+			name
+		};
+		added.statics.insert(key.clone(), id);
+		out.insert(key, id);
 	}
 	Ok(out)
 }
@@ -2701,9 +2750,13 @@ fn prepare_new_var(
 				));
 			}
 			if new.flags & var_flags::STATIC != 0 {
-				pending
-					.globals
-					.insert((StaticScope::of_type(&new.type_path), new.var.as_bytes().to_vec()), pair[0]);
+				pending.globals.insert(
+					StaticKey {
+						scope: StaticScope::of_type(&new.type_path),
+						name: new.var.as_bytes().to_vec()
+					},
+					pair[0]
+				);
 			}
 			warnings.push(format!(
 				"{}: variable {} keeps its existing declaration in the running world. Existing static values do not change",
@@ -2762,9 +2815,13 @@ fn prepare_new_var(
 	}
 
 	if new.type_path.is_empty() || new.flags & var_flags::STATIC != 0 {
-		pending
-			.globals
-			.insert((StaticScope::of_type(&new.type_path), new.var.as_bytes().to_vec()), id);
+		pending.globals.insert(
+			StaticKey {
+				scope: StaticScope::of_type(&new.type_path),
+				name: new.var.as_bytes().to_vec()
+			},
+			id
+		);
 	}
 
 	added.vars.push(PreparedNewVar {
@@ -2849,9 +2906,13 @@ fn prepare_redeclared(
 	}
 
 	if var.flags & var_flags::STATIC != 0 {
-		pending
-			.globals
-			.insert((StaticScope::of_type(&var.type_path), var.var.as_bytes().to_vec()), id);
+		pending.globals.insert(
+			StaticKey {
+				scope: StaticScope::of_type(&var.type_path),
+				name: var.var.as_bytes().to_vec()
+			},
+			id
+		);
 		if let Some(init) = &var.init {
 			added
 				.run_once
@@ -4593,8 +4654,8 @@ struct ReloadEnv<'a> {
 	proc_globals: ProcGlobals,
 	world_globals: &'a mut WorldGlobals,
 	pending: &'a Pending,
-	new_statics: HashMap<(StaticScope, Vec<u8>), u32>,
-	known: HashMap<(StaticScope, Vec<u8>), u32>,
+	new_statics: StaticSlots,
+	known: StaticSlots,
 	proc_locals: &'a [u32],
 	instances: &'a mut StagedInstances,
 	place: Option<(Vec<u8>, u32, u32)>,
@@ -4603,7 +4664,7 @@ struct ReloadEnv<'a> {
 }
 
 impl ReloadEnv<'_> {
-	fn proc_statics_read(&mut self, nodes: &[Node]) -> HashMap<(StaticScope, Vec<u8>), u32> {
+	fn proc_statics_read(&mut self, nodes: &[Node]) -> StaticSlots {
 		let mut found = HashMap::new();
 		for node in nodes {
 			let Node::Instruction(ins, _) = node else {
@@ -4617,7 +4678,13 @@ impl ReloadEnv<'_> {
 					let id = dmasm::assembler::AssembleEnv::get_global_index(self, &global.name.0, Some(scope));
 					self.error = None;
 					if let Some(id) = id {
-						found.insert((scope.clone(), global.name.0.clone()), id);
+						found.insert(
+							StaticKey {
+								scope: scope.clone(),
+								name: global.name.0.clone()
+							},
+							id
+						);
 					}
 				}
 			}
@@ -4684,7 +4751,10 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 
 	fn get_global_index(&mut self, name: &[u8], scope: Option<&StaticScope>) -> Option<u32> {
 		let shown = String::from_utf8_lossy(name).into_owned();
-		let key = (scope.cloned().unwrap_or_default(), name.to_vec());
+		let key = StaticKey {
+			scope: scope.cloned().unwrap_or_default(),
+			name: name.to_vec()
+		};
 		if let Some(&id) = self.known.get(&key) {
 			return Some(id);
 		}
