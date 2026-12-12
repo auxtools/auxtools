@@ -6,7 +6,7 @@ use byond_scan::{
 use super::{
 	branch_target,
 	builds::{since, until, FIRST_515, FIRST_516, LINUX_CALLS_REACH_DETOUR, LINUX_FRAMELESS, TYPEPATHS, TYPEPATH_NONE_CHECK},
-	module_slice
+	module_slice, read_u32
 };
 
 const SINCE_516: VersionRange = since(FIRST_516);
@@ -114,6 +114,45 @@ const APPEARANCE_TREE_UNLINK_EARLY: &str =
 
 const APPEARANCE_TREE_UNLINK: &str = "55 57 56 53 83 EC 04 8B 4C 24 1C 8B 74 24 18 85 C9 0F 84 ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? ?? 8B 11 8B 41 \
                                       04 85 D2 0F 84 ?? ?? ?? ?? 85 C0 0F 84";
+
+const APPEARANCE_RETAIN_EARLY: &str = "55 89 E5 57 56 53 83 EC 1C 8B 5D 08 81 FB FF FF 00 00 74 34 C7 04 24 ?? ?? ?? ?? E8 ?? ?? ?? ?? 84 C0 75 2C \
+                                       A1 ?? ?? ?? ?? 65 8B 00 85 C0 0F 84 ?? ?? ?? ?? 89 5C 24 08 C7 44 24 04 ?? ?? ?? ?? 89 04 24 E8 ?? ?? ?? ?? \
+                                       83 C4 1C 5B 5E 5F 5D C3 A1 ?? ?? ?? ?? 3B 58 44 73 EE 8B 40 40 8B 34 98 85 F6 74 E4 8B 86 ?? 00 00 00 8D 50 \
+                                       01";
+
+const APPEARANCE_RELEASE_EARLY: &str = "55 89 E5 83 EC 38 89 5D F4 8B 5D 08 89 75 F8 89 7D FC 81 FB FF FF 00 00 74 34 C7 04 24 ?? ?? ?? ?? E8 ?? ?? \
+                                        ?? ?? 84 C0 75 36 A1 ?? ?? ?? ?? 65 8B 00 85 C0 0F 84 ?? ?? ?? ?? 89 5C 24 08 C7 44 24 04 ?? ?? ?? ?? 89 04 \
+                                        24 E8 ?? ?? ?? ?? 8B 5D F4 8B 75 F8 8B 7D FC 89 EC 5D C3 ?? ?? ?? ?? ?? A1 ?? ?? ?? ?? 3B 58 44 73 E4 8B 40 \
+                                        40 8B 34 98 85 F6 74 DA 8B 86 ?? 00 00 00 83 E8 01";
+
+const APPEARANCE_RELEASE_BODY_EARLY: &str = "A1 ?? ?? ?? ?? 3B 58 44 73 E4 8B 40 40 8B 34 98 85 F6 74 DA 8B 86 ?? 00 00 00 83 E8 01";
+
+const APPEARANCE_RETAIN_IMM: &str =
+	"8B 15 ?? ?? ?? ?? 39 42 44 76 ?? 53 83 EC 08 8B 52 40 8B 1C 82 85 DB 74 ?? 8B 83 ?? 00 00 00 8D 50 01 89 93 ?? 00 00 00 85 C0 74 ??";
+
+const APPEARANCE_RELEASE_IMM: &str =
+	"55 57 56 89 C6 53 83 EC 1C A1 ?? ?? ?? ?? 39 70 44 76 13 8B 40 40 8B 1C B0 85 DB 74 09 83 AB ?? 00 00 00 01 74 0A";
+
+const APPEARANCE_RELEASE_EXTRA_EARLY: &str = "8B 86 ?? 00 00 00 C7 86 ?? 00 00 00 FF FF 00 00 89 04 24 E8 ?? ?? ?? ?? 8B 86 ?? 00 00 00 C7 86 ?? 00 \
+                                              00 00 FF FF 00 00 89 04 24 E8 ?? ?? ?? ?? 8B 86 ?? 00 00 00 C7 86 ?? 00 00 00 FF FF 00 00 89 04 24 E8 \
+                                              ?? ?? ?? ??";
+
+const APPEARANCE_RELEASE_EXTRA: &str = "8B 83 ?? 00 00 00 C7 83 ?? 00 00 00 FF FF 00 00 89 04 24 E8 ?? ?? ?? ?? 8B 83 ?? 00 00 00 C7 83 ?? 00 00 00 \
+                                        FF FF 00 00 89 04 24 E8 ?? ?? ?? ?? 8B 83 ?? 00 00 00 C7 83 ?? 00 00 00 FF FF 00 00 89 04 24 E8 ?? ?? ?? ??";
+
+const APPEARANCE_SET_EARLY: &str = "55 89 E5 83 EC 38 3C 54 89 5D F4 89 CB 89 75 F8 89 D6 89 7D FC 89 C7 76 27 0F B6 C0";
+
+const APPEARANCE_SET: &str = "55 57 56 53 89 C3 83 EC 1C 3C 54 77 13 0F B6 C0 89 D6 89 CF FF 24 85";
+
+const APPEARANCE_TURF_GC_EARLY: &str = "55 89 E5 56 53 83 EC 10 80 7D 08 00 74 2A 8B 15 ?? ?? ?? ?? 81 FA FE FF FF 00";
+
+const APPEARANCE_TURF_GC: &str = "57 56 53 80 7C 24 10 00 0F 84 ?? ?? ?? ?? 8B 1D ?? ?? ?? ?? A1 ?? ?? ?? ?? 81 FB FE FF FF 00";
+
+const APPEARANCE_MISC_RELEASE_EARLY: &str = "55 89 E5 57 56 53 83 EC 3C 8B 45 08 3B 05 ?? ?? ?? ?? 0F 83 ?? ?? ?? ?? 89 C2 A1 ?? ?? ?? ?? 8B 1C 90 \
+                                             85 DB 0F 84 ?? ?? ?? ?? 8B 43 04 83 E8 01 85 C0 89 43 04";
+
+const APPEARANCE_MISC_RELEASE: &str =
+	"55 57 56 53 83 EC 1C A1 ?? ?? ?? ?? 39 44 24 30 0F 83 ?? ?? ?? ?? A1 ?? ?? ?? ?? 8B 54 24 30 8B 2C 90 85 ED 0F 84 ?? ?? ?? ?? 83 6D 04 01";
 
 const DISPATCH_MASK_EARLY_515: &str = "0F B7 57 14 8B 47 10 0F B7 DA 8B 0C 98 81 F9 ?? 01 00 00 77 ?? FF 24 8D ?? ?? ?? ??";
 const DISPATCH_MASK_515: &str = "0F B7 46 14 8B 56 10 8D 3C 85 00 00 00 00 66 89 85 ?? ?? ?? ?? 89 85 ?? ?? ?? ?? 8D 04 3A 8B 18 81 FB ?? 01 00 00 \
@@ -1456,6 +1495,347 @@ pub(super) const RECIPES: &[Recipe] = &[
 		})
 	},
 	Recipe {
+		name: "appearance_retain",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RETAIN_EARLY),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_retain",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RETAIN_IMM),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_release",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_EARLY),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_release",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_IMM),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_node_refcount",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_BODY_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ESI })
+	},
+	Recipe {
+		name: "appearance_node_refcount",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_IMM),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::EBX })
+	},
+	Recipe {
+		name: "appearance_extra_0",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_EXTRA_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::ESI })
+	},
+	Recipe {
+		name: "appearance_extra_1",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_EXTRA_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::ESI,
+			index: 2
+		})
+	},
+	Recipe {
+		name: "appearance_extra_2",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_EXTRA_EARLY),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::ESI,
+			index: 4
+		})
+	},
+	Recipe {
+		name: "appearance_extra_0",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_EXTRA),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::First { base: Register::EBX })
+	},
+	Recipe {
+		name: "appearance_extra_1",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_EXTRA),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 2
+		})
+	},
+	Recipe {
+		name: "appearance_extra_2",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_EXTRA),
+		hops: &[],
+		extract: Extract::RegMemDisp(RegMemDispSelect::Nth {
+			base: Register::EBX,
+			index: 4
+		})
+	},
+	Recipe {
+		name: "appearance_set",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_SET_EARLY),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_set",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_SET),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_set",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_table",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_table",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_area_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_area_table",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_image_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_image_table",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_set"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(0))
+	},
+	Recipe {
+		name: "appearance_turf_indices",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_set"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(1))
+	},
+	Recipe {
+		name: "appearance_turf_records",
+		versions: EARLY_515,
+		anchor: Anchor::From("appearance_turf_set"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(2))
+	},
+	Recipe {
+		name: "appearance_turf_records",
+		versions: SINCE_515_1644,
+		anchor: Anchor::From("appearance_turf_set"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(3))
+	},
+	Recipe {
+		name: "appearance_turf_gc",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_TURF_GC_EARLY),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_gc",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_TURF_GC),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_record_count",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(0))
+	},
+	Recipe {
+		name: "appearance_turf_gc_last",
+		versions: EARLY_515,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(3))
+	},
+	Recipe {
+		name: "appearance_turf_gc_last",
+		versions: SINCE_515_1644,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::AbsMem(OperandSelect::NthAbsMem(2))
+	},
+	Recipe {
+		name: "appearance_misc_release",
+		versions: EARLY_515,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_MISC_RELEASE_EARLY),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_misc_release",
+		versions: SINCE_515_1644,
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_MISC_RELEASE),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_secondary_0",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_obj_secondary_1",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_secondary_0",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_mob_secondary_1",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_area_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_image_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_node_step_x",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_node_step_y",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_set"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_record_appearance",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_record_misc",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "appearance_turf_record_pinned",
+		versions: EVERY_BUILD,
+		anchor: Anchor::From("appearance_turf_gc"),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
 		name: "execute_instruction",
 		versions: SINCE_516,
 		anchor: Anchor::Signature(SignatureTreatment::NoOffset, DISPATCH_MASK),
@@ -1600,8 +1980,112 @@ pub(super) fn resolve_custom(
 	match recipe.name {
 		"appearance_tree_rebalance" => Some(resolve_appearance_rebalance(module, recipe)),
 		"appearance_tree_unlink" => Some(resolve_appearance_unlink(module, recipe, resolve_dep)),
+		"appearance_retain" if recipe.versions == SINCE_515_1644 => Some(resolve_appearance_retain_late(module, recipe)),
+		"appearance_release" if recipe.versions == SINCE_515_1644 => Some(resolve_appearance_release_late(module, recipe)),
 		_ => None
 	}
+}
+
+fn verify_wrapper_tail_jumps(module: &Module, wrapper: usize, imm: usize, name: &str) -> Result<(), String> {
+	let body = module_slice(module, wrapper, 0x38).ok_or_else(|| format!("{name} wrapper is truncated"))?;
+	if body[..14] != [0x53, 0x83, 0xEC, 0x08, 0x8B, 0x5C, 0x24, 0x10, 0x81, 0xFB, 0xFF, 0xFF, 0x00, 0x00] {
+		return Err(format!("{name} wrapper prologue does not match expected shape"));
+	}
+	let mut off = 14usize;
+	if body.get(off) == Some(&0x74) {
+		off += 2;
+	} else if body.get(off..off + 2) == Some(&[0x0F, 0x84]) {
+		off += 6;
+	} else {
+		return Err(format!("{name} wrapper sentinel branch does not match expected shape"));
+	}
+	if body.get(off..off + 4) != Some(&[0x83, 0xEC, 0x0C, 0x68]) {
+		return Err(format!("{name} wrapper lock setup does not match expected shape"));
+	}
+	off += 8;
+	if body.get(off) != Some(&0xE8) {
+		return Err(format!("{name} wrapper lock call does not match expected shape"));
+	}
+	off += 5;
+	if body.get(off..off + 5) != Some(&[0x83, 0xC4, 0x10, 0x84, 0xC0]) {
+		return Err(format!("{name} wrapper lock result check does not match expected shape"));
+	}
+	off += 5;
+	if body.get(off) == Some(&0x74) {
+		off += 2;
+	} else if body.get(off..off + 2) == Some(&[0x0F, 0x84]) {
+		off += 6;
+	} else {
+		return Err(format!("{name} wrapper fast-path branch does not match expected shape"));
+	}
+	if body.get(off..off + 7) != Some(&[0x83, 0xC4, 0x08, 0x89, 0xD8, 0x5B, 0xE9]) {
+		return Err(format!("{name} wrapper does not tail-jump to its immediate helper"));
+	}
+	if branch_target(module, wrapper + off + 6, 1) != Some(imm) {
+		return Err(format!("{name} wrapper tail-jump does not target its immediate helper"));
+	}
+	Ok(())
+}
+
+fn resolve_appearance_retain_late(module: &Module, recipe: &Recipe) -> Result<ResolvedRecipe, String> {
+	let imm = Signature::new(SignatureTreatment::NoOffset, APPEARANCE_RETAIN_IMM)
+		.find(module, recipe.name)
+		.map_err(|err| err.to_string())?;
+	let body = module_slice(module, imm, 0x160).ok_or_else(|| "appearance_retain immediate helper is truncated".to_owned())?;
+	let mut found = None;
+	for off in 0..body.len().saturating_sub(36) {
+		if body[off..off + 3] == [0x58, 0xFF, 0xB3]
+			&& body[off + 7] == 0xE8
+			&& body[off + 12..off + 15] == [0x58, 0xFF, 0xB3]
+			&& body[off + 19] == 0xE8
+			&& body[off + 24..off + 27] == [0x58, 0xFF, 0xB3]
+			&& body[off + 31] == 0xE8
+		{
+			let site = imm + off + 7;
+			let t0 = branch_target(module, site, 1);
+			let t1 = branch_target(module, imm + off + 19, 1);
+			let t2 = branch_target(module, imm + off + 31, 1);
+			let Some(wrapper) = t0 else {
+				continue;
+			};
+			if t1 == Some(wrapper) && t2 == Some(wrapper) {
+				let _ = read_u32(module, imm + off + 3);
+				found = Some((wrapper, site));
+				break;
+			}
+		}
+	}
+	let (wrapper, site) = found.ok_or_else(|| "could not locate appearance_retain calls inside immediate helper".to_owned())?;
+	verify_wrapper_tail_jumps(module, wrapper, imm, "appearance_retain")?;
+	Ok(ResolvedRecipe {
+		value: wrapper,
+		extraction_address: site
+	})
+}
+
+fn resolve_appearance_release_late(module: &Module, recipe: &Recipe) -> Result<ResolvedRecipe, String> {
+	let imm = Signature::new(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_IMM)
+		.find(module, recipe.name)
+		.map_err(|err| err.to_string())?;
+	let extra = Signature::new(SignatureTreatment::NoOffset, APPEARANCE_RELEASE_EXTRA)
+		.find(module, recipe.name)
+		.map_err(|err| err.to_string())?;
+	let distance = extra
+		.checked_sub(imm)
+		.ok_or_else(|| "appearance_release extra-ref block precedes immediate helper".to_owned())?;
+	if distance > 0x300 {
+		return Err("appearance_release extra-ref block is outside immediate helper".to_owned());
+	}
+	let site = extra + 19;
+	let wrapper = branch_target(module, site, 1).ok_or_else(|| "appearance_release call target is invalid".to_owned())?;
+	if branch_target(module, extra + 43, 1) != Some(wrapper) || branch_target(module, extra + 67, 1) != Some(wrapper) {
+		return Err("appearance_release extra-ref calls do not share the same target".to_owned());
+	}
+	verify_wrapper_tail_jumps(module, wrapper, imm, "appearance_release")?;
+	Ok(ResolvedRecipe {
+		value: wrapper,
+		extraction_address: site
+	})
 }
 
 fn matches_mask_at(module: &Module, address: usize, mask: &[Option<u8>]) -> bool {
@@ -1888,5 +2372,24 @@ mod tests {
 		let (bad, _, rebalance) = synthetic_late_release_module(0x1A, 0x18);
 		let err = resolve_appearance_unlink(&bad, recipe, |_| Ok(rebalance)).unwrap_err();
 		assert!(err.contains("0x1A") && err.contains("0x18"), "{err}");
+	}
+
+	#[test]
+	fn wrapper_tail_jump_ignores_e9_bytes_in_aslr_immediates() {
+		let base = 0x2000_0000usize;
+		let mut buf = vec![0x90u8; 0x300];
+		let imm_off = 0x40usize;
+		let wrapper_off = 0x100usize;
+		let wrapper = [
+			0x53, 0x83, 0xEC, 0x08, 0x8B, 0x5C, 0x24, 0x10, 0x81, 0xFB, 0xFF, 0xFF, 0x00, 0x00, 0x74, 0x3E, 0x83, 0xEC, 0x0C, 0x68, 0xAC, 0xE9, 0xE9,
+			0xF7, 0xE8, 0xE9, 0xE9, 0xE9, 0xFF, 0x83, 0xC4, 0x10, 0x84, 0xC0, 0x74, 0x0C, 0x83, 0xC4, 0x08, 0x89, 0xD8, 0x5B, 0xE9, 0x00, 0x00, 0x00,
+			0x00
+		];
+		buf[wrapper_off..wrapper_off + wrapper.len()].copy_from_slice(&wrapper);
+		write_rel32(&mut buf, wrapper_off + 42, 1, imm_off);
+		let module = Module::from_parts(0, base, Box::leak(buf.into_boxed_slice()));
+		verify_wrapper_tail_jumps(&module, base + wrapper_off, base + imm_off, "appearance_retain").unwrap();
+		let err = verify_wrapper_tail_jumps(&module, base + wrapper_off, base + imm_off + 4, "appearance_retain").unwrap_err();
+		assert!(err.contains("tail-jump does not target"), "{err}");
 	}
 }

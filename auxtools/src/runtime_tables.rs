@@ -746,11 +746,19 @@ pub unsafe fn add_in_list(proc: ProcId) -> Result<u32, String> {
 /// symbols are unavailable.
 pub unsafe fn forget_type_appearance(type_id: u32) -> Result<(), String> {
 	let functions = functions()?;
-	unsafe {
+	let old = unsafe {
 		if type_id >= *functions.type_count {
 			return Err(format!("type ID {} does not exist", type_id));
 		}
-		*(*functions.appearance_cache).add(type_id as usize) = NONE;
+		let slot = (*functions.appearance_cache).add(type_id as usize);
+		let old = *slot;
+		*slot = NONE;
+		old
+	};
+	if old != NONE {
+		if let Ok(release) = crate::appearance_tables::release_fn() {
+			release(old);
+		}
 	}
 	Ok(())
 }
