@@ -37,13 +37,29 @@ A type that inherits built-ins again (a retried unsettled type or a reparented t
 variable by variable (`RECORD_BUILTINS`). Inheriting all built-ins walks the mob-only variables for
 every type, skipping them when the parent has no mob entry instead of failing. Re-inheriting a bound
 or step variable copies both the list entry and the matching part of the `0x40` block. A parent
-change rebuilds the block from the new parent's block and the type's own values, parsing a `bounds`
-text value into the bound fields.
+change rebuilds the block from the new parent's block and the type's own values, applying `bounds`
+and individual bound or step entries in list order.
+
+In BYOND, `bounds` accepts a number (truncated and clamped to `1..=32767` for both width and
+height), a single `"W,H"` pair (treated as `"1,1 to W,H"`), or a `"x1,y1 to x2,y2"` range with
+case-insensitive `"to "` (requiring an ASCII space after `to`), optional parentheses around either
+point, per-axis min/max ordering, 16-bit wrapping, and zero width or height clamped to `1`. BYOND
+parses `bounds` text through its `screen_loc` parser and discards any `:offset` suffixes (parsed
+with base-zero integer rules: decimal, `0...` octal, or `0x`/`0X` hex) rather than scaling them by
+`world.icon_size`. Because the `screen_loc` parser marks unset coordinates with `-1053` (`0xfbe3`),
+a first coordinate that truncates or wraps to `-1053` leaves X unset so the second coordinate
+overwrites X while Y stays `-1053`. Invalid text (including `"WxH"`) and non-string, non-numeric
+values such as `null` reset the four bound fields to `(0, 0, width, height)` from the running
+world's `world.icon_size` (a number for square tiles, or `"WxH"` text for non-square tiles). Exotic
+`screen_loc` expressions (direction keywords and their prefixes such as `N` or `NO`, `%`, inline
+`+`/`-` arithmetic, hex coordinates, and empty comma sides) are a deliberate limit: `bounds_block`
+warns and leaves the new parent's bounds in the cached `0x40` block (the type's own `bounds` entry
+stays in the built-in value list, which BYOND evaluates for new instances and `initial()`).
 
 ## Applies to
 
 - `debug_server/src/hot_reload.rs`: `builtin_writes`, `write_builtins`, `add_type`
 - `debug_server/src/reload_inherit.rs`: `bounds_place`, `listed_entries`, `copy_builtin`
-- `debug_server/src/reload_reparent.rs`: `RECORD_BUILTINS`, `inherit_builtins`, `inherit_all_builtins`, `bounds_block`
+- `debug_server/src/reload_reparent.rs`: `RECORD_BUILTINS`, `inherit_builtins`, `inherit_all_builtins`, `bounds_block`, `parse_bounds`, `numeric_bounds`, `IconSize`
 - `dmasm/reload/src/reload.rs`: `new_type`
 - `dmasm/reload/src/reload_reparent.rs`: `record_name`
