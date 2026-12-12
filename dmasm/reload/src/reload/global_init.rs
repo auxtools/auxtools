@@ -591,7 +591,9 @@ const LATE_TYPES: &[&str] = &[
 
 fn visited_late(byond: crate::ByondVersion, t: TypeRef) -> bool {
     let path = t.get().path.as_str();
-    if CORE_TYPES.contains(&path) || super::reparent::builtin_base(t).as_deref() != Some(path) {
+    if CORE_TYPES.contains(&path)
+        || super::reparent::builtin_base(byond, t).as_deref() != Some(path)
+    {
         return false;
     }
     if path == "/mutable_appearance" {

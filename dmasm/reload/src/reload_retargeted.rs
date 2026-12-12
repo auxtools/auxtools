@@ -79,10 +79,7 @@ fn last_definition(s: &Snapshot, ty: &str, name: &str) -> Option<ProcKey> {
 }
 
 fn type_call(s: &Snapshot, ty: &str, name: &str) -> Option<ProcKey> {
-    let mut at = s.find_type(ty)?;
-    while !at.get().procs.contains_key(name) {
-        at = at.parent_type()?;
-    }
+    let at = s.find_type(ty)?.get_proc(name)?.ty();
     match at.is_root() {
         true => resolve(s, &format!("/proc/{name}")),
         false => last_definition(s, &at.get().path, name),
@@ -91,16 +88,19 @@ fn type_call(s: &Snapshot, ty: &str, name: &str) -> Option<ProcKey> {
 
 fn declared_from(s: &Snapshot, ty: &str, kind: &str, name: &str) -> Option<String> {
     let mut at = s.find_type(ty)?;
+    let mut hide_builtin = false;
     loop {
         if at
             .get()
             .procs
             .get(name)
-            .is_some_and(|p| p.declaration.is_some())
+            .and_then(|p| p.declaration.as_ref())
+            .is_some_and(|d| !(hide_builtin && d.location.is_builtins()))
         {
             let ty = if at.is_root() { "" } else { &at.get().path };
             return Some(format!("{ty}/{kind}/{name}"));
         }
+        hide_builtin |= at.hides_builtin_procs();
         match at.parent_type() {
             Some(parent) => at = parent,
             None => break,
@@ -161,14 +161,9 @@ pub(super) fn retargeted<'s>(
         )
         .collect();
     let has_member_proc = |s: &Snapshot, ty: &str, name: &str| {
-        let mut at = s.find_type(ty);
-        while let Some(t) = at.filter(|t| !t.is_root()) {
-            if t.get().procs.contains_key(name) {
-                return true;
-            }
-            at = t.parent_type();
-        }
-        false
+        s.find_type(ty)
+            .and_then(|t| t.get_proc(name))
+            .is_some_and(|p| !p.ty().is_root())
     };
     let is_global_proc = |name: &str| {
         [old, new]

@@ -68,10 +68,12 @@ after code's, and `/image` comes before `/atom` when code names neither.
 DreamMaker ignores engine built-in declarations of a name whenever code or `stddef.dm` declares it
 among the types a lookup searches, falling back to engine built-ins only when none exists. The
 parser declares the target build's built-ins for `stddef.dm` types directly, so dmasm treats them as
-`stddef.dm` declarations except on `/dm_filter`, where `stddef.dm` declares only 13 of the parser's
-variables (`STDDEF_FILTER_VARS`). The order depends on the target BYOND build because
-`/mutable_appearance` changes across builds (`VisitingOrder::for_build`, with
-`visits_mutable_appearance_at_root` marking the 515.1643 threshold).
+`stddef.dm` declarations except on `/dm_filter`, where `STDDEF_FILTER_VARS` excludes the built-in
+`type` variable. The order depends on the target BYOND build because `/mutable_appearance` moves
+from `stddef.dm` to an engine type in 515.1643 (`VisitingOrder::for_build`, with
+`visits_mutable_appearance_at_root` marking the threshold). See
+[BYOND build predicates in `target.rs`](0010-build-predicates-in-target.md) for its per-build
+built-in members and hidden inherited built-ins.
 
 Deliberate limit: when no type under a typed value's type declares the name, DreamMaker reads a
 built-in variable of that name as a plain field (`x:CGI` with `var/atom/x`) or refuses the name as
@@ -101,7 +103,7 @@ compiled on BYOND's main thread, where thread-local access is avoided.
 - `dmasm/compiler/src/compiler/procs.rs`: `After`, `field_var`, `call_result`, `start_type`,
   `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`,
   `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`,
-  `lookup_parent`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`,
+  `lookup_parent`, `resolve_proc_path`, `type_proc_path`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`,
   `falls_back_to_another_types_global`, `sets_parent_type`
 - `dmasm/compiler/src/compiler/follow.rs`: the `Field` arm of the chain
 - `dmasm/compiler/src/target.rs`: `visits_mutable_appearance_at_root`

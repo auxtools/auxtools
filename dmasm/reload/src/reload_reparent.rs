@@ -24,17 +24,11 @@ pub struct ReparentedType {
     pub text: ConstValue,
 }
 
-pub(super) fn builtin_base(t: TypeRef) -> Option<String> {
-    static BUILTIN_TYPES: std::sync::LazyLock<HashSet<String>> = std::sync::LazyLock::new(|| {
-        dreammaker::objtree::ObjectTree::with_builtins()
-            .iter_types()
-            .filter(|t| !t.is_root())
-            .map(|t| t.get().path.clone())
-            .collect()
-    });
+pub(super) fn builtin_base(byond: ByondVersion, t: TypeRef) -> Option<String> {
+    let builtins = crate::compiler::builtin_object_tree(byond);
     let mut at = Some(t);
     while let Some(t) = at {
-        if BUILTIN_TYPES.contains(&t.get().path) {
+        if !t.is_root() && builtins.find(&t.get().path).is_some() {
             return Some(t.get().path.clone());
         }
         at = t.parent_type();
@@ -123,14 +117,14 @@ pub(super) fn reparent(
     };
     let new_parent = changes.plan.new_types.iter().any(|t| t.path == parent_path);
     let mut refuse = |why: String| changes.refused.push(refusal(why));
-    if builtin_base(n).as_deref() == Some(path.as_str()) {
+    if builtin_base(new.byond, n).as_deref() == Some(path.as_str()) {
         return refuse("built-in types cannot change parents".to_owned());
     }
-    if builtin_base(o) != builtin_base(n) {
+    if builtin_base(old.byond, o) != builtin_base(new.byond, n) {
         return refuse(format!(
             "instances would become `{}` instead of `{}`",
-            builtin_base(n).unwrap_or_default(),
-            builtin_base(o).unwrap_or_default()
+            builtin_base(new.byond, n).unwrap_or_default(),
+            builtin_base(old.byond, o).unwrap_or_default()
         ));
     }
     if descends_from(parent, n) {

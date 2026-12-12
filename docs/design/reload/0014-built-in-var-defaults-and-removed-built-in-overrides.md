@@ -14,8 +14,10 @@ move with its variable table when it changes parent.
 
 Once a built-in type overrides a built-in variable, BYOND's original default is not available at run
 time, and the parent's value can differ (`mob` `layer` is `4`, `movable` `layer` is `3`). The reload
-therefore takes BYOND's original defaults from SpacemanDMM (`dreammaker::runtime_builtin_default`),
-including defaults BYOND sets only at run time.
+therefore takes BYOND's original defaults from SpacemanDMM (`dreammaker::runtime_builtin_default_in`
+against `compiler::builtin_object_tree(byond)`), including defaults BYOND sets only at run time.
+`builtin_base` also reads the target build's built-in tree so user-defined `/alist`, `/callee`,
+`/pixloc`, and `/vector` types on BYOND 515 are not treated as built-in types.
 
 - **Built-in type with its own default:** When a built-in type itself stops overriding a type-record
   variable that it has its own built-in value for, the original default is restored on the type and
@@ -37,9 +39,14 @@ For type-record variables, a restored or copied value reaches only new instances
 ## Applies to
 
 - `dmasm/reload/src/reload.rs`: `VAR_TABLE_BUILTINS`, `builtin_in_var_table`, `BuiltinInherited`,
-  `inheriting`, `var_default`, `default_types`, `BUILTIN_DEFAULTS_CHECKED`,
-  `builtin_defaults_checked`
+  `inheriting`, `var_default`, `default_types`, `defined_on`, `declared_elsewhere`,
+  `BUILTIN_DEFAULTS_CHECKED`, `builtin_defaults_checked`
+- `dmasm/reload/src/reload_moved.rs`: `proc_moved_up`
+- `dmasm/reload/src/reload_reparent.rs`: `builtin_base`
+- `dmasm/reload/src/reload_retargeted.rs`: `type_call`, `declared_from`
 - `debug_server/src/reload_inherit.rs`: `copy_builtin`, `copy_table_entry`, `builtin_in_table`,
   `prepare`, `apply`
-- `debug_server/src/hot_reload.rs`: `prepare_var_default`
+- `debug_server/src/assemble_env.rs`: `visible_ancestors`, `type_proc`, `proc_path`
+- `debug_server/src/hot_reload.rs`: `prepare_var_default`, `build_receiver_members`,
+  `collect_builtin_receiver_members`, `receiver_proc_visible`
 - `debug_server/src/reload_reparent.rs`: `prepare_one`

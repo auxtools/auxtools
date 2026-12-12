@@ -25,6 +25,21 @@ build numbers of its own, and its `Context` options name the older behavior and 
 the fork tracks current BYOND. `ByondVersion::read_as` translates `target.rs` predicates into those
 options:
 
+- **Legacy movable `/image` built-ins (`legacy_movable_image_builtins`, before 515.1638):** On
+  515.1637, `/image` (and `/mutable_appearance` through it) declares the legacy `/atom/movable`
+  variables (`bounds`, `bound_x`, `bound_y`, `bound_width`, `bound_height`, `const locs`,
+  `step_size`, `step_x`, `step_y`) and the 19 `/atom` interaction procs (`Click`, `Cross`,
+  `Enter`, `MouseDown`, `Stat`, and the rest). From 515.1638 onward, those members are absent.
+- **Image-derived `/mutable_appearance` (`image_derived_mutable_appearance`, before 515.1643):**
+  Before 515.1643, `/mutable_appearance` is a plain `stddef.dm` subtype of `/image` that inherits
+  `contents`, `loc`, `x`, `y`, and `z` and lacks `vis_flags` and `vis_locs`. From 515.1643 onward,
+  it keeps `parent_type = /image` and inherits user-defined members from `/image` and `/datum`,
+  but hides `/image`'s built-in `contents`, `loc`, `x`, `y`, and `z` while adding `vis_flags` and
+  `vis_locs` (plus writable `pixloc` in BYOND 516).
+- **`/mutable_appearance` without built-in procs (`mutable_appearance_without_builtin_procs`,
+  515.1643 only):** On 515.1643, `/mutable_appearance` hides all inherited built-in procs (`New`,
+  `Del`, `Read`, `Topic`, `Write`, `Bump`, `Move`) while still inheriting user-defined procs from
+  `/image` and `/datum`. Build 515.1644 restored those built-in procs.
 - **Ternary `:` inside parentheses (`ternary_waits_in_parentheses`, before 515.1646):** Before
   515.1646, a ternary still waiting for its `:` keeps waiting inside parentheses: a parenthesized
   expression and the arguments of a call, `list()`, `new`, `locate()`, `input()`, `call()()`, or a
@@ -35,9 +50,13 @@ options:
   behavior through `Context::set_pre_1646_ternary_waits`.
 - **Pre-516 built-ins (`declares_516_builtins`, 516.1648 onward):** Before 516.1648, DreamMaker
   does not declare the BYOND 516 types (`/alist`, `/callee`, `/pixloc`, `/vector`), the new
-  built-in variables (`icon_w`, `icon_z`, `pixloc`, and `/sound`'s `atom` and `transform`), or the
-  BYOND 516 global procs such as `lerp()`, so code can define them freely and those four types
-  inherit from `/datum`.
+  built-in variables (`icon_w`, `icon_z`, `pixloc`, `/callee/invisibility`, and `/sound`'s `atom`
+  and `transform`), or the BYOND 516 global procs such as `lerp()`, so code can define them freely
+  and those four types inherit from `/datum`.
+
+The four built-in predicates define five effective built-in tree configurations
+(`BUILTIN_CONFIG_COUNT`, indexed by `builtin_config_index`), shared by the compiler, hot reload,
+and debug server through `compiler::builtin_object_tree`.
 - **Empty parentheses (`omits_empty_parens`, before 516.1682):** Before 516.1682, DreamMaker reads
   `()` as an omitted expression wherever it is the entirety of an argument (to a proc call, `new`,
   `call()()`, `.()`, `..()`, `CRASH()`, `list()`, `istype()`, or `input()`), a list index
@@ -52,9 +71,12 @@ options:
 ## Applies to
 
 - `dmasm/compiler/src/target.rs`: `ByondVersion` and its predicates (including
-  `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `ternary_waits_in_parentheses`,
-  `declares_516_builtins`, `omits_empty_parens`, and `compiles_parent_defaults_first`),
-  `ByondVersion::read_as`
+  `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `legacy_movable_image_builtins`,
+  `image_derived_mutable_appearance`, `mutable_appearance_without_builtin_procs`,
+  `ternary_waits_in_parentheses`, `declares_516_builtins`, `omits_empty_parens`, and
+  `compiles_parent_defaults_first`), `ByondVersion::read_as`, `BUILTIN_CONFIG_COUNT`,
+  `builtin_config_index`
+- `dmasm/compiler/src/compiler.rs`: `builtin_object_tree`, `builtins_tree`
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `emit_tests` (for the `isnan()` and `isinf()`
   cases)
 - `dmasm/compiler/src/compiler/fold.rs`: `constant` (for the `isnan()` and `isinf()` cases)
