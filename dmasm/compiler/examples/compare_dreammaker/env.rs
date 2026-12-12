@@ -58,6 +58,10 @@ impl dmasm_bytecode::disassembler::DisassembleEnv for Disassemble<'_> {
             _ => named(dmb.type_path(data), &format!("value tag {tag:#04x}")),
         })
     }
+
+    fn has_caller_and_callee(&self) -> bool {
+        self.0.has_caller_and_callee()
+    }
 }
 
 pub struct Assemble<'a> {
@@ -310,6 +314,10 @@ impl dmasm_bytecode::assembler::AssembleEnv for Assemble<'_> {
                         .is_some_and(|p| dmb.bytecode(p) == init)
             })
             .map(|i| i as u32)
+    }
+
+    fn has_caller_and_callee(&self) -> bool {
+        self.dmb.has_caller_and_callee()
     }
 }
 

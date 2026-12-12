@@ -879,15 +879,19 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/bytecode/src/access_modifiers.rs`
 
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `STRING_NOT_MODIFIER_BIT`, `is_access_modifier`
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `STRING_NOT_MODIFIER_BIT`, `CALLER_AND_CALLEE_BUILD`, `has_caller_and_callee`, `is_access_modifier_for`
 
 ### `dmasm/bytecode/src/assembler.rs`
 
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `get_instance`
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `AssembleEnv::has_caller_and_callee`, `get_instance`
 
 ### `dmasm/bytecode/src/bytecode.rs`
 
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `reads_caller`
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `scan_for`, `reads_caller`
+
+### `dmasm/bytecode/src/disassembler.rs`
+
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `DisassembleEnv::has_caller_and_callee`
 
 ### `dmasm/bytecode/src/encodings.rs`
 
@@ -901,7 +905,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/bytecode/src/operands.rs`
 
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `GlobalVar`, `StaticScope`
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `DMString::disassemble_field`, the `Field` case of `Variable`'s assembly, `IsInParams`, `Value::Prefab`, and the `0x20` case of `Value`'s disassembly
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `DMString::disassemble_field`, the `Field` case of `Variable`'s assembly and disassembly, `IsInParams`, `Value::Prefab`, and the `0x20` case of `Value`'s disassembly
 
 ### `dmasm/compiler/Cargo.toml`
 

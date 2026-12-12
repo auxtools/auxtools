@@ -99,6 +99,10 @@ pub(crate) fn world_byond() -> dmasm::ByondVersion {
 	dmasm::ByondVersion::new(major, build)
 }
 
+pub(crate) fn has_caller_and_callee() -> bool {
+	dmasm::has_caller_and_callee(auxtools::internals::version::get().1)
+}
+
 static PANICS_IN_A_ROW: AtomicU32 = AtomicU32::new(0);
 
 const LOST: u32 = 3;

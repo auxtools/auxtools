@@ -318,6 +318,10 @@ impl dmasm::assembler::AssembleEnv for AssembleEnv {
 	fn get_resource_index(&mut self, path: &str) -> Option<u32> {
 		Self::resource_index(path)
 	}
+
+	fn has_caller_and_callee(&self) -> bool {
+		crate::has_caller_and_callee()
+	}
 }
 
 pub(crate) static RESOURCE_DIRS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(vec![]);

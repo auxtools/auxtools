@@ -193,11 +193,12 @@ impl DMString {
     fn disassemble_field<E: DisassembleEnv>(
         dism: &mut Disassembler<E>,
     ) -> Result<Self, DisassembleError> {
-        use crate::access_modifiers::{is_access_modifier, STRING_NOT_MODIFIER_BIT};
+        use crate::access_modifiers::{is_access_modifier_for, STRING_NOT_MODIFIER_BIT};
 
+        let has_caller_and_callee = dism.env.has_caller_and_callee();
         let word = dism.read_u32()?;
         let id = word & !STRING_NOT_MODIFIER_BIT;
-        if id != word && !is_access_modifier(id) {
+        if id != word && !is_access_modifier_for(id, has_caller_and_callee) {
             return Err(DisassembleError::InvalidString {
                 offset: dism.current_offset - 1,
                 id: word,
@@ -881,7 +882,7 @@ impl Operand for Variable {
             Variable::Callee => asm.emit(access_modifiers::Callee),
             Variable::Field(name) => {
                 let id = name.get_string_index(asm)?;
-                if access_modifiers::is_access_modifier(id) {
+                if access_modifiers::is_access_modifier_for(id, asm.env.has_caller_and_callee()) {
                     asm.emit(id | access_modifiers::STRING_NOT_MODIFIER_BIT);
                 } else {
                     asm.emit(id);
@@ -978,7 +979,7 @@ impl Operand for Variable {
 
         let param = dism.peek_u32().ok_or(DisassembleError::UnexpectedEnd)?;
 
-        if !access_modifiers::is_access_modifier(param) {
+        if !access_modifiers::is_access_modifier_for(param, dism.env.has_caller_and_callee()) {
             return Ok(Variable::Field(DMString::disassemble_field(dism)?));
         }
 

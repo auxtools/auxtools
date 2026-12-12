@@ -72,6 +72,7 @@ pub struct Instance {
 }
 
 pub struct Dmb {
+    pub major: u32,
     strings: Vec<Vec<u8>>,
     type_names: Vec<u32>,
     type_parents: Vec<Option<u32>>,
@@ -87,6 +88,10 @@ pub struct Dmb {
 }
 
 impl Dmb {
+    pub fn has_caller_and_callee(&self) -> bool {
+        self.major >= 516
+    }
+
     pub fn load(data: &[u8]) -> Result<Dmb> {
         let (major, lhs, body) = header_lines(data)?;
         let mut r = Reader {
@@ -115,6 +120,7 @@ impl Dmb {
 
         let type_count = r.word()?;
         let mut dmb = Dmb {
+            major,
             strings: vec![],
             type_names: vec![],
             type_parents: vec![],
