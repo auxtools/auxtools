@@ -305,6 +305,198 @@ fn byond_build(world: &mut World) -> u64 {
 	world.eval_global("world.byond_build").parse().unwrap()
 }
 
+fn inspect_database_stop(world: &mut World, query_var: &str, query_ready: bool, query_executed: bool) {
+	let frame = world.frame_id();
+	let locals_ref = world.scope(&frame, "Locals");
+	let first = world.variables(&locals_ref);
+	let second = world.variables(&locals_ref);
+	assert_eq!(first, second, "repeated Locals variables request differed");
+
+	let find = |name: &str| -> Value {
+		first
+			.iter()
+			.find(|v| v["name"] == name)
+			.unwrap_or_else(|| panic!("no {} in Locals: {:?}", name, named(&first)))
+			.clone()
+	};
+
+	let db = find("db");
+	assert_eq!(db["type"], "/database", "db variable: {}", db);
+	assert_ne!(db["variablesReference"], 0, "db should be expandable: {}", db);
+	assert_eq!(world.evaluate_in(&frame, "db", "watch")["result"], db["value"]);
+	assert_eq!(world.evaluate_in(&frame, "db.type", "watch")["result"], "/database");
+	let fields = world.variables(&db["variablesReference"].clone());
+	let pairs = named(&fields);
+	assert_eq!(value_of(&pairs, "type"), "/database");
+	let db_binobj = fields
+		.iter()
+		.find(|v| v["name"] == "_binobj")
+		.unwrap_or_else(|| panic!("db fields missing _binobj: {:?}", pairs));
+	if db_binobj["variablesReference"] != 0 {
+		world.variables(&db_binobj["variablesReference"].clone());
+	}
+	assert_eq!(world.evaluate_in(&frame, "db._binobj", "watch")["result"], value_of(&pairs, "_binobj"));
+
+	let q = find(query_var);
+	if query_ready {
+		assert_eq!(q["type"], "/database/query", "{} variable: {}", query_var, q);
+		assert_ne!(q["variablesReference"], 0, "{} should be expandable: {}", query_var, q);
+		assert_eq!(world.evaluate_in(&frame, query_var, "watch")["result"], q["value"]);
+		assert_eq!(
+			world.evaluate_in(&frame, &format!("{}.type", query_var), "watch")["result"],
+			"/database/query"
+		);
+		let fields = world.variables(&q["variablesReference"].clone());
+		let pairs = named(&fields);
+		assert_eq!(value_of(&pairs, "type"), "/database/query");
+		let q_binobj = fields
+			.iter()
+			.find(|v| v["name"] == "_binobj")
+			.unwrap_or_else(|| panic!("{} fields missing _binobj: {:?}", query_var, pairs));
+		if q_binobj["variablesReference"] != 0 {
+			world.variables(&q_binobj["variablesReference"].clone());
+		}
+		assert!(pairs.iter().any(|(name, _)| name == "database"), "{} fields: {:?}", query_var, pairs);
+		let db_field = value_of(&pairs, "database");
+		if query_executed {
+			assert_eq!(db_field, db["value"].as_str().unwrap());
+		}
+		assert_eq!(world.evaluate_in(&frame, &format!("{}.database", query_var), "watch")["result"], db_field);
+		assert_eq!(
+			world.evaluate_in(&frame, &format!("{}._binobj", query_var), "watch")["result"],
+			value_of(&pairs, "_binobj")
+		);
+	} else {
+		assert_eq!(q["value"], "null", "{} before construction: {}", query_var, q);
+	}
+}
+
+fn check_database_row(world: &mut World, row_var: &str) {
+	let row = world.variable("Locals", row_var);
+	assert_eq!(row["value"], "/list {len = 1}", "{} variable: {}", row_var, row);
+	assert_eq!(world.children(&row), [("[1]".to_owned(), "\"answer\" = \"test\"".to_owned())]);
+	assert_eq!(world.eval(&format!("{}[\"answer\"]", row_var)), "\"test\"");
+}
+
+fn step_into_mark(world: &mut World, proc: &str, mark: &str) {
+	let target_line = world.marks.line(mark);
+	for _ in 0..32 {
+		let stop = world.step("stepIn");
+		assert_eq!(stop.reason, "step", "stepIn to {} stopped for {:?}", mark, stop);
+		if stop.proc == proc && stop.line == target_line {
+			return;
+		}
+		let _ = world.scope_values("Arguments");
+		let _ = world.scope_values("Locals");
+	}
+	panic!("stepIn did not return to {} line {} ({}) within 32 steps", proc, target_line, mark);
+}
+
+fn database_query(world: &mut World) {
+	let expected_output = "dap: database_query test test 1\n";
+
+	let before = world.count(expected_output);
+	world.run_to("database_query", "/sc_database_query", "db_query_new");
+	inspect_database_stop(world, "q", false, false);
+	world.step_on("next", "/sc_database_query", "db_query_exec");
+	inspect_database_stop(world, "q", true, false);
+	world.step_on("next", "/sc_database_query", "db_query_row");
+	inspect_database_stop(world, "q", true, true);
+	world.step_on("next", "/sc_database_query", "db_query_after");
+	inspect_database_stop(world, "q", true, true);
+	check_database_row(world, "row");
+	world.step_on("next", "/sc_database_query", "db_query_close");
+	world.step_on("next", "/sc_database_query", "db_split_new");
+	inspect_database_stop(world, "q", true, false);
+	inspect_database_stop(world, "split_q", false, false);
+	world.step_on("next", "/sc_database_query", "db_split_exec");
+	inspect_database_stop(world, "split_q", true, false);
+	world.step_on("next", "/sc_database_query", "db_split_next");
+	inspect_database_stop(world, "split_q", true, true);
+	world.step_on("next", "/sc_database_query", "db_split_if");
+	world.step_on("next", "/sc_database_query", "db_split_row");
+	inspect_database_stop(world, "split_q", true, true);
+	world.step_on("next", "/sc_database_query", "db_split_after");
+	inspect_database_stop(world, "split_q", true, true);
+	check_database_row(world, "split_row");
+	world.resume_through("database_query");
+	assert_eq!(world.count(expected_output), before + 1, "output:\n{}", world.output);
+	assert_eq!(world.eval_global("1 + 1"), "2");
+	ok("stepping over /database/query");
+
+	let before = world.count(expected_output);
+	world.run_to("database_query", "/sc_database_query", "db_query_new");
+	inspect_database_stop(world, "q", false, false);
+	step_into_mark(world, "/sc_database_query", "db_query_exec");
+	inspect_database_stop(world, "q", true, false);
+	step_into_mark(world, "/sc_database_query", "db_query_row");
+	inspect_database_stop(world, "q", true, true);
+	step_into_mark(world, "/sc_database_query", "db_query_after");
+	inspect_database_stop(world, "q", true, true);
+	check_database_row(world, "row");
+	step_into_mark(world, "/sc_database_query", "db_query_close");
+	step_into_mark(world, "/sc_database_query", "db_split_new");
+	inspect_database_stop(world, "q", true, false);
+	inspect_database_stop(world, "split_q", false, false);
+	step_into_mark(world, "/sc_database_query", "db_split_exec");
+	inspect_database_stop(world, "split_q", true, false);
+	step_into_mark(world, "/sc_database_query", "db_split_next");
+	inspect_database_stop(world, "split_q", true, true);
+	step_into_mark(world, "/sc_database_query", "db_split_if");
+	step_into_mark(world, "/sc_database_query", "db_split_row");
+	inspect_database_stop(world, "split_q", true, true);
+	step_into_mark(world, "/sc_database_query", "db_split_after");
+	inspect_database_stop(world, "split_q", true, true);
+	check_database_row(world, "split_row");
+	world.resume_through("database_query");
+	assert_eq!(world.count(expected_output), before + 1, "output:\n{}", world.output);
+	assert_eq!(world.eval_global("2 + 2"), "4");
+	ok("stepping into /database/query");
+
+	let before = world.count(expected_output);
+	world.break_on(&[
+		"db_query_new",
+		"db_query_exec",
+		"db_query_row",
+		"db_query_after",
+		"db_split_new",
+		"db_split_exec",
+		"db_split_next",
+		"db_split_row",
+		"db_split_after"
+	]);
+	world.run("database_query");
+	for (mark, query_var, ready, executed) in [
+		("db_query_new", "q", false, false),
+		("db_query_exec", "q", true, false),
+		("db_query_row", "q", true, true),
+		("db_query_after", "q", true, true),
+		("db_split_new", "split_q", false, false),
+		("db_split_exec", "split_q", true, false),
+		("db_split_next", "split_q", true, true),
+		("db_split_row", "split_q", true, true),
+		("db_split_after", "split_q", true, true)
+	] {
+		world.stop_on("breakpoint", "/sc_database_query", mark);
+		inspect_database_stop(world, query_var, ready, executed);
+		if mark == "db_query_after" {
+			check_database_row(world, "row");
+		}
+		if mark == "db_split_after" {
+			check_database_row(world, "split_row");
+		}
+		if mark != "db_split_after" {
+			world.resume();
+		}
+	}
+	world.break_on(&[]);
+	world.resume_through("database_query");
+	assert_eq!(world.count(expected_output), before + 1, "output:\n{}", world.output);
+	assert_eq!(world.eval_global("3 + 3"), "6");
+	assert!(!world.output.contains("BUG:"), "BYOND complained:\n{}", world.output);
+	ok("continuing across /database/query breakpoints");
+}
+
 pub fn run() {
 	let mut world = World::start();
 	let version = byond_version(&mut world);
@@ -641,5 +833,6 @@ pub fn run() {
 
 	setting_in_a_caller(&mut world);
 	world.resume_through("inside");
+	database_query(&mut world);
 	world.end();
 }
