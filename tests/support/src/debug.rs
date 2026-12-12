@@ -70,6 +70,13 @@ impl World {
 		self.output.lock().unwrap().clone()
 	}
 
+	pub fn stop(self) -> String {
+		let output = self.output.clone();
+		drop(self);
+		let text = output.lock().unwrap().clone();
+		text
+	}
+
 	#[track_caller]
 	pub fn connect(&self) -> Client {
 		self.connect_as(false)
