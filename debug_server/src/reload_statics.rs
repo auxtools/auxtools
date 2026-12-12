@@ -1,0 +1,1211 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use auxtools::{
+	internals::{raw_types, runtime_tables},
+	StringRef
+};
+use auxtools_protocol::{BuiltStaticInit, BuiltStaticKind, BuiltStaticName, BuiltStatics};
+use dmasm::{encodings::var_flags, reload::ProcKey, Instruction, Node, Variable};
+
+use super::{
+	declared_global, find, global_init_proc, original_code, type_path, type_static_owners, variable_ids, GlobalUses, LenientDisassembleEnv,
+	ProcGlobals
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SlotLookup {
+	Resolved(u32),
+	Unresolved,
+	Absent
+}
+
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub(super) struct ProcStatics {
+	pub(super) initialized: bool,
+	pub(super) slots: BTreeMap<(u32, Vec<u8>, u32), Option<u32>>,
+	pub(super) owned_ids: BTreeSet<u32>,
+	pub(super) global_reads: BTreeMap<Vec<u8>, BTreeSet<u32>>
+}
+
+impl ProcStatics {
+	pub(super) const fn new() -> Self {
+		Self {
+			initialized: false,
+			slots: BTreeMap::new(),
+			owned_ids: BTreeSet::new(),
+			global_reads: BTreeMap::new()
+		}
+	}
+
+	pub(super) fn slot(&self, proc_id: u32, name: &[u8], nth: u32) -> SlotLookup {
+		match self.slots.get(&(proc_id, name.to_vec(), nth)) {
+			Some(Some(id)) => SlotLookup::Resolved(*id),
+			Some(None) => SlotLookup::Unresolved,
+			None => SlotLookup::Absent
+		}
+	}
+
+	pub(super) fn proc_slots(&self, proc_id: u32, name: &[u8]) -> Vec<(u32, Option<u32>)> {
+		let mut found: Vec<(u32, Option<u32>)> = self
+			.slots
+			.iter()
+			.filter(|((proc, had, _), _)| *proc == proc_id && had.as_slice() == name)
+			.map(|((_, _, nth), slot)| (*nth, *slot))
+			.collect();
+		found.sort_unstable_by_key(|(nth, _)| *nth);
+		found
+	}
+
+	pub(super) fn has_unresolved(&self, name: &[u8]) -> bool {
+		self.slots.iter().any(|((_, had, _), slot)| had.as_slice() == name && slot.is_none())
+	}
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct RuntimeInitAssign {
+	pub(super) target_id: u32,
+	pub(super) target_name: Vec<u8>,
+	pub(super) code_hash: u64,
+	pub(super) reads: Vec<(Vec<u8>, u32)>
+}
+
+#[derive(Default)]
+pub(super) struct WorldSnapshot {
+	pub(super) proc_ids: HashMap<ProcKey, u32>,
+	pub(super) proc_uses: HashMap<u32, GlobalUses>,
+	pub(super) global_vars: HashMap<Vec<u8>, Vec<(u32, Option<u32>)>>,
+	pub(super) type_owners: HashMap<u32, String>,
+	pub(super) type_declared: HashMap<(String, Vec<u8>), u32>,
+	pub(super) init_assigns: Vec<RuntimeInitAssign>,
+	pub(super) init_complete: bool
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum OwnerKey {
+	Global,
+	Type(String),
+	Proc(u32, u32)
+}
+
+#[derive(Default)]
+struct NameState {
+	bindings: HashMap<OwnerKey, u32>,
+	reverse: HashMap<u32, OwnerKey>,
+	contradicted_owners: HashSet<OwnerKey>,
+	contradicted_ids: HashSet<u32>,
+	global_reads: BTreeSet<u32>,
+	flag_of: HashMap<u32, Option<u32>>,
+	expected_const: HashMap<OwnerKey, bool>
+}
+
+impl NameState {
+	fn new(world_slots: &[(u32, Option<u32>)], entry: &BuiltStaticName, world: &WorldSnapshot) -> Self {
+		let mut flag_of = HashMap::new();
+		for &(id, flags) in world_slots {
+			flag_of.insert(id, flags);
+		}
+		let mut expected_const = HashMap::new();
+		for slot in &entry.slots {
+			if let Some(owner) = resolve_kind(&slot.kind, world) {
+				expected_const.insert(owner, slot.constant);
+			}
+		}
+		Self {
+			flag_of,
+			expected_const,
+			..Self::default()
+		}
+	}
+
+	fn bind(&mut self, owner: OwnerKey, var_id: u32, world: &WorldSnapshot) {
+		if self.contradicted_owners.contains(&owner) || self.contradicted_ids.contains(&var_id) {
+			return;
+		}
+		if self.global_reads.contains(&var_id) && !matches!(owner, OwnerKey::Global) {
+			self.contradict(owner, var_id);
+			return;
+		}
+		let Some(&flags) = self.flag_of.get(&var_id) else {
+			self.contradict(owner, var_id);
+			return;
+		};
+		match (world.type_owners.get(&var_id), &owner) {
+			(Some(type_owner), OwnerKey::Type(expected)) if type_owner == expected => {}
+			(None, OwnerKey::Global | OwnerKey::Proc(..)) => {}
+			_ => {
+				self.contradict(owner, var_id);
+				return;
+			}
+		}
+		if let (Some(flags), Some(&is_const)) = (flags, self.expected_const.get(&owner)) {
+			if ((flags & var_flags::CONST) != 0) != is_const {
+				self.contradict(owner, var_id);
+				return;
+			}
+		}
+		if let Some(&prev_id) = self.bindings.get(&owner) {
+			if prev_id != var_id {
+				self.bindings.remove(&owner);
+				self.reverse.remove(&prev_id);
+				self.contradicted_owners.insert(owner);
+				self.contradicted_ids.insert(prev_id);
+				self.contradicted_ids.insert(var_id);
+			}
+			return;
+		}
+		if let Some(prev_owner) = self.reverse.get(&var_id).cloned() {
+			if prev_owner != owner {
+				self.reverse.remove(&var_id);
+				self.bindings.remove(&prev_owner);
+				self.contradicted_owners.insert(owner);
+				self.contradicted_owners.insert(prev_owner);
+				self.contradicted_ids.insert(var_id);
+			}
+			return;
+		}
+		self.bindings.insert(owner.clone(), var_id);
+		self.reverse.insert(var_id, owner);
+	}
+
+	fn record_global_read(&mut self, var_id: u32, world: &WorldSnapshot) {
+		if world.type_owners.contains_key(&var_id) {
+			return;
+		}
+		self.global_reads.insert(var_id);
+		if let Some(prev_owner) = self.reverse.get(&var_id).cloned() {
+			if !matches!(prev_owner, OwnerKey::Global) {
+				self.contradict(prev_owner, var_id);
+			}
+		}
+	}
+
+	fn contradict(&mut self, owner: OwnerKey, var_id: u32) {
+		if let Some(prev_id) = self.bindings.remove(&owner) {
+			self.reverse.remove(&prev_id);
+			self.contradicted_ids.insert(prev_id);
+		}
+		if let Some(prev_owner) = self.reverse.remove(&var_id) {
+			self.bindings.remove(&prev_owner);
+			self.contradicted_owners.insert(prev_owner);
+		}
+		self.contradicted_owners.insert(owner);
+		self.contradicted_ids.insert(var_id);
+	}
+}
+
+fn resolve_kind(kind: &BuiltStaticKind, world: &WorldSnapshot) -> Option<OwnerKey> {
+	match kind {
+		BuiltStaticKind::Global => Some(OwnerKey::Global),
+		BuiltStaticKind::Type(path) => Some(OwnerKey::Type(path.clone())),
+		BuiltStaticKind::Proc { proc, nth } => world.proc_ids.get(proc).map(|&id| OwnerKey::Proc(id, *nth))
+	}
+}
+
+pub(super) fn resolve_world(manifest: &BuiltStatics) -> ProcStatics {
+	let world = collect_world_snapshot(manifest);
+	resolve_manifest(manifest, &world)
+}
+
+fn collect_world_snapshot(manifest: &BuiltStatics) -> WorldSnapshot {
+	let mut world = WorldSnapshot::default();
+	let mut keys: Vec<&ProcKey> = manifest.procs.iter().map(|entry| &entry.proc).collect();
+	for name in &manifest.names {
+		for slot in &name.slots {
+			if let BuiltStaticKind::Proc { proc, .. } = &slot.kind {
+				keys.push(proc);
+			}
+		}
+	}
+	for key in keys {
+		if world.proc_ids.contains_key(key) {
+			continue;
+		}
+		if let Ok(proc) = find(key) {
+			let proc_id = proc.id().index();
+			world.proc_ids.insert(key.clone(), proc_id);
+			world.proc_uses.entry(proc_id).or_insert_with(|| GlobalUses::read(&original_code(&proc)));
+		}
+	}
+
+	let names_wanted: HashSet<Vec<u8>> = manifest.names.iter().map(|entry| entry.name.as_bytes().to_vec()).collect();
+	let raw_type_owners = type_static_owners();
+	for (slot, owner_id) in raw_type_owners {
+		world.type_owners.insert(slot, type_path(owner_id));
+	}
+	for entry in &manifest.names {
+		let bytes = entry.name.as_bytes();
+		for slot in &entry.slots {
+			if let BuiltStaticKind::Type(path) = &slot.kind {
+				if let Some(id) = declared_global(path, &entry.name) {
+					world.type_declared.insert((path.clone(), bytes.to_vec()), id);
+				}
+			}
+		}
+	}
+
+	match unsafe { runtime_tables::global_vars() } {
+		Ok(listed) => {
+			for (id, flags) in listed {
+				let Some(name_id) = (unsafe { runtime_tables::variable_name(id) }) else {
+					continue;
+				};
+				let name = String::from(unsafe { StringRef::from_id(raw_types::strings::StringId::new(name_id)) }).into_bytes();
+				if names_wanted.contains(&name) {
+					world.global_vars.entry(name).or_default().push((id, Some(flags)));
+				}
+			}
+		}
+		Err(_) => {
+			for name in &names_wanted {
+				let ids: Vec<(u32, Option<u32>)> = variable_ids(name).into_iter().map(|id| (id, None)).collect();
+				if !ids.is_empty() {
+					world.global_vars.insert(name.clone(), ids);
+				}
+			}
+		}
+	}
+	for slots in world.global_vars.values_mut() {
+		slots.sort_unstable_by_key(|(id, _)| *id);
+		slots.dedup_by_key(|(id, _)| *id);
+	}
+
+	match global_init_proc() {
+		Some(proc) => {
+			let bytecode = original_code(&proc);
+			let (nodes, err) = dmasm::disassembler::disassemble(&bytecode, &mut LenientDisassembleEnv);
+			world.init_complete = err.is_none();
+			world.init_assigns = extract_init_assigns(&nodes, |tag, data| (tag == 0x20).then(|| type_path(data)));
+		}
+		None => {
+			world.init_complete = true;
+		}
+	}
+
+	world
+}
+
+pub(super) fn extract_init_assigns<D>(nodes: &[Node<D>], resolve_raw: impl Fn(u8, u32) -> Option<String>) -> Vec<RuntimeInitAssign> {
+	let mut assigns = vec![];
+	let mut segment: Vec<Node<()>> = vec![];
+	for node in nodes {
+		match node {
+			Node::Instruction(Instruction::SetVar(Variable::Global(global)), _) => {
+				if let Some(target_id) = global.id {
+					let code_hash = dmasm::reload::init_fingerprint(&segment, &resolve_raw);
+					let mut reads = vec![];
+					for seg_node in &segment {
+						let Node::Instruction(ins, _) = seg_node else {
+							continue;
+						};
+						for var in ins.variables() {
+							for used in var.globals() {
+								if let Some(id) = used.id {
+									reads.push((used.name.0.clone(), id));
+								}
+							}
+						}
+					}
+					assigns.push(RuntimeInitAssign {
+						target_id,
+						target_name: global.name.0.clone(),
+						code_hash,
+						reads
+					});
+				}
+				segment.clear();
+			}
+			Node::Instruction(ins, _) => segment.push(Node::Instruction(ins.clone(), ())),
+			Node::Label(label) => segment.push(Node::Label(label.clone())),
+			Node::Comment(_) => {}
+		}
+	}
+	assigns
+}
+
+pub(super) fn resolve_manifest(manifest: &BuiltStatics, world: &WorldSnapshot) -> ProcStatics {
+	let mut out = ProcStatics {
+		initialized: true,
+		..Default::default()
+	};
+	for proc_entry in &manifest.procs {
+		let Some(&proc_id) = world.proc_ids.get(&proc_entry.proc) else {
+			continue;
+		};
+		for local in &proc_entry.locals {
+			out.slots.insert((proc_id, local.name.as_bytes().to_vec(), local.nth), None);
+		}
+	}
+
+	let mut states: HashMap<Vec<u8>, NameState> = HashMap::new();
+	for entry in &manifest.names {
+		let name = entry.name.as_bytes().to_vec();
+		let world_slots = world.global_vars.get(&name).map_or(&[][..], Vec::as_slice);
+		states.insert(name, NameState::new(world_slots, entry, world));
+	}
+
+	for entry in &manifest.names {
+		let name = entry.name.as_bytes();
+		let Some(state) = states.get_mut(name) else {
+			continue;
+		};
+		for slot in &entry.slots {
+			if let BuiltStaticKind::Type(path) = &slot.kind {
+				if let Some(&id) = world.type_declared.get(&(path.clone(), name.to_vec())) {
+					state.bind(OwnerKey::Type(path.clone()), id, world);
+				}
+			}
+		}
+	}
+
+	for proc_entry in &manifest.procs {
+		let Some(&proc_id) = world.proc_ids.get(&proc_entry.proc) else {
+			continue;
+		};
+		let Some(uses) = world.proc_uses.get(&proc_id) else {
+			continue;
+		};
+		for read_entry in &proc_entry.reads {
+			let name = read_entry.name.as_bytes();
+			let Some(state) = states.get_mut(name) else {
+				continue;
+			};
+			let ids = uses.ids_of(name);
+			let told = if read_entry.parsed.is_empty() {
+				ProcGlobals::told_apart(&ids, &read_entry.reads).or_else(|| {
+					let [Some(nth), ..] = read_entry.reads[..] else {
+						return None;
+					};
+					read_entry
+						.reads
+						.iter()
+						.all(|read| *read == Some(nth))
+						.then(|| ProcGlobals::only_local(&ids, nth))?
+				})
+			} else {
+				uses.lines_of(name)
+					.and_then(|read| ProcGlobals::told_apart_by_line(&read, &uses.parsed_lines(&read_entry.parsed)))
+			};
+			if let Some((own, globals)) = told {
+				for (nth, id) in own {
+					state.bind(OwnerKey::Proc(proc_id, nth), id, world);
+				}
+				for id in globals {
+					state.record_global_read(id, world);
+				}
+			}
+		}
+	}
+
+	let mut pending_init_reads: Vec<(u32, Vec<(String, Option<u32>)>, Vec<(Vec<u8>, u32)>)> = vec![];
+	for entry in &manifest.names {
+		let name = entry.name.as_bytes();
+		let Some(state) = states.get_mut(name) else {
+			continue;
+		};
+		let rt: Vec<&RuntimeInitAssign> = world.init_assigns.iter().filter(|a| a.target_name == name).collect();
+		let src = &entry.inits;
+		if rt.is_empty() || src.is_empty() {
+			continue;
+		}
+		let matched = match_inits(src, &rt, state, world);
+		for (src_i, rt_j) in matched {
+			let Some(owner) = resolve_kind(&src[src_i].kind, world) else {
+				continue;
+			};
+			state.bind(owner.clone(), rt[rt_j].target_id, world);
+			if let OwnerKey::Proc(proc_id, _) = owner {
+				if !src[src_i].reads.is_empty() {
+					pending_init_reads.push((proc_id, src[src_i].reads.clone(), rt[rt_j].reads.clone()));
+				}
+			}
+		}
+	}
+
+	for (owner_proc_id, sym_reads, rt_reads) in pending_init_reads {
+		if sym_reads.len() != rt_reads.len()
+			|| !sym_reads
+				.iter()
+				.zip(&rt_reads)
+				.all(|((sym_name, _), (rt_name, _))| sym_name.as_bytes() == rt_name.as_slice())
+		{
+			continue;
+		}
+		for ((_, own_nth), (rt_name, rt_id)) in sym_reads.iter().zip(&rt_reads) {
+			let Some(state) = states.get_mut(rt_name.as_slice()) else {
+				continue;
+			};
+			match own_nth {
+				Some(nth) => state.bind(OwnerKey::Proc(owner_proc_id, *nth), *rt_id, world),
+				None => state.record_global_read(*rt_id, world)
+			}
+		}
+	}
+
+	for entry in &manifest.names {
+		let name = entry.name.as_bytes();
+		let Some(state) = states.get_mut(name) else {
+			continue;
+		};
+		resolve_table_only(entry, state, world);
+	}
+
+	for (name, state) in states {
+		for (owner, var_id) in state.bindings {
+			if state.contradicted_owners.contains(&owner)
+				|| state.contradicted_ids.contains(&var_id)
+				|| (state.global_reads.contains(&var_id) && !matches!(owner, OwnerKey::Global))
+			{
+				continue;
+			}
+			if let OwnerKey::Proc(proc_id, nth) = owner {
+				out.slots.insert((proc_id, name.clone(), nth), Some(var_id));
+				out.owned_ids.insert(var_id);
+			}
+		}
+		if !state.global_reads.is_empty() {
+			out.global_reads.insert(name, state.global_reads);
+		}
+	}
+
+	out
+}
+
+fn init_compatible(src: &BuiltStaticInit, rt: &RuntimeInitAssign, state: &NameState, world: &WorldSnapshot) -> bool {
+	if state.contradicted_ids.contains(&rt.target_id) {
+		return false;
+	}
+	if state.global_reads.contains(&rt.target_id) && !matches!(src.kind, BuiltStaticKind::Global) {
+		return false;
+	}
+	match (world.type_owners.get(&rt.target_id), &src.kind) {
+		(Some(type_owner), BuiltStaticKind::Type(expected)) if type_owner == expected => {}
+		(None, BuiltStaticKind::Global | BuiltStaticKind::Proc { .. }) => {}
+		_ => return false
+	}
+	if let Some(Some(flags)) = state.flag_of.get(&rt.target_id) {
+		if flags & var_flags::CONST != 0 {
+			return false;
+		}
+	}
+	true
+}
+
+fn match_inits(src: &[BuiltStaticInit], rt: &[&RuntimeInitAssign], state: &NameState, world: &WorldSnapshot) -> Vec<(usize, usize)> {
+	let mut matched: Vec<Option<usize>> = vec![None; src.len()];
+	let mut used_rt: Vec<bool> = vec![false; rt.len()];
+
+	for (i, item) in src.iter().enumerate() {
+		let Some(owner) = resolve_kind(&item.kind, world) else {
+			continue;
+		};
+		if let Some(&bound_id) = state.bindings.get(&owner) {
+			if let Some(j) = rt.iter().position(|assign| assign.target_id == bound_id) {
+				if !used_rt[j] && init_compatible(item, rt[j], state, world) {
+					matched[i] = Some(j);
+					used_rt[j] = true;
+				}
+			}
+		}
+	}
+
+	if world.init_complete && src.len() == rt.len() {
+		let exact_positional = (0..src.len()).all(|i| {
+			matched[i].is_none_or(|j| j == i)
+				&& (!used_rt[i] || matched[i] == Some(i))
+				&& init_compatible(&src[i], rt[i], state, world)
+				&& src[i].code_hash.is_none_or(|hash| hash == rt[i].code_hash)
+		});
+		if exact_positional {
+			return (0..src.len()).map(|i| (i, i)).collect();
+		}
+	}
+
+	loop {
+		let mut progress = false;
+		let mut src_by_hash: HashMap<u64, Vec<usize>> = HashMap::new();
+		for (i, item) in src.iter().enumerate() {
+			if matched[i].is_none() {
+				if let Some(hash) = item.code_hash {
+					src_by_hash.entry(hash).or_default().push(i);
+				}
+			}
+		}
+		let mut rt_by_hash: HashMap<u64, Vec<usize>> = HashMap::new();
+		for (j, assign) in rt.iter().enumerate() {
+			if !used_rt[j] {
+				rt_by_hash.entry(assign.code_hash).or_default().push(j);
+			}
+		}
+		for (hash, src_indices) in src_by_hash {
+			let [i] = src_indices[..] else {
+				continue;
+			};
+			let Some(rt_indices) = rt_by_hash.get(&hash) else {
+				continue;
+			};
+			let compat: Vec<usize> = rt_indices
+				.iter()
+				.copied()
+				.filter(|&j| init_compatible(&src[i], rt[j], state, world))
+				.collect();
+			if let [j] = compat[..] {
+				matched[i] = Some(j);
+				used_rt[j] = true;
+				progress = true;
+			}
+		}
+		if !progress {
+			break;
+		}
+	}
+
+	if world.init_complete {
+		let mut anchors: Vec<(usize, usize)> = matched.iter().enumerate().filter_map(|(i, j)| Some((i, (*j)?))).collect();
+		let monotonic = anchors.windows(2).all(|pair| pair[0].1 < pair[1].1);
+		if monotonic {
+			let mut spans = vec![];
+			let mut prev_i = 0;
+			let mut prev_j = 0;
+			anchors.push((src.len(), rt.len()));
+			for (next_i, next_j) in anchors {
+				spans.push((prev_i..next_i, prev_j..next_j));
+				prev_i = next_i + 1;
+				prev_j = next_j + 1;
+			}
+			for (src_span, rt_span) in spans {
+				if src_span.is_empty() || src_span.len() != rt_span.len() {
+					continue;
+				}
+				let mut valid = true;
+				for (i, j) in src_span.clone().zip(rt_span.clone()) {
+					if matched[i].is_some() || used_rt[j] || !init_compatible(&src[i], rt[j], state, world) {
+						valid = false;
+						break;
+					}
+					if let Some(hash) = src[i].code_hash {
+						let matches_elsewhere = rt_span.clone().any(|other_j| other_j != j && rt[other_j].code_hash == hash);
+						if hash != rt[j].code_hash && matches_elsewhere {
+							valid = false;
+							break;
+						}
+					}
+				}
+				if valid {
+					for (i, j) in src_span.zip(rt_span) {
+						matched[i] = Some(j);
+						used_rt[j] = true;
+					}
+				}
+			}
+		}
+	}
+
+	matched.into_iter().enumerate().filter_map(|(i, j)| Some((i, j?))).collect()
+}
+
+fn resolve_table_only(entry: &BuiltStaticName, state: &mut NameState, world: &WorldSnapshot) {
+	let name = entry.name.as_bytes();
+	let world_slots = world.global_vars.get(name).map_or(&[][..], Vec::as_slice);
+	if world_slots.is_empty() {
+		return;
+	}
+	let init_ids: HashSet<u32> = world
+		.init_assigns
+		.iter()
+		.filter(|assign| assign.target_name == name)
+		.map(|assign| assign.target_id)
+		.collect();
+
+	if !world.init_complete && entry.slots.iter().any(|slot| slot.computed) {
+		return;
+	}
+
+	let mut resolved_slots = Vec::with_capacity(entry.slots.len());
+	for (walk_idx, slot) in entry.slots.iter().enumerate() {
+		let Some(owner) = resolve_kind(&slot.kind, world) else {
+			return;
+		};
+		resolved_slots.push((walk_idx, owner, slot.constant, slot.computed));
+	}
+
+	let has_flags = world_slots.iter().all(|(_, flags)| flags.is_some());
+	let partitions: Vec<Option<bool>> = if has_flags { vec![Some(false), Some(true)] } else { vec![None] };
+
+	for want_const in partitions {
+		let rem_decls: Vec<(usize, &OwnerKey)> = resolved_slots
+			.iter()
+			.filter(|(_, owner, constant, computed)| {
+				!computed
+					&& !matches!(owner, OwnerKey::Type(_))
+					&& !state.bindings.contains_key(owner)
+					&& !state.contradicted_owners.contains(owner)
+					&& want_const.is_none_or(|want| *constant == want)
+			})
+			.map(|(walk_idx, owner, ..)| (*walk_idx, owner))
+			.collect();
+		if rem_decls.is_empty() {
+			continue;
+		}
+		if want_const.is_none()
+			&& resolved_slots
+				.iter()
+				.any(|(_, owner, _, computed)| *computed && !matches!(owner, OwnerKey::Type(_)) && !state.bindings.contains_key(owner))
+		{
+			continue;
+		}
+
+		let rem_ids: Vec<u32> = world_slots
+			.iter()
+			.filter(|&&(id, flags)| {
+				!world.type_owners.contains_key(&id)
+					&& !init_ids.contains(&id)
+					&& !state.reverse.contains_key(&id)
+					&& !state.contradicted_ids.contains(&id)
+					&& want_const.is_none_or(|want| flags.is_some_and(|f| ((f & var_flags::CONST) != 0) == want))
+			})
+			.map(|&(id, _)| id)
+			.collect();
+		if rem_decls.len() != rem_ids.len() {
+			continue;
+		}
+
+		let global_conflict = rem_decls
+			.iter()
+			.zip(&rem_ids)
+			.any(|((_, owner), id)| state.global_reads.contains(id) && !matches!(owner, OwnerKey::Global));
+		if global_conflict {
+			continue;
+		}
+
+		let mut ordered: Vec<(usize, u32)> = resolved_slots
+			.iter()
+			.filter_map(|(walk_idx, owner, ..)| {
+				let id = *state.bindings.get(owner)?;
+				Some((*walk_idx, id))
+			})
+			.collect();
+		for ((walk_idx, _), &id) in rem_decls.iter().zip(&rem_ids) {
+			ordered.push((*walk_idx, id));
+		}
+		ordered.sort_unstable_by_key(|(walk_idx, _)| *walk_idx);
+		let monotonic = ordered.windows(2).all(|pair| pair[0].1 < pair[1].1);
+		if !monotonic {
+			continue;
+		}
+
+		let to_bind: Vec<(OwnerKey, u32)> = rem_decls.into_iter().zip(rem_ids).map(|((_, owner), id)| (owner.clone(), id)).collect();
+		for (owner, id) in to_bind {
+			state.bind(owner, id, world);
+		}
+	}
+}
+
+#[cfg(test)]
+mod tests {
+	use auxtools_protocol::{
+		BuiltLocalReads, BuiltProcStatics, BuiltStaticInit, BuiltStaticKind, BuiltStaticLocal, BuiltStaticName, BuiltStaticSlot
+	};
+	use dmasm::{GlobalVar, Instruction, Node, StaticScope, Value, Variable};
+
+	use super::*;
+
+	fn key(path: &str, override_id: u32) -> ProcKey {
+		ProcKey {
+			path: path.to_owned(),
+			override_id
+		}
+	}
+
+	fn set_global(name: &str, id: u32) -> Node<()> {
+		Node::Instruction(
+			Instruction::SetVar(Variable::Global(GlobalVar {
+				name: dmasm::DMString(name.as_bytes().to_vec()),
+				id: Some(id),
+				scope: None
+			})),
+			()
+		)
+	}
+
+	fn get_global(name: &str, id: u32) -> Node<()> {
+		Node::Instruction(
+			Instruction::GetVar(Variable::Global(GlobalVar {
+				name: dmasm::DMString(name.as_bytes().to_vec()),
+				id: Some(id),
+				scope: None
+			})),
+			()
+		)
+	}
+
+	#[test]
+	fn resolves_two_unread_macro_statics_and_identical_initializers_without_debug_info() {
+		let p_mac = key("/p_mac", 0);
+		let f0 = key("/datum/a/f", 0);
+		let f1 = key("/datum/a/f", 1);
+		let hash_a = dmasm::reload::init_fingerprint(&[Node::Instruction(Instruction::PushInt(1), ())], |_, _| None);
+		let hash_b = dmasm::reload::init_fingerprint(&[Node::Instruction(Instruction::PushInt(2), ())], |_, _| None);
+
+		let manifest = BuiltStatics {
+			procs: vec![
+				BuiltProcStatics {
+					proc: p_mac.clone(),
+					locals: vec![
+						BuiltStaticLocal {
+							name: "x".to_owned(),
+							nth: 0,
+							constant: false
+						},
+						BuiltStaticLocal {
+							name: "x".to_owned(),
+							nth: 1,
+							constant: false
+						},
+					],
+					reads: vec![]
+				},
+				BuiltProcStatics {
+					proc: f0.clone(),
+					locals: vec![BuiltStaticLocal {
+						name: "x".to_owned(),
+						nth: 0,
+						constant: false
+					}],
+					reads: vec![]
+				},
+				BuiltProcStatics {
+					proc: f1.clone(),
+					locals: vec![BuiltStaticLocal {
+						name: "x".to_owned(),
+						nth: 0,
+						constant: false
+					}],
+					reads: vec![]
+				},
+			],
+			names: vec![BuiltStaticName {
+				name: "x".to_owned(),
+				slots: vec![
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p_mac.clone(), nth: 0 },
+						constant: false,
+						computed: true
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p_mac.clone(), nth: 1 },
+						constant: false,
+						computed: true
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Global,
+						constant: false,
+						computed: false
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Type("/datum/a".to_owned()),
+						constant: false,
+						computed: false
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: f0.clone(), nth: 0 },
+						constant: false,
+						computed: true
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: f1.clone(), nth: 0 },
+						constant: false,
+						computed: true
+					},
+				],
+				inits: vec![
+					BuiltStaticInit {
+						kind: BuiltStaticKind::Proc { proc: p_mac.clone(), nth: 0 },
+						code_hash: Some(hash_a),
+						reads: vec![]
+					},
+					BuiltStaticInit {
+						kind: BuiltStaticKind::Proc { proc: p_mac.clone(), nth: 1 },
+						code_hash: Some(hash_a),
+						reads: vec![]
+					},
+					BuiltStaticInit {
+						kind: BuiltStaticKind::Proc { proc: f0.clone(), nth: 0 },
+						code_hash: Some(hash_b),
+						reads: vec![]
+					},
+					BuiltStaticInit {
+						kind: BuiltStaticKind::Proc { proc: f1.clone(), nth: 0 },
+						code_hash: Some(hash_b),
+						reads: vec![]
+					},
+				]
+			}]
+		};
+
+		let init_nodes = vec![
+			Node::Instruction(Instruction::PushInt(1), ()),
+			set_global("x", 68),
+			Node::Instruction(Instruction::PushVal(Value::Number(1.0)), ()),
+			set_global("x", 69),
+			Node::Instruction(Instruction::PushInt(2), ()),
+			set_global("x", 72),
+			Node::Instruction(Instruction::PushInt(2), ()),
+			set_global("x", 73),
+		];
+		let world = WorldSnapshot {
+			proc_ids: HashMap::from([(p_mac, 1), (f0, 2), (f1, 3)]),
+			proc_uses: HashMap::from([(1, GlobalUses::default()), (2, GlobalUses::default()), (3, GlobalUses::default())]),
+			global_vars: HashMap::from([(b"x".to_vec(), vec![
+				(68, Some(1)),
+				(69, Some(1)),
+				(70, Some(1)),
+				(71, Some(1)),
+				(72, Some(1)),
+				(73, Some(1)),
+			])]),
+			type_owners: HashMap::from([(71, "/datum/a".to_owned())]),
+			type_declared: HashMap::from([((String::from("/datum/a"), b"x".to_vec()), 71)]),
+			init_assigns: extract_init_assigns(&init_nodes, |_, _| None),
+			init_complete: true
+		};
+
+		let resolved = resolve_manifest(&manifest, &world);
+		assert_eq!(resolved.slot(1, b"x", 0), SlotLookup::Resolved(68));
+		assert_eq!(resolved.slot(1, b"x", 1), SlotLookup::Resolved(69));
+		assert_eq!(resolved.slot(2, b"x", 0), SlotLookup::Resolved(72));
+		assert_eq!(resolved.slot(3, b"x", 0), SlotLookup::Resolved(73));
+		assert_eq!(resolved.slot(1, b"x", 2), SlotLookup::Absent);
+		assert_eq!(resolved.owned_ids, BTreeSet::from([68, 69, 72, 73]));
+		assert!(!resolved.owned_ids.contains(&70));
+		assert!(!resolved.owned_ids.contains(&71));
+	}
+
+	#[test]
+	fn separates_const_and_static_table_only_declarations_and_rejects_contradictions() {
+		let p = key("/p", 0);
+		let manifest = BuiltStatics {
+			procs: vec![BuiltProcStatics {
+				proc: p.clone(),
+				locals: vec![
+					BuiltStaticLocal {
+						name: "x".to_owned(),
+						nth: 0,
+						constant: false
+					},
+					BuiltStaticLocal {
+						name: "x".to_owned(),
+						nth: 1,
+						constant: true
+					},
+				],
+				reads: vec![]
+			}],
+			names: vec![BuiltStaticName {
+				name: "x".to_owned(),
+				slots: vec![
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p.clone(), nth: 0 },
+						constant: false,
+						computed: false
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p.clone(), nth: 1 },
+						constant: true,
+						computed: false
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Global,
+						constant: false,
+						computed: false
+					},
+				],
+				inits: vec![]
+			}]
+		};
+
+		let world = WorldSnapshot {
+			proc_ids: HashMap::from([(p.clone(), 1)]),
+			proc_uses: HashMap::from([(1, GlobalUses::default())]),
+			global_vars: HashMap::from([(b"x".to_vec(), vec![(50, Some(1)), (51, Some(3)), (52, Some(1))])]),
+			type_owners: HashMap::new(),
+			type_declared: HashMap::new(),
+			init_assigns: vec![],
+			init_complete: true
+		};
+		let resolved = resolve_manifest(&manifest, &world);
+		assert_eq!(resolved.slot(1, b"x", 0), SlotLookup::Resolved(50));
+		assert_eq!(resolved.slot(1, b"x", 1), SlotLookup::Resolved(51));
+		assert_eq!(resolved.owned_ids, BTreeSet::from([50, 51]));
+
+		let missing_slot_world = WorldSnapshot {
+			proc_ids: HashMap::from([(p.clone(), 1)]),
+			proc_uses: HashMap::from([(1, GlobalUses::default())]),
+			global_vars: HashMap::from([(b"x".to_vec(), vec![(52, Some(1))])]),
+			type_owners: HashMap::new(),
+			type_declared: HashMap::new(),
+			init_assigns: vec![],
+			init_complete: true
+		};
+		let unresolved = resolve_manifest(&manifest, &missing_slot_world);
+		assert_eq!(unresolved.slot(1, b"x", 0), SlotLookup::Unresolved);
+		assert_eq!(unresolved.slot(1, b"x", 1), SlotLookup::Unresolved);
+		assert_eq!(unresolved.slot(1, b"x", 2), SlotLookup::Absent);
+		assert!(unresolved.owned_ids.is_empty());
+		assert!(unresolved.has_unresolved(b"x"));
+
+		let contradicted_manifest = BuiltStatics {
+			procs: vec![BuiltProcStatics {
+				proc: p.clone(),
+				locals: vec![BuiltStaticLocal {
+					name: "x".to_owned(),
+					nth: 0,
+					constant: false
+				}],
+				reads: vec![BuiltLocalReads {
+					name: "x".to_owned(),
+					reads: vec![Some(0)],
+					parsed: vec![]
+				}]
+			}],
+			names: vec![BuiltStaticName {
+				name: "x".to_owned(),
+				slots: vec![
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p.clone(), nth: 0 },
+						constant: false,
+						computed: false
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Type("/datum/a".to_owned()),
+						constant: false,
+						computed: false
+					},
+				],
+				inits: vec![]
+			}]
+		};
+		let contradicted_world = WorldSnapshot {
+			proc_ids: HashMap::from([(p, 1)]),
+			proc_uses: HashMap::from([(1, GlobalUses::of_nodes(&[get_global("x", 71)]))]),
+			global_vars: HashMap::from([(b"x".to_vec(), vec![(70, Some(1)), (71, Some(1))])]),
+			type_owners: HashMap::from([(71, "/datum/a".to_owned())]),
+			type_declared: HashMap::from([((String::from("/datum/a"), b"x".to_vec()), 71)]),
+			init_assigns: vec![],
+			init_complete: true
+		};
+		let contradicted = resolve_manifest(&contradicted_manifest, &contradicted_world);
+		assert_eq!(contradicted.slot(1, b"x", 0), SlotLookup::Unresolved);
+		assert!(contradicted.owned_ids.is_empty());
+	}
+
+	#[test]
+	fn global_reads_disjointness_invalidates_contradictory_bindings_in_either_order() {
+		let p1 = key("/p1", 0);
+		let p2 = key("/p2", 0);
+		let init_hash = dmasm::reload::init_fingerprint(&[Node::Instruction(Instruction::PushInt(9), ())], |_, _| None);
+
+		let manifest_late_global = BuiltStatics {
+			procs: vec![
+				BuiltProcStatics {
+					proc: p1.clone(),
+					locals: vec![BuiltStaticLocal {
+						name: "x".to_owned(),
+						nth: 0,
+						constant: false
+					}],
+					reads: vec![BuiltLocalReads {
+						name: "x".to_owned(),
+						reads: vec![Some(0)],
+						parsed: vec![]
+					}]
+				},
+				BuiltProcStatics {
+					proc: p2.clone(),
+					locals: vec![],
+					reads: vec![BuiltLocalReads {
+						name: "x".to_owned(),
+						reads: vec![None],
+						parsed: vec![]
+					}]
+				},
+			],
+			names: vec![BuiltStaticName {
+				name: "x".to_owned(),
+				slots: vec![
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p1.clone(), nth: 0 },
+						constant: false,
+						computed: false
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Global,
+						constant: false,
+						computed: false
+					},
+				],
+				inits: vec![]
+			}]
+		};
+		let world_late_global = WorldSnapshot {
+			proc_ids: HashMap::from([(p1.clone(), 1), (p2.clone(), 2)]),
+			proc_uses: HashMap::from([
+				(1, GlobalUses::of_nodes(&[get_global("x", 70)])),
+				(2, GlobalUses::of_nodes(&[get_global("x", 70)]))
+			]),
+			global_vars: HashMap::from([(b"x".to_vec(), vec![(70, Some(1)), (71, Some(1))])]),
+			type_owners: HashMap::new(),
+			type_declared: HashMap::new(),
+			init_assigns: vec![],
+			init_complete: true
+		};
+		let resolved = resolve_manifest(&manifest_late_global, &world_late_global);
+		assert_eq!(resolved.slot(1, b"x", 0), SlotLookup::Unresolved);
+		assert!(!resolved.owned_ids.contains(&70));
+		assert!(resolved.global_reads.get(b"x".as_slice()).is_some_and(|ids| ids.contains(&70)));
+
+		let manifest_early_global = BuiltStatics {
+			procs: vec![
+				BuiltProcStatics {
+					proc: p2.clone(),
+					locals: vec![],
+					reads: vec![BuiltLocalReads {
+						name: "x".to_owned(),
+						reads: vec![None],
+						parsed: vec![]
+					}]
+				},
+				BuiltProcStatics {
+					proc: p1.clone(),
+					locals: vec![BuiltStaticLocal {
+						name: "x".to_owned(),
+						nth: 0,
+						constant: false
+					}],
+					reads: vec![]
+				},
+			],
+			names: vec![BuiltStaticName {
+				name: "x".to_owned(),
+				slots: vec![
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p1.clone(), nth: 0 },
+						constant: false,
+						computed: true
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Global,
+						constant: false,
+						computed: false
+					},
+				],
+				inits: vec![BuiltStaticInit {
+					kind: BuiltStaticKind::Proc { proc: p1.clone(), nth: 0 },
+					code_hash: Some(init_hash),
+					reads: vec![]
+				}]
+			}]
+		};
+		let init_nodes = vec![Node::Instruction(Instruction::PushInt(9), ()), set_global("x", 70)];
+		let world_early_global = WorldSnapshot {
+			proc_ids: HashMap::from([(p1, 1), (p2, 2)]),
+			proc_uses: HashMap::from([(1, GlobalUses::default()), (2, GlobalUses::of_nodes(&[get_global("x", 70)]))]),
+			global_vars: HashMap::from([(b"x".to_vec(), vec![(70, Some(1)), (71, Some(1))])]),
+			type_owners: HashMap::new(),
+			type_declared: HashMap::new(),
+			init_assigns: extract_init_assigns(&init_nodes, |_, _| None),
+			init_complete: true
+		};
+		let resolved = resolve_manifest(&manifest_early_global, &world_early_global);
+		assert_eq!(resolved.slot(1, b"x", 0), SlotLookup::Unresolved);
+		assert!(!resolved.owned_ids.contains(&70));
+		assert!(resolved.global_reads.get(b"x".as_slice()).is_some_and(|ids| ids.contains(&70)));
+	}
+
+	#[test]
+	fn resolves_operand_reads_inside_global_initializer() {
+		let p = key("/p", 0);
+		let rhs_nodes = vec![
+			Node::Instruction(
+				Instruction::GetVar(Variable::Global(GlobalVar::named(
+					b"a",
+					Some(StaticScope::Proc {
+						path: "/proc/p".to_owned(),
+						nth: 0
+					})
+				))),
+				()
+			),
+			Node::Instruction(Instruction::PushInt(1), ()),
+			Node::Instruction(Instruction::Add, ()),
+		];
+		let hash = dmasm::reload::init_fingerprint(&rhs_nodes, |_, _| None);
+		let manifest = BuiltStatics {
+			procs: vec![BuiltProcStatics {
+				proc: p.clone(),
+				locals: vec![
+					BuiltStaticLocal {
+						name: "a".to_owned(),
+						nth: 0,
+						constant: false
+					},
+					BuiltStaticLocal {
+						name: "b".to_owned(),
+						nth: 0,
+						constant: false
+					},
+				],
+				reads: vec![]
+			}],
+			names: vec![
+				BuiltStaticName {
+					name: "a".to_owned(),
+					slots: vec![
+						BuiltStaticSlot {
+							kind: BuiltStaticKind::Proc { proc: p.clone(), nth: 0 },
+							constant: false,
+							computed: false
+						},
+						BuiltStaticSlot {
+							kind: BuiltStaticKind::Global,
+							constant: false,
+							computed: false
+						},
+					],
+					inits: vec![]
+				},
+				BuiltStaticName {
+					name: "b".to_owned(),
+					slots: vec![BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p.clone(), nth: 0 },
+						constant: false,
+						computed: true
+					}],
+					inits: vec![BuiltStaticInit {
+						kind: BuiltStaticKind::Proc { proc: p.clone(), nth: 0 },
+						code_hash: Some(hash),
+						reads: vec![("a".to_owned(), Some(0))]
+					}]
+				},
+			]
+		};
+		let init_nodes = vec![
+			get_global("a", 80),
+			Node::Instruction(Instruction::PushInt(1), ()),
+			Node::Instruction(Instruction::Add, ()),
+			set_global("b", 82),
+		];
+		let world = WorldSnapshot {
+			proc_ids: HashMap::from([(p, 1)]),
+			proc_uses: HashMap::from([(1, GlobalUses::default())]),
+			global_vars: HashMap::from([(b"a".to_vec(), vec![(80, Some(1)), (81, Some(1))]), (b"b".to_vec(), vec![(82, Some(1))])]),
+			type_owners: HashMap::new(),
+			type_declared: HashMap::new(),
+			init_assigns: extract_init_assigns(&init_nodes, |_, _| None),
+			init_complete: true
+		};
+		let resolved = resolve_manifest(&manifest, &world);
+		assert_eq!(resolved.slot(1, b"a", 0), SlotLookup::Resolved(80));
+		assert_eq!(resolved.slot(1, b"b", 0), SlotLookup::Resolved(82));
+		assert_eq!(resolved.owned_ids, BTreeSet::from([80, 82]));
+	}
+}

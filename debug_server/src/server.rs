@@ -299,7 +299,12 @@ impl Server {
 					hot_reload::code_changed();
 				}
 			}
-			Request::BuiltStatics(_) => {}
+			Request::BuiltStatics(statics) => {
+				if self.sessions.reloads_refused().is_none() {
+					hot_reload::built_statics_given(statics);
+					hot_reload::code_changed();
+				}
+			}
 			Request::Spawn { expression, object } => self.handle_spawn(&expression, object.as_deref()),
 
 			Request::Configured | Request::Continue { .. } => {

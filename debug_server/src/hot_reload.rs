@@ -17,7 +17,7 @@ use auxtools::{
 	},
 	shutdown, Proc, StringRef
 };
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc, SourceGlobals};
+use auxtools_protocol::{BuiltStatics, HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc, SourceGlobals};
 use dmasm::{
 	encodings::{var_flags, ChoiceSource},
 	reload::{
@@ -36,6 +36,8 @@ use crate::{
 mod inherit;
 #[path = "reload_reparent.rs"]
 mod reparent;
+#[path = "reload_statics.rs"]
+mod statics;
 
 #[derive(Default)]
 pub struct Prepared {
@@ -3641,6 +3643,13 @@ static ADDED_GLOBALS: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new())
 
 static PROC_LOCALS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
 
+static PROC_STATICS: Mutex<statics::ProcStatics> = Mutex::new(statics::ProcStatics::new());
+
+pub fn built_statics_given(manifest: BuiltStatics) {
+	let resolved = statics::resolve_world(&manifest);
+	*PROC_STATICS.lock().unwrap() = resolved;
+}
+
 static PLACES_AT_INIT: Mutex<PlacesAtInit> = Mutex::new(PlacesAtInit::new());
 
 struct PlacesAtInit {
@@ -3708,6 +3717,7 @@ pub fn listed_globals() -> Vec<(String, ListedGlobal)> {
 	let mut world_globals = WorldGlobals::of_running_source();
 	let owners = world_globals.type_owners().clone();
 	let proc_locals = PROC_LOCALS.lock().unwrap().clone();
+	let proc_statics = PROC_STATICS.lock().unwrap().clone();
 	let mut by_name: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
 	for id in listed {
 		if let Some(name) = unsafe { runtime_tables::variable_name(id) } {
@@ -3729,7 +3739,7 @@ pub fn listed_globals() -> Vec<(String, ListedGlobal)> {
 			continue;
 		}
 		let others: Vec<u32> = (slots.iter().copied())
-			.filter(|slot| !owners.contains_key(slot) && !proc_locals.contains(slot))
+			.filter(|slot| !owners.contains_key(slot) && !proc_locals.contains(slot) && !proc_statics.owned_ids.contains(slot))
 			.collect();
 		let global = match others[..] {
 			[] => continue,
@@ -3953,6 +3963,7 @@ pub(crate) fn world_has_debug_info() -> bool {
 fn forget_world(_: auxtools::Byond) {
 	ADDED_GLOBALS.lock().unwrap().clear();
 	PROC_LOCALS.lock().unwrap().clear();
+	*PROC_STATICS.lock().unwrap() = statics::ProcStatics::new();
 	*SOURCE_GLOBALS.lock().unwrap() = SourceGlobals::default();
 	*PLACES_AT_INIT.lock().unwrap() = PlacesAtInit::new();
 	TYPE_STRINGS.lock().unwrap().clear();
@@ -4372,6 +4383,7 @@ impl ProcGlobals {
 	}
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum GlobalSlot {
 	Found(u32),
 	Missing,
@@ -4476,32 +4488,51 @@ impl WorldGlobals {
 			}
 			return Self::only(&slots, &BTreeSet::new());
 		}
+		let proc_statics = PROC_STATICS.lock().unwrap().clone();
 		slots.retain(is_listed);
-		if slots.len() > 1 {
-			let type_owners = self.type_owners();
-			slots.retain(|id| !type_owners.contains_key(id));
-			let proc_locals = PROC_LOCALS.lock().unwrap();
-			slots.retain(|id| !proc_locals.contains(id) && !also_locals.contains(id));
-		}
-		let mut read_as_global = BTreeSet::new();
-		if slots.len() > 1 {
+		let mut owned_ids = proc_statics.owned_ids.clone();
+		owned_ids.extend(PROC_LOCALS.lock().unwrap().iter().copied());
+		owned_ids.extend(also_locals.iter().copied());
+		let type_owners = self.type_owners().clone();
+		let read_as_global = proc_statics.global_reads.get(name).cloned().unwrap_or_default();
+		let mut shadowing_evidence = vec![];
+		if slots.len() > 1 && (!proc_statics.initialized || proc_statics.has_unresolved(name)) {
 			let shadowing: Vec<ShadowingProc> = (self.shadowing.iter()).filter(|proc| proc.global.as_bytes() == name).cloned().collect();
 			for shadowing in shadowing {
 				let Ok(proc) = find(&shadowing.proc) else {
 					continue;
 				};
-				if let Some((own, globals)) = Self::own_and_global_slots(&self.of(&proc), name, &shadowing) {
-					slots.retain(|id| !own.contains(id));
-					read_as_global.extend(globals);
+				if let Some(evidence) = Self::own_and_global_slots(&self.of(&proc), name, &shadowing) {
+					shadowing_evidence.push(evidence);
 				}
-				let initialized = self.initialized_within(&proc, name);
-				slots.retain(|id| !initialized.contains(id));
+				let initialized: Vec<u32> = self.initialized_within(&proc, name).into_iter().collect();
+				if !initialized.is_empty() {
+					shadowing_evidence.push((initialized, vec![]));
+				}
 			}
 		}
-		Self::only(&slots, &read_as_global)
+		resolve_global_slot(slots, &type_owners, &owned_ids, read_as_global, shadowing_evidence)
 	}
 
 	fn own_static(&mut self, proc: &Proc, name: &[u8]) -> Result<Option<u32>, Unresolved> {
+		let proc_statics = PROC_STATICS.lock().unwrap().clone();
+		if proc_statics.initialized {
+			let declared = proc_statics.proc_slots(proc.id().index(), name);
+			if !declared.is_empty() {
+				return match declared[..] {
+					[(_, Some(id))] => Ok(Some(id)),
+					[(_, None)] => Err(Unresolved::NotFound),
+					_ => {
+						let distinct: BTreeSet<u32> = declared.iter().filter_map(|&(_, id)| id).collect();
+						if distinct.is_empty() {
+							Err(Unresolved::NotFound)
+						} else {
+							Err(Unresolved::Ambiguous(declared.len()))
+						}
+					}
+				};
+			}
+		}
 		let uses = self.of(proc);
 		let read: BTreeSet<u32> = uses.ids_of(name).into_iter().collect();
 		let proc_locals = PROC_LOCALS.lock().unwrap();
@@ -4592,6 +4623,27 @@ impl WorldGlobals {
 		});
 		map.get(name).map_or(&[], |users| users.as_slice())
 	}
+}
+
+fn resolve_global_slot(
+	mut slots: Vec<u32>,
+	type_owners: &HashMap<u32, u32>,
+	owned_ids: &BTreeSet<u32>,
+	mut read_as_global: BTreeSet<u32>,
+	shadowing: impl IntoIterator<Item = (Vec<u32>, Vec<u32>)>
+) -> GlobalSlot {
+	if slots.len() > 1 {
+		slots.retain(|id| !type_owners.contains_key(id) && (!owned_ids.contains(id) || read_as_global.contains(id)));
+	}
+	if slots.len() > 1 {
+		let mut shadowing_own = BTreeSet::new();
+		for (own, globals) in shadowing {
+			shadowing_own.extend(own);
+			read_as_global.extend(globals);
+		}
+		slots.retain(|id| !shadowing_own.contains(id) || read_as_global.contains(id));
+	}
+	WorldGlobals::only(&slots, &read_as_global)
 }
 
 struct ReloadEnv<'a> {
@@ -5095,5 +5147,23 @@ mod tests {
 			(12, 13),
 			(13, 14)
 		]);
+	}
+
+	#[test]
+	fn global_slot_keeps_proven_global_under_contradictory_shadowing() {
+		use super::{resolve_global_slot, GlobalSlot};
+		use std::collections::{BTreeSet, HashMap};
+
+		let got = resolve_global_slot(vec![70, 71], &HashMap::new(), &BTreeSet::new(), BTreeSet::from([70]), vec![(
+			vec![70],
+			vec![]
+		)]);
+		assert_eq!(got, GlobalSlot::Found(70));
+
+		let got = resolve_global_slot(vec![70, 71], &HashMap::new(), &BTreeSet::new(), BTreeSet::new(), vec![
+			(vec![70], vec![]),
+			(vec![], vec![70]),
+		]);
+		assert_eq!(got, GlobalSlot::Found(70));
 	}
 }
