@@ -48,24 +48,25 @@ with a partial shutdown.
   per-world stage again without `prepare`.
 - **Versioned struct layouts.** Some BYOND structs that auxtools reads (`ProcInstance`'s inner part
   and `ExecutionContext`, the frame) change layout by BYOND version and build: `ExecutionContext`
-  uses the older layout on all Linux builds and on Windows builds before 516.1668, while
-  `ProcInstance` uses the older layout before BYOND 516. `#[versioned]` structs pick their layout
-  once (with a `Once`), at whichever comes first: the start of an initialization (`init_with`, right
-  after the library stage has read the BYOND version and before anything else in that initialization
-  runs) or the first time BYOND enters one of auxtools' detours (`Byond::entered_by_byond`). Under
-  `init_on_world_load`, detours hand out tokens before the world-load initialization runs, covering
-  `run_on_byond_thread` work at proc calls, `#[runtime_handler]` callbacks, and the debug server's
-  runtime handler, which reads frames during the procs BYOND runs while loading the world. By the
-  time BYOND enters a detour, the dynamic loader has run every constructor, so every `inventory`
-  registration is present. Layouts cannot be picked in `version::init` itself: a library preloaded
-  into DreamDaemon before the world loads (such as the debug server) calls `init_on_world_load`, and
-  therefore `version::init`, from its own constructor, before every `inventory` registration has
-  run. Picking layouts there would miss registrations that have not run yet. They cannot run as
-  world-stage init functions either because frames can be read before the world stage finishes: a
-  failed first `auxtools_init` releases the world's state (which walks the active frames), and
-  `#[init(library)]` callbacks can call hooked procs whose hooks read the frame. Picking the layout
-  later would leave those reads using the newest layout and reading wrong offsets on BYOND 515, on
-  Linux, and on Windows builds before 516.1668.
+  has separate layouts before BYOND 516, on 516 Linux and Windows builds before 516.1668, and on
+  Windows builds from 516.1668 onward, while `ProcInstance` uses the older layout before BYOND 516.
+  `#[versioned]` structs pick their layout once (with a `Once`), at whichever comes first: the start
+  of an initialization (`init_with`, right after the library stage has read the BYOND version and
+  before anything else in that initialization runs) or the first time BYOND enters one of auxtools'
+  detours (`Byond::entered_by_byond`). Under `init_on_world_load`, detours hand out tokens before
+  the world-load initialization runs, covering `run_on_byond_thread` work at proc calls,
+  `#[runtime_handler]` callbacks, and the debug server's runtime handler, which reads frames during
+  the procs BYOND runs while loading the world. By the time BYOND enters a detour, the dynamic
+  loader has run every constructor, so every `inventory` registration is present. Layouts cannot be
+  picked in `version::init` itself: a library preloaded into DreamDaemon before the world loads
+  (such as the debug server) calls `init_on_world_load`, and therefore `version::init`, from its own
+  constructor, before every `inventory` registration has run. Picking layouts there would miss
+  registrations that have not run yet. They cannot run as world-stage init functions either because
+  frames can be read before the world stage finishes: a failed first `auxtools_init` releases the
+  world's state (which walks the active frames), and `#[init(library)]` callbacks can call hooked
+  procs whose hooks read the frame. Picking the layout later would leave those reads using the
+  newest layout and reading wrong offsets on BYOND 515, on Linux, and on Windows builds before
+  516.1668.
 - **Lifecycle transitions.** Only one lifecycle transition runs at a time. `auxtools_init` and
   `internals::init_auxtools` (which it calls), `auxtools_shutdown`, `auxtools_full_shutdown`, the
   world-load initialization, `init_on_world_load`, and the `Byond` shutdown methods acquire a

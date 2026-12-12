@@ -774,7 +774,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `GLOBALS`, `compile_and_run_expr`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `Evaluation::runtime`, `Evaluation::forget_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
-- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`

@@ -748,16 +748,10 @@ impl Server {
 			StubRun::StillRunning { background } => {
 				outcome.still_running = true;
 				let background = background.unwrap_or_else(|| !Evaluation::ran().is_null() && unsafe { *(*Evaluation::ran()).background() } != 0);
-				if background_known() && background {
+				if background {
 					Err(
 						"evaluation aborted: BYOND moved the code to the background. The code is still running. Use `auxtools eval --spawn --wait` \
 						 to wait for a result"
-							.to_owned()
-					)
-				} else if !background_known() {
-					Err(
-						"evaluation aborted: the code slept or BYOND moved it to the background. The code is still running. Use `auxtools eval \
-						 --spawn --wait` to wait for a result"
 							.to_owned()
 					)
 				} else {
@@ -869,10 +863,6 @@ impl Server {
 	fn lend<R>(&mut self, work: impl FnOnce() -> R) -> R {
 		crate::lend(self, work)
 	}
-}
-
-fn background_known() -> bool {
-	auxtools::internals::version::get().0 >= 516
 }
 
 const MAX_CALLEE_ERRORS: usize = 5;

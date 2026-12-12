@@ -27,10 +27,12 @@ changes.
 
 ## Proc layout test baselines
 
-`layout_tests` in `auxtools/src/raw_types/procs.rs` check the Rust structs against numbers measured
-on the `516.1688` binaries, with the Linux layout in `ExecutionContextPre1668` and the Windows
-layout in `ExecutionContextPost1668`. Which builds the earlier Windows and 515 numbers came from is
-not recorded. Because these tests never read BYOND, passing does not show that other builds match.
+Measured `ExecutionContext` baselines cover three layouts. Linux and Windows `515.1637` and
+`515.1647` put `infinite_loop_count` at `0x64`, `iterator_kind` at `0x68`, and `background` at
+`0x6B` (`ExecutionContextPre516`). Linux `516` and Windows `516.1659` put `background` at `0x6E`
+(`ExecutionContextPre1668`). Windows `516.1685`–`516.1689` put `background` at `0x72`
+(`ExecutionContextPost1668`). Because `layout_tests` never read BYOND, passing does not show that
+unmeasured builds match.
 
 ## Applies to
 
