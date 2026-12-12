@@ -411,6 +411,27 @@ fn saved_without_reloading() {
 	}
 	ok("missing-macro diagnostic without project .dme");
 	world.end();
+
+	for hot_reload in [false, true] {
+		let mut world = World::launch(json!({ "hotReload": hot_reload }));
+		world.catch_runtimes(false);
+		let (file, line_ok) = world.marks.place("leaf_1");
+		let (_, line_bad) = world.marks.place("leaf_2");
+		let _ = world.set_breakpoints(
+			&file,
+			json!([
+				{ "line": line_ok, "condition": "TWICE(x) == 16" },
+				{ "line": line_bad, "condition": "nowhere_at_all == 1" }
+			])
+		);
+		world.configure();
+		world.run("middle");
+		world.stop_on("breakpoint", "/leaf", "leaf_1");
+		assert_eq!(world.argument("x"), "8");
+		world.resume_through("middle");
+		world.end();
+	}
+	ok("macro-dependent breakpoint set before configuration");
 }
 
 fn starting_at_world_new() {

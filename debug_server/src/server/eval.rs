@@ -1,6 +1,6 @@
 use super::*;
 
-const GLOBALS: &str = "global vars";
+pub(super) const GLOBALS: &str = "global vars";
 
 const EVAL_CODE_KEPT: usize = 256;
 
@@ -65,7 +65,7 @@ pub(super) struct CodeError {
 }
 
 impl CodeError {
-	fn compiled(error: dmasm::compiler::CompileError) -> Self {
+	pub(super) fn compiled(error: dmasm::compiler::CompileError) -> Self {
 		use dmasm::compiler::CompileError;
 		let mut innermost = &error;
 		while let CompileError::AtLine(_, inner) = innermost {
@@ -82,7 +82,7 @@ impl CodeError {
 		}
 	}
 
-	fn assembled(error: dmasm::assembler::AssembleError) -> Self {
+	pub(super) fn assembled(error: dmasm::assembler::AssembleError) -> Self {
 		use dmasm::assembler::AssembleError;
 		let unknown = match &error {
 			AssembleError::ProcNotFound(path) => Some(path.rsplit('/').next().unwrap_or(path).to_owned()),
@@ -94,6 +94,41 @@ impl CodeError {
 			assembly: true
 		}
 	}
+
+	pub(super) fn into_message(self) -> String {
+		match self.unknown {
+			Some(name) => Evaluation::unknown_name(self.text, &name),
+			None => self.text
+		}
+	}
+}
+
+pub(super) fn with_expr_scope<R>(
+	proc: Option<&Proc>,
+	has_src_var: &dyn Fn(&str) -> bool,
+	has_src_proc: &dyn Fn(&str) -> bool,
+	work: impl FnOnce(&dmasm::compiler::ExprScope<'_>) -> R
+) -> R {
+	let static_local = |name: &str| match proc.map(|proc| hot_reload::frame_static(proc, name)) {
+		Some(Ok(Some(id))) => Some(dmasm::compiler::ExprGlobal::Id(id)),
+		Some(Err(hot_reload::Unresolved::Ambiguous(slots))) => Some(dmasm::compiler::ExprGlobal::Ambiguous { slots }),
+		Some(Err(hot_reload::Unresolved::NotFound)) => Some(dmasm::compiler::ExprGlobal::NotFound),
+		None | Some(Ok(None)) => None
+	};
+	let global = |name: &str| match hot_reload::evaluated_global(name) {
+		Ok(id) => id.map(dmasm::compiler::ExprGlobal::Id),
+		Err(slots) => Some(dmasm::compiler::ExprGlobal::Ambiguous { slots })
+	};
+	let scope = dmasm::compiler::ExprScope {
+		static_local: &static_local,
+		has_src_var,
+		has_src_proc,
+		global: &global,
+		globals: GLOBALS,
+		proc_ref: &crate::assemble_env::type_proc,
+		proc_path: &crate::assemble_env::proc_path
+	};
+	work(&scope)
 }
 
 pub(super) struct EvalRequest<'a> {
@@ -495,14 +530,14 @@ impl Server {
 	}
 
 	pub(super) fn eval_expr(&mut self, request: EvalRequest) -> EvalOutcome {
-		let mut outcome = self.eval_expr_plain(request);
+		let mut outcome = self.run_eval_expr(request);
 		if let Some(name) = outcome.unknown.take() {
 			outcome.value = outcome.value.map_err(|error| Evaluation::unknown_name(error, &name));
 		}
 		outcome
 	}
 
-	pub(super) fn eval_expr_plain(&mut self, request: EvalRequest) -> EvalOutcome {
+	fn run_eval_expr(&mut self, request: EvalRequest) -> EvalOutcome {
 		auxtools::internals::instruction_hook::hear_all();
 		Evaluation::begin();
 		let mut outcome = EvalOutcome {
@@ -611,23 +646,8 @@ impl Server {
 		let arg_values: Vec<&Value> = args.iter().map(|(_, value, _)| value).collect();
 
 		let has_var = |object: &Value, name: &str| crate::byond().string_ref(name).is_ok_and(|name| object.get(name).is_ok());
-		let scope = dmasm::compiler::ExprScope {
-			static_local: &|name| match proc.as_ref().map(|proc| hot_reload::frame_static(proc, name)) {
-				Some(Ok(Some(id))) => Some(dmasm::compiler::ExprGlobal::Id(id)),
-				Some(Err(hot_reload::Unresolved::Ambiguous(slots))) => Some(dmasm::compiler::ExprGlobal::Ambiguous { slots }),
-				Some(Err(hot_reload::Unresolved::NotFound)) => Some(dmasm::compiler::ExprGlobal::NotFound),
-				None | Some(Ok(None)) => None
-			},
-			has_src_var: &|name| src.as_ref().is_some_and(|src| has_var(src, name)),
-			has_src_proc: &|name| src.as_ref().is_some_and(|src| crate::assemble_env::AssembleEnv::has_proc(src, name)),
-			global: &|name| match hot_reload::evaluated_global(name) {
-				Ok(id) => id.map(dmasm::compiler::ExprGlobal::Id),
-				Err(slots) => Some(dmasm::compiler::ExprGlobal::Ambiguous { slots })
-			},
-			globals: GLOBALS,
-			proc_ref: &crate::assemble_env::type_proc,
-			proc_path: &crate::assemble_env::proc_path
-		};
+		let has_src_var = |name: &str| src.as_ref().is_some_and(|src| has_var(src, name));
+		let has_src_proc = |name: &str| src.as_ref().is_some_and(|src| crate::assemble_env::AssembleEnv::has_proc(src, name));
 		let key = EvalCodeKey {
 			generation: hot_reload::code_generation(),
 			command: command.to_owned(),
@@ -638,9 +658,11 @@ impl Server {
 		let compiled = match self.eval.eval_code.get(&key) {
 			Some(compiled) => compiled.clone(),
 			None => {
-				let compiled = Evaluation::compile_eval(command, &arg_names, &scope).and_then(|(code, locals, warnings)| {
-					let assembly = crate::assemble_env::assemble(&code).map_err(CodeError::assembled)?;
-					Ok((assembly, locals, warnings))
+				let compiled = with_expr_scope(proc.as_ref(), &has_src_var, &has_src_proc, |scope| {
+					Evaluation::compile_eval(command, &arg_names, scope).and_then(|(code, locals, warnings)| {
+						let assembly = crate::assemble_env::assemble(&code).map_err(CodeError::assembled)?;
+						Ok((assembly, locals, warnings))
+					})
 				});
 				if !compiled.as_ref().is_err_and(|error| error.assembly) {
 					if self.eval.eval_code.len() >= EVAL_CODE_KEPT {

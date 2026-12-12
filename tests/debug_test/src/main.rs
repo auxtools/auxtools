@@ -341,9 +341,111 @@ fn protocol(world: &World, mut client: Client) -> Client {
 		"a condition that doesn't parse got {:?}",
 		response
 	);
+	let response = client.request(Request::BreakpointSet {
+		id: breakpoint_id(&start_of(BREAKPOINT_TARGET), false),
+		instruction: start_of(BREAKPOINT_TARGET),
+		condition: Some("UNKNOWN_MACRO == 1".to_owned()),
+		hit: None,
+		log: None,
+		exact: false
+	});
+	assert!(
+		matches!(
+			&response,
+			Response::BreakpointSet { result: BreakpointSetResult::Refused { reason } }
+				if reason.contains("undefined variable: UNKNOWN_MACRO") && reason.contains("#define macro")
+		),
+		"an unknown name before Defines got {:?}",
+		response
+	);
+	let response = client.request(Request::BreakpointSet {
+		id: breakpoint_id(&start_of(BREAKPOINT_TARGET), false),
+		instruction: start_of(BREAKPOINT_TARGET),
+		condition: Some("missing_proc()".to_owned()),
+		hit: None,
+		log: None,
+		exact: false
+	});
+	assert!(
+		matches!(
+			&response,
+			Response::BreakpointSet { result: BreakpointSetResult::Refused { reason } }
+				if reason.contains("proc not found: /proc/missing_proc") && reason.contains("#define macro")
+		),
+		"an unknown proc before Defines got {:?}",
+		response
+	);
+	let response = client.request(Request::BreakpointSet {
+		id: breakpoint_id(&start_of(BREAKPOINT_TARGET), false),
+		instruction: start_of(BREAKPOINT_TARGET),
+		condition: None,
+		hit: None,
+		log: Some(vec![LogPart::Expr("UNKNOWN_MACRO".to_owned())]),
+		exact: false
+	});
+	assert!(
+		matches!(
+			&response,
+			Response::BreakpointSet { result: BreakpointSetResult::Refused { reason } }
+				if reason.contains("log message expression {UNKNOWN_MACRO} failed to compile: undefined variable: UNKNOWN_MACRO")
+					&& reason.contains("#define macro")
+		),
+		"an unknown name in a logpoint got {:?}",
+		response
+	);
 	println!("ok: an expression and a condition that don't compile are refused, with why");
 
 	pause(&mut client);
+	let valid_id = breakpoint_id(&start_of(BREAKPOINT_TARGET), false);
+	set_breakpoint(&mut client, BREAKPOINT_TARGET, Some("1 == 1"));
+	let response = client.request(Request::BreakpointTrigger {
+		id: valid_id,
+		condition: Some("UNKNOWN_MACRO == 1".to_owned()),
+		hit: None,
+		log: None
+	});
+	assert!(
+		matches!(
+			&response,
+			Response::BreakpointSet { result: BreakpointSetResult::Refused { reason } }
+				if reason.contains("undefined variable: UNKNOWN_MACRO")
+		),
+		"an invalid trigger edit got {:?}",
+		response
+	);
+	let Response::Breakpoints(placed) = client.request(Request::Breakpoints) else {
+		panic!("unexpected Breakpoints response");
+	};
+	assert!(
+		placed.iter().any(|bp| bp.id == valid_id),
+		"refused trigger edit dropped existing breakpoint: {:?}",
+		placed
+	);
+	client.request(Request::BreakpointUnset { id: valid_id });
+	client.send(Request::Defines(vec![auxtools_protocol::Macro {
+		name: "UNKNOWN_MACRO".to_owned(),
+		params: vec![],
+		text: "1".to_owned()
+	}]));
+	set_breakpoint(&mut client, BREAKPOINT_TARGET, Some("UNKNOWN_MACRO == 1"));
+	client.request(Request::BreakpointUnset { id: valid_id });
+	{
+		let mut owner = world.connect();
+		assert!(matches!(
+			owner.request(Request::Reloader { who: "owner".to_owned() }),
+			Response::Reloader(Ok(()))
+		));
+		owner.send(Request::Defines(vec![auxtools_protocol::Macro {
+			name: "OWNER_MACRO".to_owned(),
+			params: vec![],
+			text: "1".to_owned()
+		}]));
+		owner.request(Request::Uptime);
+		client.send(Request::Defines(vec![]));
+		client.request(Request::Uptime);
+		set_breakpoint(&mut client, BREAKPOINT_TARGET, Some("OWNER_MACRO == 1"));
+		client.request(Request::BreakpointUnset { id: valid_id });
+	}
 	let set = |client: &mut Client, instruction: &InstructionRef| {
 		client.request(Request::BreakpointSet {
 			id: breakpoint_id(instruction, false),

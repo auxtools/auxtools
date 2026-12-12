@@ -64,6 +64,11 @@
 	var/got = ..(by * 2) // @sub_bump_1
 	return got + 1
 
+/datum/thing/sub_extra
+	var/sub_only = 7
+	proc/sub_ping()
+		return sub_only
+
 /datum/thing/twice/bump(by)
 	return ..(by) // @twice_first
 

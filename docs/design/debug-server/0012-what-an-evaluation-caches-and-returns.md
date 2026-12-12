@@ -37,20 +37,34 @@ change between runs.
   refuses the expression (including when a macro body names either one) before compilation on every
   evaluation path, because the statement-body compiler would otherwise substitute its own value
   instead of reporting an error.
-- **Unknown-name macro hint:** Debug Console, Watch, `auxtools eval`, and similar evaluations pass
-  unknown-name compile errors through `Evaluation::unknown_name`, for both single expressions and
-  statement bodies (such as `line 1: undefined variable: NOTHERE`). While the project's macros have
-  not been sent yet, `Evaluation::unknown_name` appends the macro hint to every unknown name
-  regardless of letter case, because without the macro table a macro cannot be told from any other
-  unknown name. Once the project's macros have been sent, no macro hint is added because any
-  project macro would already have been expanded. Two paths bypass `Evaluation::unknown_name` by
-  design and do not get the macro hint: hover reads (`read_expr`) and logpoint message expressions
-  (`eval_expr_plain`).
+- **Unknown-name macro hint:** Debug Console, Watch, `auxtools eval`, breakpoint conditions, and
+  logpoint expressions pass unknown-name compile and proc-lookup errors through
+  `Evaluation::unknown_name`, for both single expressions and statement bodies (such as
+  `line 1: undefined variable: NOTHERE`). While the project's macros have not been sent yet,
+  `Evaluation::unknown_name` appends the macro hint to every unknown name regardless of letter case,
+  because without the macro table a macro cannot be told from any other unknown name. Once the
+  project's macros have been sent, no macro hint is added because any project macro would already
+  have been expanded. Hover reads (`read_expr`) bypass `Evaluation::unknown_name` by design and do
+  not get the macro hint.
+- **Breakpoint expression validation:** When setting or editing a conditional breakpoint or
+  logpoint, `Breakpoints::trigger_error` compiles each expression with the same `ExprScope` rules
+  as runtime evaluation (`with_expr_scope`) and checks emitted `CallGlob` and `CallGlobalArgList`
+  targets against `AssembleEnv::proc_index` without running full assembly (avoiding resource
+  resolution). Because the runtime `src` instance is not known when setting a breakpoint,
+  `hot_reload::receiver_members` accepts members on the proc's declaring type, its ancestors, and
+  its runtime subtypes (combining BYOND's type tables, linked procs, and the built-in object tree),
+  and falls back to allowing `src` members if runtime tables cannot be read. While initial source
+  macros are still being loaded, the adapter defers expression-bearing breakpoints and retries them
+  before releasing `configurationDone`.
 
 ## Applies to
 
 - `debug_server/src/server/eval.rs`: `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`,
   `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`,
-  `Evaluation::unknown_name`, `frame_place`
-- `debug_server/src/hot_reload.rs`: `code_changed`, `add_types`
+  `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
+- `debug_server/src/server/breakpoints.rs`: `Breakpoints::expression_error`,
+  `Breakpoints::trigger_error`, `Breakpoints::unresolved_global_call`, `Server::log_message`
+- `debug_server/src/hot_reload.rs`: `code_changed`, `add_types`, `receiver_members`
+- `auxtools-cli/src/adapter.rs`: `Adapter::expression_pending`, `Adapter::retry_macro_breakpoints`,
+  `Adapter::finish_macros_pending`
 - `debug_server/src/macros.rs`: `expand`, `located`, `Place`

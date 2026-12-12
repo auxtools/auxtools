@@ -48,5 +48,5 @@ other clients so a passive attach cannot overwrite the reload owner's macro tabl
   `Code::give_macros`, `look_for_later_edits`, `preprocess_project`
 - `auxtools-cli/src/adapter/lifecycle.rs`: `same_code` check in `start`, `connected`, `say_ready`
 - `auxtools-cli/src/adapter.rs`: `Adapter::take_macros`, `PassiveProject`, `start_passive_macros`,
-  `refresh_passive_macros`, `finish_passive_macros`
+  `refresh_passive_macros`, `finish_macros_pending`
 - `debug_server/src/server.rs`: `Request::Defines`, `Request::SourceGlobals`

@@ -287,6 +287,18 @@ impl InstructionShown {
 	}
 }
 
+#[derive(serde::Serialize)]
+struct InstructionBreakpointEvent {
+	reason: &'static str,
+	breakpoint: InstructionShown
+}
+
+impl Event for InstructionBreakpointEvent {
+	const EVENT: &'static str = "breakpoint";
+}
+
+const WAITING_FOR_SOURCE: &str = "waiting for project source to load";
+
 const fn yes() -> bool {
 	true
 }
@@ -321,7 +333,7 @@ pub struct Adapter {
 	code: Option<mpsc::Sender<code::Command>>,
 	code_worker: u64,
 	passive_project: Option<PassiveProject>,
-	reading_macros: bool,
+	macros_pending: bool,
 	pending_configuration_done: Option<i64>,
 	hot_reload: bool,
 	code_read: bool,
@@ -413,7 +425,7 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		code: None,
 		code_worker: 0,
 		passive_project: None,
-		reading_macros: false,
+		macros_pending: false,
 		pending_configuration_done: None,
 		hot_reload: false,
 		code_read: false,
@@ -582,7 +594,7 @@ impl Adapter {
 			"launch" => arguments(args).and_then(|args| self.launch(args)),
 			"attach" => arguments(args).and_then(|args| self.attach(args)),
 			"configurationDone" => {
-				if self.reading_macros {
+				if self.macros_pending && (!self.hot_reload || self.has_pending_macro_breakpoints()) {
 					self.pending_configuration_done = Some(request.protocol_message.seq);
 					return true;
 				}
@@ -733,7 +745,7 @@ impl Adapter {
 	fn drop_code(&mut self) {
 		self.code = None;
 		self.passive_project = None;
-		self.reading_macros = false;
+		self.macros_pending = false;
 		self.code_worker += 1;
 		self.progress_end(READING);
 		self.progress_end(RELOADING);
@@ -755,7 +767,7 @@ impl Adapter {
 			byond,
 			dmb_modified
 		});
-		self.reading_macros = true;
+		self.macros_pending = true;
 		self.code_worker += 1;
 		code::look_for_later_edits(options, byond, self.inputs.clone(), self.code_worker);
 	}
@@ -778,10 +790,79 @@ impl Adapter {
 		true
 	}
 
-	fn finish_passive_macros(&mut self) {
-		if self.world.waiting_for_code && self.code.is_none() {
-			self.world.waiting_for_code = false;
-			self.ready();
+	fn has_expression(condition: Option<&str>, log: Option<&str>) -> bool {
+		condition.is_some_and(|c| !c.trim().is_empty())
+			|| log.is_some_and(|m| aux::LogPart::parse(m).iter().any(|part| matches!(part, aux::LogPart::Expr(_))))
+	}
+
+	fn expression_pending(&self, condition: Option<&str>, log: Option<&str>) -> bool {
+		self.macros_pending && Self::has_expression(condition, log)
+	}
+
+	fn has_pending_macro_breakpoints(&self) -> bool {
+		self.breakpoints
+			.values()
+			.flatten()
+			.any(|(_, b)| Self::has_expression(b.condition.as_deref(), b.logMessage.as_deref()))
+			|| self
+				.function_breakpoints
+				.iter()
+				.any(|b| Self::has_expression(b.condition.as_deref(), None))
+			|| self
+				.instruction_breakpoints
+				.iter()
+				.any(|(_, b)| Self::has_expression(b.condition.as_deref(), None))
+	}
+
+	fn retry_macro_breakpoints(&mut self) {
+		if !self.debugging || self.debuggee.is_none() {
+			return;
+		}
+		let files: Vec<String> = self
+			.breakpoints
+			.iter()
+			.filter(|(file, list)| {
+				!self.deferred.contains(*file)
+					&& list
+						.iter()
+						.any(|(_, b)| Self::has_expression(b.condition.as_deref(), b.logMessage.as_deref()))
+			})
+			.map(|(file, _)| file.clone())
+			.collect();
+		for file in files {
+			let breakpoints = self.apply_breakpoints(&file);
+			self.tell(breakpoints, false);
+		}
+		if self
+			.function_breakpoints
+			.iter()
+			.any(|b| Self::has_expression(b.condition.as_deref(), None))
+		{
+			let breakpoints = self.apply_function_breakpoints();
+			self.tell(breakpoints, false);
+		}
+		if self
+			.instruction_breakpoints
+			.iter()
+			.any(|(_, b)| Self::has_expression(b.condition.as_deref(), None))
+		{
+			for breakpoint in self.apply_instruction_breakpoints() {
+				self.out.event(InstructionBreakpointEvent {
+					reason: "changed",
+					breakpoint
+				});
+			}
+		}
+	}
+
+	fn finish_macros_pending(&mut self) {
+		if self.world.waiting_for_code {
+			if self.code.is_none() {
+				self.world.waiting_for_code = false;
+				self.ready();
+			}
+		} else {
+			self.retry_macro_breakpoints();
 		}
 		if let Some(seq) = self.pending_configuration_done.take() {
 			let result = self.configuration_done();
@@ -807,7 +888,7 @@ impl Adapter {
 		if !settings.hot_reload {
 			self.code_read = true;
 			self.passive_project = None;
-			self.reading_macros = false;
+			self.macros_pending = false;
 			if let Some(dme) = dme.filter(|dme| dme.is_file()) {
 				let dmb = dmb.filter(|dmb| dmb.exists()).unwrap_or_else(|| dme.with_extension("dmb"));
 				let defines = self.wanted_defines.clone().unwrap_or(settings.defines);
@@ -825,12 +906,14 @@ impl Adapter {
 			self.out.console("Hot reload disabled: project .dme not found");
 			self.reload_state("off", Some("project .dme not found".to_owned()));
 			self.code_read = true;
+			self.macros_pending = false;
 			return;
 		};
 
 		let options = options(dme);
 		self.progress_start(READING, "Reading source for hot reload".to_owned());
 		self.reload_state("reading", None);
+		self.macros_pending = true;
 		self.code_worker += 1;
 		self.code = Some(code::start(options, self.out.clone(), self.inputs.clone(), self.code_worker));
 		if let Some(defines) = self.wanted_defines.clone() {
@@ -866,7 +949,8 @@ impl Adapter {
 				self.reload_state("off", Some(format!("could not parse source: {}", e)));
 				self.code_read = true;
 				self.code = None;
-				self.say_ready();
+				self.macros_pending = false;
+				self.finish_macros_pending();
 				if self.world.waiting_for_code {
 					self.world.waiting_for_code = false;
 					self.ready();
@@ -944,13 +1028,16 @@ impl Adapter {
 				self.journal_reload(true, "no runtime changes".to_owned(), vec![], texts(&warnings));
 			}
 			code::Event::Macros(macros) => {
-				self.reading_macros = false;
+				let was_pending = std::mem::replace(&mut self.macros_pending, false);
 				self.take_macros(Some(macros));
-				self.finish_passive_macros();
+				if was_pending {
+					self.finish_macros_pending();
+				}
 			}
 			code::Event::MacrosFailed => {
-				self.reading_macros = false;
-				self.finish_passive_macros();
+				if std::mem::replace(&mut self.macros_pending, false) {
+					self.finish_macros_pending();
+				}
 			}
 			code::Event::SourceGlobals(globals) => {
 				if let Some(debuggee) = &mut self.debuggee {
@@ -1471,6 +1558,10 @@ impl Adapter {
 				breakpoints.push(unverified(self.not_connected()));
 				continue;
 			}
+			if self.expression_pending(condition.as_deref(), log.as_deref()) {
+				breakpoints.push(unverified(WAITING_FOR_SOURCE));
+				continue;
+			}
 			let hit = match hit_condition(hit.as_deref()) {
 				Ok(hit) => hit,
 				Err(e) => {
@@ -1659,6 +1750,15 @@ impl Adapter {
 				});
 				continue;
 			}
+			if self.expression_pending(condition.as_deref(), None) {
+				breakpoints.push(Breakpoint {
+					id: Some(id),
+					verified: false,
+					message: Some(WAITING_FOR_SOURCE.to_owned()),
+					..Default::default()
+				});
+				continue;
+			}
 			let (breakpoint, in_world) = self.function_breakpoint(id, &name, condition, hit.as_deref(), &mut live);
 			breakpoints.push(breakpoint);
 			set.extend(in_world);
@@ -1830,6 +1930,10 @@ impl Adapter {
 			}
 			if self.removed_by_reload.contains(&id) {
 				breakpoints.push(unverified(REMOVED_BY_RELOAD.to_owned()));
+				continue;
+			}
+			if self.expression_pending(breakpoint.condition.as_deref(), None) {
+				breakpoints.push(unverified(WAITING_FOR_SOURCE.to_owned()));
 				continue;
 			}
 			let Some(address) = Self::requested_address(&breakpoint) else {

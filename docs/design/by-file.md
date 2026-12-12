@@ -58,8 +58,9 @@ file after adding a note or changing an `## Applies to` list.
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
 - [DAP and VS Code display rules](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md): `UnsavedArguments`, `unsaved_changed`, `set_breakpoints`, `code_changed`, and the `code::Event::Reload` arm of `code_event`
-- [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`, `PassiveProject`, `start_passive_macros`, `refresh_passive_macros`, `finish_passive_macros`
+- [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`, `PassiveProject`, `start_passive_macros`, `refresh_passive_macros`, `finish_macros_pending`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `source_named`, `apply_breakpoints`
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `Adapter::expression_pending`, `Adapter::retry_macro_breakpoints`, `Adapter::finish_macros_pending`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `LaunchArguments`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Adapter::reload`
 
@@ -646,7 +647,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `restore_breakpoints` loop in `apply`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `adapt_debug_info`, `remap_lines`, `map_line`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `apply`
-- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `code_changed`, `add_types`
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `code_changed`, `add_types`, `receiver_members`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `apply`, `in_list_values`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `pin_world_proc`
 - [Staging hot reload changes and preserving running code](debug-server/0025-a-reload-never-frees-code-that-may-still-run.md): `prepare`, `add_types`, `add_type_again`, `append`, `apply`, `UNSETTLED_TYPES`, `mob_writes_fit`
@@ -754,6 +755,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Claim`, `Claimant`, `handle_breakpoint_set`, `handle_breakpoint_trigger`, `handle_breakpoint_unset`, `breakpoint_offset`, `forget_client`, `condition_failed`, `Breakpoints::clear`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `expression_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `Breakpoints::expression_error`, `Breakpoints::trigger_error`, `Breakpoints::unresolved_global_call`, `Server::log_message`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `handle_breakpoints`
 
 ### `debug_server/src/server/code.rs`
@@ -772,12 +774,12 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `GLOBALS`, `compile_and_run_expr`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `Evaluation::runtime`, `Evaluation::forget_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
-- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `background_known`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Evaluation::run_stub`, `eval_code`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr_plain`, `Server::evaluating`, `Server::lend`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `Server::evaluating`, `Server::lend`
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): `handle_eval`
 
 ### `debug_server/src/server/journaling.rs`

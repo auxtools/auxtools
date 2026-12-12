@@ -241,6 +241,9 @@ impl Code {
 				return;
 			}
 		};
+		if !self.give_globals(&built) || !self.give_macros(Some(&built)) {
+			return;
+		}
 		if !self.send(Event::Changed(None)) || !self.send(Event::Ready) || !self.options.hot_reload {
 			return;
 		}
@@ -271,9 +274,6 @@ impl Code {
 			},
 			resources
 		};
-		if !self.give_macros(Some(&watching.built)) || !self.give_globals(&watching.built) {
-			return;
-		}
 		self.out.console("Hot reload active");
 		if !self.send(Event::Watching) {
 			return;

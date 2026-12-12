@@ -448,7 +448,7 @@ pub(super) fn members_of(value: &Value, found: &mut BTreeMap<String, bool>) {
 	});
 }
 
-pub(super) fn each_proc(mut each: impl FnMut(&str, &str)) {
+fn each_proc(mut each: impl FnMut(&str, &str)) {
 	for id in 0..unsafe { auxtools::internals::runtime_tables::proc_count() } {
 		let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(id)) else {
 			continue;
