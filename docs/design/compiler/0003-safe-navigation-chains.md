@@ -20,6 +20,9 @@ dmasm matches:
 - From BYOND build 516.1685, `a?.L[k] += v` restores the cache after the right-hand side. Earlier
   builds read the list from whatever the right-hand side left in the cache. dmasm follows the
   target build.
+- Value unary operators (`-`, `!`, `~`) always run after the safe chain's end label, so they apply
+  to `null` when the chain stops (yielding `0`, `1`, and `16777215`), including outside `++`, `--`,
+  and `*` (`-a?.v++`, `!++a?.v`, `-*a?.v`). Only `++`, `--`, and `*` run inside the `null` skip.
 
 ## Dereferencing a safe chain
 
