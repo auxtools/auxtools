@@ -4002,6 +4002,7 @@ fn emit_expr_statement_inner(
                 return Ok(());
             }
             let var = lvalue_var(compiler, kind)?;
+            super::unary::warn_deref_update_receiver(compiler, &var);
             compiler.emit_ins(aug_instruction(*op, var));
             Ok(())
         }
@@ -4035,6 +4036,7 @@ fn emit_expr_statement_inner(
             compiler.place = true;
             let kind = compiler.emit_inner_expr(inner)?;
             let var = lvalue_var(compiler, kind)?;
+            super::unary::warn_deref_update_receiver(compiler, &var);
             match op {
                 UnaryOp::PreIncr | UnaryOp::PostIncr => compiler.emit_ins(Instruction::Inc(var)),
                 _ => compiler.emit_ins(Instruction::Dec(var)),
@@ -4081,6 +4083,7 @@ fn emit_expr_statement_inner(
                 return Ok(());
             }
             let var = lvalue_var(compiler, kind)?;
+            super::unary::warn_deref_update_receiver(compiler, &var);
             let before = compiler.cache.clone();
             compiler.emit_ins(Instruction::GetVar(var.clone()));
             if super::unary::is_dereference(&var) {

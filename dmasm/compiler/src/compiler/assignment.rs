@@ -283,6 +283,7 @@ fn emit_assignment(
         }
         _ => return Err(CompileError::ExpectedLValue),
     };
+    super::unary::warn_deref_update_receiver(compiler, &var);
     compiler.emit_ins(Instruction::AssignInto(var));
     compiler.emit_ins(Instruction::PushEval);
     Ok(EvalKind::Stack)
@@ -358,6 +359,7 @@ fn emit_value_assignment(
                 }
                 _ => return Err(CompileError::ExpectedLValue),
             };
+            super::unary::warn_deref_update_receiver(compiler, &var);
             let before = compiler.cache.clone();
             compiler.emit_ins(Instruction::GetVar(var.clone()));
             if super::unary::is_dereference(&var) {
@@ -405,6 +407,7 @@ fn emit_value_assignment(
                 EvalKind::Var(var) if compiler.is_writable(&var) => var,
                 _ => return Err(CompileError::ExpectedLValue),
             };
+            super::unary::warn_deref_update_receiver(compiler, &var);
             compiler.emit_ins(super::statements::aug_instruction(op, var));
             compiler.emit_ins(Instruction::PushEval);
         }

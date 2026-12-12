@@ -49,6 +49,7 @@ pub enum Id {
     ByondDerefOfReference,
     ByondPointerIndexDropped,
     ByondDerefDropsOperator,
+    ByondDerefUpdateReceiver,
     ByondSafeChainReceiver,
     ByondSafeLogicalAssign,
     ByondSafeListFromCache,

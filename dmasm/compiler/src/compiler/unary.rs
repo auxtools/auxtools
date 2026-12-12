@@ -89,10 +89,16 @@ fn emit_single(
             };
 
             match op {
-                UnaryOp::PreIncr => compiler.emit_ins(Instruction::PreInc(var)),
-                UnaryOp::PostIncr => compiler.emit_ins(Instruction::PostInc(var)),
-                UnaryOp::PreDecr => compiler.emit_ins(Instruction::PreDec(var)),
-                UnaryOp::PostDecr => compiler.emit_ins(Instruction::PostDec(var)),
+                UnaryOp::PreIncr | UnaryOp::PostIncr | UnaryOp::PreDecr | UnaryOp::PostDecr => {
+                    warn_deref_update_receiver(compiler, &var);
+                    match op {
+                        UnaryOp::PreIncr => compiler.emit_ins(Instruction::PreInc(var)),
+                        UnaryOp::PostIncr => compiler.emit_ins(Instruction::PostInc(var)),
+                        UnaryOp::PreDecr => compiler.emit_ins(Instruction::PreDec(var)),
+                        UnaryOp::PostDecr => compiler.emit_ins(Instruction::PostDec(var)),
+                        _ => unreachable!(),
+                    }
+                }
                 UnaryOp::Reference => {
                     if is_dereference(&var) && !compiler.byond.derefs_made_pointer() {
                         return Err(CompileError::UnsupportedStatement(REFERENCE_OF_DEREFERENCE));
@@ -523,6 +529,22 @@ pub(super) fn is_dereference(var: &Variable) -> bool {
         var => matches!(var, Variable::PtrDeref(_)),
     }
 }
+
+pub(super) fn warn_deref_update_receiver(compiler: &Compiler, var: &Variable) {
+    if !compiler.byond.loads_deref_update_receiver()
+        && is_dereference(var)
+        && !super::follow::receiver_in_cache(var)
+    {
+        compiler.warn_bug(
+            crate::diagnostic::Id::ByondDerefUpdateReceiver,
+            DEREF_UPDATE_RECEIVER_BUG,
+            DEREF_UPDATE_RECEIVER_OURS,
+        );
+    }
+}
+
+const DEREF_UPDATE_RECEIVER_BUG: &str = "in-place update of a dereferenced field (such as `*a.v += 1`, `(*a.v)++`, or `*a.v ||= 1`): before 516.1668, DreamMaker omits loading the receiver into the cache and operates on whatever object the cache happens to hold";
+const DEREF_UPDATE_RECEIVER_OURS: &str = ", whereas dmasm loads the receiver first";
 
 const REFERENCE_OF_DEREFERENCE: &str = "`&` on a dereference before 516.1668 (such as `&*a.v`): DreamMaker omits `&` and reads through whatever the cache last held";
 const DEREF_CHANGE_OF_UNARY: &str = "`++` or `--` on a negated or inverted value under `*` from 516.1668 (such as `*(-p)++`, `*++(-a?.v)`, or `*(-a?.v)++`): DreamMaker omits the inner unary operator and any `?.` `null` tests, incrementing the inner variable directly before dereferencing";

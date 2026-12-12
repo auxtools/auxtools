@@ -25,10 +25,11 @@ safe navigation chain, see
   DreamMaker wraps the right-hand side in `PushCache` and `PopCache` so the following write still
   finds its own object in the cache. A pointer in a variable (`*p ||= b.x`) is not wrapped.
 - Deliberate exception: before BYOND build 516.1668, DreamMaker compiles in-place updates of `*a.v`
-  (`*a.v += 1`, `(*a.v)++`, `++*a.v`, `*a.o.o.v -= 1`, `*a.v ||= 1`, `*a.v &&= 1`,
-  `var/r = (*a.v ||= 1)`, and `var/r = (*a.v += 2)`) without loading `a` into the cache first
-  (`AugAdd *cache["v"]`), operating on whatever object the cache happens to hold. dmasm loads `a`
-  (`AugAdd cache = arg(0); *cache["v"]`) and does not warn about it.
+  (`*a.v += 1`, `(*a.v)++`, `++*a.v`, `*a.o.o.v -= 1`, `*a.v ||= 1`, `*a.v &&= 1`, `*a.v := 1`,
+  `var/r = (*a.v ||= 1)`, `var/r = (*a.v += 2)`, and implicit `src` forms such as `*v += 1`)
+  without loading the receiver into the cache first (`AugAdd *cache["v"]`), operating on whatever
+  object the cache happens to hold. dmasm loads the receiver (`AugAdd cache = arg(0); *cache["v"]`)
+  and emits the BYOND bug warning `ByondDerefUpdateReceiver`.
 - Dereferencing a value on the stack, or a variable that cannot be written (such as the `&x` in
   `*(&x)`), first stores it in `cache_key` and reads through `cache_key`.
 
@@ -136,6 +137,6 @@ variables are different: a dereferenced list element as a loop variable is unsup
 - `dmasm/compiler/src/compiler/procs.rs`: `track_cache_inner`
 - `dmasm/compiler/src/compiler/unary.rs`: `emit_single`, `at_last_field`, `is_dereference`,
   `as_dreammaker_dereferences`, `refuse_unsupported_deref`, `is_deref_unary_safe`,
-  `has_postfix_under_deref`, `warn_made_pointer`
+  `has_postfix_under_deref`, `warn_made_pointer`, `warn_deref_update_receiver`
 - `dmasm/compiler/src/target.rs`: `derefs_made_pointer`, `drops_pointer_index`,
-  `derefs_computed_place_value`, `keeps_operators_under_deref`
+  `derefs_computed_place_value`, `keeps_operators_under_deref`, `loads_deref_update_receiver`

@@ -6623,8 +6623,7 @@ fn cursed_dereference_forms_are_refused_as_unsupported() {
     let err_on = |src: &str, byond: dmasm_compiler::ByondVersion| {
         let ctx = dreammaker::Context::default();
         byond.read_as(&ctx);
-        let pp =
-            dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), src.to_owned());
+        let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), src.to_owned());
         let mut parser = dreammaker::Parser::new(&ctx, pp);
         parser.enable_procs();
         let tree = parser.parse_object_tree();
@@ -6656,17 +6655,9 @@ fn cursed_dereference_forms_are_refused_as_unsupported() {
     ] {
         let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
         let err = err_on(&src, b1667);
-        assert!(
-            err.contains("unsupported:"),
-            "516.1667 `{}`: {}",
-            body,
-            err
-        );
+        assert!(err.contains("unsupported:"), "516.1667 `{}`: {}", body, err);
     }
-    for body in [
-        "return initial(*a.v)",
-        "return issaved(*a.v)",
-    ] {
+    for body in ["return initial(*a.v)", "return issaved(*a.v)"] {
         let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
         let err = err_on(&src, b1668);
         assert!(
@@ -6693,12 +6684,7 @@ fn cursed_dereference_forms_are_refused_as_unsupported() {
     ] {
         let src = format!("{types}/proc/f(datum/w/a, p)\n\t{body}\n");
         let err = err_on(&src, b1668);
-        assert!(
-            err.contains("unsupported:"),
-            "516.1668 `{}`: {}",
-            body,
-            err
-        );
+        assert!(err.contains("unsupported:"), "516.1668 `{}`: {}", body, err);
     }
 }
 
@@ -6752,6 +6738,77 @@ fn pre_1668_deref_of_negated_multi_safe_chain_warns_without_claiming_parity() {
             "{}: {}",
             expr,
             compiled.warnings[0].message
+        );
+    }
+}
+
+#[test]
+fn pre_1668_in_place_deref_field_updates_warn_once_and_later_builds_stay_silent() {
+    let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n\tvar/static/sv\n\tvar/static/datum/w/s\n/datum/w/proc/g() as /datum/w\n\treturn src\nvar/gp\n";
+    let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
+    let b1668 = dmasm_compiler::ByondVersion::new(516, 1668);
+    let warns = |ty: &str, src: &str, byond| -> Vec<dmasm_compiler::diagnostic::Id> {
+        compiled_of(src, ty, "f", byond)
+            .byond_bugs
+            .into_iter()
+            .map(|b| b.id)
+            .collect()
+    };
+    for (ty, sig, body) in [
+        ("", "/proc/f(datum/w/a)", "*a.v += 1"),
+        ("", "/proc/f(datum/w/a)", "(*a.v)++"),
+        ("", "/proc/f(datum/w/a)", "++*a.v"),
+        ("", "/proc/f(datum/w/a)", "return ++*a.v"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v)++"),
+        ("", "/proc/f(datum/w/a)", "*a.o.o.v -= 1"),
+        ("", "/proc/f(datum/w/a)", "*a.v ||= 1"),
+        ("", "/proc/f(datum/w/a)", "*a.v &&= 1"),
+        ("", "/proc/f(datum/w/a)", "*a.v := 1"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v := 1)"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v ||= 1)"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v &&= 1)"),
+        ("", "/proc/f(datum/w/a)", "return (*a.v += 2)"),
+        ("", "/proc/f(datum/w/a)", "*a.s.v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "(*v)++"),
+        ("/datum/w", "/datum/w/proc/f()", "*v ||= 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*v := 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*o.v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*src.v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "(*src.v)++"),
+    ] {
+        let src = format!("{types}{sig}\n\t{body}\n");
+        assert_eq!(
+            warns(ty, &src, b1667),
+            [dmasm_compiler::diagnostic::Id::ByondDerefUpdateReceiver],
+            "516.1667 `{}`",
+            body
+        );
+        assert_eq!(warns(ty, &src, b1668), [], "516.1668 `{}`", body);
+    }
+    for (ty, sig, body) in [
+        ("", "/proc/f(datum/w/a, list/l, p)", "return *a.v"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a.v = 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "return (*a.v = 1)"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*p += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "(*p)++"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*gp += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a.sv += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a::sv += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a?.v += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "(*a?.v)++"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*l[1] += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a.g().v += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a.g().o.v += 1"),
+        ("", "/proc/f(datum/w/a, list/l, p)", "*a::s.v += 1"),
+        ("/datum/w", "/datum/w/proc/f()", "*sv += 1"),
+    ] {
+        let src = format!("{types}{sig}\n\t{body}\n");
+        assert!(
+            !warns(ty, &src, b1667)
+                .contains(&dmasm_compiler::diagnostic::Id::ByondDerefUpdateReceiver),
+            "516.1667 `{}` should not warn ByondDerefUpdateReceiver",
+            body
         );
     }
 }
