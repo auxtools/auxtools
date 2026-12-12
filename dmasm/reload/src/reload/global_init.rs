@@ -909,7 +909,14 @@ impl<'a> Walk<'a> {
         if init.scoped_late && !self.last_pass {
             return false;
         }
-        self.declared_ready(snapshot, &init.declared)
+        let sized = init.expression.is_some_and(|e| {
+            matches!(
+                e,
+                Expression::Base { term, follow }
+                    if follow.is_empty() && matches!(term.elem, Term::SizedList(_))
+            )
+        });
+        (sized || self.declared_ready(snapshot, &init.declared))
             && init
                 .expression
                 .is_none_or(|e| self.ready(snapshot, init, e))

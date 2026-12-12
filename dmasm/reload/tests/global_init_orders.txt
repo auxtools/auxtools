@@ -1056,3 +1056,42 @@ var/G8 = istype(G1, new)
 	var/static/datum/custom/A = new __IMPLIED_TYPE__
 	var/static/datum/other/B = new __IMPLIED_TYPE__(1)
 	return A
+=== sized_typed_globals: G1 G2 G3 G4 G5 G6 G12 S1 S2 G7 G8 G9 G10 G11
+var/global/G1[3]
+var/list/G2[0]
+var/G3[1+2]
+var/obj/G4[2]
+var/datum/custom/G5[2]
+var/list/datum/custom/G6[2]
+var/obj/G7 = list(1)
+var/datum/custom/G8 = list(1)
+var/list/datum/custom/G9 = list(1)
+var/obj/G10 = new
+var/datum/custom/G11 = new
+var/G12 = list(1)
+/proc/p()
+	var/static/S1 = list(1)
+	return S1
+/datum/custom
+	var/static/S2 = list(1)
+	var/x = 1
+=== sized_typed_statics_and_calls: G1 G2 G4 SP1 SP2 SP4 ST1 ST2 ST4 SC G3 SP3 ST3
+var/obj/G1[2][3]
+var/datum/custom/G2[2]
+var/datum/custom/G3[f()]
+var/G4 = list(1)
+/proc/p()
+	var/static/obj/SP1[2]
+	var/static/datum/custom/SP2[2]
+	var/static/datum/custom/SP3 = list(1)
+	var/static/SP4 = list(1)
+	return SP1
+/datum/a
+	var/static/obj/ST1[2]
+	var/static/datum/custom/ST2[2]
+	var/static/datum/custom/ST3 = list(1)
+	var/static/ST4 = list(1)
+/proc/f()
+	return 2
+/datum/custom
+	var/static/SC = list(1)
