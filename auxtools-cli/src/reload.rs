@@ -203,8 +203,8 @@ fn owners_locals(init: &GlobalInit, plan: &Plan, before: &Snapshot) -> Vec<Local
 				reads: entry.reads.clone(),
 				parsed: entry.parsed.clone(),
 				kept: (old.declared.iter())
-					.filter(|local| local.name == entry.name && old.read_as(&entry.name, local.nth))
-					.map(|local| (local.nth, local.nth))
+					.filter(|local| local.name == entry.name && old.read_as(&entry.name, local.nth_of_name))
+					.map(|local| (local.nth_of_name, local.nth_of_name))
 					.collect()
 			}
 		}));

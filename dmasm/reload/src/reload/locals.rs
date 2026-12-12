@@ -4,7 +4,7 @@ use crate::syntax::catch_declarations;
 
 pub struct Declared<'a> {
     pub name: &'a str,
-    pub nth: u32,
+    pub nth_of_name: u32,
     pub type_path: String,
     place: Vec<Step<'a>>,
     blocks: Vec<u32>,
@@ -50,7 +50,13 @@ pub fn visible_at(declared: &[Declared], at: usize) -> Vec<(String, u32, String)
     declared[..at]
         .iter()
         .filter(|local| here.starts_with(&local.blocks))
-        .map(|local| (local.name.to_owned(), local.nth, local.type_path.clone()))
+        .map(|local| {
+            (
+                local.name.to_owned(),
+                local.nth_of_name,
+                local.type_path.clone(),
+            )
+        })
         .collect()
 }
 
@@ -95,7 +101,7 @@ impl<'a> Walk<'a> {
         if var_type.flags.is_static() || var_type.flags.is_const() {
             self.out.push(Declared {
                 name,
-                nth: self.out.iter().filter(|had| had.name == name).count() as u32,
+                nth_of_name: self.out.iter().filter(|had| had.name == name).count() as u32,
                 type_path: var_type.type_path.to_string(),
                 place: self.place.clone(),
                 blocks: self.blocks.clone(),
@@ -216,12 +222,12 @@ pub fn matched<'a>(
             let new_here: Vec<u32> = news
                 .iter()
                 .filter(|local| local.place == place)
-                .map(|local| local.nth)
+                .map(|local| local.nth_of_name)
                 .collect();
             let old_here: Vec<u32> = olds
                 .iter()
                 .filter(|local| local.place == place)
-                .map(|local| local.nth)
+                .map(|local| local.nth_of_name)
                 .collect();
             if new_here.len() != old_here.len() || old_here.is_empty() {
                 at += 1;
@@ -253,7 +259,7 @@ pub fn matched<'a>(
                 .collect();
             match (&old_here[..], &new_here[..]) {
                 ([], _) => {}
-                ([old], [new]) => pairs.push((name, new.nth, old.nth)),
+                ([old], [new]) => pairs.push((name, new.nth_of_name, old.nth_of_name)),
                 _ => unmatched.push(Unmatched {
                     name: name.to_owned(),
                     line: new_here[0].line,
