@@ -10,8 +10,8 @@ thread so the world is not terminated when a worker thread ends.
 
 The adapter handles one request at a time, and the debug server reads no requests while running DM
 code, so a pause cannot break into a long evaluation and a stuck world would hold up disconnect.
-The stdin reader thread sets `leaving` as soon as it reads a `disconnect` request
-(`asks_to_disconnect`), before the request reaches the loop, and also when stdin closes. The
+The stdin reader thread sets `leaving` as soon as it reads a `disconnect` or `terminate` request
+(`asks_to_leave`), before the request reaches the loop, and also when stdin closes. The
 launcher's interrupt listener sets the same flag before queuing graceful shutdown or termination.
 Setting `leaving` inside the loop would be too late while the loop is blocked on the world. Every
 adapter request (including connection setup and pause catch-up) checks `leaving`: once it is set,
@@ -27,7 +27,7 @@ when the client asks. Users who want a world to outlive the session attach to it
 
 ## Applies to
 
-- `auxtools-cli/src/adapter.rs`: `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
+- `auxtools-cli/src/adapter.rs`: `serve`, stdin reader thread before `serve`, `asks_to_leave`
 - `auxtools-cli/src/cli/launch.rs`: `run`, `interrupts::listen`
 - `auxtools-cli/src/debuggee.rs`: `Debuggee::request`, `Debuggee::catch_up_on_pause`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
 - `auxtools-cli/src/adapter/lifecycle.rs`: `connected`, `configure`, `catch_up_on_pause`, `disconnect`

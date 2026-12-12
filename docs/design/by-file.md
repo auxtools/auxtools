@@ -54,7 +54,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
 - [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`, `address_text`, `parse_address`, `instruction_window`
-- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_leave`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
 - [DAP and VS Code display rules](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md): `UnsavedArguments`, `unsaved_changed`, `set_breakpoints`, `code_changed`, and the `code::Event::Reload` arm of `code_event`

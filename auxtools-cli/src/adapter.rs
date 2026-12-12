@@ -366,7 +366,7 @@ pub fn run() {
 	std::thread::spawn(move || {
 		let mut stdin = BufReader::new(std::io::stdin());
 		while let Ok(Some(message)) = dap::read_message(&mut stdin) {
-			if asks_to_disconnect(&message) {
+			if asks_to_leave(&message) {
 				stdin_leaving.store(true, Ordering::Relaxed);
 			}
 			if stdin_inputs.send(Input::Message(message)).is_err() {
@@ -380,12 +380,13 @@ pub fn run() {
 	serve(Output::new(), inputs, &receiver, leaving);
 }
 
-fn asks_to_disconnect(message: &str) -> bool {
+fn asks_to_leave(message: &str) -> bool {
 	#[derive(Deserialize)]
 	struct Asked {
 		command: Option<String>
 	}
-	message.contains("disconnect") && serde_json::from_str::<Asked>(message).is_ok_and(|asked| asked.command.as_deref() == Some("disconnect"))
+	(message.contains("disconnect") || message.contains("terminate"))
+		&& serde_json::from_str::<Asked>(message).is_ok_and(|asked| matches!(asked.command.as_deref(), Some("disconnect" | "terminate")))
 }
 
 pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver<Input>, leaving: Arc<AtomicBool>) {
@@ -2628,17 +2629,22 @@ mod tests {
 	}
 
 	#[test]
-	fn a_disconnect_is_known_as_it_is_read() {
-		let asks = super::asks_to_disconnect;
+	fn a_disconnect_or_terminate_is_known_as_it_is_read() {
+		let asks = super::asks_to_leave;
 		assert!(asks(
 			r#"{"seq":9,"type":"request","command":"disconnect","arguments":{"terminateDebuggee":true}}"#
 		));
 		assert!(asks(r#"{"command":"disconnect"}"#));
+		assert!(asks(r#"{"seq":5,"type":"request","command":"terminate"}"#));
 		assert!(!asks(
-			r#"{"seq":4,"type":"request","command":"evaluate","arguments":{"expression":""disconnect""}}"#
+			r#"{"seq":4,"type":"request","command":"evaluate","arguments":{"expression":"\"disconnect\""}}"#
 		));
-		assert!(!asks(r#"{"seq":5,"type":"request","command":"terminate"}"#));
+		assert!(!asks(
+			r#"{"seq":6,"type":"request","command":"evaluate","arguments":{"expression":"\"terminate\""}}"#
+		));
+		assert!(!asks(r#"{"seq":7,"type":"request","command":"continue"}"#));
 		assert!(!asks("disconnect"));
+		assert!(!asks("terminate"));
 	}
 
 	#[test]

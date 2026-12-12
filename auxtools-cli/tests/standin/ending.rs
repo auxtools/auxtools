@@ -147,6 +147,36 @@ fn disconnect_interrupts_initial_byond_version_while_world_heartbeats() {
 	assert!(took < Duration::from_secs(10), "disconnect waited {:?}", took);
 }
 
+#[test]
+fn terminate_interrupts_stuck_evaluate_while_world_heartbeats() {
+	let (_dir, dme) = code("terminate_heartbeats", HELD);
+	let mut stand_in = StandIn::new(answers(&dme));
+	let launcher = launcher_with(&[("AUXTOOLS_TEST_PATIENCE", "1000")]);
+	let (mut launcher, mut world) = launched(&mut stand_in, launcher, &dme, json!({}));
+
+	launcher.send("evaluate", json!({ "expression": "forever()", "context": "repl" }));
+	world.next("Eval", |request| matches!(request, Request::Eval { .. }));
+
+	let stop = Arc::new(AtomicBool::new(false));
+	let heartbeats = send_heartbeats(world, stop.clone());
+	let asked = Instant::now();
+	launcher.request("terminate", json!({}));
+	launcher.event("terminated");
+	let exited = launcher.event("exited");
+	let took = asked.elapsed();
+	stop.store(true, Ordering::Relaxed);
+	heartbeats.join().unwrap();
+
+	assert!(exited["body"]["exitCode"].is_number(), "no exit code: {}", exited);
+	assert!(took < Duration::from_secs(10), "terminate waited {:?}", took);
+	assert!(
+		launcher.output.contains("Shutdown timed out after 1 seconds"),
+		"launcher output:\n{}",
+		launcher.output
+	);
+	launcher.disconnect(json!({}));
+}
+
 #[cfg(unix)]
 #[test]
 fn second_interrupt_terminates_launched_world_while_world_heartbeats() {
