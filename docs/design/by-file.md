@@ -222,7 +222,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/tests/standin.rs`
 
-- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process`
+- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process_entry`
 
 ## `auxtools-dm/`
 

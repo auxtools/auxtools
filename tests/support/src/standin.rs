@@ -18,7 +18,7 @@ use crate::temp::TempDir;
 
 pub const PROCESS_VAR: &str = "AUXTOOLS_STANDIN";
 
-pub const PROCESS_TEST: &str = "world_process";
+pub const PROCESS_TEST: &str = "world_process_entry";
 
 pub const PATIENCE: Duration = Duration::from_secs(15);
 

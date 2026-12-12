@@ -113,11 +113,17 @@ fn completions(world: &mut World) {
 		(&targets["targets"][0]["start"], &targets["targets"][0]["length"]),
 		(&json!(6), &json!(2))
 	);
-	let targets = world.request("completions", json!({ "frameId": frame, "text": "\"\u{1F600}\" + src.na", "column": 14 }));
+	let prefix = "\"\u{1F600}\" + src.";
+	let token = "na";
+	let text = format!("{}{}", prefix, token);
+	let start = prefix.encode_utf16().count() + 1;
+	let column = text.encode_utf16().count() + 1;
+	let length = token.encode_utf16().count();
+	let targets = world.request("completions", json!({ "frameId": frame, "text": text, "column": column }));
 	assert_eq!(targets["targets"][0]["label"], "name");
 	assert_eq!(
 		(&targets["targets"][0]["start"], &targets["targets"][0]["length"]),
-		(&json!(12), &json!(2))
+		(&json!(start), &json!(length))
 	);
 	for text in ["src.na\nloc", "src.na\r\nloc"] {
 		let targets = world.request("completions", json!({ "frameId": frame, "text": text, "line": 2, "column": 4 }));

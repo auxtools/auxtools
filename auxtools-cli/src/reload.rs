@@ -99,8 +99,8 @@ pub fn shadowing_procs(source: &Snapshot) -> Vec<ShadowingProc> {
 		let old = OldLocals::of(source, key);
 		for global in shadowed {
 			let (reads, parsed) = (old.reads.iter())
-				.find(|(name, ..)| name == global)
-				.map(|(_, reads, parsed)| (reads.clone(), parsed.clone()))
+				.find(|entry| entry.name == global)
+				.map(|entry| (entry.reads.clone(), entry.parsed.clone()))
 				.unwrap_or_default();
 			found.push(ShadowingProc {
 				global: global.to_owned(),
@@ -154,15 +154,15 @@ fn without_existing_statics(plan: &mut Plan, changes: &Changes, before: &Snapsho
 			local.constant = constant;
 			true
 		});
-		found.extend(old.reads.iter().map(|(name, reads, parsed)| {
+		found.extend(old.reads.iter().map(|entry| {
 			LocalReads {
 				proc: code.proc.clone(),
-				name: name.clone(),
-				reads: reads.clone(),
-				parsed: parsed.clone(),
+				name: entry.name.clone(),
+				reads: entry.reads.clone(),
+				parsed: entry.parsed.clone(),
 				kept: matched
 					.iter()
-					.filter(|(had, _, old_nth)| had == name && old.read_as(had, *old_nth))
+					.filter(|(had, _, old_nth)| *had == entry.name && old.read_as(had, *old_nth))
 					.map(|(_, new, old)| (*new, *old))
 					.collect()
 			}
@@ -175,11 +175,11 @@ fn removed_locals(plan: &Plan, before: &Snapshot) -> Vec<LocalReads> {
 	let mut found = vec![];
 	for removed in &plan.removed_procs {
 		let old = OldLocals::of(before, &removed.proc);
-		found.extend(old.reads.into_iter().map(|(name, reads, parsed)| LocalReads {
+		found.extend(old.reads.into_iter().map(|entry| LocalReads {
 			proc: removed.proc.clone(),
-			name,
-			reads,
-			parsed,
+			name: entry.name,
+			reads: entry.reads,
+			parsed: entry.parsed,
 			kept: vec![]
 		}));
 	}
@@ -196,14 +196,14 @@ fn owners_locals(init: &GlobalInit, plan: &Plan, before: &Snapshot) -> Vec<Local
 		}
 		seen.push(proc);
 		let old = OldLocals::of(before, proc);
-		found.extend(old.reads.iter().map(|(name, reads, parsed)| {
+		found.extend(old.reads.iter().map(|entry| {
 			LocalReads {
 				proc: proc.clone(),
-				name: name.clone(),
-				reads: reads.clone(),
-				parsed: parsed.clone(),
+				name: entry.name.clone(),
+				reads: entry.reads.clone(),
+				parsed: entry.parsed.clone(),
 				kept: (old.declared.iter())
-					.filter(|local| local.name == name && old.read_as(name, local.nth))
+					.filter(|local| local.name == entry.name && old.read_as(&entry.name, local.nth))
 					.map(|local| (local.nth, local.nth))
 					.collect()
 			}
@@ -212,9 +212,15 @@ fn owners_locals(init: &GlobalInit, plan: &Plan, before: &Snapshot) -> Vec<Local
 	found
 }
 
+struct OldLocalReads {
+	name: String,
+	reads: Vec<Option<u32>>,
+	parsed: Vec<ParsedRead>
+}
+
 struct OldLocals<'a> {
 	declared: Vec<locals::Declared<'a>>,
-	reads: Vec<(String, Vec<Option<u32>>, Vec<ParsedRead>)>
+	reads: Vec<OldLocalReads>
 }
 
 impl<'a> OldLocals<'a> {
@@ -231,14 +237,18 @@ impl<'a> OldLocals<'a> {
 			Ok(old) => local_reads(&old.nodes)
 				.into_iter()
 				.filter(|(name, _)| names.contains(&name.as_str()))
-				.map(|(name, reads)| (name, reads, vec![]))
+				.map(|(name, reads)| OldLocalReads { name, reads, parsed: vec![] })
 				.collect(),
 			Err(_) => {
 				let params = snapshot.proc_parameters(proc).unwrap_or_default();
 				names
 					.into_iter()
-					.map(|name| (name.to_owned(), vec![], reads::parsed_reads(params, body, name)))
-					.filter(|(.., parsed)| !parsed.is_empty())
+					.map(|name| OldLocalReads {
+						name: name.to_owned(),
+						reads: vec![],
+						parsed: reads::parsed_reads(params, body, name)
+					})
+					.filter(|entry| !entry.parsed.is_empty())
 					.collect()
 			}
 		};
@@ -246,13 +256,13 @@ impl<'a> OldLocals<'a> {
 	}
 
 	fn parsed(&self, name: &str) -> bool {
-		self.reads.iter().any(|(had, _, parsed)| had == name && !parsed.is_empty())
+		self.reads.iter().any(|entry| entry.name == name && !entry.parsed.is_empty())
 	}
 
 	fn read_as(&self, name: &str, nth: u32) -> bool {
 		self.reads
 			.iter()
-			.any(|(had, reads, parsed)| had == name && (reads.contains(&Some(nth)) || parsed.iter().any(|read| read.of == ReadOf::Local(nth))))
+			.any(|entry| entry.name == name && (entry.reads.contains(&Some(nth)) || entry.parsed.iter().any(|read| read.of == ReadOf::Local(nth))))
 	}
 }
 
