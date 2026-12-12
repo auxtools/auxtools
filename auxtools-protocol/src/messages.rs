@@ -4,6 +4,8 @@ pub const WORLD_SHUTTING_DOWN: &str = "the world is shutting down";
 
 pub const GLOBAL_INIT: &str = "(global init)";
 
+pub const EVALUATION_FRAME: &str = "(evaluation)";
+
 pub const HELPER_FILE: &str = "auxtools_launcher.dm";
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -157,7 +159,16 @@ pub enum Request {
 		key: String
 	},
 	SourceGlobals(SourceGlobals),
-	BuiltStatics(BuiltStatics)
+	BuiltStatics(BuiltStatics),
+	EvalInteractive {
+		frame_id: Option<u32>,
+		command: String,
+		filter: RuntimeFilter
+	},
+	FinishEval {
+		token: u64,
+		abandon: bool
+	}
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -280,7 +291,18 @@ pub enum Response {
 	Coverage(Result<(), String>),
 	CoverageEnded(Coverage),
 	GuestKey(Result<(), String>),
-	Heartbeat
+	Heartbeat,
+	EvalPaused {
+		token: u64,
+		stop: Stop
+	},
+	EvalFinished {
+		result: Result<EvalResponse, EvalError>,
+		outer: Option<Stop>
+	},
+	EvalBusy {
+		message: String
+	}
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

@@ -13,7 +13,7 @@ use crate::{
 	ShadowingProc, SourceGlobals, PROTOCOL_VERSION
 };
 
-const RECORDED: (u32, u64) = (26, 0x192A_EC3C_14C0_5313);
+const RECORDED: (u32, u64) = (27, 0x192A_EC3C_14C0_5313);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {

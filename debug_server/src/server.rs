@@ -136,6 +136,14 @@ impl Server {
 				self.answer(Response::SetVariable(result));
 			}
 			Request::Eval { frame_id, command, ending } => self.handle_eval_request(frame_id, &command, ending),
+			Request::EvalInteractive { frame_id, command, .. } => {
+				self.handle_eval(frame_id, &command);
+			}
+			Request::FinishEval { .. } => {
+				self.answer(Response::EvalBusy {
+					message: "no evaluation runtime stop is active".to_owned()
+				});
+			}
 			Request::Read { frame_id, expression } => self.handle_read(frame_id, &expression),
 
 			Request::StackFrames {

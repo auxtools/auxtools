@@ -12,7 +12,7 @@ pub use hello::{frame_hello, old_socket_name, read_hello, world_socket_name, wri
 pub use ids::{ClientMessage, Pending, RequestId, ServerMessage, Sorted};
 pub use messages::*;
 
-pub const PROTOCOL_VERSION: u32 = 26;
+pub const PROTOCOL_VERSION: u32 = 27;
 
 pub const DEBUG_VAR: &str = "AUXTOOLS_DEBUG";
 pub const WAIT_FOR_DEBUGGER: &str = "wait";
