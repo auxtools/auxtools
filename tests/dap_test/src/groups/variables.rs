@@ -515,6 +515,19 @@ pub fn run() {
 		.map(|t| t["label"].as_str().unwrap())
 		.collect();
 	assert!(labels.contains(&"render_source") && labels.contains(&"render_target"), "{:?}", labels);
+	assert_eq!(world.evaluate_in(&frame, "tasted.vars[1]", "hover")["result"], "\"flavour\"");
+	assert_eq!(world.evaluate_in(&frame, "tasted.vars[tasted.vars[1]]", "hover")["result"], "\"sweet\"");
+	assert_eq!(world.evaluate_in(&frame, "img.vars[\"alpha\"]", "hover")["result"], "255");
+	let indexed = world.request("completions", json!({ "frameId": frame, "text": "tasted.vars[1].", "column": 16 }));
+	assert_eq!(indexed["targets"].as_array().unwrap().len(), 0);
+	assert_eq!(world.eval("img.alpha"), "255");
+	assert_eq!(world.eval("drawn.alpha"), "255");
+	assert_eq!(world.eval("tasted.flavour"), "\"sweet\"");
+	assert_eq!(world.eval("img.vars[\"alpha\"]"), "255");
+	let img_ref = variable("img")["variablesReference"].clone();
+	assert_eq!(set(&mut world, &img_ref, "alpha", "128")["value"], "128");
+	assert_eq!(world.eval("img.alpha"), "128");
+	assert_eq!(set(&mut world, &img_ref, "alpha", "255")["value"], "255");
 	assert_eq!(local("appearance"), "appearance");
 	ok("matrix, regex and appearance variables");
 
@@ -618,7 +631,12 @@ pub fn run() {
 	ok("updated locals after stepping and evaluation");
 
 	setting(&mut world, version);
+	let tasted_dels_before: u64 = world.eval("tasted_dels").parse().unwrap();
 	world.resume_through("values");
+	let tasted_dels_after: u64 = world.eval_global("tasted_dels").parse().unwrap();
+	assert_eq!(tasted_dels_after, tasted_dels_before + 1);
+	assert!(!world.output.contains("BUG:"), "BYOND complained:\n{}", world.output);
+	ok("image inspection does not leak images");
 
 	world.run_to("inside", "/datum/thing/inside", "inside_stop");
 	let arguments = world.scope_values("Arguments");
