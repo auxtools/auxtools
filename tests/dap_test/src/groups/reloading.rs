@@ -549,9 +549,8 @@ fn globals_beside_statics() {
 	let hovered = world.request("evaluate", json!({ "expression": "global.seen", "context": "hover" }));
 	assert_eq!(hovered["result"], "99", "{}", hovered);
 	ok("evaluation and hover read and write a global and not a static of its name");
-	let why = world.refused("evaluate", json!({ "expression": "blur", "context": "repl" }));
-	assert!(why.contains("cannot distinguish the global from static variables"), "{}", why);
-	ok("evaluating a global beside a static that cannot be told apart from it is refused");
+	assert_eq!(world.eval_global("blur"), "1");
+	ok("evaluation distinguishes a global from an unread table-only proc static of its name");
 
 	let frame = pause_in(&mut world, "seen_read", 1);
 	assert_eq!(world.evaluate(&frame, "seen"), "4", "the paused proc's static");
@@ -569,7 +568,7 @@ fn globals_beside_statics() {
 		"the rows"
 	);
 	let blur = globals_named(&mut world, &frame, &["blur"]);
-	assert!(blur.len() == 1 && blur[0].1.contains("cannot distinguish"), "{:?}", blur);
+	assert_eq!(blur, [("blur".to_owned(), "1".to_owned())], "{:?}", blur);
 	let globals = world.scope(&frame["id"], "Globals");
 	let set = world.request("setVariable", json!({ "variablesReference": globals, "name": "seen", "value": "60" }));
 	assert_eq!(set["value"], "60", "{}", set);
