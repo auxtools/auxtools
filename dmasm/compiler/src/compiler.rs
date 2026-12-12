@@ -1320,6 +1320,7 @@ impl<'a> Compiler<'a> {
         let expr = match expr {
             Expression::Base { term, follow } => {
                 let (term, follow) = unary::as_dreammaker_dereferences(self, term, follow);
+                unary::refuse_unsupported_deref(self, &follow)?;
                 Expression::Base { term, follow }
             }
             expr => expr,
@@ -1396,10 +1397,8 @@ impl<'a> Compiler<'a> {
                     )) => true,
                     Some(Follow::Unary(dreammaker::ast::UnaryOp::Dereference)) => matches!(
                         &term.elem,
-                        dreammaker::ast::Term::Expr(inner) if matches!(&**inner,
-                            Expression::Base { follow, .. }
-                                if !follow.iter().any(|f| matches!(f.elem, Follow::Unary(_)))
-                                    || unary::is_safe_change(follow))
+                        dreammaker::ast::Term::Expr(inner)
+                            if unary::is_flattenable_deref_operand(inner)
                     ),
                     _ => false,
                 } && matches!(&term.elem, dreammaker::ast::Term::Expr(inner)

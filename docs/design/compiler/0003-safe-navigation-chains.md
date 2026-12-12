@@ -20,6 +20,9 @@ dmasm matches:
 - From BYOND build 516.1685, `a?.L[k] += v` restores the cache after the right-hand side. Earlier
   builds read the list from whatever the right-hand side left in the cache. dmasm follows the
   target build.
+- Value unary operators (`-`, `!`, `~`) always run after the safe chain's end label, so they apply
+  to `null` when the chain stops (yielding `0`, `1`, and `16777215`), including outside `++`, `--`,
+  and `*` (`-a?.v++`, `!++a?.v`, `-*a?.v`). Only `++`, `--`, and `*` run inside the `null` skip.
 
 ## Dereferencing a safe chain
 
@@ -37,13 +40,16 @@ Any unary operator outside the dereference (`-*a?.v`, `-*a?.g()`) runs after the
   well as `*a?.g() = 1` and `*a?.g() += 1`) runs the call, restores the cache, stores the result in
   `cache_key`, and dereferences `cache_key` before the end label (`Call ...; PopCache; SetVar
   cache_key; GetVar *cache_key; L0:`). DreamMaker before 516.1668 refuses these forms.
-- **Increment and decrement under `*`:** From BYOND build 516.1668, forms such as `*a?.v++`,
-  `*a?.o.v++`, `*a.o?.v--`, `*a?.o::sv++`, `*a?.sv++`, `*a?.l[1]++`, `*l?[1]++`, `*a?[1]++`,
-  `*++a?.v`, `*--a?.v`, `*(a?.v++)`, and `*(a?.o.v--)` increment or decrement inside the `null`
-  skip, restore the cache, and dereference the result through `cache_key`. For a bare statement
-  `*a?.v++;`, dmasm places `Pop` after the end label where DreamMaker places it before, and uses
-  `SetCacheJmpIfNull` where DreamMaker uses `SetCachePopJmpIfNull` (bytecode only). Before 516.1668,
-  the operator is omitted (see [compiling `&` and `*` pointers](0028-pointers.md)).
+- **Increment, decrement, and nested `*` under `*`:** From BYOND build 516.1668, forms such as
+  `*a?.v++`, `*a?.o.v++`, `*a.o?.v--`, `*a?.o::sv++`, `*a?.sv++`, `*a?.l[1]++`, `*l?[1]++`,
+  `*a?[1]++`, `*++a?.v`, `*--a?.v`, `*(a?.v++)`, `*++(a?.v)`, `*(a?.v)++`, `*(*a?.v)`, and
+  `*(*(*a?.v))` run the inner change or dereference inside the `null` skip, restore the cache (or
+  restore after `SetVar *cache_key` for plain `=`), and dereference the result through `cache_key`
+  for reads, bare statements (with `Pop` inside the skip and `SetCachePopJmpIfNull`), assignments
+  (`=`, `+=`, `||=`, `&&=`), and outer increments (`(*a?.v++)++`). When a plain `=` right-hand side
+  touches the cache (`*a?.v++ = b.v`), DreamMaker increments `b.v` instead of `a.v`. dmasm restores
+  the cache before the increment and warns `ByondSafeChainReceiver`. Before 516.1668, the inner
+  operator is omitted (see [compiling `&` and `*` pointers](0028-pointers.md)).
 
 Cache restoration (`PopCache`) and target encoding change at BYOND build 516.1668, and dmasm matches
 the target build:
@@ -83,10 +89,11 @@ segment consists of plain fields, the write omits the `PushCache` and `PopCache`
 assignment or `++` through the same chain. A segment with a call, a `::` static, or a list element
 still saves the cache around its write. `del` through a dereferenced safe chain (`del *a?.v`,
 `del *a?.o?.v`, `del *a?.o.v`, `del *a?.l[1]`) clears the place the same way, writing `null` through
-the dereference inside the skip. DreamMaker refuses `del *a?.l[1]` in 516.1668–516.1672. Still
-different in bytecode: `del *a?.v++`, and `del` through a dereferenced safe chain ending in a call's
-field, a `::` static, or a call (`del *a?.g().v`, `del *a?.o::sv`, `del *a?.g()`, differing in
-cache-restore order).
+the dereference inside the skip. DreamMaker refuses `del *a?.l[1]` in 516.1668–516.1672. `del *a?.v++` is refused as unsupported
+(see [statement details copied from DreamMaker](0026-statement-details-copied-from-dreammaker.md)).
+Still different in bytecode: `del` through a dereferenced safe chain ending in a call's field, a
+`::` static, or a call (`del *a?.g().v`, `del *a?.o::sv`, `del *a?.g()`, differing in cache-restore
+order).
 
 ## `:=` through a safe chain
 
@@ -163,8 +170,9 @@ same forms with `issaved()`. It refuses them even though DreamMaker compiles the
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `initial_safe`, `safe_initial_place`, and the
   `initial()` and `issaved()` arms of `emit_code`
 - `dmasm/compiler/src/compiler/follow.rs`: `emit_safe`, `emit_safe_inner`, `emit_from_cache`
-- `dmasm/compiler/src/compiler/statements.rs`: `safe_chain` (the `deref` field of `SafeChain`),
-  `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`, `emit_safe_logical_assign`,
-  the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_expr_statement`
+- `dmasm/compiler/src/compiler/statements.rs`: `safe_chain` (the `deref` and `deref_change` fields
+  of `SafeChain`), `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`,
+  `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`,
+  `emit_safe_deref_statement`, `emit_expr_statement`
 - `dmasm/compiler/src/target.rs`: `derefs_safe_chain_before_restoring_cache`,
   `restores_cache_for_safe_element`
