@@ -234,7 +234,7 @@ impl Pending {
 			.iter()
 			.enumerate()
 			.filter(|(at, _)| !self.removed.contains(&(stripped.clone(), *at as u32)))
-			.map(|(_, proc)| (crate::assemble_env::own_path(proc), proc.id().index()))
+			.map(|(_, proc)| (crate::assemble_env::entry_path(proc), proc.id().index()))
 			.collect();
 		for new in added {
 			let at = (new.override_id as usize).min(order.len());

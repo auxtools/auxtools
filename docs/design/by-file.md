@@ -604,7 +604,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `type_value`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `CodeStrings::forget`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `CodeStrings`, `KEPT_FOR_WORLD`, `HELD_BY_INSTALLED`, `Assembled::install`, `assemble`, `variable_name_index`, `get_string_index`, `get_variable_name_index`
-- [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): `declaration`, `declares`, `own_path`, `first_override`, `get_proc_index`, `get_type`, `type_of`
+- [Resolving proc paths as DreamMaker does](debug-server/0040-resolving-proc-paths-as-dreammaker-does.md): `declaration`, `declares`, `entry_path`, `first_override`, `get_proc_index`, `get_type`, `type_of`
 - [Type paths where `text2path()` falls short](debug-server/0041-type-paths-where-text2path-falls-short.md): `type_value`, `added_type`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `get_resource_index`
 
