@@ -210,7 +210,7 @@ class ConfigurationProvider {
 
 	resolveDebugConfigurationWithSubstitutedVariables(folder, config) {
 		if (Array.isArray(config.defines)) {
-			config.defines = config.defines.flatMap((define) => (/^\s*-D/.test(define) ? buildFlags.defines(define) : define.trim() ? [define] : []));
+			config.defines = config.defines.flatMap((define) => (/^\s*-D/.test(define) ? buildFlags.cliDefines(define) : define.trim() ? [define] : []));
 		}
 		return config;
 	}

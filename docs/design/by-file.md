@@ -1176,7 +1176,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `editors/vscode/buildflags.js`
 
-- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `defines`
+- [VS Code extension compatibility workarounds](reload/0029-build-and-release-vs-code-extension-workarounds.md): `cliDefines`
 
 ### `editors/vscode/expression.js`
 
