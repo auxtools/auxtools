@@ -263,7 +263,7 @@ impl Profiler {
 		let (frame, parent, bytecode, offset) = unsafe {
 			(
 				Frame::of(ctx),
-				Frame::of(*(*ctx).parent_context()),
+				Frame::of(*(*ctx).next_context()),
 				*(*ctx).bytecode(),
 				*(*ctx).bytecode_offset() as usize
 			)

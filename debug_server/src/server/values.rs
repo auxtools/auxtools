@@ -14,23 +14,37 @@ pub(super) enum Variables {
 		frame: u32
 	},
 	Builtins,
-	ObjectVars(Value, Option<String>, Option<u32>),
-	ListContents(Value, Option<String>, Option<u32>),
+	ObjectVars {
+		object: Value,
+		expr: Option<String>,
+		frame: Option<u32>
+	},
+	ListContents {
+		list: Value,
+		expr: Option<String>,
+		frame: Option<u32>
+	},
 	ListPair {
 		key: Value,
 		of: Value,
 		entry: Option<String>,
 		frame: Option<u32>
 	},
-	Pointee(Value, Option<String>, Option<u32>)
+	Pointee {
+		pointer: Value,
+		expr: Option<String>,
+		frame: Option<u32>
+	}
 }
 
 impl Variables {
 	const fn frame(&self) -> Option<u32> {
 		match self {
 			Variables::Arguments { frame } | Variables::Locals { frame } | Variables::Globals { frame } => Some(*frame),
-			Variables::ObjectVars(.., frame) | Variables::ListContents(.., frame) | Variables::Pointee(.., frame) => *frame,
-			Variables::ListPair { frame, .. } => *frame,
+			Variables::ObjectVars { frame, .. }
+			| Variables::ListContents { frame, .. }
+			| Variables::ListPair { frame, .. }
+			| Variables::Pointee { frame, .. } => *frame,
 			Variables::Builtins => None
 		}
 	}
@@ -188,7 +202,7 @@ pub(super) fn image_vars(image: &Value) -> Vec<(String, DMResult)> {
 }
 
 pub(super) fn is_object(value: &Value) -> bool {
-	if value.raw().tag == ValueTag::World && unsafe { value.raw().data.id == 1 } {
+	if value == &crate::byond().global() {
 		return true;
 	}
 
@@ -603,7 +617,7 @@ impl Server {
 		}
 
 		let (start, count) = match &container {
-			Variables::ListContents(..) => (entry_number(name).map(|n| n - 1), Some(1)),
+			Variables::ListContents { .. } => (entry_number(name).map(|n| n - 1), Some(1)),
 			_ => (None, None)
 		};
 		let listed = self.pause.list_variables(container, start, count).map_err(|e| e.message().to_owned())?;
@@ -628,12 +642,24 @@ impl Pausing {
 
 	pub(super) fn value_to_variables_ref(&self, value: &Value, expr: Option<String>, frame: Option<u32>) -> Option<VariablesRef> {
 		match self.state.as_ref() {
-			Some(state) if List::is_list(value) => Some(state.get_ref(Variables::ListContents(value.clone(), expr, frame))),
+			Some(state) if List::is_list(value) => Some(state.get_ref(Variables::ListContents {
+				list: value.clone(),
+				expr,
+				frame
+			})),
 
-			Some(state) if is_object(value) => Some(state.get_ref(Variables::ObjectVars(value.clone(), expr, frame))),
+			Some(state) if is_object(value) => Some(state.get_ref(Variables::ObjectVars {
+				object: value.clone(),
+				expr,
+				frame
+			})),
 
 			Some(state) if value.raw().tag == ValueTag::Pointer && auxtools::internals::pointer::read_raw(value).is_some() => {
-				Some(state.get_ref(Variables::Pointee(value.clone(), expr, frame)))
+				Some(state.get_ref(Variables::Pointee {
+					pointer: value.clone(),
+					expr,
+					frame
+				}))
 			}
 
 			_ => None
@@ -851,8 +877,8 @@ impl Pausing {
 			Variables::Locals { frame } => Ok(self.get_locals(frame)),
 			Variables::Globals { frame } => self.globals_to_variables(false, Some(frame)),
 			Variables::Builtins => self.globals_to_variables(true, None),
-			Variables::ObjectVars(value, expr, frame) => self.object_to_variables(&value, expr.as_deref(), frame),
-			Variables::ListContents(value, expr, frame) => self.list_to_variables(&value, expr.as_deref(), frame, start, count),
+			Variables::ObjectVars { object, expr, frame } => self.object_to_variables(&object, expr.as_deref(), frame),
+			Variables::ListContents { list, expr, frame } => self.list_to_variables(&list, expr.as_deref(), frame, start, count),
 			Variables::ListPair { key, of, entry, frame } => {
 				let value = crate::entry(&List::from_value(&of)?, &key)?;
 				Ok(vec![
@@ -860,7 +886,7 @@ impl Pausing {
 					self.value_to_variable("value".to_owned(), &value, entry, frame),
 				])
 			}
-			Variables::Pointee(pointer, expr, frame) => Ok(match auxtools::internals::pointer::read(&pointer) {
+			Variables::Pointee { pointer, expr, frame } => Ok(match auxtools::internals::pointer::read(&pointer) {
 				Some(named) => vec![self.value_to_variable("*".to_owned(), &named, expr.map(|pointer| format!("*{}", pointer)), frame)],
 				None => vec![]
 			})
@@ -912,9 +938,9 @@ impl Pausing {
 
 			Variables::Globals { .. } => unsafe { runtime_tables::set_global_value(hot_reload::listed_global_slot(name)?, value.clone()) },
 			Variables::Builtins => Err("BYOND built-in constants cannot be modified".to_owned()),
-			Variables::ObjectVars(object, ..) => object.set(crate::byond().string_ref(name).map_err(runtime)?, value).map_err(runtime),
+			Variables::ObjectVars { object, .. } => object.set(crate::byond().string_ref(name).map_err(runtime)?, value).map_err(runtime),
 
-			Variables::ListContents(list, ..) => {
+			Variables::ListContents { list, .. } => {
 				if image_listed_by_name(list).is_some() {
 					return Err(IMAGE_VARS_BY_POSITION.to_owned());
 				}
@@ -944,7 +970,7 @@ impl Pausing {
 				_ => Err("list keys cannot be edited. Remove the entry and add a new one".to_owned())
 			},
 
-			Variables::Pointee(..) => Err("assign to the target variable to change the pointed-to value".to_owned())
+			Variables::Pointee { .. } => Err("assign to the target variable to change the pointed-to value".to_owned())
 		}
 	}
 }

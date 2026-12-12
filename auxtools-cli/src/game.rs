@@ -7,7 +7,8 @@ use std::{
 	thread::JoinHandle
 };
 
-pub const DEBUG_VAR: &str = "AUXTOOLS_DEBUG";
+pub use auxtools_protocol::DEBUG_VAR;
+use auxtools_protocol::{RUN_WITHOUT_WAITING, WAIT_FOR_DEBUGGER};
 
 pub struct Launch<'a> {
 	pub program: PathBuf,
@@ -44,7 +45,7 @@ impl Game {
 		}
 		command.env_remove("AUXTOOLS_DEBUG_DLL");
 		if let Some((_, wait)) = &launch.debug {
-			command.env(DEBUG_VAR, if *wait { "wait" } else { "run" });
+			command.env(DEBUG_VAR, if *wait { WAIT_FOR_DEBUGGER } else { RUN_WITHOUT_WAITING });
 		}
 
 		#[cfg(unix)]

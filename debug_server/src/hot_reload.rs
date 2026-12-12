@@ -72,15 +72,38 @@ struct PreparedNewVar {
 	text: Option<StringRef>
 }
 
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct StaticKey {
+	scope: StaticScope,
+	name: Vec<u8>
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct ProcStaticKey {
+	proc: ProcKey,
+	name: Vec<u8>,
+	nth: u32
+}
+
+type StaticSlots = HashMap<StaticKey, u32>;
+type NewStatics = HashMap<ProcStaticKey, Option<u32>>;
+
+struct PendingInitializer {
+	slot: u32,
+	name: String,
+	init: ProcReload,
+	owner_slots: StaticSlots
+}
+
 struct AddedVars {
 	first: u32,
 	vars: Vec<PreparedNewVar>,
 	param_names: HashMap<String, u32>,
-	run_once: Vec<(u32, String, ProcReload, HashMap<(StaticScope, Vec<u8>), u32>)>,
+	run_once: Vec<PendingInitializer>,
 	in_lists_before: u32,
 	in_lists: Vec<(u32, ProcEntryWords)>,
 	instances: StagedInstances,
-	statics: HashMap<(StaticScope, Vec<u8>), u32>,
+	statics: StaticSlots,
 	owned_statics: NewStatics,
 	const_values: Vec<(u32, (u32, u32), Option<StringRef>)>,
 	proc_locals: Vec<u32>,
@@ -206,7 +229,7 @@ impl StagedProcs {
 struct Pending {
 	procs: Vec<PendingProc>,
 	removed: HashSet<(String, u32)>,
-	globals: HashMap<(StaticScope, Vec<u8>), u32>
+	globals: StaticSlots
 }
 
 struct PendingProc {
@@ -234,7 +257,7 @@ impl Pending {
 			.iter()
 			.enumerate()
 			.filter(|(at, _)| !self.removed.contains(&(stripped.clone(), *at as u32)))
-			.map(|(_, proc)| (crate::assemble_env::own_path(proc), proc.id().index()))
+			.map(|(_, proc)| (crate::assemble_env::entry_path(proc), proc.id().index()))
 			.collect();
 		for new in added {
 			let at = (new.override_id as usize).min(order.len());
@@ -603,7 +626,7 @@ pub fn prepare(
 	let mut restarted = false;
 	if let Some(init) = global_init {
 		match prepare_global_init(init, &pending, &mut world_globals, &mut added, warnings) {
-			Ok(Some(StartingInit::Proc(code, at_start))) => {
+			Ok(Some(StartingInit::Proc { code, at_start })) => {
 				prepared.global_init_at_start = at_start.then_some(code.proc.id());
 				prepared.code.push(code);
 				restarted = true;
@@ -696,7 +719,13 @@ pub fn prepare(
 
 	inherit::prepare(builtin_inherited, &mut prepared, &mut errors);
 
-	for (id, name, init, owner_slots) in std::mem::take(&mut added.run_once) {
+	for PendingInitializer {
+		slot,
+		name,
+		init,
+		owner_slots
+	} in std::mem::take(&mut added.run_once)
+	{
 		let code = value_code(init);
 		if !code.locals.is_empty() {
 			errors.push(format!(
@@ -706,7 +735,7 @@ pub fn prepare(
 			continue;
 		}
 		match assemble_with(&name, &code, None, owner_slots, &pending, &mut world_globals, &mut added) {
-			Ok(bytecode) => prepared.run_once.push((id, name, bytecode)),
+			Ok(bytecode) => prepared.run_once.push((slot, name, bytecode)),
 			Err(e) => errors.push(e)
 		}
 	}
@@ -722,9 +751,9 @@ pub fn prepare(
 	prepared.new_globals = pending
 		.globals
 		.iter()
-		.filter(|((scope, _), _)| *scope == StaticScope::Global)
-		.map(|((_, name), id)| {
-			let name = String::from_utf8_lossy(name).into_owned();
+		.filter(|(key, _)| key.scope == StaticScope::Global)
+		.map(|(key, id)| {
+			let name = String::from_utf8_lossy(&key.name).into_owned();
 			let flags = request
 				.plan
 				.new_vars
@@ -784,7 +813,7 @@ fn assemble_with(
 	name: &str,
 	code: &ProcReload,
 	original: Option<&Proc>,
-	known: HashMap<(StaticScope, Vec<u8>), u32>,
+	known: StaticSlots,
 	pending: &Pending,
 	world_globals: &mut WorldGlobals,
 	added: &mut AddedVars
@@ -819,8 +848,8 @@ fn assemble_with(
 		Err(e) => return Err(format!("{}: {}", name, env.error.take().unwrap_or_else(|| describe_assemble_error(&e))))
 	};
 	added.code_strings.extend(std::mem::take(&mut env.strings));
-	for (.., init, owner_slots) in &mut added.run_once[first_run_once..] {
-		*owner_slots = env.proc_statics_read(&init.nodes);
+	for pending_init in &mut added.run_once[first_run_once..] {
+		pending_init.owner_slots = env.proc_statics_read(&pending_init.init.nodes);
 	}
 
 	if bytecode.len() > u16::MAX as usize {
@@ -934,7 +963,7 @@ fn code_address(bytecode_id: u32) -> Option<*const u32> {
 }
 
 enum StartingInit {
-	Proc(PreparedCode, bool),
+	Proc { code: PreparedCode, at_start: bool },
 	Now(Vec<u32>)
 }
 
@@ -976,23 +1005,25 @@ fn prepare_global_init(
 	let known = global_slots(&code, init, pending, world_globals, added);
 	let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
 	let at_start = proc.id() == start;
-	prepared_code(proc, NAME.to_owned(), &code, bytecode, pending, world_globals, added).map(|code| Some(StartingInit::Proc(code, at_start)))
+	prepared_code(proc, NAME.to_owned(), &code, bytecode, pending, world_globals, added).map(|code| Some(StartingInit::Proc { code, at_start }))
 }
 
 pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadRequest) -> Result<(dmasm::reload::GlobalInit, usize), String> {
-	let later: HashSet<(StaticScope, Vec<u8>)> = rest
+	let later: HashSet<StaticKey> = rest
 		.plan
 		.reloads
 		.iter()
 		.chain(rest.plan.new_procs.iter().map(|new| &new.code))
-		.flat_map(|code| code.statics.iter().map(|s| (s.scope.clone(), s.name.as_bytes().to_vec())))
-		.chain(
-			rest.plan
-				.new_vars
-				.iter()
-				.filter(|var| !var.type_path.is_empty())
-				.map(|var| (StaticScope::Type(var.type_path.clone()), var.var.as_bytes().to_vec()))
-		)
+		.flat_map(|code| {
+			code.statics.iter().map(|s| StaticKey {
+				scope: s.scope.clone(),
+				name: s.name.as_bytes().to_vec()
+			})
+		})
+		.chain(rest.plan.new_vars.iter().filter(|var| !var.type_path.is_empty()).map(|var| StaticKey {
+			scope: StaticScope::Type(var.type_path.clone()),
+			name: var.var.as_bytes().to_vec()
+		}))
 		.collect();
 	let added = AddedVars {
 		first: unsafe { runtime_tables::variable_count() },
@@ -1017,7 +1048,14 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 	let allocated_later: NewStatics = (rest.plan.reloads.iter())
 		.flat_map(|code| {
 			code.statics.iter().filter(|s| !s.constant).filter_map(|s| match s.scope {
-				StaticScope::Proc { nth, .. } => Some(((code.proc.clone(), s.name.as_bytes().to_vec(), nth), None)),
+				StaticScope::Proc { nth, .. } => Some((
+					ProcStaticKey {
+						proc: code.proc.clone(),
+						name: s.name.as_bytes().to_vec(),
+						nth
+					},
+					None
+				)),
 				_ => None
 			})
 		})
@@ -1027,7 +1065,10 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 	let known = global_slots(&code, &init, &Pending::default(), &mut world_globals, &added);
 	let (mut left, mut set) = (0, 0);
 	let init = init.without(|var| {
-		let key = (var.scope.clone().unwrap_or_default(), var.name.0.clone());
+		let key = StaticKey {
+			scope: var.scope.clone().unwrap_or_default(),
+			name: var.name.0.clone()
+		};
 		let owned = init.owners.get(set).is_some_and(Option::is_some);
 		let leave = waits[set] || !owned && var.id.is_none() && later.contains(&key) && !known.contains_key(&key);
 		set += 1;
@@ -1043,7 +1084,7 @@ fn global_slots(
 	pending: &Pending,
 	world_globals: &mut WorldGlobals,
 	added: &AddedVars
-) -> HashMap<(StaticScope, Vec<u8>), u32> {
+) -> StaticSlots {
 	let mut known = HashMap::new();
 	let mut set = 0;
 	for node in &code.nodes {
@@ -1058,24 +1099,25 @@ fn global_slots(
 			}
 			_ => continue
 		};
-		let (scope, name) = (global.scope.clone().unwrap_or_default(), global.name.0.clone());
-		let key = (scope, name);
+		let key = StaticKey {
+			scope: global.scope.clone().unwrap_or_default(),
+			name: global.name.0.clone()
+		};
 		if known.contains_key(&key) {
 			continue;
 		}
-		let (scope, name) = &key;
 		let id = pending
 			.globals
 			.get(&key)
 			.or_else(|| added.statics.get(&key))
 			.copied()
-			.or_else(|| match scope {
-				StaticScope::Global => match world_globals.global_slot(name, &[]) {
+			.or_else(|| match &key.scope {
+				StaticScope::Global => match world_globals.global_slot(&key.name, &[]) {
 					GlobalSlot::Found(id) => Some(id),
 					GlobalSlot::Missing | GlobalSlot::Ambiguous(_) => None
 				},
 				StaticScope::Proc { .. } => None,
-				StaticScope::Type(path) => declared_global(path, &String::from_utf8_lossy(name))
+				StaticScope::Type(path) => declared_global(path, &String::from_utf8_lossy(&key.name))
 			});
 		if let Some(id) = id {
 			known.insert(key, id);
@@ -1083,8 +1125,6 @@ fn global_slots(
 	}
 	known
 }
-
-type NewStatics = HashMap<(ProcKey, Vec<u8>, u32), Option<u32>>;
 
 fn owned_slots(
 	init: &dmasm::reload::GlobalInit,
@@ -1111,7 +1151,11 @@ fn owned_slots(
 						continue;
 					};
 					let name = &global.name.0;
-					global.id = match new.get(&(owner.proc.clone(), name.clone(), *nth)) {
+					global.id = match new.get(&ProcStaticKey {
+						proc: owner.proc.clone(),
+						name: name.clone(),
+						nth: *nth
+					}) {
 						Some(Some(id)) => Some(*id),
 						Some(None) => {
 							later.push(name.clone());
@@ -2038,12 +2082,7 @@ fn world_keys(entry: &ProcEntryWords) -> Vec<u32> {
 	keys
 }
 
-fn new_statics(
-	code: &ProcReload,
-	proc_globals: &ProcGlobals,
-	pending: &Pending,
-	added: &mut AddedVars
-) -> Result<HashMap<(StaticScope, Vec<u8>), u32>, String> {
+fn new_statics(code: &ProcReload, proc_globals: &ProcGlobals, pending: &Pending, added: &mut AddedVars) -> Result<StaticSlots, String> {
 	let mut out = HashMap::new();
 	for local in &code.statics {
 		let name = local.name.as_bytes().to_vec();
@@ -2055,11 +2094,23 @@ fn new_statics(
 		if let (true, Some(id), Some(value)) = (local.constant, existing, &local.value) {
 			let (value, text) = owned_value(value, pending).map_err(|e| format!("local const {}: {}", local.name, e))?;
 			added.const_values.push((id, value, text));
-			out.insert((local.scope.clone(), name), id);
+			out.insert(
+				StaticKey {
+					scope: local.scope.clone(),
+					name
+				},
+				id
+			);
 			continue;
 		}
 		if let (false, Some(id)) = (local.constant, existing) {
-			out.insert((local.scope.clone(), name), id);
+			out.insert(
+				StaticKey {
+					scope: local.scope.clone(),
+					name
+				},
+				id
+			);
 			continue;
 		}
 		let value = match (&local.value, &local.init) {
@@ -2069,16 +2120,30 @@ fn new_statics(
 		};
 		let id = added.add(new_string(&local.name)?, value);
 		if let (None, Some(init)) = (&local.value, &local.init) {
-			added
-				.run_once
-				.push((id, format!("static local {}", local.name), (**init).clone(), HashMap::new()));
+			added.run_once.push(PendingInitializer {
+				slot: id,
+				name: format!("static local {}", local.name),
+				init: (**init).clone(),
+				owner_slots: HashMap::new()
+			});
 		}
 		if let StaticScope::Proc { nth, .. } = local.scope {
 			added.proc_locals.push(id);
-			added.owned_statics.insert((code.proc.clone(), name.clone(), nth), Some(id));
+			added.owned_statics.insert(
+				ProcStaticKey {
+					proc: code.proc.clone(),
+					name: name.clone(),
+					nth
+				},
+				Some(id)
+			);
 		}
-		added.statics.insert((local.scope.clone(), name.clone()), id);
-		out.insert((local.scope.clone(), name), id);
+		let key = StaticKey {
+			scope: local.scope.clone(),
+			name
+		};
+		added.statics.insert(key.clone(), id);
+		out.insert(key, id);
 	}
 	Ok(out)
 }
@@ -2143,8 +2208,10 @@ fn is_mob_type(type_id: u32) -> bool {
 
 fn mob_writes_fit(type_id: u32, writes: &[BuiltinWrite]) -> Result<(), String> {
 	let mob_only = writes.iter().find_map(|write| match write {
-		BuiltinWrite::Mob(var, _) => Some(*var),
-		BuiltinWrite::Text(TextPlace::MobKey, _) => Some("key"),
+		BuiltinWrite::Mob { var, .. } => Some(*var),
+		BuiltinWrite::Text {
+			place: TextPlace::MobKey, ..
+		} => Some("key"),
 		_ => None
 	});
 	match mob_only {
@@ -2334,13 +2401,36 @@ fn set_type_string(type_id: u32, place: TextPlace, string: TypeString) -> Result
 
 #[derive(Clone, Debug)]
 enum BuiltinWrite {
-	Word(usize, u32),
-	Text(TextPlace, TypeString),
-	Half(usize, u16),
-	Byte(usize, u8),
-	Bits(usize, u32, u32),
-	Listed(StringRef, Vec<u32>, Option<StringRef>),
-	Mob(&'static str, u32)
+	Word {
+		offset: usize,
+		word: u32
+	},
+	Text {
+		place: TextPlace,
+		text: TypeString
+	},
+	Half {
+		offset: usize,
+		half: u16
+	},
+	Byte {
+		offset: usize,
+		byte: u8
+	},
+	Bits {
+		offset: usize,
+		mask: u32,
+		bits: u32
+	},
+	Listed {
+		name: StringRef,
+		words: Vec<u32>,
+		text: Option<StringRef>
+	},
+	Mob {
+		var: &'static str,
+		value: u32
+	}
 }
 
 fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, String> {
@@ -2355,25 +2445,68 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 		ConstValue::String(text) => made_string(text),
 		_ => Err("expected text".to_owned())
 	};
-	let bits = |offset: usize, mask: u32, on: bool| Bits(offset, mask, if on { mask } else { 0 });
+	let bits = |offset: usize, mask: u32, on: bool| Bits {
+		offset,
+		mask,
+		bits: if on { mask } else { 0 }
+	};
 	Ok(match var {
-		"name" => vec![Text(TextPlace::Field(type_fields::NAME), string()?)],
-		"desc" => vec![Text(TextPlace::Field(type_fields::DESC), string()?)],
-		"icon_state" => vec![Text(TextPlace::Field(type_fields::ICON_STATE), string()?)],
-		"text" => vec![Text(TextPlace::Field(type_fields::TEXT), string()?)],
-		"suffix" => vec![Text(TextPlace::Field(type_fields::SUFFIX), string()?)],
-		"maptext" => vec![Text(TextPlace::Field(type_fields::MAPTEXT), string()?)],
-		"icon" => vec![Word(type_fields::ICON, match value {
-			ConstValue::Null => NONE,
-			ConstValue::Resource(file) => AssembleEnv::resource_index(file).ok_or_else(|| format!("could not find file {}", file))?,
-			_ => return Err("expected a resource file".to_owned())
-		})],
-		"layer" => vec![Word(type_fields::LAYER, number()?.to_bits())],
-		"dir" => vec![Byte(type_fields::DIR, number()? as u8)],
-		"maptext_x" => vec![Half(type_fields::MAPTEXT_X, number()? as i16 as u16)],
-		"maptext_y" => vec![Half(type_fields::MAPTEXT_Y, number()? as i16 as u16)],
-		"maptext_width" => vec![Half(type_fields::MAPTEXT_WIDTH, number()? as u16)],
-		"maptext_height" => vec![Half(type_fields::MAPTEXT_HEIGHT, number()? as u16)],
+		"name" => vec![Text {
+			place: TextPlace::Field(type_fields::NAME),
+			text: string()?
+		}],
+		"desc" => vec![Text {
+			place: TextPlace::Field(type_fields::DESC),
+			text: string()?
+		}],
+		"icon_state" => vec![Text {
+			place: TextPlace::Field(type_fields::ICON_STATE),
+			text: string()?
+		}],
+		"text" => vec![Text {
+			place: TextPlace::Field(type_fields::TEXT),
+			text: string()?
+		}],
+		"suffix" => vec![Text {
+			place: TextPlace::Field(type_fields::SUFFIX),
+			text: string()?
+		}],
+		"maptext" => vec![Text {
+			place: TextPlace::Field(type_fields::MAPTEXT),
+			text: string()?
+		}],
+		"icon" => vec![Word {
+			offset: type_fields::ICON,
+			word: match value {
+				ConstValue::Null => NONE,
+				ConstValue::Resource(file) => AssembleEnv::resource_index(file).ok_or_else(|| format!("could not find file {}", file))?,
+				_ => return Err("expected a resource file".to_owned())
+			}
+		}],
+		"layer" => vec![Word {
+			offset: type_fields::LAYER,
+			word: number()?.to_bits()
+		}],
+		"dir" => vec![Byte {
+			offset: type_fields::DIR,
+			byte: number()? as u8
+		}],
+		"maptext_x" => vec![Half {
+			offset: type_fields::MAPTEXT_X,
+			half: number()? as i16 as u16
+		}],
+		"maptext_y" => vec![Half {
+			offset: type_fields::MAPTEXT_Y,
+			half: number()? as i16 as u16
+		}],
+		"maptext_width" => vec![Half {
+			offset: type_fields::MAPTEXT_WIDTH,
+			half: number()? as u16
+		}],
+		"maptext_height" => vec![Half {
+			offset: type_fields::MAPTEXT_HEIGHT,
+			half: number()? as u16
+		}],
 		"opacity" => vec![bits(type_fields::FLAGS, 0x1, number()? != 0.0)],
 		"density" => vec![bits(type_fields::FLAGS, 0x2, number()? != 0.0)],
 		"mouse_drop_zone" => vec![bits(type_fields::FLAGS, 0x100, number()? != 0.0)],
@@ -2385,9 +2518,17 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				ConstValue::String(g) if g == "plural" => 3,
 				_ => return Err("must be \"neuter\", \"male\", \"female\", or \"plural\"".to_owned())
 			};
-			vec![Bits(type_fields::FLAGS, 0xC0, gender << 6)]
+			vec![Bits {
+				offset: type_fields::FLAGS,
+				mask: 0xC0,
+				bits: gender << 6
+			}]
 		}
-		"mouse_opacity" => vec![Bits(type_fields::FLAGS, 0x3000, ((number()? as i32 - 1) as u32 & 3) << 12)],
+		"mouse_opacity" => vec![Bits {
+			offset: type_fields::FLAGS,
+			mask: 0x3000,
+			bits: ((number()? as i32 - 1) as u32 & 3) << 12
+		}],
 		"animate_movement" => {
 			let bits = match number()? as i32 {
 				0 => 0xC400,
@@ -2396,7 +2537,11 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				3 | -1 => 0x8000,
 				_ => return Err("must be -1, 0, 1, 2, or 3".to_owned())
 			};
-			vec![Bits(type_fields::FLAGS, 0xC400, bits)]
+			vec![Bits {
+				offset: type_fields::FLAGS,
+				mask: 0xC400,
+				bits
+			}]
 		}
 		"appearance_flags" => {
 			let flags = number()? as u32;
@@ -2404,8 +2549,16 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				return Err("exceeds BYOND's maximum of 4095".to_owned());
 			}
 			vec![
-				Bits(type_fields::FLAGS, 0x7FF << 21, (flags & 0x7FF) << 21),
-				Bits(type_fields::FLAGS_HIGH, 1, flags >> 11),
+				Bits {
+					offset: type_fields::FLAGS,
+					mask: 0x7FF << 21,
+					bits: (flags & 0x7FF) << 21
+				},
+				Bits {
+					offset: type_fields::FLAGS_HIGH,
+					mask: 1,
+					bits: flags >> 11
+				},
 			]
 		}
 		"alpha"
@@ -2450,44 +2603,64 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				_ => None
 			};
 			let (tag, data) = match &text {
-				Some(text) => (0x06, text.id().index()),
+				Some(text) => (u32::from(raw_types::values::ValueTag::String.0), text.id().index()),
 				None => const_value(value, &Pending::default())?
 			};
-			let words = if tag == 0x2A {
+			let words = if tag == raw_types::values::ValueTag::Number {
 				vec![tag, data >> 16, data & 0xFFFF]
 			} else {
 				vec![tag | ((data & 0xFF_0000) >> 8), data & 0xFFFF]
 			};
 			let name = crate::byond().string_ref(var).map_err(|_| format!("could not create string {}", var))?;
-			vec![Listed(name, words, text)]
+			vec![Listed { name, words, text }]
 		}
-		"key" => vec![Text(TextPlace::MobKey, string()?)],
-		"sight" => vec![Mob("sight", number()? as u32)],
-		"see_in_dark" => vec![Mob("see_in_dark", number()? as u32)],
-		"see_invisible" => vec![Mob("see_invisible", number()? as u32)],
+		"key" => vec![Text {
+			place: TextPlace::MobKey,
+			text: string()?
+		}],
+		"sight" => vec![Mob {
+			var: "sight",
+			value: number()? as u32
+		}],
+		"see_in_dark" => vec![Mob {
+			var: "see_in_dark",
+			value: number()? as u32
+		}],
+		"see_invisible" => vec![Mob {
+			var: "see_invisible",
+			value: number()? as u32
+		}],
 		_ => return Err("built-in variable cannot be changed by hot reload".to_owned())
 	})
+}
+
+fn listed_entry_len(list: &[u32], at: usize) -> usize {
+	if list.get(at + 1).is_some_and(|tag| tag & 0xFF == raw_types::values::ValueTag::Number) {
+		4
+	} else {
+		3
+	}
 }
 
 fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String> {
 	use runtime_tables::{set_type_byte, set_type_field, set_type_half, type_field};
 	for write in writes {
 		match write {
-			BuiltinWrite::Word(offset, word) => unsafe { set_type_field(type_id, offset, word) }?,
-			BuiltinWrite::Text(place, text) => set_type_string(type_id, place, text)?,
-			BuiltinWrite::Half(offset, half) => unsafe { set_type_half(type_id, offset, half) }?,
-			BuiltinWrite::Byte(offset, byte) => unsafe { set_type_byte(type_id, offset, byte) }?,
-			BuiltinWrite::Bits(offset, mask, bits) => {
+			BuiltinWrite::Word { offset, word } => unsafe { set_type_field(type_id, offset, word) }?,
+			BuiltinWrite::Text { place, text } => set_type_string(type_id, place, text)?,
+			BuiltinWrite::Half { offset, half } => unsafe { set_type_half(type_id, offset, half) }?,
+			BuiltinWrite::Byte { offset, byte } => unsafe { set_type_byte(type_id, offset, byte) }?,
+			BuiltinWrite::Bits { offset, mask, bits } => {
 				let word = unsafe { type_field(type_id, offset) }?;
 				unsafe { set_type_field(type_id, offset, (word & !mask) | bits) }?;
 			}
-			BuiltinWrite::Listed(name, value, text) => {
+			BuiltinWrite::Listed { name, words: value, text } => {
 				let name_id = name.id().index();
 				let list = unsafe { runtime_tables::misc_words(type_field(type_id, type_fields::BUILTIN_VALUES)?) }.unwrap_or_default();
 				let mut words = vec![];
 				let mut at = 0;
 				while at < list.len() {
-					let len = if list.get(at + 1).is_some_and(|tag| tag & 0xFF == 0x2A) { 4 } else { 3 };
+					let len = listed_entry_len(&list, at);
 					let entry = &list[at..(at + len).min(list.len())];
 					if entry[0] != name_id {
 						words.extend_from_slice(entry);
@@ -2502,7 +2675,7 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 				std::mem::forget(text);
 				hold_listed(type_id, name_id, Some(text_id));
 			}
-			BuiltinWrite::Mob(var, value) => unsafe {
+			BuiltinWrite::Mob { var, value } => unsafe {
 				runtime_tables::set_mob_type(type_id, |mob| match var {
 					"sight" => mob.sight = value,
 					"see_in_dark" => mob.see_in_dark = value as u8,
@@ -2515,23 +2688,24 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 }
 
 fn const_value(value: &ConstValue, pending: &Pending) -> Result<(u32, u32), String> {
+	use raw_types::values::ValueTag;
 	Ok(match value {
 		ConstValue::Null => (0, 0),
-		ConstValue::Number(n) => (0x2A, n.to_bits()),
-		ConstValue::String(text) => (0x06, leaked_string(text)?),
+		ConstValue::Number(n) => (u32::from(ValueTag::Number.0), n.to_bits()),
+		ConstValue::String(text) => (u32::from(ValueTag::String.0), leaked_string(text)?),
 		ConstValue::Path(path) => match pending.proc_named(path) {
-			Named::Proc(id) => (raw_types::values::ValueTag::ProcRef.0 as u32, id),
+			Named::Proc(id) => (u32::from(ValueTag::ProcRef.0), id),
 			Named::Unchanged => {
 				let (tag, data) = AssembleEnv::type_of(path).ok_or_else(|| format!("type {} not found in the running world", path))?;
-				(tag as u32, data)
+				(u32::from(tag), data)
 			}
 			Named::Removed => {
 				let (tag, data) = removed_path_type(path).ok_or_else(|| removed_proc(path))?;
-				(tag as u32, data)
+				(u32::from(tag), data)
 			}
 		},
 		ConstValue::Resource(file) => (
-			0x0C,
+			u32::from(ValueTag::Resource.0),
 			AssembleEnv::resource_index(file).ok_or_else(|| format!("could not find file {}", file))?
 		)
 	})
@@ -2701,9 +2875,13 @@ fn prepare_new_var(
 				));
 			}
 			if new.flags & var_flags::STATIC != 0 {
-				pending
-					.globals
-					.insert((StaticScope::of_type(&new.type_path), new.var.as_bytes().to_vec()), pair[0]);
+				pending.globals.insert(
+					StaticKey {
+						scope: StaticScope::of_type(&new.type_path),
+						name: new.var.as_bytes().to_vec()
+					},
+					pair[0]
+				);
 			}
 			warnings.push(format!(
 				"{}: variable {} keeps its existing declaration in the running world. Existing static values do not change",
@@ -2719,9 +2897,12 @@ fn prepare_new_var(
 	let name = name_ref.id().index();
 	type_vars.new_names.insert(id, name);
 	if let Some(init) = &new.init {
-		added
-			.run_once
-			.push((id, format!("{}/var/{}", new.type_path, new.var), (**init).clone(), HashMap::new()));
+		added.run_once.push(PendingInitializer {
+			slot: id,
+			name: format!("{}/var/{}", new.type_path, new.var),
+			init: (**init).clone(),
+			owner_slots: HashMap::new()
+		});
 	}
 
 	if !new.type_path.is_empty() {
@@ -2762,9 +2943,13 @@ fn prepare_new_var(
 	}
 
 	if new.type_path.is_empty() || new.flags & var_flags::STATIC != 0 {
-		pending
-			.globals
-			.insert((StaticScope::of_type(&new.type_path), new.var.as_bytes().to_vec()), id);
+		pending.globals.insert(
+			StaticKey {
+				scope: StaticScope::of_type(&new.type_path),
+				name: new.var.as_bytes().to_vec()
+			},
+			id
+		);
 	}
 
 	added.vars.push(PreparedNewVar {
@@ -2814,7 +2999,12 @@ fn prepare_redeclared(
 			GlobalSlot::Ambiguous(slots) => return Err(fail(format!("expected one matching runtime variable, found {}", slots)))
 		};
 		if let Some(init) = &var.init {
-			added.run_once.push((id, format!("/var/{}", var.var), (**init).clone(), HashMap::new()));
+			added.run_once.push(PendingInitializer {
+				slot: id,
+				name: format!("/var/{}", var.var),
+				init: (**init).clone(),
+				owner_slots: HashMap::new()
+			});
 		} else if let Some(value) = &var.value {
 			let (value, text) = owned_value(value, pending).map_err(fail)?;
 			global_values.push((id, value, text));
@@ -2849,13 +3039,20 @@ fn prepare_redeclared(
 	}
 
 	if var.flags & var_flags::STATIC != 0 {
-		pending
-			.globals
-			.insert((StaticScope::of_type(&var.type_path), var.var.as_bytes().to_vec()), id);
+		pending.globals.insert(
+			StaticKey {
+				scope: StaticScope::of_type(&var.type_path),
+				name: var.var.as_bytes().to_vec()
+			},
+			id
+		);
 		if let Some(init) = &var.init {
-			added
-				.run_once
-				.push((id, format!("{}/var/{}", var.type_path, var.var), (**init).clone(), HashMap::new()));
+			added.run_once.push(PendingInitializer {
+				slot: id,
+				name: format!("{}/var/{}", var.type_path, var.var),
+				init: (**init).clone(),
+				owner_slots: HashMap::new()
+			});
 		} else if let Some(value) = &var.value {
 			let (value, text) = owned_value(value, pending).map_err(fail)?;
 			global_values.push((id, value, text));
@@ -4593,8 +4790,8 @@ struct ReloadEnv<'a> {
 	proc_globals: ProcGlobals,
 	world_globals: &'a mut WorldGlobals,
 	pending: &'a Pending,
-	new_statics: HashMap<(StaticScope, Vec<u8>), u32>,
-	known: HashMap<(StaticScope, Vec<u8>), u32>,
+	new_statics: StaticSlots,
+	known: StaticSlots,
 	proc_locals: &'a [u32],
 	instances: &'a mut StagedInstances,
 	place: Option<(Vec<u8>, u32, u32)>,
@@ -4603,7 +4800,7 @@ struct ReloadEnv<'a> {
 }
 
 impl ReloadEnv<'_> {
-	fn proc_statics_read(&mut self, nodes: &[Node]) -> HashMap<(StaticScope, Vec<u8>), u32> {
+	fn proc_statics_read(&mut self, nodes: &[Node]) -> StaticSlots {
 		let mut found = HashMap::new();
 		for node in nodes {
 			let Node::Instruction(ins, _) = node else {
@@ -4617,7 +4814,13 @@ impl ReloadEnv<'_> {
 					let id = dmasm::assembler::AssembleEnv::get_global_index(self, &global.name.0, Some(scope));
 					self.error = None;
 					if let Some(id) = id {
-						found.insert((scope.clone(), global.name.0.clone()), id);
+						found.insert(
+							StaticKey {
+								scope: scope.clone(),
+								name: global.name.0.clone()
+							},
+							id
+						);
 					}
 				}
 			}
@@ -4684,7 +4887,10 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 
 	fn get_global_index(&mut self, name: &[u8], scope: Option<&StaticScope>) -> Option<u32> {
 		let shown = String::from_utf8_lossy(name).into_owned();
-		let key = (scope.cloned().unwrap_or_default(), name.to_vec());
+		let key = StaticKey {
+			scope: scope.cloned().unwrap_or_default(),
+			name: name.to_vec()
+		};
 		if let Some(&id) = self.known.get(&key) {
 			return Some(id);
 		}

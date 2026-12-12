@@ -13,3 +13,7 @@ pub use ids::{ClientMessage, Pending, RequestId, ServerMessage, Sorted};
 pub use messages::*;
 
 pub const PROTOCOL_VERSION: u32 = 22;
+
+pub const DEBUG_VAR: &str = "AUXTOOLS_DEBUG";
+pub const WAIT_FOR_DEBUGGER: &str = "wait";
+pub const RUN_WITHOUT_WAITING: &str = "run";

@@ -24,10 +24,10 @@ its stack's thread ID, its depth, and its proc instance address, never its queue
 frame ID stays valid while it sleeps even when evaluations change the queue.
 
 BYOND stores sleeping stacks in reverse order (see
-[reading call stacks](../auxtools/0013-reading-call-stacks-frame-order-and-local-names.md)), so on
-a sleeping stack the context field auxtools exposes as `parent_context` points to the callee, not
-the caller. `get_proc_ctx` walks it to reach the innermost frame and its caller, and any code
-walking `parent_context` must know which kind of stack it is on.
+[reading call stacks](../auxtools/0013-reading-call-stacks-frame-order-and-local-names.md)), so the
+`next_context` link points to the caller on a running stack and to the callee on a sleeping stack.
+`get_proc_ctx` walks it to reach the innermost frame and its caller, and any code walking
+`next_context` must know which kind of stack it is on.
 
 ## Data breakpoints, profiler frames, and the offset 0 rule
 

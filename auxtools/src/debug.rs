@@ -224,7 +224,7 @@ impl CallStacks {
 		while !context.is_null() {
 			unsafe {
 				frames.extend(StackFrame::from_context(byond, context));
-				context = *(*context).parent_context();
+				context = *(*context).next_context();
 			}
 		}
 

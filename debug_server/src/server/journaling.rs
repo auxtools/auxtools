@@ -69,7 +69,7 @@ impl Server {
 				}
 			};
 			frames.push((frame, helper));
-			ctx = unsafe { *(*ctx).parent_context() };
+			ctx = unsafe { *(*ctx).next_context() };
 		}
 
 		let shown = match frames.iter().rposition(|(_, helper)| !helper) {

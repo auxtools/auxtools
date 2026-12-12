@@ -229,12 +229,12 @@ impl Evaluation {
 		if ctx.is_null() || is_expression_frame(byond, ctx) {
 			return false;
 		}
-		let mut at = unsafe { *(*ctx).parent_context() };
+		let mut at = unsafe { *(*ctx).next_context() };
 		while !at.is_null() {
 			if is_expression_frame(byond, at) {
 				return true;
 			}
-			at = unsafe { *(*at).parent_context() };
+			at = unsafe { *(*at).next_context() };
 		}
 		false
 	}
@@ -245,7 +245,7 @@ impl Evaluation {
 		let mut at = ctx;
 		while !at.is_null() && !is_expression_frame(byond, at) {
 			frames.push(Self::context_place(at));
-			at = unsafe { *(*at).parent_context() };
+			at = unsafe { *(*at).next_context() };
 		}
 		if !at.is_null() {
 			for (i, place) in frames.iter().enumerate() {
@@ -389,13 +389,13 @@ impl Evaluation {
 	fn asleep_in(proc: &Proc) -> Vec<(*mut raw_types::procs::ExecutionContext, bool)> {
 		let stub_frame = |mut at: *mut raw_types::procs::ExecutionContext| {
 			while !at.is_null() && unsafe { (**(*at).proc_instance()).proc } != proc.id() {
-				at = unsafe { *(*at).parent_context() };
+				at = unsafe { *(*at).next_context() };
 			}
 			let stub = (!at.is_null()).then_some(at)?;
 			let mut background = false;
 			while !at.is_null() {
 				background |= unsafe { *(*at).background() } != 0;
-				at = unsafe { *(*at).parent_context() };
+				at = unsafe { *(*at).next_context() };
 			}
 			Some((stub, background))
 		};
@@ -414,7 +414,7 @@ impl Evaluation {
 				hidden.push((at, handler));
 				unsafe { *(*at).throw_handler_mut() = 0 };
 			}
-			at = unsafe { *(*at).parent_context() };
+			at = unsafe { *(*at).next_context() };
 		}
 		hidden
 	}
@@ -431,7 +431,7 @@ impl Evaluation {
 				if at == ctx {
 					return true;
 				}
-				at = unsafe { *(*at).parent_context() };
+				at = unsafe { *(*at).next_context() };
 			}
 			false
 		};
