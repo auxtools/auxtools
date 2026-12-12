@@ -3,7 +3,10 @@ use std::{
 	process::ExitCode
 };
 
-use auxtools::internals::registry::{self, Platform};
+use auxtools::internals::{
+	appearance_tables,
+	registry::{self, Platform}
+};
 use byond_scan::{AddressRange, Module, Recipe};
 
 const EXIT_RECIPE_FAILED: u8 = 1;
@@ -124,18 +127,29 @@ fn check(module: &Module, platform: Platform, (major, build): (u32, u32), only: 
 			}
 		}
 	}
+	let check_appearance_layout = only.is_empty() || only.iter().any(|one| one.starts_with("appearance_"));
+	let mut layout_failed = false;
+	if check_appearance_layout {
+		match appearance_tables::check_module(module, platform, (major, build)) {
+			Ok(layout) => println!("{label}: appearance layout valid (pointers 0x{:X})", layout.pointers[0].tag),
+			Err(why) => {
+				layout_failed = true;
+				println!("FAIL appearance_layout: {why}");
+			}
+		}
+	}
 	println!(
 		"{label}: {} names needed, {found} found, {unchecked} found by a recipe for other builds, {failed} not found",
 		found + unchecked + failed
 	);
 	if build > registry::builds::NEWEST_CHECKED {
 		println!(
-			"{label}: newer than the newest checked build, {}: resource reload and the text2path cache refuse it until \
-			 `registry::builds::NEWEST_CHECKED` says it was checked",
+			"{label}: newer than the newest checked build, {}: the text2path cache refuses it until `registry::builds::NEWEST_CHECKED` says it was \
+			 checked",
 			registry::builds::NEWEST_CHECKED
 		);
 	}
-	if failed > 0 {
+	if failed > 0 || layout_failed {
 		ExitCode::from(EXIT_RECIPE_FAILED)
 	} else {
 		ExitCode::SUCCESS

@@ -3743,12 +3743,21 @@ fn resources(built: Built) {
 	);
 	println!("ok: world/Del source override numbering");
 
+	let assert_no_tree_warning = |result: &HotReloadResult| {
+		assert!(
+			result.warnings.iter().all(|w| !w.contains("appearance-tree validation failed")),
+			"{:?}",
+			result.warnings
+		);
+	};
+
 	assert_eq!(eval(&mut client, "make_lamps()"), "\"made\"");
 	assert_eq!(eval(&mut client, "lamp_states()"), "\"on,off\"");
 	let built_lamp = resource_id(&eval(&mut client, "lamp_ref()"));
 	const LAMP_CHOICES: &str = "#in-list /mob/lamp_chooser/verb/choose_lamp_state state";
 	assert_eq!(eval(&mut client, LAMP_CHOICES), "on,off");
 	let result = reload_resource(&mut watcher, &source, "lamp.dmi", "lamp_edited.dmi", vec![built_lamp]);
+	assert_no_tree_warning(&result);
 	let lamp = result.resources.first().unwrap_or_else(|| panic!("no resource in {:?}", result));
 	assert_ne!(lamp.id, built_lamp, "the edited file kept its resource");
 	assert!(lamp.appearances >= 3, "only {} appearances changed", lamp.appearances);
@@ -3757,7 +3766,12 @@ fn resources(built: Built) {
 	assert_eq!(eval(&mut client, "states_of(placed_lamp.icon)"), "\"on,off,new\"");
 	assert_eq!(eval(&mut client, "new_lamp_states()"), "\"on,off,new\"");
 	assert_eq!(eval(&mut client, "overlay_states()"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "underlay_states()"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "nested_overlay_states()"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "nested_underlay_states()"), "\"on,off,new\"");
 	assert_eq!(resource_id(&eval(&mut client, "\"\\ref[placed_lamp.mouse_over_pointer]\"")), lamp.id);
+	assert_eq!(resource_id(&eval(&mut client, "\"\\ref[placed_lamp.mouse_drag_pointer]\"")), lamp.id);
+	assert_eq!(resource_id(&eval(&mut client, "\"\\ref[placed_lamp.mouse_drop_pointer]\"")), lamp.id);
 	println!("ok: resource reload of an icon");
 	assert_eq!(
 		eval(&mut client, LAMP_CHOICES),
@@ -3782,16 +3796,21 @@ fn resources(built: Built) {
 		("lamp.dmi", "lamp_third.dmi", vec![built_lamp, lamp.id]),
 		("crate.dmi", "crate_edited.dmi", vec![built_crate])
 	]);
+	assert_no_tree_warning(&result);
 	assert_eq!(result.resources.len(), 2, "{:?}", result);
 	assert!(result.resources.iter().all(|r| r.appearances >= 1), "{:?}", result);
 	let crate_id = result.resources[1].id;
 	assert_eq!(eval(&mut client, "states_of(placed_lamp.icon)"), "\"on,off,third\"");
 	assert_eq!(eval(&mut client, "overlay_states()"), "\"on,off,third\"");
+	assert_eq!(eval(&mut client, "underlay_states()"), "\"on,off,third\"");
+	assert_eq!(eval(&mut client, "nested_overlay_states()"), "\"on,off,third\"");
+	assert_eq!(eval(&mut client, "nested_underlay_states()"), "\"on,off,third\"");
 	assert_eq!(eval(&mut client, "states_of(placed_crate.icon)"), "\"new1\"");
 	assert_eq!(resource_id(&eval(&mut client, held)), built_lamp);
 	println!("ok: resource reload of two files");
 
 	let result = reload_resource(&mut watcher, &source, "crate.dmi", "lamp_built.dmi", vec![crate_id]);
+	assert_no_tree_warning(&result);
 	assert_eq!(result.resources[0].id, built_lamp, "{:?}", result);
 	assert!(
 		result.warnings.iter().any(|w| w.contains("crate.dmi has the same bytes as resource")),
@@ -3849,15 +3868,24 @@ fn resources(built: Built) {
 	assert_eq!(resource_id(&eval(&mut client, "lamp_ref()")), built_lamp);
 	let mut watcher = world.connect_watcher();
 	let result = reload_resource(&mut watcher, &source, "lamp.dmi", "lamp_edited.dmi", vec![built_lamp]);
-	assert!(result.resources.first().is_some_and(|lamp| lamp.appearances >= 3), "{:?}", result);
+	assert_no_tree_warning(&result);
+	let lamp = result.resources.first().unwrap_or_else(|| panic!("no resource in {:?}", result));
+	assert!(lamp.appearances >= 3, "{:?}", result);
 	assert_eq!(eval(&mut client, "lamp_states()"), "\"on,off,new\"");
 	assert_eq!(eval(&mut client, "states_of(placed_lamp.icon)"), "\"on,off,new\"");
 	assert_eq!(eval(&mut client, "overlay_states()"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "underlay_states()"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "nested_overlay_states()"), "\"on,off,new\"");
+	assert_eq!(eval(&mut client, "nested_underlay_states()"), "\"on,off,new\"");
+	assert_eq!(resource_id(&eval(&mut client, "\"\\ref[placed_lamp.mouse_over_pointer]\"")), lamp.id);
+	assert_eq!(resource_id(&eval(&mut client, "\"\\ref[placed_lamp.mouse_drag_pointer]\"")), lamp.id);
+	assert_eq!(resource_id(&eval(&mut client, "\"\\ref[placed_lamp.mouse_drop_pointer]\"")), lamp.id);
 	println!("ok: resource reload after a reboot");
 
-	let lamp = result.resources[0].id;
+	let lamp = lamp.id;
 	assert_eq!(eval(&mut client, "make_many_appearances()"), "\"made\"");
 	let result = reload_resource(&mut watcher, &source, "lamp.dmi", "lamp_third.dmi", vec![lamp]);
+	assert_no_tree_warning(&result);
 	assert!(result.resources.first().is_some_and(|lamp| lamp.appearances >= 3), "{:?}", result);
 	assert_eq!(eval(&mut client, "states_of(placed_lamp.icon)"), "\"on,off,third\"");
 	eval(&mut client, "many_appearances = null");

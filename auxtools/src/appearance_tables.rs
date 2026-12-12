@@ -343,13 +343,6 @@ static TABLES: OnceLock<Result<Tables, String>> = OnceLock::new();
 
 fn find() -> Result<Tables, String> {
 	let (module, version) = registry::current_module_and_version()?;
-	let build = version.1;
-	if build > builds::NEWEST_CHECKED {
-		return Err(format!(
-			"build {build} is newer than the latest build validated for resource reload ({})",
-			builds::NEWEST_CHECKED
-		));
-	}
 	let resolved = resolve_and_validate(&module, Platform::RUNNING, version)?;
 	let tables = unsafe {
 		Tables {
@@ -885,4 +878,442 @@ unsafe fn send(function: usize, connection: u32, appearance: u32) {
 		inout("ecx") 1u32 => _,
 		clobber_abi("C"),
 	);
+}
+
+#[cfg(test)]
+mod tests {
+	use byond_scan::AddressRange;
+
+	use super::*;
+
+	const CODE_START: usize = 0x1000;
+	const RDATA_START: usize = 0x2000;
+	const DATA_START: usize = 0x3000;
+	const SEND_ADDR: usize = CODE_START + 0x10;
+	const COMPARE_ADDR: usize = CODE_START + 0x20;
+	const UNLINK_ADDR: usize = CODE_START + 0x30;
+	const REBALANCE_ADDR: usize = CODE_START + 0x40;
+	const BOUNDS_ADDR: usize = CODE_START + 0x50;
+	const MANAGER_GLOBAL_ADDR: usize = DATA_START + 0x10;
+	const CONNECTION_COUNT_ADDR: usize = DATA_START + 0x20;
+	const CONNECTIONS_ADDR: usize = DATA_START + 0x30;
+
+	#[repr(align(4))]
+	struct Aligned<const N: usize>([u8; N]);
+
+	impl<const N: usize> Aligned<N> {
+		const fn zeroed() -> Self {
+			Self([0; N])
+		}
+
+		const fn as_mut_ptr(&mut self) -> *mut u8 {
+			self.0.as_mut_ptr()
+		}
+	}
+
+	fn synthetic_module(image: Vec<u8>) -> Module {
+		static EXEC: [AddressRange; 1] = [AddressRange::new(CODE_START, 0x1000)];
+		static WRITABLE: [AddressRange; 1] = [AddressRange::new(DATA_START, 0x1000)];
+		Module::from_parts_with_ranges(0, CODE_START, Box::leak(image.into_boxed_slice()), &EXEC, &WRITABLE)
+	}
+
+	const fn valid_resolved(layout: AppearanceLayout) -> ResolvedAppearance {
+		ResolvedAppearance {
+			manager_global: MANAGER_GLOBAL_ADDR,
+			connection_count: CONNECTION_COUNT_ADDR,
+			connections: CONNECTIONS_ADDR,
+			send: SEND_ADDR,
+			compare: COMPARE_ADDR,
+			unlink: UNLINK_ADDR,
+			rebalance: REBALANCE_ADDR,
+			bounds: BOUNDS_ADDR,
+			layout
+		}
+	}
+
+	#[cfg(unix)]
+	extern "C" fn compare_by_id(a: *const u8, b: *const u8) -> i32 {
+		unsafe {
+			let a_id = *(a.add(ID) as *const u32) as i32;
+			let b_id = *(b.add(ID) as *const u32) as i32;
+			a_id - b_id
+		}
+	}
+
+	#[cfg(windows)]
+	extern "thiscall" fn compare_by_id(a: *const u8, b: *const u8) -> i32 {
+		unsafe {
+			let a_id = *(a.add(ID) as *const u32) as i32;
+			let b_id = *(b.add(ID) as *const u32) as i32;
+			a_id - b_id
+		}
+	}
+
+	#[cfg(unix)]
+	extern "C" fn dummy_tree_fn(_tree: *mut u8, node: *mut u8) -> *mut u8 {
+		node
+	}
+
+	#[cfg(windows)]
+	extern "thiscall" fn dummy_tree_fn(_tree: *mut u8, node: *mut u8) -> *mut u8 {
+		node
+	}
+
+	#[cfg(unix)]
+	extern "C" fn dummy_bounds(_node: *mut u8) {}
+
+	#[cfg(windows)]
+	extern "thiscall" fn dummy_bounds(_node: *mut u8) {}
+
+	fn synthetic_tables(manager_global: *mut *mut u8, layout: AppearanceLayout) -> Tables {
+		Tables {
+			manager_global: manager_global as usize,
+			connection_count: 1,
+			connections: 1,
+			send: 1,
+			compare: compare_by_id,
+			unlink: dummy_tree_fn,
+			rebalance: dummy_tree_fn,
+			bounds: dummy_bounds,
+			layout
+		}
+	}
+
+	#[test]
+	fn valid_layouts_pass_for_515_516_and_newer_builds() {
+		let module = synthetic_module(vec![0x90; 0x3000]);
+		for build in [
+			builds::FIRST_515,
+			1647,
+			builds::FIRST_516,
+			builds::NEWEST_CHECKED,
+			builds::NEWEST_CHECKED + 100
+		] {
+			let resolved = valid_resolved(AppearanceLayout::expected(build));
+			assert_eq!(validate_symbols(&module, &resolved, build), Ok(()));
+		}
+	}
+
+	#[test]
+	fn shifted_node_and_payload_offsets_are_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let mut shifted_icon = AppearanceLayout::expected(build);
+		shifted_icon.icon += 4;
+		assert!(shifted_icon.validate(build).unwrap_err().contains("icon"));
+
+		let mut shifted_overlays = AppearanceLayout::expected(build);
+		shifted_overlays.overlays += 0x20;
+		assert!(shifted_overlays.validate(build).unwrap_err().contains("overlays"));
+
+		let mut shifted_underlays = AppearanceLayout::expected(build);
+		shifted_underlays.underlays += 0x20;
+		assert!(shifted_underlays.validate(build).unwrap_err().contains("underlays"));
+
+		let mut shifted_id = AppearanceLayout::expected(build);
+		shifted_id.id += 0x10;
+		assert!(shifted_id.validate(build).unwrap_err().contains("node ID"));
+
+		let mut shifted_color = AppearanceLayout::expected(build);
+		shifted_color.color += 4;
+		assert!(shifted_color.validate(build).unwrap_err().contains("node color"));
+
+		let mut wrong_series_pointers = AppearanceLayout::expected(builds::FIRST_515);
+		assert!(wrong_series_pointers.validate(build).unwrap_err().contains("mouse pointers"));
+
+		wrong_series_pointers = AppearanceLayout::expected(builds::FIRST_516);
+		assert!(wrong_series_pointers.validate(builds::FIRST_515).unwrap_err().contains("mouse pointers"));
+	}
+
+	#[test]
+	fn swapped_links_are_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let mut swapped_children = AppearanceLayout::expected(build);
+		std::mem::swap(&mut swapped_children.left, &mut swapped_children.right);
+		assert!(swapped_children.validate(build).unwrap_err().contains("left link"));
+
+		let mut swapped_threads = AppearanceLayout::expected(build);
+		std::mem::swap(&mut swapped_threads.larger, &mut swapped_threads.smaller);
+		assert!(swapped_threads.validate(build).unwrap_err().contains("larger link"));
+	}
+
+	#[test]
+	fn wrong_pointer_stride_and_data_offset_are_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let mut bad_stride = AppearanceLayout::expected(build);
+		bad_stride.pointers[1] = PointerField { tag: 0x80, data: 0x84 };
+		bad_stride.pointers[2] = PointerField { tag: 0x88, data: 0x8C };
+		assert!(bad_stride.validate(build).unwrap_err().contains("by 8 bytes"));
+
+		let mut bad_data = AppearanceLayout::expected(build);
+		bad_data.pointers[2].data += 4;
+		assert!(bad_data.validate(build).unwrap_err().contains("by 4 bytes"));
+	}
+
+	#[test]
+	fn overlapping_and_unaligned_fields_are_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let mut overlapping = AppearanceLayout::expected(build);
+		overlapping.overlays = overlapping.icon;
+		assert!(overlapping.validate(build).unwrap_err().contains("overlaps"));
+
+		let mut unaligned = AppearanceLayout::expected(build);
+		unaligned.icon += 1;
+		assert!(unaligned.validate(build).unwrap_err().contains("aligned"));
+
+		let mut overlapping_manager = AppearanceLayout::expected(build);
+		overlapping_manager.manager_table = overlapping_manager.manager_tree + 8;
+		assert!(overlapping_manager.validate(build).unwrap_err().contains("overlaps"));
+	}
+
+	#[test]
+	fn mismatched_manager_fields_are_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let mut bad_tree = AppearanceLayout::expected(build);
+		bad_tree.manager_tree = 0x18;
+		assert!(bad_tree.validate(build).unwrap_err().contains("manager tree"));
+
+		let mut bad_table = AppearanceLayout::expected(build);
+		bad_table.manager_table = 0x48;
+		assert!(bad_table.validate(build).unwrap_err().contains("manager table"));
+
+		let mut bad_capacity = AppearanceLayout::expected(build);
+		bad_capacity.manager_capacity = 0x48;
+		assert!(bad_capacity.validate(build).unwrap_err().contains("manager capacity"));
+	}
+
+	#[test]
+	fn duplicate_or_null_unlink_and_rebalance_are_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let module = synthetic_module(vec![0x90; 0x3000]);
+		let mut dup = valid_resolved(AppearanceLayout::expected(build));
+		dup.rebalance = dup.unlink;
+		assert!(validate_symbols(&module, &dup, build).unwrap_err().contains("distinguish"));
+
+		let mut null_unlink = valid_resolved(AppearanceLayout::expected(build));
+		null_unlink.unlink = 0;
+		assert!(validate_symbols(&module, &null_unlink, build).unwrap_err().contains("null"));
+
+		let mut null_rebalance = valid_resolved(AppearanceLayout::expected(build));
+		null_rebalance.rebalance = 0;
+		assert!(validate_symbols(&module, &null_rebalance, build).unwrap_err().contains("null"));
+	}
+
+	#[test]
+	fn non_executable_callable_symbols_are_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let mut image = vec![0x90; 0x3000];
+		let win_rebalance_bytes = [
+			0x55, 0x8B, 0xEC, 0x6A, 0xFF, 0x68, 0x00, 0x00, 0x00, 0x00, 0x64, 0xA1, 0x00, 0x00, 0x00, 0x00, 0x50, 0x51, 0x53, 0x56, 0x57, 0xA1, 0x00,
+			0x00, 0x00, 0x00, 0x33, 0xC5, 0x50, 0x8D, 0x45, 0xF4, 0x64, 0xA3, 0x00, 0x00, 0x00, 0x00, 0x8B, 0xD9, 0x8B, 0x43, 0x1C, 0x85, 0xC0, 0x75,
+			0x29, 0x68, 0xF0, 0x00, 0x00, 0x00
+		];
+		let rdata_off = RDATA_START - CODE_START;
+		image[rdata_off..rdata_off + win_rebalance_bytes.len()].copy_from_slice(&win_rebalance_bytes);
+		let module = synthetic_module(image);
+		let matched_in_rdata = registry::resolve(&module, Platform::Windows, (516, build), "appearance_tree_rebalance").unwrap();
+		assert_eq!(matched_in_rdata, RDATA_START);
+
+		let mut in_rdata = valid_resolved(AppearanceLayout::expected(build));
+		in_rdata.rebalance = matched_in_rdata;
+		assert!(validate_symbols(&module, &in_rdata, build)
+			.unwrap_err()
+			.contains("not in an executable section"));
+
+		for mutate in [
+			|r: &mut ResolvedAppearance| r.send = RDATA_START,
+			|r: &mut ResolvedAppearance| r.compare = RDATA_START,
+			|r: &mut ResolvedAppearance| r.unlink = RDATA_START,
+			|r: &mut ResolvedAppearance| r.bounds = RDATA_START
+		] {
+			let mut bad = valid_resolved(AppearanceLayout::expected(build));
+			mutate(&mut bad);
+			assert!(validate_symbols(&module, &bad, build)
+				.unwrap_err()
+				.contains("not in an executable section"));
+		}
+	}
+
+	#[test]
+	fn non_executable_layout_recipe_is_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let win_pointers_bytes = [
+			0x0F, 0xBE, 0x47, 0x52, 0x0F, 0xBE, 0x56, 0x52, 0x2B, 0xD0, 0x0F, 0x85, 0x00, 0x00, 0x00, 0x00, 0x0F, 0xBE, 0x47, 0x53, 0x0F, 0xBE, 0x56,
+			0x53, 0x2B, 0xD0, 0x0F, 0x85, 0x00, 0x00, 0x00, 0x00, 0xFF, 0x76, 0x7C, 0xFF, 0x76, 0x78
+		];
+
+		let mut rdata_image = vec![0x90; 0x3000];
+		let rdata_off = RDATA_START - CODE_START;
+		rdata_image[rdata_off..rdata_off + win_pointers_bytes.len()].copy_from_slice(&win_pointers_bytes);
+		let rdata_module = synthetic_module(rdata_image);
+		assert_eq!(
+			registry::resolve(&rdata_module, Platform::Windows, (516, build), "appearance_pointer_0_data"),
+			Ok(0x7C)
+		);
+		assert_eq!(
+			registry::resolve(&rdata_module, Platform::Windows, (516, build), "appearance_pointer_0_tag"),
+			Ok(0x78)
+		);
+		assert!(
+			resolve_executable(&rdata_module, Platform::Windows, (516, build), "appearance_pointer_0_data")
+				.unwrap_err()
+				.contains("not in an executable section")
+		);
+		assert!(
+			resolve_executable(&rdata_module, Platform::Windows, (516, build), "appearance_pointer_0_tag")
+				.unwrap_err()
+				.contains("not in an executable section")
+		);
+
+		let mut code_image = vec![0x90; 0x3000];
+		code_image[0x200..0x200 + win_pointers_bytes.len()].copy_from_slice(&win_pointers_bytes);
+		let code_module = synthetic_module(code_image);
+		assert_eq!(
+			resolve_executable(&code_module, Platform::Windows, (516, build), "appearance_pointer_0_data"),
+			Ok(0x7C)
+		);
+		assert_eq!(
+			resolve_executable(&code_module, Platform::Windows, (516, build), "appearance_pointer_0_tag"),
+			Ok(0x78)
+		);
+	}
+
+	#[test]
+	fn non_writable_misaligned_truncated_or_overlapping_globals_are_rejected() {
+		let build = builds::NEWEST_CHECKED;
+		let module = synthetic_module(vec![0x90; 0x3000]);
+
+		let mut in_rdata = valid_resolved(AppearanceLayout::expected(build));
+		in_rdata.manager_global = RDATA_START;
+		assert!(validate_symbols(&module, &in_rdata, build)
+			.unwrap_err()
+			.contains("not within a writable section"));
+
+		let mut in_code = valid_resolved(AppearanceLayout::expected(build));
+		in_code.manager_global = CODE_START + 0x100;
+		assert!(validate_symbols(&module, &in_code, build)
+			.unwrap_err()
+			.contains("not within a writable section"));
+
+		for mutate in [
+			|r: &mut ResolvedAppearance| r.manager_global = DATA_START + 0x11,
+			|r: &mut ResolvedAppearance| r.connection_count = DATA_START + 0x22,
+			|r: &mut ResolvedAppearance| r.connections = DATA_START + 0x33,
+			|r: &mut ResolvedAppearance| r.manager_global = DATA_START + 0x0FFF
+		] {
+			let mut misaligned = valid_resolved(AppearanceLayout::expected(build));
+			mutate(&mut misaligned);
+			assert!(validate_symbols(&module, &misaligned, build).unwrap_err().contains("4-byte aligned"));
+		}
+
+		static EXEC: [AddressRange; 1] = [AddressRange::new(CODE_START, 0x1000)];
+		static SHORT_WRITABLE: [AddressRange; 1] = [AddressRange::new(DATA_START, 0x0042)];
+		let short_module = Module::from_parts_with_ranges(0, CODE_START, Box::leak(vec![0x90; 0x3000].into_boxed_slice()), &EXEC, &SHORT_WRITABLE);
+		for mutate in [
+			|r: &mut ResolvedAppearance| r.manager_global = DATA_START + 0x0040,
+			|r: &mut ResolvedAppearance| r.connection_count = DATA_START + 0x0040,
+			|r: &mut ResolvedAppearance| r.connections = DATA_START + 0x0040
+		] {
+			let mut truncated = valid_resolved(AppearanceLayout::expected(build));
+			mutate(&mut truncated);
+			assert!(validate_symbols(&short_module, &truncated, build)
+				.unwrap_err()
+				.contains("not within a writable section"));
+		}
+
+		let mut collides_count = valid_resolved(AppearanceLayout::expected(build));
+		collides_count.manager_global = collides_count.connection_count;
+		assert!(validate_symbols(&module, &collides_count, build).unwrap_err().contains("overlaps"));
+
+		let mut collides_connections = valid_resolved(AppearanceLayout::expected(build));
+		collides_connections.manager_global = collides_connections.connections;
+		assert!(validate_symbols(&module, &collides_connections, build).unwrap_err().contains("overlaps"));
+
+		let mut same_connections = valid_resolved(AppearanceLayout::expected(build));
+		same_connections.connections = same_connections.connection_count;
+		assert!(validate_symbols(&module, &same_connections, build).unwrap_err().contains("overlaps"));
+	}
+
+	#[test]
+	fn fabricated_newer_build_cannot_bypass_validation() {
+		let future_build = builds::NEWEST_CHECKED + 250;
+		let module = synthetic_module(vec![0x90; 0x3000]);
+		let mut shifted = valid_resolved(AppearanceLayout::expected(future_build));
+		shifted.layout.pointers[0].tag += 4;
+		shifted.layout.pointers[0].data += 4;
+		shifted.layout.pointers[1].tag += 4;
+		shifted.layout.pointers[1].data += 4;
+		shifted.layout.pointers[2].tag += 4;
+		shifted.layout.pointers[2].data += 4;
+		assert!(validate_symbols(&module, &shifted, future_build).is_err());
+
+		let mut dup = valid_resolved(AppearanceLayout::expected(future_build));
+		dup.rebalance = dup.unlink;
+		assert!(validate_symbols(&module, &dup, future_build).is_err());
+
+		let valid = valid_resolved(AppearanceLayout::expected(future_build));
+		assert!(validate_symbols(&module, &valid, future_build).is_ok());
+
+		let empty = Module::from_parts(0, 0x1000, &[0x90]);
+		assert!(check_module(&empty, Platform::Linux, (516, future_build)).is_err());
+		assert!(check_module(&empty, Platform::Windows, (516, future_build)).is_err());
+	}
+
+	#[test]
+	fn uninitialized_table_cyclic_links_and_dangling_largest_thread_are_rejected() {
+		let layout = AppearanceLayout::expected(builds::NEWEST_CHECKED);
+		let mut manager = Aligned::<0x80>::zeroed();
+		unsafe {
+			*(manager.as_mut_ptr().add(layout.manager_capacity) as *mut u32) = 4;
+		}
+		let mut manager_ptr = manager.as_mut_ptr();
+		let tables = synthetic_tables(&mut manager_ptr, layout);
+		unsafe {
+			assert!(Appearances::new(&tables).err().unwrap().contains("appearance table"));
+		}
+
+		let mut node = Aligned::<0x90>::zeroed();
+		let node_ptr = node.as_mut_ptr();
+		let mut table_entries = [node_ptr];
+		unsafe {
+			*(node_ptr.add(layout.id) as *mut u32) = 0;
+			set_color_at(node_ptr, layout.color, BLACK);
+			set_link(node_ptr, layout.left, node_ptr);
+			let tree = manager.as_mut_ptr().add(layout.manager_tree) as *mut *mut u8;
+			*tree = node_ptr;
+			*tree.add(1) = node_ptr;
+			*tree.add(2) = node_ptr;
+			*(manager.as_mut_ptr().add(layout.manager_table) as *mut *mut *mut u8) = table_entries.as_mut_ptr();
+			*(manager.as_mut_ptr().add(layout.manager_capacity) as *mut u32) = 1;
+			let appearances = Appearances::new(&tables).unwrap();
+			assert!(appearances.check().unwrap_err().contains("maximum red-black depth"));
+
+			set_link(node_ptr, layout.left, std::ptr::null_mut());
+			assert!(appearances.check().is_ok());
+
+			set_link(node_ptr, layout.larger, node_ptr);
+			assert!(appearances.check().unwrap_err().contains("threaded list"));
+			set_link(node_ptr, layout.larger, std::ptr::null_mut());
+			assert!(appearances.check().is_ok());
+
+			let mut blank = Aligned::<0x90>::zeroed();
+			let blank_ptr = blank.as_mut_ptr();
+			*(blank_ptr.add(layout.id) as *mut u32) = UNUSED_ID as u32;
+			set_color_at(blank_ptr, layout.color, RED);
+			set_link(blank_ptr, layout.parent, node_ptr);
+			set_link(blank_ptr, layout.smaller, node_ptr);
+			set_link(node_ptr, layout.right, blank_ptr);
+			set_link(node_ptr, layout.larger, blank_ptr);
+			*tree.add(2) = blank_ptr;
+			assert!(appearances.check().is_ok());
+
+			set_link(blank_ptr, layout.larger, blank_ptr);
+			assert!(appearances.check().unwrap_err().contains("threaded list"));
+			set_link(blank_ptr, layout.larger, std::ptr::null_mut());
+
+			set_link(blank_ptr, layout.right, blank_ptr);
+			set_link(node_ptr, layout.parent, blank_ptr);
+			set_link(blank_ptr, layout.parent, node_ptr);
+			assert!(appearances.check().is_err());
+		}
+	}
 }
