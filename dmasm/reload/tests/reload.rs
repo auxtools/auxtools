@@ -6273,3 +6273,153 @@ fn retyping_a_var_recompiles_implied_type_users_and_static_initializers() {
         init.code.nodes
     );
 }
+
+#[test]
+fn pre_516_user_alist_and_vector_are_not_treated_as_builtins() {
+    let before = "/datum/base\n/alist\n\tvar/v = 1\n/vector\n\tvar/w = 2\n";
+    let after = "/datum/base\n/alist\n\tparent_type = /datum/base\n\tvar/v = 1\n/vector\n\tparent_type = /datum/base\n\tvar/w = 2\n";
+    let world = World::new("pre-516-reparent-alist-vector", before);
+    let options_515 = ParseOptions {
+        byond: Some((515, 1647)),
+        ..Default::default()
+    };
+    let old = Snapshot::parse(&world.dir.join("world.dme"), &options_515).unwrap();
+    world.write(after);
+    let new = Snapshot::parse(&world.dir.join("world.dme"), &options_515).unwrap();
+    let edited: HashSet<PathBuf> = vec![PathBuf::from("code/code.dm")].into_iter().collect();
+    let result = diff(&old, &new, Some(&edited));
+    assert!(result.refused.is_empty(), "{:?}", result.refused);
+    assert_eq!(result.plan.reparented.len(), 2);
+}
+
+#[test]
+fn removed_builtin_override_restores_per_build_defaults() {
+    let world = World::new(
+        "restore-per-build-builtin-defaults",
+        "/image\n\tbound_width = 16\n/mutable_appearance\n\tlayer = 9\n",
+    );
+    let options_1637 = ParseOptions {
+        byond: Some((515, 1637)),
+        ..Default::default()
+    };
+    let old = Snapshot::parse(&world.dir.join("world.dme"), &options_1637).unwrap();
+    world.write("/image\n/mutable_appearance\n");
+    let new = Snapshot::parse(&world.dir.join("world.dme"), &options_1637).unwrap();
+    let edited: HashSet<PathBuf> = vec![PathBuf::from("code/code.dm")].into_iter().collect();
+    let result = diff(&old, &new, Some(&edited));
+    assert!(result.refused.is_empty(), "{:?}", result.refused);
+    assert!(
+        result
+            .plan
+            .builtin_defaults
+            .iter()
+            .any(|d| d.var == "bound_width"
+                && d.value == ConstValue::Number(32.0)
+                && d.types.iter().any(|t| t == "/image")),
+        "{:?}",
+        result.plan.builtin_defaults
+    );
+
+    let world_516 = World::new(
+        "restore-516-ma-vis-flags",
+        "/mutable_appearance\n\tvis_flags = 4\n",
+    );
+    let options_516 = ParseOptions {
+        byond: Some((516, 1689)),
+        ..Default::default()
+    };
+    let old_516 = Snapshot::parse(&world_516.dir.join("world.dme"), &options_516).unwrap();
+    world_516.write("/mutable_appearance\n");
+    let new_516 = Snapshot::parse(&world_516.dir.join("world.dme"), &options_516).unwrap();
+    let result_516 = diff(&old_516, &new_516, Some(&edited));
+    assert!(result_516.refused.is_empty(), "{:?}", result_516.refused);
+    assert!(
+        result_516
+            .plan
+            .builtin_defaults
+            .iter()
+            .any(|d| d.var == "vis_flags"
+                && d.value == ConstValue::Number(0.0)
+                && d.types.iter().any(|t| t == "/mutable_appearance")),
+        "{:?}",
+        result_516.plan.builtin_defaults
+    );
+}
+
+#[test]
+fn hidden_image_builtin_overrides_do_not_bleed_into_mutable_appearance() {
+    let options_516 = ParseOptions {
+        byond: Some((516, 1689)),
+        ..Default::default()
+    };
+    let edited: HashSet<PathBuf> = vec![PathBuf::from("code/code.dm")].into_iter().collect();
+
+    let world = World::new(
+        "hidden-image-x-new-var",
+        "/image\n\tx = 5\n/mutable_appearance\n/mutable_appearance/sub\n",
+    );
+    let old = Snapshot::parse(&world.dir.join("world.dme"), &options_516).unwrap();
+    world.write("/image\n\tx = 5\n/mutable_appearance\n\tvar/x = 5\n/mutable_appearance/sub\n");
+    let new = Snapshot::parse(&world.dir.join("world.dme"), &options_516).unwrap();
+    let result = diff(&old, &new, Some(&edited));
+    assert!(result.refused.is_empty(), "{:?}", result.refused);
+    assert!(
+        result
+            .plan
+            .new_vars
+            .iter()
+            .any(|v| v.type_path == "/mutable_appearance" && v.var == "x"),
+        "{:?}",
+        result.plan.new_vars
+    );
+    assert!(
+        result.plan.var_defaults.iter().any(|d| d.var == "x"
+            && d.value == ConstValue::Number(5.0)
+            && d.types.iter().any(|t| t == "/mutable_appearance/sub")),
+        "{:?}",
+        result.plan.var_defaults
+    );
+
+    let world_decl = World::new(
+        "hidden-image-x-user-redeclare",
+        "/image\n\tx = 5\n/mutable_appearance\n\tvar/static/x = 7\n/mutable_appearance/sub\n",
+    );
+    let old_decl = Snapshot::parse(&world_decl.dir.join("world.dme"), &options_516).unwrap();
+    world_decl
+        .write("/image\n\tx = 5\n/mutable_appearance\n\tvar/x = 7\n/mutable_appearance/sub\n");
+    let new_decl = Snapshot::parse(&world_decl.dir.join("world.dme"), &options_516).unwrap();
+    let result_decl = diff(&old_decl, &new_decl, Some(&edited));
+    assert!(result_decl.refused.is_empty(), "{:?}", result_decl.refused);
+    assert!(
+        result_decl.plan.var_defaults.iter().any(|d| d.var == "x"
+            && d.value == ConstValue::Number(7.0)
+            && d.types.iter().any(|t| t == "/mutable_appearance/sub")),
+        "{:?}",
+        result_decl.plan.var_defaults
+    );
+
+    let world_shadow = World::new(
+        "image-static-vis-flags-shadows-ma-builtin",
+        "/image\n/mutable_appearance\n",
+    );
+    let old_shadow = Snapshot::parse(&world_shadow.dir.join("world.dme"), &options_516).unwrap();
+    world_shadow.write("/image\n\tvar/static/vis_flags = 9\n/mutable_appearance\n");
+    let new_shadow = Snapshot::parse(&world_shadow.dir.join("world.dme"), &options_516).unwrap();
+    let result_shadow = diff(&old_shadow, &new_shadow, Some(&edited));
+    assert!(
+        result_shadow.refused.is_empty(),
+        "{:?}",
+        result_shadow.refused
+    );
+    assert!(
+        result_shadow
+            .plan
+            .new_vars
+            .iter()
+            .any(|v| v.type_path == "/image"
+                && v.var == "vis_flags"
+                && v.value == ConstValue::Number(9.0)),
+        "{:?}",
+        result_shadow.plan.new_vars
+    );
+}

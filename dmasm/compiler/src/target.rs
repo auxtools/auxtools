@@ -22,6 +22,11 @@ impl ByondVersion {
         ctx.set_pre_1646_ternary_waits(self.ternary_waits_in_parentheses());
         ctx.set_expansions_at_closing_line(true);
         ctx.set_pre_516_builtins(!self.declares_516_builtins());
+        ctx.set_legacy_movable_image_builtins(self.legacy_movable_image_builtins());
+        ctx.set_image_derived_mutable_appearance(self.image_derived_mutable_appearance());
+        ctx.set_mutable_appearance_without_builtin_procs(
+            self.mutable_appearance_without_builtin_procs(),
+        );
         ctx.set_pre_1685_type_defaults(!self.compiles_parent_defaults_first());
     }
 }
@@ -135,12 +140,40 @@ impl ByondVersion {
 }
 
 impl ByondVersion {
+    pub const fn legacy_movable_image_builtins(self) -> bool {
+        !self.at_least(1638)
+    }
+
+    pub const fn image_derived_mutable_appearance(self) -> bool {
+        !self.at_least(1643)
+    }
+
+    pub const fn mutable_appearance_without_builtin_procs(self) -> bool {
+        self.build == 1643
+    }
+
     pub const fn visits_mutable_appearance_at_root(self) -> bool {
         self.at_least(1643)
     }
 
     pub const fn declares_516_builtins(self) -> bool {
         self.at_least(1648)
+    }
+
+    pub(crate) const BUILTIN_CONFIG_COUNT: usize = 5;
+
+    pub(crate) const fn builtin_config_index(self) -> usize {
+        if self.legacy_movable_image_builtins() {
+            0
+        } else if self.image_derived_mutable_appearance() {
+            1
+        } else if self.mutable_appearance_without_builtin_procs() {
+            2
+        } else if !self.declares_516_builtins() {
+            3
+        } else {
+            4
+        }
     }
 
     pub const fn compiles_parent_defaults_first(self) -> bool {

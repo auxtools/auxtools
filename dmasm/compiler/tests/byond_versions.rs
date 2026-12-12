@@ -24,7 +24,7 @@ fn compile_for(byond: ByondVersion, code: &str) -> Result<String, String> {
         .unwrap();
     let source = ProcSource {
         tree: &tree,
-        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
+        order: &dmasm_compiler::compiler::VisitingOrder::for_build(&tree, byond),
         ty: tree.root(),
         name: "f",
         value,
@@ -196,7 +196,7 @@ fn returned_nodes(byond: ByondVersion, expr: &str) -> Vec<dmasm_bytecode::Node> 
         .unwrap();
     let source = ProcSource {
         tree: &tree,
-        order: &dmasm_compiler::compiler::VisitingOrder::new(&tree),
+        order: &dmasm_compiler::compiler::VisitingOrder::for_build(&tree, byond),
         ty: tree.root(),
         name: "f",
         value,
@@ -937,4 +937,204 @@ fn empty_parentheses_are_omitted_expressions_before_516_1682() {
     assert_eq!(parse_errors(B516_1659, code), 0);
     assert_eq!(parse_errors(B516_1688, code), 7);
     assert_eq!(parse_errors(B516_1659, "/proc/f(a)\n\ta = ()\n"), 1);
+}
+
+#[test]
+fn builtin_members_match_dreammaker_across_builds() {
+    let b1638 = ByondVersion::new(515, 1638);
+    let b1642 = ByondVersion::new(515, 1642);
+    let b1643 = ByondVersion::new(515, 1643);
+    let b1644 = ByondVersion::new(515, 1644);
+    let b1648 = ByondVersion::new(516, 1648);
+    let all = [
+        B515_1637, b1638, b1642, b1643, b1644, B515_1647, b1648, B516_1688,
+    ];
+
+    for byond in all {
+        assert!(
+            compile_for(byond, "/proc/f(image/i)\n\treturn i.vis_flags\n").is_err(),
+            "{}: /image/vis_flags",
+            byond
+        );
+        assert!(
+            compile_for(
+                byond,
+                "/proc/f(image/i, client/c)\n\ti.Bump(null)\n\ti.Move(null)\n\treturn list(i.contents, c.pixel_step_size, world.channel)\n"
+            )
+            .is_ok(),
+            "{}: build-independent additions",
+            byond
+        );
+        for missing in ["blend_mode", "density", "factor", "threshold", "transform"] {
+            assert!(
+                compile_for(
+                    byond,
+                    &format!("/proc/f(dm_filter/d)\n\treturn d.{}\n", missing)
+                )
+                .is_err(),
+                "{}: /dm_filter/{}",
+                byond,
+                missing
+            );
+        }
+    }
+
+    assert!(compile_for(B515_1637, "/proc/f(image/i)\n\treturn i.bounds\n").is_ok());
+    assert!(compile_for(B515_1637, "/proc/f(image/i)\n\ti.locs = null\n").is_err());
+    for byond in [b1638, b1642, b1643, b1644, B515_1647, b1648, B516_1688] {
+        assert!(
+            compile_for(byond, "/proc/f(image/i)\n\treturn i.bounds\n").is_err(),
+            "{}: /image/bounds",
+            byond
+        );
+    }
+
+    for byond in [B515_1637, b1638, b1642] {
+        assert!(
+            compile_for(
+                byond,
+                "/proc/f(mutable_appearance/m)\n\treturn list(m.loc, m.x, m.contents)\n"
+            )
+            .is_ok(),
+            "{}: ma inherits loc/x/contents",
+            byond
+        );
+        assert!(
+            compile_for(
+                byond,
+                "/proc/f(mutable_appearance/m)\n\treturn m.vis_flags\n"
+            )
+            .is_err(),
+            "{}: ma lacks vis_flags",
+            byond
+        );
+        assert!(
+            compile_for(
+                byond,
+                "/proc/f(mutable_appearance/m)\n\treturn m.vis_locs\n"
+            )
+            .is_err(),
+            "{}: ma lacks vis_locs",
+            byond
+        );
+    }
+
+    for byond in [b1643, b1644, B515_1647, b1648, B516_1688] {
+        for missing in ["loc", "x", "y", "z", "contents"] {
+            assert!(
+                compile_for(
+                    byond,
+                    &format!("/proc/f(mutable_appearance/m)\n\treturn m.{}\n", missing)
+                )
+                .is_err(),
+                "{}: ma/{}",
+                byond,
+                missing
+            );
+        }
+        assert!(
+            compile_for(
+                byond,
+                "/proc/f(mutable_appearance/m)\n\treturn list(m.vis_flags, m.vis_locs)\n"
+            )
+            .is_ok(),
+            "{}: ma vis_flags/vis_locs",
+            byond
+        );
+        assert!(
+            compile_for(
+                byond,
+                "/image/var/u = 1\n/proc/f(mutable_appearance/m)\n\treturn m.u\n"
+            )
+            .is_ok(),
+            "{}: ma inherits /image user vars",
+            byond
+        );
+    }
+
+    assert_eq!(parse_errors(b1643, "/mutable_appearance/proc/New()\n"), 0);
+    assert_eq!(parse_errors(b1644, "/mutable_appearance/proc/New()\n"), 1);
+
+    let scoped_bump = "/image/Bump()\n\treturn\n/proc/f()\n\treturn /mutable_appearance::Bump()\n";
+    assert!(compile_for(b1643, scoped_bump).is_err());
+    assert_eq!(
+        compile_for(b1644, scoped_bump).unwrap(),
+        "PushVal /image/Bump\nRet\nEnd"
+    );
+    let scoped_user =
+        "/image/proc/custom()\n\treturn\n/proc/f()\n\treturn /mutable_appearance::custom()\n";
+    assert_eq!(
+        compile_for(b1643, scoped_user).unwrap(),
+        "PushVal /image/proc/custom\nRet\nEnd"
+    );
+
+    for byond in [B515_1647, b1644] {
+        assert!(
+            compile_for(byond, "/proc/f(mutable_appearance/m)\n\treturn m.pixloc\n").is_err(),
+            "{}: ma/pixloc",
+            byond
+        );
+    }
+    for byond in [b1648, B516_1688] {
+        assert!(
+            compile_for(
+                byond,
+                "/proc/f(mutable_appearance/m, alist/a, pixloc/p, vector/v)\n\tm.pixloc = p\n\ta.RemoveAll(1)\n\tp.Copy()\n\tp.Interpolate(p, 0.5)\n\tp.Normalize()\n\tv.Copy()\n\treturn callee.invisibility\n"
+            )
+            .is_ok(),
+            "{}: 516 additions",
+            byond
+        );
+        let err = compile_for(byond, "/proc/f()\n\tcallee.invisibility = 1\n").unwrap_err();
+        assert!(err.contains("constant"), "{}: {}", byond, err);
+    }
+}
+
+#[test]
+fn alternating_builds_do_not_contaminate_builtin_tree_cache() {
+    let builds = [
+        B515_1637,
+        ByondVersion::new(515, 1638),
+        ByondVersion::new(515, 1643),
+        ByondVersion::new(515, 1644),
+        ByondVersion::new(516, 1648),
+        B515_1637,
+        ByondVersion::new(515, 1643),
+        ByondVersion::new(516, 1689),
+    ];
+    for byond in builds {
+        let tree = dmasm_compiler::compiler::builtin_object_tree(byond);
+        let has_legacy = tree
+            .expect("/image")
+            .get_var_declaration("bounds")
+            .is_some();
+        assert_eq!(
+            has_legacy,
+            byond.legacy_movable_image_builtins(),
+            "{}",
+            byond
+        );
+        let ma_has_loc = tree
+            .expect("/mutable_appearance")
+            .get_var_declaration("loc")
+            .is_some();
+        assert_eq!(
+            ma_has_loc,
+            byond.image_derived_mutable_appearance(),
+            "{}",
+            byond
+        );
+        let ma_has_new = tree.expect("/mutable_appearance").get_proc("New").is_some();
+        assert_eq!(
+            ma_has_new,
+            !byond.mutable_appearance_without_builtin_procs(),
+            "{}",
+            byond
+        );
+        let ma_has_pixloc = tree
+            .expect("/mutable_appearance")
+            .get_var_declaration("pixloc")
+            .is_some();
+        assert_eq!(ma_has_pixloc, byond.declares_516_builtins(), "{}", byond);
+    }
 }
