@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals};
+use auxtools_protocol::{
+	HotReloadRequest, LocalBlock, LocalDeclaration, LocalReads, LocalStatement, ParsedRead, ProcLocalScopes, ReadOf, ShadowingProc, SourceGlobals
+};
 use dmasm::{
 	diagnostic::Id,
 	reload::{locals, Changes, GlobalInit, Plan, ProcKey, ProcReload, Refusal, Snapshot, StaticVar},
@@ -76,8 +78,65 @@ pub fn source_globals(source: &Snapshot) -> SourceGlobals {
 			.filter(|(_, var)| var.declaration.is_some())
 			.map(|(name, _)| name.to_string())
 			.collect(),
-		shadowing_procs: shadowing_procs(source)
+		shadowing_procs: shadowing_procs(source),
+		local_scopes: local_scopes(source)
 	}
+}
+
+pub fn local_scopes(source: &Snapshot) -> Vec<ProcLocalScopes> {
+	let mut found = vec![];
+	for key in source.procs() {
+		let Some(extracted) = source.proc_duplicate_local_scopes(key) else {
+			continue;
+		};
+		let mut files: Vec<String> = vec![];
+		let mut file_index = |file_id: Option<dreammaker::FileId>| -> Option<u32> {
+			let name = source.debug_file_name(file_id?);
+			let at = files.iter().position(|had| *had == name).unwrap_or_else(|| {
+				files.push(name);
+				files.len() - 1
+			});
+			Some(at as u32)
+		};
+		let statements = extracted
+			.statements
+			.into_iter()
+			.map(|stmt| LocalStatement {
+				block: stmt.block,
+				file: file_index(stmt.file),
+				first_line: stmt.first_line,
+				last_line: stmt.last_line
+			})
+			.collect();
+		let blocks = extracted
+			.blocks
+			.into_iter()
+			.map(|block| LocalBlock {
+				parent: block.parent,
+				first_statement: block.first_statement,
+				end_statement: block.end_statement
+			})
+			.collect();
+		let declarations = extracted
+			.declarations
+			.into_iter()
+			.map(|decl| LocalDeclaration {
+				name: decl.name,
+				block: decl.block,
+				statement: decl.statement,
+				line: decl.line
+			})
+			.collect();
+		found.push(ProcLocalScopes {
+			proc: key.clone(),
+			files,
+			declarations,
+			blocks,
+			statements
+		});
+	}
+	found.sort_by(|a, b| a.proc.cmp(&b.proc));
+	found
 }
 
 pub fn shadowing_procs(source: &Snapshot) -> Vec<ShadowingProc> {
@@ -813,5 +872,72 @@ mod tests {
 		let mut procs: Vec<&str> = changes.plan.reloads.iter().map(|reload| reload.proc.path.as_str()).collect();
 		procs.sort_unstable();
 		assert_eq!(procs, ["/f", "/g"]);
+	}
+
+	#[test]
+	fn source_globals_lists_local_scopes_only_for_procs_with_duplicate_names() {
+		let source = "\
+/proc/unique(a)
+\tvar/first = 1
+\tvar/second = 2
+\treturn first + second
+/proc/shared(a, b)
+\tvar/outer = 0
+\tif (a)
+\t\tvar/twin = 1
+\t\touter += twin
+\tif (b)
+\t\tvar/twin = 2
+\t\touter += twin
+\treturn outer
+";
+		let (old, _) = edited("local-scopes", source, source);
+		let globals = source_globals(&old);
+		assert_eq!(globals.local_scopes.len(), 1, "{:?}", globals.local_scopes);
+		let entry = &globals.local_scopes[0];
+		assert_eq!(entry.proc.path, "/shared");
+		assert_eq!(entry.files, ["code.dm"]);
+		let names: Vec<&str> = entry.declarations.iter().map(|decl| decl.name.as_str()).collect();
+		assert_eq!(names, ["outer", "twin", "twin"]);
+	}
+
+	#[test]
+	fn source_globals_updates_local_scopes_across_incremental_file_reload() {
+		let dir = std::env::temp_dir().join(format!("auxtools-reload-with-kept-scopes-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&dir);
+		std::fs::create_dir_all(&dir).unwrap();
+		std::fs::write(dir.join("world.dme"), "#include \"code.dm\"\n").unwrap();
+		std::fs::write(
+			dir.join("code.dm"),
+			"/proc/p(a)\n\tif (a)\n\t\tvar/x = 1\n\t\treturn x\n\tif (!a)\n\t\tvar/x = 2\n\t\treturn x\n"
+		)
+		.unwrap();
+		let mut snapshot = Snapshot::parse(&dir.join("world.dme"), &ParseOptions::default()).unwrap();
+		let initial = source_globals(&snapshot);
+		assert_eq!(
+			initial.local_scopes[0]
+				.declarations
+				.iter()
+				.map(|decl| (decl.name.as_str(), decl.line))
+				.collect::<Vec<_>>(),
+			[("x", 3), ("x", 6)]
+		);
+
+		std::fs::write(
+			dir.join("code.dm"),
+			"\n\n/proc/p(a)\n\tvar/lead = 0\n\tif (a)\n\t\tvar/x = 1\n\t\treturn x + lead\n\tif (!a)\n\t\tvar/x = 2\n\t\treturn x + lead\n"
+		)
+		.unwrap();
+		let reload = snapshot.reload_files(&dir, &[Path::new("code.dm")]).unwrap();
+		let updated = snapshot.with_kept(&reload, source_globals);
+		assert_eq!(
+			updated.local_scopes[0]
+				.declarations
+				.iter()
+				.map(|decl| (decl.name.as_str(), decl.line))
+				.collect::<Vec<_>>(),
+			[("lead", 4), ("x", 6), ("x", 9)]
+		);
+		let _ = std::fs::remove_dir_all(&dir);
 	}
 }

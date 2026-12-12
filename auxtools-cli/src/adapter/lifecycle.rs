@@ -146,8 +146,23 @@ impl Adapter {
 		self.debugging = !args.no_debug;
 		self.sleeping_threads = args.sleeping_threads.unwrap_or(aux::DEFAULT_SLEEPING_STACKS);
 		let same_code = self.world.launched.as_ref().is_some_and(|old| {
-			(&old.dme, &old.dmb, &old.defines, &old.build_flags, old.hot_reload, &old.byond_path)
-				== (&args.dme, &args.dmb, &args.defines, &args.build_flags, args.hot_reload, &args.byond_path)
+			(
+				&old.dme,
+				&old.dmb,
+				&old.defines,
+				&old.build_flags,
+				old.hot_reload,
+				&old.byond_path,
+				old.no_debug
+			) == (
+				&args.dme,
+				&args.dmb,
+				&args.defines,
+				&args.build_flags,
+				args.hot_reload,
+				&args.byond_path,
+				args.no_debug
+			)
 		});
 		if !same_code {
 			self.drop_code();
@@ -331,6 +346,7 @@ impl Adapter {
 		self.send_output();
 		let passive_refreshed = self.refresh_passive_macros(byond);
 		self.give_macros();
+		self.give_passive_globals();
 		self.follow_reloads();
 		if !self.debugging {
 			let _ = self.ack(&AuxRequest::Watcher);
@@ -362,8 +378,9 @@ impl Adapter {
 				self.out.console("Reconnected to the world");
 			}
 		}
-		let wait_for_macros =
-			self.world.startup != Startup::Starting && self.macros_pending && (!self.hot_reload || self.has_pending_macro_breakpoints());
+		let wait_for_macros = self.world.startup != Startup::Starting
+			&& self.macros_pending
+			&& (self.debugging || !self.hot_reload || self.has_pending_macro_breakpoints());
 		self.world.waiting_for_code = match &self.code {
 			Some(code) => {
 				let world = self.world.generation;

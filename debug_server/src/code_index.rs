@@ -25,13 +25,22 @@ enum Step<'a> {
 	Other
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LocalOp {
+	pub offset: u16,
+	pub slot: u32,
+	pub catch_store: bool
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Code {
 	offsets: Box<[u16]>,
 	end: u32,
+	complete: bool,
 	marks: Box<[Mark]>,
 	files: Box<[String]>,
-	local_uses: Box<[(u32, u32, u32)]>
+	local_uses: Box<[(u32, u32, u32)]>,
+	local_ops: Box<[LocalOp]>
 }
 
 impl Code {
@@ -48,22 +57,31 @@ impl Code {
 			}
 		}
 
-		let (nodes, _error) = dmasm::disassembler::disassemble(bytecode, env);
+		let (nodes, error) = dmasm::disassembler::disassemble(bytecode, env);
+		let mut complete = error.is_none();
 		let mut offsets = Vec::with_capacity(nodes.len());
 		let mut end = 0;
 		let mut marks = vec![];
 		let mut files: Vec<String> = vec![];
 		let mut local_uses: Vec<(u32, u32, u32)> = vec![];
+		let mut local_ops: Vec<LocalOp> = vec![];
+		let mut catch_targets: Vec<u32> = vec![];
+		let mut in_catch_store = false;
 		let mut found = vec![];
 		for node in &nodes {
 			let dmasm::Node::Instruction(ins, debug) = node else {
 				continue;
 			};
 			let (Ok(offset), Ok(instruction)) = (u16::try_from(debug.offset), u16::try_from(offsets.len())) else {
+				complete = false;
 				break;
 			};
+			if catch_targets.contains(&debug.offset) {
+				in_catch_store = true;
+			}
 			match ins {
 				dmasm::Instruction::DbgFile(name) => {
+					in_catch_store = false;
 					let name = String::from_utf8_lossy(&name.0);
 					let file = files.iter().position(|file| *file == name).unwrap_or_else(|| {
 						files.push(name.into_owned());
@@ -75,18 +93,31 @@ impl Code {
 						value: file as u32
 					});
 				}
-				dmasm::Instruction::DbgLine(line) => marks.push(Mark {
-					instruction,
-					file: false,
-					value: *line
-				}),
-				_ => {}
+				dmasm::Instruction::DbgLine(line) => {
+					in_catch_store = false;
+					marks.push(Mark {
+						instruction,
+						file: false,
+						value: *line
+					});
+				}
+				dmasm::Instruction::Try(dmasm::Label::Offset(target)) => {
+					catch_targets.push(*target);
+					in_catch_store = false;
+				}
+				dmasm::Instruction::PushVal(dmasm::Value::Null) | dmasm::Instruction::SetVar(dmasm::Variable::Local(_)) | dmasm::Instruction::Pop => {
+				}
+				_ => in_catch_store = false
 			}
+			let catch_store = in_catch_store && matches!(ins, dmasm::Instruction::SetVar(dmasm::Variable::Local(_)));
 			found.clear();
 			for var in ins.variables() {
 				locals_in(var, &mut found);
 			}
+			found.sort_unstable();
+			found.dedup();
 			for &slot in &found {
+				local_ops.push(LocalOp { offset, slot, catch_store });
 				match local_uses.binary_search_by_key(&slot, |(slot, ..)| *slot) {
 					Ok(at) => local_uses[at].2 = debug.offset,
 					Err(at) => local_uses.insert(at, (slot, debug.offset, debug.offset))
@@ -98,9 +129,11 @@ impl Code {
 		Code {
 			offsets: offsets.into(),
 			end,
+			complete,
 			marks: marks.into(),
 			files: files.into(),
-			local_uses: local_uses.into()
+			local_uses: local_uses.into(),
+			local_ops: local_ops.into()
 		}
 	}
 
@@ -264,6 +297,61 @@ impl Code {
 		let (_, first, last) = self.local_uses[at];
 		Some((first, last))
 	}
+
+	pub fn files(&self) -> &[String] {
+		&self.files
+	}
+
+	pub fn local_ops(&self) -> &[LocalOp] {
+		&self.local_ops
+	}
+
+	pub const fn is_complete(&self) -> bool {
+		self.complete
+	}
+
+	pub fn scope_offset(&self, offset: u32, before: bool) -> Option<u32> {
+		let Ok(at) = self.offsets.binary_search_by(|start| (*start as u32).cmp(&offset)) else {
+			return Some(offset);
+		};
+		let line_mark = self
+			.marks
+			.binary_search_by_key(&at, |mark| usize::from(mark.instruction))
+			.ok()
+			.filter(|&mark| !self.marks[mark].file);
+		let (true, Some(mark_idx)) = (before, line_mark) else {
+			return Some(offset);
+		};
+		if self.marks[..mark_idx].iter().any(|mark| !mark.file) {
+			return offset.checked_sub(1);
+		}
+		self.marks[mark_idx + 1..]
+			.iter()
+			.find(|mark| !mark.file)
+			.map(|mark| u32::from(self.offsets[usize::from(mark.instruction)]))
+	}
+
+	pub fn instruction_places(&self) -> Vec<(u16, Option<usize>, Option<u32>, bool)> {
+		let mut marks = self.marks.iter().peekable();
+		let mut file = None;
+		let mut line = None;
+		let mut out = Vec::with_capacity(self.offsets.len());
+		for (at, &offset) in self.offsets.iter().enumerate() {
+			let executable = match marks.next_if(|mark| mark.instruction as usize == at) {
+				Some(mark) if mark.file => {
+					file = Some(mark.value as usize);
+					false
+				}
+				Some(mark) => {
+					line = Some(mark.value);
+					false
+				}
+				None => true
+			};
+			out.push((offset, file, line, executable));
+		}
+		out
+	}
 }
 
 fn alike_but_lines<E: DisassembleEnv>(a: &[u32], b: &[u32], env: &mut E) -> bool {
@@ -321,6 +409,7 @@ impl Files {
 struct Index {
 	procs: HashMap<u32, Entry>,
 	old: HashMap<usize, Arc<Code>>,
+	exact_old: HashMap<usize, Arc<Code>>,
 	alike: HashMap<(usize, usize), bool>,
 	files: Option<Files>
 }
@@ -407,6 +496,24 @@ pub fn running(proc: &Proc, running: *const u32) -> Option<Arc<Code>> {
 		}
 	}
 	code
+}
+
+pub fn exact_running(proc: &Proc, running: *const u32) -> Option<Arc<Code>> {
+	let (current, _) = unsafe { proc.bytecode_mut_ptr() };
+	if std::ptr::eq(running, current) {
+		return None;
+	}
+	let key = running as usize;
+	if let Some(code) = index().and_then(|index| index.exact_old.get(&key).cloned()) {
+		return Some(code);
+	}
+	let old = auxtools::internals::bytecode::bytecode_at(crate::byond(), running)?;
+	let clean = crate::instruction_hooking::unpatched(running, old);
+	let code = Arc::new(Code::read(&clean, &mut crate::DisassembleEnv { byond: crate::byond() }));
+	if let Some(mut index) = index() {
+		index.exact_old.insert(key, code.clone());
+	}
+	Some(code)
 }
 
 pub fn start_file(bytecode: &[u32]) -> Option<String> {

@@ -463,9 +463,6 @@ impl Code {
 	fn catch_up(&self, watching: &mut Watching) -> AdapterConnected {
 		let dmb_modified = self.dmb_modified();
 		if dmb_modified != watching.dmb_modified {
-			if !self.ready() {
-				return false;
-			}
 			self.log("using the rebuilt .dmb");
 			watching.dmb_modified = dmb_modified;
 			if let Some(defines) = self.wanted_defines.take() {
@@ -506,7 +503,7 @@ impl Code {
 			watching.applied_as = None;
 			watching.edited_since_built.clear();
 			watching.edited_since_applied.clear();
-			return self.send(Event::Changed(None)) && self.give_macros(read.then_some(&watching.built));
+			return self.send(Event::Changed(None)) && self.give_macros(read.then_some(&watching.built)) && self.ready();
 		}
 
 		let applied = watching.applied.take();
@@ -842,6 +839,12 @@ impl Code {
 			self.log("no changes to the running code");
 			if let Some(defines) = read_with {
 				*self.running_defines.borrow_mut() = defines;
+			}
+			if globals != *self.running_globals.borrow() {
+				*self.running_globals.borrow_mut() = globals.clone();
+				if !self.send(Event::SourceGlobals(globals)) {
+					return None;
+				}
 			}
 			let macros = self.changed_macros(source);
 			let sent = self.send(Event::NothingChanged {
@@ -1208,7 +1211,7 @@ fn later_edits(root: &Path, files: &[PathBuf], resources: &Resources, built: Opt
 	later
 }
 
-pub fn look_for_later_edits(options: Options, byond: (u32, u32), inputs: mpsc::Sender<Input>, worker: u64) {
+pub fn look_for_later_edits(options: Options, byond: (u32, u32), parse_scopes: bool, inputs: mpsc::Sender<Input>, worker: u64) {
 	std::thread::Builder::new()
 		.name("later edits".to_owned())
 		.spawn(move || {
@@ -1219,6 +1222,46 @@ pub fn look_for_later_edits(options: Options, byond: (u32, u32), inputs: mpsc::S
 				defines: options.defines,
 				byond: Some(byond)
 			};
+			if parse_scopes {
+				#[cfg(test)]
+				tests::count_parse(&dme);
+				if let Ok(snapshot) = Snapshot::parse(&dme, &parse) {
+					let globals = reload::source_globals(&snapshot);
+					let macros = match snapshot.macro_history() {
+						Some(history) => Ok(source_macros(history)),
+						None => preprocessed_macros(&dme, &parse)
+					};
+					let project_files = files(&snapshot, &dme);
+					drop(snapshot);
+					give_back_memory();
+					if inputs
+						.send(Input::Code {
+							worker,
+							event: Event::SourceGlobals(globals)
+						})
+						.is_err()
+					{
+						return;
+					}
+					let macros_event = match macros {
+						Ok(macros) => Event::Macros(macros),
+						Err(_) => Event::MacrosFailed
+					};
+					if inputs.send(Input::Code { worker, event: macros_event }).is_err() {
+						return;
+					}
+					let resources = Resources::read(&root, &options.dmb, &project_files).unwrap_or_default();
+					let later = later_edits(&root, &project_files, &resources, built);
+					if !later.is_empty() {
+						let _ = inputs.send(Input::Code {
+							worker,
+							event: Event::Outdated(later)
+						});
+					}
+					return;
+				}
+				give_back_memory();
+			}
 			let preprocessed = match preprocess_project(&dme, &parse) {
 				Ok(preprocessed) => preprocessed,
 				Err(_) => {
@@ -2322,7 +2365,7 @@ mod tests {
 			defines: vec![],
 			hot_reload: false
 		};
-		look_for_later_edits(options, BYOND, inputs, 7);
+		look_for_later_edits(options, BYOND, false, inputs, 7);
 		match events.recv_timeout(Duration::from_secs(30)) {
 			Ok(Input::Code {
 				worker: 7,
@@ -2373,7 +2416,7 @@ mod tests {
 			defines: vec![("EXTRA".to_owned(), Some("9".to_owned()))],
 			hot_reload: false
 		};
-		look_for_later_edits(options, BYOND, inputs, 11);
+		look_for_later_edits(options, BYOND, false, inputs, 11);
 		let macros = match events.recv_timeout(Duration::from_secs(30)) {
 			Ok(Input::Code {
 				worker: 11,
@@ -2387,5 +2430,170 @@ mod tests {
 		assert!(names.contains(&"FROM_EXTRA"), "missing FROM_EXTRA: {:?}", names);
 		assert!(!names.contains(&"REMOVED"), "unexpected REMOVED: {:?}", names);
 		assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
+	}
+
+	#[test]
+	fn passive_debugging_parses_local_scopes_while_non_debug_stays_preprocessor_only() {
+		let project = Project::new("passive_scopes", &[
+			("world.dme", "#define FLAG 1\n#include \"code/a.dm\"\n"),
+			(
+				"code/a.dm",
+				"/proc/dup(a)\n\tif (a)\n\t\tvar/x = 1\n\t\treturn x\n\tif (!a)\n\t\tvar/x = 2\n\t\treturn x\n"
+			),
+			("world.dmb", "")
+		]);
+		let now = SystemTime::now();
+		for (file, ago) in [("world.dme", 60), ("code/a.dm", 60), ("world.dmb", 0)] {
+			let file = std::fs::File::options().write(true).open(project.root.join(file)).unwrap();
+			file.set_modified(now - Duration::from_secs(ago)).unwrap();
+		}
+		let dme = std::path::absolute(project.dme()).unwrap();
+		let parses_before = PARSES.lock().unwrap().iter().filter(|path| **path == dme).count();
+
+		let (inputs, events) = mpsc::channel();
+		let options = Options {
+			dme: project.dme(),
+			dmb: project.root.join("world.dmb"),
+			defines: vec![],
+			hot_reload: false
+		};
+		look_for_later_edits(options, BYOND, false, inputs, 1);
+		match events.recv_timeout(Duration::from_secs(30)) {
+			Ok(Input::Code {
+				worker: 1,
+				event: Event::Macros(macros)
+			}) => assert!(names(&macros).contains(&"FLAG".to_owned())),
+			_ => panic!("expected macros without SourceGlobals when parse_scopes is false")
+		}
+		assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
+		assert_eq!(PARSES.lock().unwrap().iter().filter(|path| **path == dme).count(), parses_before);
+
+		let (inputs, events) = mpsc::channel();
+		let options = Options {
+			dme: project.dme(),
+			dmb: project.root.join("world.dmb"),
+			defines: vec![],
+			hot_reload: false
+		};
+		look_for_later_edits(options, BYOND, true, inputs, 2);
+		match events.recv_timeout(Duration::from_secs(30)) {
+			Ok(Input::Code {
+				worker: 2,
+				event: Event::SourceGlobals(globals)
+			}) => {
+				assert_eq!(globals.local_scopes.len(), 1);
+				assert_eq!(globals.local_scopes[0].proc.path, "/dup");
+			}
+			_ => panic!("expected SourceGlobals before Macros when parse_scopes is true")
+		}
+		match events.recv_timeout(Duration::from_secs(30)) {
+			Ok(Input::Code {
+				worker: 2,
+				event: Event::Macros(macros)
+			}) => assert!(names(&macros).contains(&"FLAG".to_owned())),
+			_ => panic!("expected Macros after SourceGlobals when parse_scopes is true")
+		}
+		assert_eq!(PARSES.lock().unwrap().iter().filter(|path| **path == dme).count(), parses_before + 1);
+	}
+
+	#[test]
+	fn worker_delivers_updated_local_scopes_across_save_line_move_and_reboot() {
+		let initial = "/proc/dup(a)\n\tif (a)\n\t\tvar/x = 1\n\t\treturn x\n\tif (!a)\n\t\tvar/x = 2\n\t\treturn x\n";
+		let mut worker = Worker::start_with("scopes-lifecycle", &[("code/dup.dm", initial)]);
+
+		worker.project.write("code/dup.dm", &format!("\n\n{}", initial));
+		let line_only = worker.next("line-only reload", |event| match event {
+			Event::Reload { request, .. } => Some(request.source_globals.local_scopes.clone()),
+			_ => None
+		});
+		let lines: Vec<u32> = line_only
+			.iter()
+			.find(|entry| entry.proc.path == "/dup")
+			.unwrap()
+			.declarations
+			.iter()
+			.map(|decl| decl.line)
+			.collect();
+		assert_eq!(lines, [5, 8]);
+		worker.commands.send(Command::Reloaded(true)).unwrap();
+		worker.next("looked", |event| matches!(event, Event::Looked).then_some(()));
+
+		worker.reboot();
+		let built_scopes = worker.next("built scopes on reboot", |event| match event {
+			Event::SourceGlobals(globals) => Some(globals.local_scopes.clone()),
+			_ => None
+		});
+		let built_lines: Vec<u32> = built_scopes
+			.iter()
+			.find(|entry| entry.proc.path == "/dup")
+			.unwrap()
+			.declarations
+			.iter()
+			.map(|decl| decl.line)
+			.collect();
+		assert_eq!(built_lines, [3, 6]);
+
+		let restored_scopes = worker.next("restored reload on reboot", |event| match event {
+			Event::Reload { request, .. } => Some(request.source_globals.local_scopes.clone()),
+			_ => None
+		});
+		let restored_lines: Vec<u32> = restored_scopes
+			.iter()
+			.find(|entry| entry.proc.path == "/dup")
+			.unwrap()
+			.declarations
+			.iter()
+			.map(|decl| decl.line)
+			.collect();
+		assert_eq!(restored_lines, [5, 8]);
+		worker.commands.send(Command::Reloaded(true)).unwrap();
+		worker.next("ready", |event| matches!(event, Event::Ready).then_some(()));
+	}
+
+	#[test]
+	fn rebuild_sends_local_scopes_and_macros_before_ready() {
+		let mut worker = Worker::start_with("rebuild-scopes-order", &[(
+			"code/a.dm",
+			"/proc/dup(c)\n\tif (c)\n\t\tvar/x = 1\n\tif (!c)\n\t\tvar/x = 2\n\treturn 0\n"
+		)]);
+		worker.project.write(
+			"code/a.dm",
+			"#define REBUILT_MACRO 1\n\n/proc/dup(c)\n\tif (c)\n\t\tvar/x = 1\n\tif (!c)\n\t\tvar/x = 2\n\treturn 0\n"
+		);
+		worker.project.write("world.dmb", "rebuilt");
+		worker.reboot();
+
+		let mut saw_globals = false;
+		let mut saw_macros = false;
+		loop {
+			match worker.events.recv_timeout(Duration::from_secs(30)).unwrap() {
+				Input::Code {
+					event: Event::SourceGlobals(globals),
+					..
+				} => {
+					let lines: Vec<u32> = globals
+						.local_scopes
+						.iter()
+						.find(|entry| entry.proc.path == "/dup")
+						.unwrap()
+						.declarations
+						.iter()
+						.map(|decl| decl.line)
+						.collect();
+					assert_eq!(lines, [5, 7]);
+					saw_globals = true;
+				}
+				Input::Code { event: Event::Macros(_), .. } => {
+					assert!(saw_globals, "expected SourceGlobals before Macros on rebuild");
+					saw_macros = true;
+				}
+				Input::Code { event: Event::Ready, .. } => {
+					assert!(saw_globals, "expected SourceGlobals before Ready on rebuild");
+					assert!(saw_macros, "expected Macros before Ready on rebuild");
+					break;
+				}
+				_ => {}
+			}
+		}
 	}
 }

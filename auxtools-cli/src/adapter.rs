@@ -333,6 +333,7 @@ pub struct Adapter {
 	code: Option<mpsc::Sender<code::Command>>,
 	code_worker: u64,
 	passive_project: Option<PassiveProject>,
+	passive_globals: Option<aux::SourceGlobals>,
 	macros_pending: bool,
 	pending_configuration_done: Option<i64>,
 	hot_reload: bool,
@@ -425,6 +426,7 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		code: None,
 		code_worker: 0,
 		passive_project: None,
+		passive_globals: None,
 		macros_pending: false,
 		pending_configuration_done: None,
 		hot_reload: false,
@@ -594,7 +596,7 @@ impl Adapter {
 			"launch" => arguments(args).and_then(|args| self.launch(args)),
 			"attach" => arguments(args).and_then(|args| self.attach(args)),
 			"configurationDone" => {
-				if self.macros_pending && (!self.hot_reload || self.has_pending_macro_breakpoints()) {
+				if self.macros_pending && (self.debugging || !self.hot_reload || self.has_pending_macro_breakpoints()) {
 					self.pending_configuration_done = Some(request.protocol_message.seq);
 					return true;
 				}
@@ -745,6 +747,7 @@ impl Adapter {
 	fn drop_code(&mut self) {
 		self.code = None;
 		self.passive_project = None;
+		self.passive_globals = None;
 		self.macros_pending = false;
 		self.code_worker += 1;
 		self.progress_end(READING);
@@ -769,7 +772,7 @@ impl Adapter {
 		});
 		self.macros_pending = true;
 		self.code_worker += 1;
-		code::look_for_later_edits(options, byond, self.inputs.clone(), self.code_worker);
+		code::look_for_later_edits(options, byond, self.debugging, self.inputs.clone(), self.code_worker);
 	}
 
 	pub(super) fn refresh_passive_macros(&mut self, byond: (u32, u32)) -> bool {
@@ -786,6 +789,7 @@ impl Adapter {
 		let (dme, dmb) = (project.dme.clone(), project.dmb.clone());
 		let defines = self.wanted_defines.clone().unwrap_or_else(|| project.defines.clone());
 		self.macros = None;
+		self.passive_globals = None;
 		self.start_passive_macros(dme, dmb, defines, byond);
 		true
 	}
@@ -1040,6 +1044,9 @@ impl Adapter {
 				}
 			}
 			code::Event::SourceGlobals(globals) => {
+				if self.code.is_none() {
+					self.passive_globals = Some(globals.clone());
+				}
 				if let Some(debuggee) = &mut self.debuggee {
 					let _ = debuggee.send(&AuxRequest::SourceGlobals(globals));
 				}
@@ -1099,6 +1106,14 @@ impl Adapter {
 	fn give_macros(&mut self) {
 		if let (Some(macros), Some(debuggee)) = (&self.macros, &mut self.debuggee) {
 			let _ = debuggee.send(&AuxRequest::Defines(macros.clone()));
+		}
+	}
+
+	pub(super) fn give_passive_globals(&mut self) {
+		if self.code.is_none() {
+			if let (Some(globals), Some(debuggee)) = (&self.passive_globals, &mut self.debuggee) {
+				let _ = debuggee.send(&AuxRequest::SourceGlobals(globals.clone()));
+			}
 		}
 	}
 

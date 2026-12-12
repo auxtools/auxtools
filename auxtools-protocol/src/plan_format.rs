@@ -7,9 +7,12 @@ use dmasm::{
 	DMString, GlobalVar, Instruction, Label, Node, StaticScope, Value, Variable
 };
 
-use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals, PROTOCOL_VERSION};
+use crate::{
+	HotReloadRequest, HotReloadResource, LocalBlock, LocalDeclaration, LocalReads, LocalStatement, ParsedRead, ProcLocalScopes, ReadOf,
+	ShadowingProc, SourceGlobals, PROTOCOL_VERSION
+};
 
-const RECORDED: (u32, u64) = (22, 0x4A7D_F8B0_4A5F_9266);
+const RECORDED: (u32, u64) = (23, 0x4935_E5A6_5198_94A9);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -254,6 +257,67 @@ fn sample() -> HotReloadRequest {
 				proc: key("/datum/a/f", 1),
 				reads: vec![Some(0)],
 				parsed: vec![]
+			}],
+			local_scopes: vec![ProcLocalScopes {
+				proc: key("/datum/a/f", 1),
+				files: vec!["code/a.dm".to_owned()],
+				declarations: vec![
+					LocalDeclaration {
+						name: "x".to_owned(),
+						block: 1,
+						statement: 1,
+						line: 10
+					},
+					LocalDeclaration {
+						name: "x".to_owned(),
+						block: 2,
+						statement: 3,
+						line: 13
+					},
+				],
+				blocks: vec![
+					LocalBlock {
+						parent: None,
+						first_statement: 0,
+						end_statement: 4
+					},
+					LocalBlock {
+						parent: Some(0),
+						first_statement: 1,
+						end_statement: 2
+					},
+					LocalBlock {
+						parent: Some(0),
+						first_statement: 3,
+						end_statement: 4
+					},
+				],
+				statements: vec![
+					LocalStatement {
+						block: 0,
+						file: Some(0),
+						first_line: 9,
+						last_line: 9
+					},
+					LocalStatement {
+						block: 1,
+						file: Some(0),
+						first_line: 10,
+						last_line: 11
+					},
+					LocalStatement {
+						block: 0,
+						file: Some(0),
+						first_line: 12,
+						last_line: 12
+					},
+					LocalStatement {
+						block: 2,
+						file: Some(0),
+						first_line: 13,
+						last_line: 14
+					},
+				]
 			}]
 		}
 	}

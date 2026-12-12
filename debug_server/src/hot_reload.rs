@@ -3090,7 +3090,7 @@ pub fn apply<K: Claimant, T>(
 		added: _
 	} = appended;
 	code_changed();
-	source_globals_given(std::mem::take(&mut prepared.source_globals));
+	let local_scopes = store_source_globals(std::mem::take(&mut prepared.source_globals));
 	let mut unsettled = UNSETTLED_TYPES.lock().unwrap();
 	for path in &prepared.new_types {
 		unsettled.remove(path);
@@ -3204,6 +3204,7 @@ pub fn apply<K: Claimant, T>(
 		renames.extend(p.rename);
 		unhooked.extend(apply_code(p, breakpoints, failures));
 	}
+	crate::local_scopes::record_source_scopes(&local_scopes);
 	let mut places = PLACES_AT_INIT.lock().unwrap();
 	places.replaced_global_init = replaces_global_init;
 	if replaces_global_init {
@@ -3319,6 +3320,7 @@ fn apply_code<K: Claimant, T>(
 		let names = auxtools::internals::debug::local_names_for(&p.proc, old_ptr);
 		auxtools::internals::debug::set_local_names(&p.proc, old_ptr, names);
 	}
+	crate::local_scopes::pin_version(&p.proc, old_ptr);
 
 	let hooked_at = hooked_offsets(&p.proc);
 	let old_code = (!hooked_at.is_empty()).then(|| crate::code_index::of(&p.proc));
@@ -3671,12 +3673,24 @@ pub fn deferred_reloads_applied() {
 
 static SOURCE_GLOBALS: Mutex<SourceGlobals> = Mutex::new(SourceGlobals {
 	names: Vec::new(),
-	shadowing_procs: Vec::new()
+	shadowing_procs: Vec::new(),
+	local_scopes: Vec::new()
 });
 
-pub fn source_globals_given(mut source: SourceGlobals) {
+pub fn current_source_globals() -> SourceGlobals {
+	SOURCE_GLOBALS.lock().unwrap().clone()
+}
+
+fn store_source_globals(mut source: SourceGlobals) -> Vec<auxtools_protocol::ProcLocalScopes> {
 	source.names.sort_unstable();
+	let local_scopes = source.local_scopes.clone();
 	*SOURCE_GLOBALS.lock().unwrap() = source;
+	local_scopes
+}
+
+pub fn source_globals_given(source: SourceGlobals) {
+	let local_scopes = store_source_globals(source);
+	crate::local_scopes::record_source_scopes(&local_scopes);
 }
 
 pub fn evaluated_global(name: &str) -> Result<Option<u32>, usize> {
