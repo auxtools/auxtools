@@ -49,10 +49,10 @@ ARGS  Arguments for the BYOND host program, replacing the defaults
   Other auxtools commands and editors can attach while the world runs. Use
   'auxtools reboot' to load a rebuilt .dmb.
 
-  With --lcov or --cobertura, records line coverage from the world's first
-  line until it exits, combining reboots into one report written on exit.
-  The world must be compiled with debug information (#define DEBUG). If the
-  world crashes or is terminated instead of shutting down, no report is
+  With --lcov or --cobertura, records line and branch coverage from the
+  world's first line until it exits, combining reboots into one report written
+  on exit. The world must be compiled with debug information (#define DEBUG).
+  If the world crashes or is terminated instead of shutting down, no report is
   written, and the launcher exits with code 1 if the world's exit code was 0.
 
 Output:
