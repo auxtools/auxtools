@@ -857,7 +857,41 @@ pub enum ReadOf {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct SourceGlobals {
 	pub names: Vec<String>,
-	pub shadowing_procs: Vec<ShadowingProc>
+	pub shadowing_procs: Vec<ShadowingProc>,
+	#[serde(default)]
+	pub local_scopes: Vec<ProcLocalScopes>
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct ProcLocalScopes {
+	pub proc: dmasm::reload::ProcKey,
+	pub files: Vec<String>,
+	pub declarations: Vec<LocalDeclaration>,
+	pub blocks: Vec<LocalBlock>,
+	pub statements: Vec<LocalStatement>
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct LocalDeclaration {
+	pub name: String,
+	pub block: u32,
+	pub statement: u32,
+	pub line: u32
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalBlock {
+	pub parent: Option<u32>,
+	pub first_statement: u32,
+	pub end_statement: u32
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalStatement {
+	pub block: u32,
+	pub file: Option<u32>,
+	pub first_line: u32,
+	pub last_line: u32
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

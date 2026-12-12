@@ -9,12 +9,13 @@ impl Server {
 		let (file, line) = self.frame_place(frame_id);
 		let expanded = crate::macros::expand(expression, crate::macros::Place { file: file.as_deref(), line })?;
 		let parsed = dmasm::compiler::parse_expr(&expanded, crate::world_byond()).map_err(|e| e.to_string())?;
+		let asleep = frame_id.is_some_and(|id| self.pause.frame_asleep(id));
 		let frame = match frame_id {
 			Some(id) => Some(self.pause.get_stack_frame(id).ok_or_else(|| format!("frame {} does not exist", id))?),
 			None => None
 		};
 		auxtools::internals::instruction_hook::hear_all();
-		read(&parsed, frame)
+		read(&parsed, frame, asleep)
 	}
 
 	pub(super) fn handle_read(&mut self, frame_id: Option<u32>, expression: &str) {
@@ -34,7 +35,7 @@ impl Server {
 	}
 }
 
-fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Value, String> {
+fn read(expression: &Expression, frame: Option<&debug::StackFrame>, asleep: bool) -> Result<Value, String> {
 	let runtime = |e: Error| format!("runtime error: {}", e.message());
 	let Expression::Base { term, follow } = expression else {
 		return Err(RUNS_CODE.to_owned());
@@ -52,8 +53,8 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Va
 			let (tag, id) = crate::assemble_env::AssembleEnv::type_value(&path).ok_or_else(|| format!("undefined type path: {}", path))?;
 			unsafe { Value::new(ValueTag(tag), ValueData { id }) }
 		}
-		Term::Expr(inner) => read(inner, frame)?,
-		Term::Ident(name) => named(name, frame)?,
+		Term::Expr(inner) => read(inner, frame, asleep)?,
+		Term::Ident(name) => named(name, frame, asleep)?,
 		Term::GlobalIdent(name) => global(name)?,
 		_ => return Err(RUNS_CODE.to_owned())
 	};
@@ -76,7 +77,7 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Va
 				if !List::is_list(&value) {
 					return Err(RUNS_CODE.to_owned());
 				}
-				let key = read(key, frame)?;
+				let key = read(key, frame, asleep)?;
 				List::from_value(&value).and_then(|list| crate::entry(&list, &key)).map_err(runtime)?
 			}
 			_ => return Err(RUNS_CODE.to_owned())
@@ -85,7 +86,7 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Va
 	Ok(value)
 }
 
-fn named(name: &str, frame: Option<&debug::StackFrame>) -> Result<Value, String> {
+fn named(name: &str, frame: Option<&debug::StackFrame>, asleep: bool) -> Result<Value, String> {
 	if let Some(frame) = frame {
 		match name {
 			"src" => return Ok(frame.src.clone()),
@@ -100,7 +101,7 @@ fn named(name: &str, frame: Option<&debug::StackFrame>) -> Result<Value, String>
 			}
 			_ => {}
 		}
-		let mut visible = values::visible_locals(frame).into_iter().zip(&frame.locals);
+		let mut visible = values::visible_locals(frame, asleep).into_iter().zip(&frame.locals);
 		if let Some((_, (_, value))) = visible.find(|(local, _)| local.as_deref() == Some(name)) {
 			return Ok(value.clone());
 		}

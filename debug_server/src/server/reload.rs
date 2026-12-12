@@ -126,6 +126,7 @@ impl Server {
 							new_vars: globals,
 							..Default::default()
 						},
+						source_globals: crate::hot_reload::current_source_globals(),
 						..Default::default()
 					};
 					if crate::world_resources::not_built(&alone).is_empty() {

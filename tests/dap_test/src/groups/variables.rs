@@ -641,5 +641,281 @@ pub fn run() {
 
 	setting_in_a_caller(&mut world);
 	world.resume_through("inside");
+
+	duplicate_locals(&mut world);
+	duplicate_uninit_and_edges(&mut world);
+	duplicate_sleeping(&mut world);
+	duplicate_passive_reboot(&mut world);
+	world.end();
+
+	duplicate_reload_and_reboot();
+}
+
+fn check_agreed(world: &mut World, frame: &Value, name: &str, expected: &str) {
+	assert_eq!(world.local(name), expected, "variables view for {}", name);
+	assert_eq!(world.evaluate_in(frame, name, "hover")["result"], expected, "hover for {}", name);
+	assert_eq!(world.evaluate_in(frame, name, "repl")["result"], expected, "repl for {}", name);
+}
+
+fn duplicate_locals(world: &mut World) {
+	world.break_on(&[
+		"dup_loop_1",
+		"dup_loop_2",
+		"dup_switch_2",
+		"dup_nested",
+		"dup_outer_2",
+		"dup_catch",
+		"dup_after_catch",
+		"dup_spawn"
+	]);
+	world.run("duplicate_locals");
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_loop_1");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "i", "1");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_loop_1");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "i", "2");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_loop_2");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "i", "10");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_loop_2");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "i", "11");
+	world.resume();
+	ok("duplicate sibling loop locals across backward jumps");
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_switch_2");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "picked", "\"two\"");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_nested");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "outer_dup", "\"outer_1\"");
+	check_agreed(world, &frame, "inner_dup", "20");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_outer_2");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "outer_dup", "\"outer_2\"");
+	world.resume();
+	ok("duplicate locals in switch arms and nested siblings");
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_catch");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "err", "dup_boom");
+	assert_eq!(world.evaluate_in(&frame, "err.name", "hover")["result"], "\"dup_boom\"");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_after_catch");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "err", "dup_boom");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_locals", "dup_spawn");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "tag", "\"inside_spawn\"");
+	world.break_on(&[]);
+	world.resume_through("duplicate_locals");
+	ok("duplicate locals in catch parameters and spawn bodies");
+}
+
+fn duplicate_uninit_and_edges(world: &mut World) {
+	world.break_on(&["dup_after_use", "dup_uninit"]);
+	world.run("duplicate_uninit");
+
+	world.stop_on("breakpoint", "/sc_duplicate_uninit", "dup_after_use");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "slot", "\"first\"");
+	let locals_ref = world.scope(&frame, "Locals");
+	let set = world.request(
+		"setVariable",
+		json!({ "variablesReference": locals_ref, "name": "slot", "value": "\"edited_first\"" })
+	);
+	assert_eq!(set["value"], "\"edited_first\"");
+	check_agreed(world, &frame, "slot", "\"edited_first\"");
+
+	let info = world.request("dataBreakpointInfo", json!({ "variablesReference": locals_ref, "name": "slot" }));
+	let data_id = info["dataId"].as_str().unwrap().to_owned();
+	let watched = world.request("setDataBreakpoints", json!({ "breakpoints": [{ "dataId": data_id }] }));
+	assert_eq!(watched["breakpoints"][0]["verified"], true, "{}", watched);
+	world.resume();
+
+	world.stop_on("data breakpoint", "/sc_duplicate_uninit", "dup_after_watch");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "slot", "\"changed_first\"");
+	world.request("setDataBreakpoints", json!({ "breakpoints": [] }));
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_uninit", "dup_uninit");
+	let thread = world.thread;
+	let top = world.frames(thread)[0].clone();
+	let frame = top["id"].clone();
+	let reference = u128::from_str_radix(top["instructionPointerReference"].as_str().unwrap().strip_prefix("0x").unwrap(), 16).unwrap();
+	let listing = world.request(
+		"disassemble",
+		json!({ "memoryReference": format!("0x{:020X}", reference & !0xFFFFu128), "instructionOffset": 0, "instructionCount": 1000 })
+	);
+	let instructions: Vec<&str> = listing["instructions"]
+		.as_array()
+		.unwrap()
+		.iter()
+		.filter(|ins| ins["presentationHint"] != "invalid")
+		.filter_map(|ins| ins["instruction"].as_str())
+		.collect();
+	assert!(instructions.iter().any(|text| text.contains("local(2)")), "{:?}", instructions);
+	assert!(!instructions.iter().any(|text| text.contains("local(3)")), "{:?}", instructions);
+	check_agreed(world, &frame, "slot", "null");
+	world.break_on(&[]);
+	world.resume_through("duplicate_uninit");
+	ok("duplicate local after final use, assignment, data breakpoint, and operand-free uninitialized sibling");
+
+	world.break_on(&["dup_nocode_before", "dup_nocode_after"]);
+	world.run("duplicate_nocode_bp");
+
+	world.stop_on("breakpoint", "/sc_duplicate_nocode_bp", "dup_nocode_before");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "twin", "\"first\"");
+	let locals_ref = world.scope(&frame, "Locals");
+	let set = world.request(
+		"setVariable",
+		json!({ "variablesReference": locals_ref, "name": "twin", "value": "\"edited_before\"" })
+	);
+	assert_eq!(set["value"], "\"edited_before\"");
+	check_agreed(world, &frame, "twin", "\"edited_before\"");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_nocode_bp", "dup_nocode_after");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "twin", "\"second\"");
+	world.break_on(&[]);
+	world.resume_through("duplicate_nocode_bp");
+	ok("breakpoint on a no-code line before a duplicate declaration keeps the preceding local");
+
+	world.break_on(&["dup_multiline_cond", "dup_folded_uninit"]);
+	world.run("duplicate_folded_and_multiline");
+
+	world.stop_on("breakpoint", "/sc_duplicate_folded_and_multiline", "dup_multiline_cond");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "branch", "\"live_first\"");
+	world.resume();
+
+	world.stop_on("breakpoint", "/sc_duplicate_folded_and_multiline", "dup_folded_uninit");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "branch", "null");
+	world.break_on(&[]);
+	world.resume_through("duplicate_folded_and_multiline");
+	ok("constant-folded dead branches and multiline conditions preserve duplicate local scopes");
+}
+
+fn duplicate_sleeping(world: &mut World) {
+	world.run_to("duplicate_sleep", "/sc_duplicate_sleep", "dup_sleep_observe");
+	let threads = world.threads();
+	let sleeper = threads
+		.iter()
+		.find_map(|(id, name)| name.starts_with("/dup_sleeper  ").then_some(*id))
+		.unwrap_or_else(|| panic!("no sleeping /dup_sleeper in {:?}", threads));
+	let frame = world.frames(sleeper)[0]["id"].clone();
+	let locals = world.scope(&frame, "Locals");
+	let locals = named(&world.variables(&locals));
+	assert_eq!(value_of(&locals, "nap"), "\"first_nap\"", "{:?}", locals);
+	assert_eq!(world.evaluate_in(&frame, "nap", "hover")["result"], "\"first_nap\"");
+	assert_eq!(world.evaluate_in(&frame, "nap", "repl")["result"], "\"first_nap\"");
+	world.resume_through("duplicate_sleep");
+	ok("duplicate local in a sleeping frame at block end");
+}
+
+fn duplicate_passive_reboot(world: &mut World) {
+	let worlds = world.count("dap: world/New");
+	world.run("reboot");
+	world.wait_count("dap: world/New", worlds + 1);
+	world.run_to("duplicate_uninit", "/sc_duplicate_uninit", "dup_uninit");
+	let frame = world.frame_id();
+	check_agreed(world, &frame, "slot", "null");
+	world.resume_through("duplicate_uninit");
+	ok("duplicate locals survive reboot without hot reload");
+}
+
+fn duplicate_reload_and_reboot() {
+	let dir = super::reloading::copy_of_the_world("dup_locals");
+	let mut world = World::launch_in(dir.to_path_buf(), json!({ "hotReload": true }));
+	world.catch_runtimes(false);
+	world.configure();
+	world.wait_output("Hot reload active");
+
+	world.run_to("duplicate_reload", "/dup_reload_target", "dup_reload_old");
+	let frame = world.frame_id();
+	check_agreed(&mut world, &frame, "reordered", "\"old_first\"");
+
+	super::reloading::edit(
+		&mut world,
+		"stepping.dm",
+		"/proc/dup_reload_target(step_flag)\n\tvar/keep = 0\n\tif (step_flag)\n\t\tvar/reordered = \"old_first\"\n\t\tkeep += 1 // \
+		 @dup_reload_old\n\tif (step_flag)\n\t\tvar/reordered = \"old_second\"\n\t\tkeep += 1 // @dup_reload_second",
+		"/proc/dup_reload_target(step_flag)\n\tvar/added_first = \"new_lead\"\n\tvar/keep = 0\n\tif (step_flag)\n\t\tvar/reordered = \
+		 \"new_first\"\n\t\tkeep += 1 // @dup_reload_old\n\tif (step_flag)\n\t\tvar/reordered = \"new_second\"\n\t\tkeep += 1 // @dup_reload_second"
+	);
+	let frame = world.frame_id();
+	check_agreed(&mut world, &frame, "reordered", "\"old_first\"");
+	world.resume_through("duplicate_reload");
+	ok("paused old invocation keeps its duplicate local scopes across reload");
+
+	world.run_to("duplicate_reload", "/dup_reload_target", "dup_reload_second");
+	let frame = world.frame_id();
+	check_agreed(&mut world, &frame, "reordered", "\"new_second\"");
+	check_agreed(&mut world, &frame, "added_first", "\"new_lead\"");
+	world.resume_through("duplicate_reload");
+
+	let worlds = world.count("dap: world/New");
+	let restarts = world.output.matches("Reconnected to the world").count();
+	world.run("reboot");
+	world.wait_count("dap: world/New", worlds + 1);
+	world.wait_until("reloaded after reboot", |output| {
+		output.matches("Reconnected to the world").count() > restarts
+			&& output
+				.rsplit("Reconnected to the world")
+				.next()
+				.is_some_and(|after| after.lines().any(|line| line.starts_with("Hot reload: ") && line.ends_with(" ms")))
+	});
+
+	world.run_to("duplicate_reload", "/dup_reload_target", "dup_reload_second");
+	let frame = world.frame_id();
+	check_agreed(&mut world, &frame, "reordered", "\"new_second\"");
+	check_agreed(&mut world, &frame, "added_first", "\"new_lead\"");
+	world.resume_through("duplicate_reload");
+	ok("reloaded duplicate local scopes survive reboot");
+
+	world.run("duplicate_removed_start");
+	world.wait_output("dap: dup removed ready");
+	super::reloading::edit(
+		&mut world,
+		"stepping.dm",
+		"/proc/dup_removed_target()\n\tvar/cond = 1\n\tif (cond)\n\t\tvar/slot = \"first\"\n\t\tworld.log << \"dap: dup removed first \
+		 [slot]\"\n\tif (cond)\n\t\tvar/slot\n\t\tworld.log << \"dap: dup removed ready\"\n\t\tsleep(100)\n\t\tworld.log << \"dap: dup removed \
+		 woke\"\n\n/proc/sc_duplicate_removed_start()\n\tspawn (0)\n\t\tdup_removed_target()",
+		"/proc/sc_duplicate_removed_start()\n\treturn 0"
+	);
+	world.run_to("duplicate_removed_observe", "/sc_duplicate_removed_observe", "dup_removed_observe");
+	let threads = world.threads();
+	let removed = threads
+		.iter()
+		.find_map(|(id, name)| name.starts_with("/dup_removed_target  ").then_some(*id))
+		.unwrap_or_else(|| panic!("no sleeping /dup_removed_target in {:?}", threads));
+	let frame = world.frames(removed)[0]["id"].clone();
+	let locals = world.scope(&frame, "Locals");
+	let locals = named(&world.variables(&locals));
+	assert_eq!(value_of(&locals, "slot"), "null", "{:?}", locals);
+	assert_eq!(world.evaluate_in(&frame, "slot", "hover")["result"], "null");
+	assert_eq!(world.evaluate_in(&frame, "slot", "repl")["result"], "null");
+	world.resume_through("duplicate_removed_observe");
+	ok("sleeping frame in a removed proc keeps its duplicate local scopes");
+
 	world.end();
 }
