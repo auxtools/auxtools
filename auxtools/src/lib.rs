@@ -159,10 +159,11 @@
 //! Set `opt-level = 3` under `[profile.dev.package.byond-scan]` in your
 //! crate's `Cargo.toml`. Without it, dev builds compile `byond-scan`
 //! unoptimized and scanning BYOND's code for internal functions (at the first
-//! initialization and again after `auxtools_full_shutdown`) takes minutes
-//! instead of seconds. The first `Proc::set_bytecode` call in each world scans
-//! for additional functions as well. Because Cargo ignores a dependency's own
-//! profile settings, your crate must declare this override itself:
+//! initialization and again after `auxtools_full_shutdown`) takes several
+//! seconds instead of a fraction of a second. The first `Proc::set_bytecode`
+//! call in each world scans for additional functions as well. Because Cargo
+//! ignores a dependency's own profile settings, your crate must declare this
+//! override itself:
 //!
 //! ```toml
 //! [profile.dev.package.byond-scan]

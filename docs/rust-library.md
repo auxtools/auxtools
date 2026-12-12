@@ -23,7 +23,8 @@ opt-level = 3
 ```
 
 Keep `opt-level = 3` under `[profile.dev.package.byond-scan]`. Without it, dev builds compile
-`byond-scan` unoptimized and the first `auxtools_init` call takes minutes instead of seconds.
+`byond-scan` unoptimized and the first `auxtools_init` call takes several seconds instead of a
+fraction of a second.
 
 ## Writing a hook
 

@@ -27,7 +27,7 @@ opt-level = 3
 ```
 
 Keep `[profile.dev.package.byond-scan]` at `opt-level = 3` so the first `auxtools_init` call in dev
-builds finishes in seconds instead of minutes.
+builds finishes in a fraction of a second instead of several seconds.
 
 ## Example
 
