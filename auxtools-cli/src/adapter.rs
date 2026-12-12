@@ -1653,19 +1653,20 @@ impl Adapter {
 		self.tell(told, false);
 	}
 
-	fn requested_address(breakpoint: &InstructionBreakpoint) -> Option<u64> {
-		parse_address(&breakpoint.instruction_reference).map(|address| address.wrapping_add_signed(breakpoint.offset.unwrap_or_default().0))
+	fn requested_address(breakpoint: &InstructionBreakpoint) -> Option<aux::InstructionAddress> {
+		parse_address(&breakpoint.instruction_reference).map(|address| aux::shift_address(address, breakpoint.offset.unwrap_or_default().0))
 	}
 
-	fn live_address(&self, id: i64, breakpoint: &InstructionBreakpoint) -> Option<u64> {
+	fn live_address(&self, id: i64, breakpoint: &InstructionBreakpoint) -> Option<aux::InstructionAddress> {
 		let set = self.set.lock().unwrap();
 		let claimed = set.get(INSTRUCTION_BREAKPOINTS).and_then(|set| set.iter().find(|b| b.client_id == id));
 		let at = claimed.and_then(|b| b.at.as_ref()).or_else(|| self.refused_breakpoint_places.get(&id))?;
-		Some(Self::requested_address(breakpoint)? & !0xFFFF | u64::from(at.offset_words))
+		let offset = u16::try_from(at.offset_words).ok()?;
+		Some(aux::address_with_offset(Self::requested_address(breakpoint)?, offset))
 	}
 
 	fn set_instruction_breakpoints(&mut self, args: InstructionBreakpointsArguments) -> Handled {
-		type Had = (i64, InstructionBreakpoint, Option<u64>);
+		type Had = (i64, InstructionBreakpoint, Option<aux::InstructionAddress>);
 		let had: Vec<Had> = (self.instruction_breakpoints.iter())
 			.map(|(id, breakpoint)| (*id, breakpoint.clone(), self.live_address(*id, breakpoint)))
 			.collect();
@@ -1765,12 +1766,15 @@ impl Adapter {
 				condition: breakpoint.condition.clone(),
 				hit
 			};
-			let shown = |claimed: &SetBreakpoint| InstructionShown {
-				id,
-				verified: true,
-				message: None,
-				line: claimed.line,
-				instruction_reference: address_text(address & !0xFFFF | u64::from(claimed.at.as_ref().map_or(0, |at| at.offset_words)))
+			let shown = |claimed: &SetBreakpoint| {
+				let offset = claimed.at.as_ref().and_then(|at| u16::try_from(at.offset_words).ok()).unwrap_or(0);
+				InstructionShown {
+					id,
+					verified: true,
+					message: None,
+					line: claimed.line,
+					instruction_reference: address_text(aux::address_with_offset(address, offset))
+				}
 			};
 
 			if let Some(kept) = kept {
@@ -1807,7 +1811,7 @@ impl Adapter {
 			}
 
 			let (place, offset) = aux::from_address(address);
-			if place.old != 0 {
+			if place.old != aux::CURRENT_CODE {
 				breakpoints.push(unverified("cannot set a breakpoint in pre-reload bytecode".to_owned()));
 				continue;
 			}
@@ -1984,7 +1988,9 @@ impl Adapter {
 				} else {
 					proc.path.clone()
 				},
-				instructionPointerReference: Some(address_text(aux::address(frame.code, frame.instruction.offset_words as u16))),
+				instructionPointerReference: u16::try_from(frame.instruction.offset_words)
+					.ok()
+					.map(|offset| address_text(aux::address(frame.code, offset))),
 				column: if i == 0 { 1 } else { 0 },
 				..Default::default()
 			};
@@ -2219,7 +2225,7 @@ impl Adapter {
 	fn disassemble(&mut self, args: DisassembleRequestArguments) -> Handled {
 		let count = usize::try_from(args.instruction_count).map_err(|_| "instruction count cannot be negative".to_owned())?;
 		let reference = parse_address(&args.memory_reference).ok_or_else(|| format!("invalid instruction address: {:?}", args.memory_reference))?;
-		let reference = reference.wrapping_add_signed(args.offset.unwrap_or_default().0);
+		let reference = aux::shift_address(reference, args.offset.unwrap_or_default().0);
 		let (code, offset) = aux::from_address(reference);
 		let disassembly = match self.request(&AuxRequest::Disassemble { code })? {
 			AuxResponse::Disassemble(Ok(disassembly)) => Some(disassembly),
@@ -2231,11 +2237,11 @@ impl Adapter {
 		let listed = disassembly.as_ref().map_or(&empty, |disassembly| &disassembly.instructions);
 		let file = disassembly
 			.as_ref()
-			.filter(|_| code.old == 0)
+			.filter(|_| code.old == aux::CURRENT_CODE)
 			.and_then(|disassembly| disassembly.file.clone());
 		let symbol = disassembly.as_ref().map(|disassembly| {
 			let path = &disassembly.proc.path;
-			if code.old != 0 {
+			if code.old != aux::CURRENT_CODE {
 				format!("{} (old code)", path)
 			} else {
 				path.clone()
@@ -2465,28 +2471,29 @@ fn same_file(one: &str, other: &str) -> bool {
 	aux::file_names::normalized(one) == aux::file_names::normalized(other)
 }
 
-fn address_text(address: u64) -> String {
-	format!("0x{:016X}", address)
+fn address_text(address: aux::InstructionAddress) -> String {
+	format!("0x{:020X}", address)
 }
 
-fn parse_address(text: &str) -> Option<u64> {
+fn parse_address(text: &str) -> Option<aux::InstructionAddress> {
 	let text = text.trim();
-	match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-		Some(hex) => u64::from_str_radix(hex, 16).ok(),
+	let value = match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+		Some(hex) => aux::InstructionAddress::from_str_radix(hex, 16).ok(),
 		None => text.parse().ok()
-	}
+	}?;
+	(value <= aux::MAX_INSTRUCTION_ADDRESS).then_some(value)
 }
 
 fn instruction_window(
-	reference: u64,
+	reference: aux::InstructionAddress,
 	code: aux::CodeRef,
 	offset: u16,
 	instructions: &[aux::BytecodeInstruction],
 	shift: i64,
 	count: usize
-) -> Vec<Result<usize, u64>> {
+) -> Vec<Result<usize, aux::InstructionAddress>> {
 	let Some(last) = instructions.last() else {
-		return (0..count as i64).map(|k| Err(reference.wrapping_add_signed(shift + k))).collect();
+		return (0..count as i64).map(|k| Err(aux::shift_address(reference, shift + k))).collect();
 	};
 	let start = aux::address(code, 0);
 	let length = i64::from(last.offset_words) + last.words.len() as i64;
@@ -2500,9 +2507,9 @@ fn instruction_window(
 		.map(|k| {
 			let index = at + shift + k;
 			if index < 0 {
-				Err(start.wrapping_add_signed(index))
+				Err(aux::shift_address(start, index))
 			} else if index >= listed {
-				Err(start.wrapping_add_signed(length + index - listed))
+				Err(aux::shift_address(start, length + index - listed))
 			} else {
 				Ok(index as usize)
 			}
@@ -2875,13 +2882,38 @@ mod tests {
 
 	#[test]
 	fn an_address_is_the_proc_its_code_and_the_offset() {
-		use auxtools_protocol::{address, from_address, CodeRef};
+		use super::address_text;
+		use auxtools_protocol::{address, address_with_offset, from_address, shift_address, CodeRef, MAX_INSTRUCTION_ADDRESS, MAX_OLD_CODE};
 		let code = CodeRef { proc: 0x2a, old: 3 };
-		assert_eq!(address(code, 0x10), 0x0000_002a_0003_0010);
-		assert_eq!(from_address(0x0000_002a_0003_0010), (code, 0x10));
-		assert_eq!(parse_address("0x0000002A00030010"), Some(0x0000_002a_0003_0010));
+		let packed = 0x0000_002a_0000_0003_0010u128;
+		assert_eq!(address(code, 0x10), packed);
+		assert_eq!(from_address(packed), (code, 0x10));
+		assert_eq!(address_text(packed), "0x0000002A000000030010");
+		assert_eq!(parse_address("0x0000002A000000030010"), Some(packed));
+		assert_eq!(parse_address(" 0X0000002a000000030010 "), Some(packed));
 		assert_eq!(parse_address("16"), Some(16));
 		assert_eq!(parse_address("nowhere"), None);
+		assert_eq!(parse_address("0x100000000000000000000"), None);
+
+		for proc in [0, 0x2a, u32::MAX] {
+			for old in [0, 1, 65_534, 65_535, 65_536, MAX_OLD_CODE] {
+				for offset in [0, 1, u16::MAX] {
+					let code = CodeRef { proc, old };
+					let encoded = address(code, offset);
+					assert!(encoded <= MAX_INSTRUCTION_ADDRESS);
+					let text = address_text(encoded);
+					assert_eq!(text.len(), 22);
+					assert_eq!(parse_address(&text), Some(encoded));
+					assert_eq!(from_address(encoded), (code, offset));
+				}
+			}
+		}
+
+		assert_eq!(address_with_offset(packed, 0x22), address(code, 0x22));
+		assert_eq!(shift_address(0, -1), MAX_INSTRUCTION_ADDRESS);
+		assert_eq!(shift_address(MAX_INSTRUCTION_ADDRESS, 1), 0);
+		assert_eq!(shift_address(packed, -0x10), address(code, 0));
+		assert_eq!(shift_address(packed, 0x05), address(code, 0x15));
 	}
 
 	#[test]

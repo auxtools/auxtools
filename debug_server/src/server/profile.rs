@@ -37,7 +37,7 @@ impl Server {
 				let proc =
 					crate::proc_by_id(raw_types::procs::ProcId::new(code.proc)).ok_or_else(|| format!("the world has no proc {:#x}", code.proc))?;
 				let bytecode = match code.old {
-					0 => unsafe { proc.bytecode_mut_ptr() }.0 as usize,
+					CURRENT_CODE => unsafe { proc.bytecode_mut_ptr() }.0 as usize,
 					old => self.codes.old_code(proc.path(), old)?
 				};
 				if !profiler::exists(crate::byond()) {
@@ -65,7 +65,11 @@ impl Server {
 			.filter_map(|(proc, bytecode, total)| {
 				let proc = crate::proc_by_id(raw_types::procs::ProcId::new(proc))?;
 				let current = unsafe { proc.bytecode_mut_ptr() }.0 as usize;
-				let old = if bytecode == current { 0 } else { self.codes.old_code_number(bytecode) };
+				let old = if bytecode == current {
+					CURRENT_CODE
+				} else {
+					self.codes.old_code_number(bytecode)
+				};
 				let (file, line) = start_of(bytecode, &proc);
 				Some(ProfiledCode {
 					proc: unnamed::proc_ref(&proc),

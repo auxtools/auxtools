@@ -53,7 +53,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Adapter::pause`
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
-- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`, `address_text`, `parse_address`, `instruction_window`
 - [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
 - [DAP and VS Code display rules](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
@@ -193,6 +193,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/profile.rs`
 
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `stop`
 - [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): `html`
 
 ### `auxtools-cli/src/reload.rs`
@@ -284,7 +285,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Request::Eval` (`ending` field), `Response::ShuttingDown`
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Request::Journal`, `Request::JournalAdd`, `Request::Spawn`, `Response::Spawned`, `JournalEntry`, `JournalEvent`, `JournalKind`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `EvalError`
-- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `address`, `from_address`, `CodeRef`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `InstructionAddress`, `CURRENT_CODE`, `UNNUMBERED`, `MAX_OLD_CODE`, `MAX_INSTRUCTION_ADDRESS`, `CodeRef`, `address`, `from_address`, `address_with_offset`, `shift_address`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ReadOf`, `ShadowingProc`, `HotReloadRequest`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`
@@ -755,7 +756,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/code.rs`
 
-- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `UNNUMBERED`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `OldCodes`, `Codes::old_code_number`, `Codes::old_code`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `procs_in`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `Codes::place_running`, `place_of`, `frame_place`
 

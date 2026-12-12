@@ -178,7 +178,7 @@ pub fn stop<E: From<String>>(ended: &'static str, listed: Option<usize>, mut ask
 	let listed = listed.map_or(report.procs.len(), |listed| listed.min(report.procs.len()));
 	let mut measured = vec![];
 	for at in &report.procs[..listed] {
-		if at.code.code.old == u16::MAX {
+		if at.code.code.old == UNNUMBERED {
 			measured.push(None);
 			continue;
 		}
@@ -330,7 +330,7 @@ mod tests {
 		let mut numbered = code("/a", 300);
 		numbered.code.old = 3;
 		let mut unnumbered = code("/b", 200);
-		unnumbered.code.old = u16::MAX;
+		unnumbered.code.old = UNNUMBERED;
 		let totals = ProfileTotals {
 			seconds: 2.0,
 			running: false,
@@ -340,8 +340,8 @@ mod tests {
 		let report = stop("time", None, |request| -> Result<Response, String> {
 			Ok(match request {
 				Request::Profile(ProfileRequest::Stop) => Response::Profile(Ok(ProfileReply::Totals(totals.clone()))),
-				Request::Profile(ProfileRequest::Code { code }) if code.old == u16::MAX => {
-					Response::Profile(Err("/b: debugger reached its limit of 65534 old code versions".to_owned()))
+				Request::Profile(ProfileRequest::Code { code }) if code.old == UNNUMBERED => {
+					Response::Profile(Err(format!("/b: debugger reached its limit of {} old code versions", MAX_OLD_CODE)))
 				}
 				Request::Profile(ProfileRequest::Code { .. }) => Response::Profile(Ok(ProfileReply::Code(vec![ProfiledInstruction {
 					offset_words: 0,
@@ -349,8 +349,8 @@ mod tests {
 					own_ns: 300,
 					callee_ns: 0
 				}]))),
-				Request::Disassemble { code } if code.old == u16::MAX => {
-					Response::Disassemble(Err("/b: debugger reached its limit of 65534 old code versions".to_owned()))
+				Request::Disassemble { code } if code.old == UNNUMBERED => {
+					Response::Disassemble(Err(format!("/b: debugger reached its limit of {} old code versions", MAX_OLD_CODE)))
 				}
 				Request::Disassemble { .. } => Response::Disassemble(Ok(Disassembly {
 					proc: ProcRef {

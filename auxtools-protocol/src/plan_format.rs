@@ -9,7 +9,7 @@ use dmasm::{
 
 use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals, PROTOCOL_VERSION};
 
-const RECORDED: (u32, u64) = (20, 0x4A7D_F8B0_4A5F_9266);
+const RECORDED: (u32, u64) = (21, 0x4A7D_F8B0_4A5F_9266);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
