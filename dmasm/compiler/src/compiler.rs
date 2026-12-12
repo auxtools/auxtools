@@ -1025,7 +1025,7 @@ impl<'a> Compiler<'a> {
             if follow.iter().any(|f| statements::is_safe_follow(&f.elem)));
         if matches!(op, AssignOp::OrAssign | AssignOp::AndAssign)
             && safe
-            && !self.byond.keeps_safe_logical_null_tests()
+            && !self.byond.types_safe_logical_assignment()
         {
             return Implied::Untyped("?.".to_owned());
         }
