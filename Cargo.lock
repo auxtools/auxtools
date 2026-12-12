@@ -251,7 +251,7 @@ dependencies = [
 [[package]]
 name = "dap-types"
 version = "0.0.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=builtins-377#d418750c3e4c4cee3b92c91cd68bad317c6c1c30"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=cleanup-199#184b0e1db9459f3a1348febcdb74f63f962e6b9c"
 dependencies = [
  "foldhash",
  "serde",
@@ -368,7 +368,7 @@ checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
 [[package]]
 name = "dreammaker"
 version = "0.1.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=builtins-377#d418750c3e4c4cee3b92c91cd68bad317c6c1c30"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=cleanup-199#184b0e1db9459f3a1348febcdb74f63f962e6b9c"
 dependencies = [
  "beef",
  "bitflags 2.13.2",
@@ -390,7 +390,7 @@ dependencies = [
 [[package]]
 name = "dreammaker-macros"
 version = "0.0.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=builtins-377#d418750c3e4c4cee3b92c91cd68bad317c6c1c30"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=cleanup-199#184b0e1db9459f3a1348febcdb74f63f962e6b9c"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -531,7 +531,7 @@ dependencies = [
 [[package]]
 name = "interval-tree"
 version = "0.8.0"
-source = "git+https://github.com/auxtools/SpacemanDMM?branch=builtins-377#d418750c3e4c4cee3b92c91cd68bad317c6c1c30"
+source = "git+https://github.com/auxtools/SpacemanDMM?branch=cleanup-199#184b0e1db9459f3a1348febcdb74f63f962e6b9c"
 
 [[package]]
 name = "inventory"

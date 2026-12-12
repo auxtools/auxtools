@@ -9,13 +9,13 @@ than an exact copy, so it may differ from a real build in cases not yet checked.
 Declarations in the block of one `var` line form a DreamMaker path tree where entries starting with
 the same path share a node (for example, `list/a`, `b`, and `list/c` under `var/global` are visited
 as `a`, `c`, `b`), whereas declarations on separate `var` lines stay in source order. Root variables
-declared on a line starting with `/var/` come before all other declarations, in path-tree order.
-Files are ordered outermost first by the chain of `#include` lines that first reaches them (each
-include resolves against the including file, then the `.dme`), with unreached files last in
-first-read order, except that without a project directory or when initializers are collected without
-proc statics every file stays in first-read order. Because SpacemanDMM's parsed tree drops include
-order, `var` block structure, and the leading `/` of `/var/`, dmasm rereads the source lines to
-recover them.
+declared with a leading `/` (`/var/...` or inside a `/var` block) come before all other
+declarations, in path-tree order. Both come from `VarDeclaration::syntax` on SpacemanDMM's parsed
+object tree. Files are ordered outermost first by the chain of `#include` lines that first reaches
+them (each include resolves against the including file, then the `.dme`), with unreached files last
+in first-read order, except that without a project directory or when initializers are collected
+without proc statics every file stays in first-read order. Because SpacemanDMM's parsed tree drops
+include order, dmasm rereads `#include` lines to recover it.
 
 During the type-tree walk, an initializer runs in place when what it reads is ready and otherwise
 waits. Afterward, waiting absolute root variables run first, then the built-in types DreamMaker
@@ -36,7 +36,7 @@ Three BYOND build predicates apply only to this walk:
 
 ## Applies to
 
-- `dmasm/reload/src/reload/global_init.rs`: `Walk`, `Walk::finish`, `Walk::absolute`,
-  `Walk::absolute_order`, `include_chains`, `var_blocks`, `LATE_TYPES`, `visited_late`, `LIST_PROCS`
+- `dmasm/reload/src/reload/global_init.rs`: `Walk`, `Walk::finish`, `Walk::block_prefixes`,
+  `Walk::absolute_order`, `include_chains`, `LATE_TYPES`, `visited_late`, `LIST_PROCS`
 - `dmasm/compiler/src/target.rs`: `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`,
   `defers_list_proc_initializers`
