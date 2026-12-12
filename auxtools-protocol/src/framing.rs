@@ -196,4 +196,118 @@ mod tests {
 		assert_eq!(read::<Instruction>(&mut cursor).unwrap(), raw);
 		assert_eq!(read::<Instruction>(&mut cursor).unwrap(), filter);
 	}
+
+	#[test]
+	fn interactive_evaluation_messages_round_trip() {
+		use crate::{BreakpointReason, EvalError, EvalResponse, InstructionRef, ProcRef, RuntimeFilter, Stop, VariablesRef};
+
+		let filter = RuntimeFilter::parse("bounds, !ignored");
+		let stop = Stop {
+			reason: BreakpointReason::Runtime {
+				message: "cannot read from list".to_owned(),
+				caught: false
+			},
+			thread: 7,
+			at: InstructionRef {
+				proc: ProcRef {
+					path: "/fail_null".to_owned(),
+					override_id: 0
+				},
+				offset_words: 12
+			},
+			paused_by: vec![3]
+		};
+		let outer = Stop {
+			reason: BreakpointReason::Breakpoint,
+			thread: 2,
+			at: InstructionRef {
+				proc: ProcRef {
+					path: "/leaf".to_owned(),
+					override_id: 0
+				},
+				offset_words: 4
+			},
+			paused_by: vec![1, 5]
+		};
+
+		let mut wire = vec![];
+		write(&mut wire, &Request::EvalInteractive {
+			frame_id: Some(2),
+			command: "fail_deep()".to_owned(),
+			filter: filter.clone()
+		})
+		.unwrap();
+		write(&mut wire, &Request::FinishEval { token: 42, abandon: true }).unwrap();
+		write(&mut wire, &Response::EvalPaused {
+			token: 42,
+			stop: stop.clone()
+		})
+		.unwrap();
+		write(&mut wire, &Response::EvalFinished {
+			result: Ok(EvalResponse {
+				value: "null".to_owned(),
+				variables: Some(VariablesRef(9)),
+				kind: Some("null".to_owned()),
+				entries: None
+			}),
+			outer: Some(outer.clone())
+		})
+		.unwrap();
+		write(&mut wire, &Response::EvalFinished {
+			result: Err(EvalError {
+				message: "evaluation canceled".to_owned(),
+				still_running: false
+			}),
+			outer: None
+		})
+		.unwrap();
+		write(&mut wire, &Response::EvalBusy {
+			message: "evaluation stop active".to_owned()
+		})
+		.unwrap();
+
+		let mut cursor = Cursor::new(wire);
+		assert!(matches!(
+			read::<Request>(&mut cursor).unwrap(),
+			Request::EvalInteractive {
+				frame_id: Some(2),
+				command,
+				filter: read_filter
+			} if command == "fail_deep()" && read_filter == filter
+		));
+		assert!(matches!(read::<Request>(&mut cursor).unwrap(), Request::FinishEval {
+			token: 42,
+			abandon: true
+		}));
+		assert!(matches!(
+			read::<Response>(&mut cursor).unwrap(),
+			Response::EvalPaused { token: 42, stop: read_stop } if read_stop == stop
+		));
+		assert!(matches!(
+			read::<Response>(&mut cursor).unwrap(),
+			Response::EvalFinished {
+				result: Ok(EvalResponse {
+					value,
+					variables: Some(VariablesRef(9)),
+					kind: Some(kind),
+					entries: None
+				}),
+				outer: Some(read_outer)
+			} if value == "null" && kind == "null" && read_outer == outer
+		));
+		assert!(matches!(
+			read::<Response>(&mut cursor).unwrap(),
+			Response::EvalFinished {
+				result: Err(EvalError {
+					message,
+					still_running: false
+				}),
+				outer: None
+			} if message == "evaluation canceled"
+		));
+		assert!(matches!(
+			read::<Response>(&mut cursor).unwrap(),
+			Response::EvalBusy { message } if message == "evaluation stop active"
+		));
+	}
 }

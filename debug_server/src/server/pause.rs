@@ -511,9 +511,137 @@ fn stacks_to_read(helpers: &[bool], wanted: usize) -> usize {
 		.map_or(helpers.len(), |last| last + 1)
 }
 
+pub(super) const OTHER_CLIENT_EVAL_BUSY: &str = "another client is inspecting an evaluation runtime error";
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum InspectionAction {
+	Allow,
+	Finish { token: u64, abandon: bool },
+	Status,
+	ReadOnly,
+	DeferEnding,
+	Busy(&'static str)
+}
+
+#[allow(dead_code)]
+pub(super) fn inspection_action(request: &Request, is_owner: bool) -> InspectionAction {
+	match request {
+		Request::Disconnect => unreachable!(),
+		Request::FinishEval { token, abandon } => {
+			if is_owner {
+				InspectionAction::Finish {
+					token: *token,
+					abandon: *abandon
+				}
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+		Request::Status => InspectionAction::Status,
+		Request::Eval { ending: true, .. } => InspectionAction::DeferEnding,
+		Request::Read { .. } | Request::Complete { .. } => {
+			if is_owner {
+				InspectionAction::ReadOnly
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+		Request::Stacks { .. }
+		| Request::StackFrames { .. }
+		| Request::Scopes { .. }
+		| Request::Variables { .. }
+		| Request::RenderVariables { .. } => {
+			if is_owner {
+				InspectionAction::Allow
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+		Request::CatchRuntimes { .. }
+		| Request::JournalAdd(_)
+		| Request::Defines(_)
+		| Request::SourceGlobals(_)
+		| Request::StdDef
+		| Request::ByondVersion
+		| Request::WorldInfo
+		| Request::Uptime
+		| Request::Files
+		| Request::LinesWithCode { .. }
+		| Request::Locate { .. }
+		| Request::Offset { .. }
+		| Request::Disassemble { .. }
+		| Request::ProcInfo { .. }
+		| Request::Breakpoints
+		| Request::Journal { .. }
+		| Request::Watcher
+		| Request::HoldMax { .. }
+		| Request::Reloader { .. }
+		| Request::Configured => InspectionAction::Allow,
+		Request::Continue { kind } => {
+			if !is_owner {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			} else if *kind == ContinueKind::Continue {
+				InspectionAction::Busy("use FinishEval to resume from an evaluation runtime stop")
+			} else {
+				InspectionAction::Busy(
+					"stepping is not supported while inspecting an evaluation runtime error. Continue or abandon the evaluation instead"
+				)
+			}
+		}
+		Request::Eval { ending: false, .. }
+		| Request::EvalInteractive { .. }
+		| Request::Render { .. }
+		| Request::EvalOn { .. }
+		| Request::Spawn { .. } => {
+			if is_owner {
+				InspectionAction::Busy(
+					"cannot evaluate expressions while inspecting an evaluation runtime error. Continue or abandon the evaluation first"
+				)
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+		Request::SetVariable { .. } => {
+			if is_owner {
+				InspectionAction::Busy("cannot modify variables while inspecting an evaluation runtime error")
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+		Request::HotReload(_) | Request::Skin(_) | Request::Script(_) | Request::Reconnect => {
+			if is_owner {
+				InspectionAction::Busy("cannot reload while inspecting an evaluation runtime error")
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+		Request::WatchInfo { .. } | Request::WatchSet { .. } | Request::WatchUnset { .. } | Request::WatchTrigger { .. } => {
+			if is_owner {
+				InspectionAction::Busy("cannot change data breakpoints while inspecting an evaluation runtime error")
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+		Request::BreakpointSet { .. } | Request::BreakpointUnset { .. } | Request::BreakpointTrigger { .. } => {
+			if is_owner {
+				InspectionAction::Busy("cannot change breakpoints while inspecting an evaluation runtime error")
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+		Request::Pause | Request::HoldPause | Request::Profile(_) | Request::Coverage | Request::GuestKey { .. } => {
+			if is_owner {
+				InspectionAction::Busy("cannot run this request while inspecting an evaluation runtime error")
+			} else {
+				InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+			}
+		}
+	}
+}
+
 #[cfg(test)]
 mod tests {
-	use super::stacks_to_read;
+	use super::{inspection_action, stacks_to_read, ContinueKind, InspectionAction, Request, RuntimeFilter, VariablesRef, OTHER_CLIENT_EVAL_BUSY};
 
 	#[test]
 	fn reads_past_helper_stacks_to_the_stacks_wanted() {
@@ -523,5 +651,72 @@ mod tests {
 		assert_eq!(stacks_to_read(&[true, false, true, true], 5), 4);
 		assert_eq!(stacks_to_read(&[true, false], 0), 0);
 		assert_eq!(stacks_to_read(&[false, true], 0), 0);
+	}
+
+	#[test]
+	fn inspection_request_policy_separates_owner_reads_from_mutations_and_other_clients() {
+		assert_eq!(
+			inspection_action(&Request::FinishEval { token: 7, abandon: false }, true),
+			InspectionAction::Finish { token: 7, abandon: false }
+		);
+		assert_eq!(
+			inspection_action(&Request::FinishEval { token: 7, abandon: true }, false),
+			InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+		);
+		assert_eq!(inspection_action(&Request::Status, true), InspectionAction::Status);
+		assert_eq!(inspection_action(&Request::Status, false), InspectionAction::Status);
+		assert_eq!(inspection_action(&Request::Stacks { sleeping: None }, true), InspectionAction::Allow);
+		assert_eq!(
+			inspection_action(&Request::Stacks { sleeping: None }, false),
+			InspectionAction::Busy(OTHER_CLIENT_EVAL_BUSY)
+		);
+		assert_eq!(
+			inspection_action(
+				&Request::Read {
+					frame_id: Some(0),
+					expression: "x".to_owned()
+				},
+				true
+			),
+			InspectionAction::ReadOnly
+		);
+		assert_eq!(
+			inspection_action(
+				&Request::Eval {
+					frame_id: None,
+					command: "world.Del()".to_owned(),
+					ending: true
+				},
+				false
+			),
+			InspectionAction::DeferEnding
+		);
+		assert!(matches!(
+			inspection_action(
+				&Request::EvalInteractive {
+					frame_id: None,
+					command: "1".to_owned(),
+					filter: RuntimeFilter::default()
+				},
+				true
+			),
+			InspectionAction::Busy(_)
+		));
+		assert!(matches!(
+			inspection_action(&Request::Continue { kind: ContinueKind::StepOver { stack_id: 0 } }, true),
+			InspectionAction::Busy(message) if message.contains("Continue or abandon")
+		));
+		assert!(matches!(
+			inspection_action(
+				&Request::SetVariable {
+					vars: VariablesRef(1),
+					name: "x".to_owned(),
+					value: "2".to_owned()
+				},
+				true
+			),
+			InspectionAction::Busy(_)
+		));
+		assert_eq!(inspection_action(&Request::Files, false), InspectionAction::Allow);
 	}
 }
