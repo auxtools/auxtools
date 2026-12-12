@@ -287,6 +287,11 @@ fn debugger_shutdown(byond: Byond) {
 	}
 }
 
+#[inline]
+fn only_instruction_hook(byond: Byond) -> bool {
+	::instruction_hooking::hook_count(byond) == 1
+}
+
 struct DebugServerInstructionHook;
 
 impl InstructionHook for DebugServerInstructionHook {
@@ -302,7 +307,7 @@ impl InstructionHook for DebugServerInstructionHook {
 		};
 		coverage::enter(byond, ctx);
 		if instruction_hooking::passes(byond, debug_server, ctx) {
-			if ::instruction_hooking::hook_count(byond) == 1 {
+			if only_instruction_hook(byond) {
 				instruction_hooking::rest(byond, debug_server);
 			}
 			return;
@@ -319,7 +324,7 @@ fn attend(byond: Byond, debug_server: &mut server::Server, ctx: *mut raw_types::
 		profiler::enter(byond, ctx, false);
 		debug_server.handle_instruction(ctx);
 	});
-	if attended.is_err() && lost() && ::instruction_hooking::hook_count(byond) == 1 {
+	if attended.is_err() && lost() && only_instruction_hook(byond) {
 		auxtools::internals::instruction_hook::hear_only(&[]);
 	}
 }
