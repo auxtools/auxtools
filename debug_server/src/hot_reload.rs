@@ -626,7 +626,7 @@ pub fn prepare(
 	let mut restarted = false;
 	if let Some(init) = global_init {
 		match prepare_global_init(init, &pending, &mut world_globals, &mut added, warnings) {
-			Ok(Some(StartingInit::Proc(code, at_start))) => {
+			Ok(Some(StartingInit::Proc { code, at_start })) => {
 				prepared.global_init_at_start = at_start.then_some(code.proc.id());
 				prepared.code.push(code);
 				restarted = true;
@@ -963,7 +963,7 @@ fn code_address(bytecode_id: u32) -> Option<*const u32> {
 }
 
 enum StartingInit {
-	Proc(PreparedCode, bool),
+	Proc { code: PreparedCode, at_start: bool },
 	Now(Vec<u32>)
 }
 
@@ -1005,7 +1005,7 @@ fn prepare_global_init(
 	let known = global_slots(&code, init, pending, world_globals, added);
 	let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
 	let at_start = proc.id() == start;
-	prepared_code(proc, NAME.to_owned(), &code, bytecode, pending, world_globals, added).map(|code| Some(StartingInit::Proc(code, at_start)))
+	prepared_code(proc, NAME.to_owned(), &code, bytecode, pending, world_globals, added).map(|code| Some(StartingInit::Proc { code, at_start }))
 }
 
 pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadRequest) -> Result<(dmasm::reload::GlobalInit, usize), String> {
@@ -2208,8 +2208,10 @@ fn is_mob_type(type_id: u32) -> bool {
 
 fn mob_writes_fit(type_id: u32, writes: &[BuiltinWrite]) -> Result<(), String> {
 	let mob_only = writes.iter().find_map(|write| match write {
-		BuiltinWrite::Mob(var, _) => Some(*var),
-		BuiltinWrite::Text(TextPlace::MobKey, _) => Some("key"),
+		BuiltinWrite::Mob { var, .. } => Some(*var),
+		BuiltinWrite::Text {
+			place: TextPlace::MobKey, ..
+		} => Some("key"),
 		_ => None
 	});
 	match mob_only {
@@ -2399,13 +2401,36 @@ fn set_type_string(type_id: u32, place: TextPlace, string: TypeString) -> Result
 
 #[derive(Clone, Debug)]
 enum BuiltinWrite {
-	Word(usize, u32),
-	Text(TextPlace, TypeString),
-	Half(usize, u16),
-	Byte(usize, u8),
-	Bits(usize, u32, u32),
-	Listed(StringRef, Vec<u32>, Option<StringRef>),
-	Mob(&'static str, u32)
+	Word {
+		offset: usize,
+		word: u32
+	},
+	Text {
+		place: TextPlace,
+		text: TypeString
+	},
+	Half {
+		offset: usize,
+		half: u16
+	},
+	Byte {
+		offset: usize,
+		byte: u8
+	},
+	Bits {
+		offset: usize,
+		mask: u32,
+		bits: u32
+	},
+	Listed {
+		name: StringRef,
+		words: Vec<u32>,
+		text: Option<StringRef>
+	},
+	Mob {
+		var: &'static str,
+		value: u32
+	}
 }
 
 fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, String> {
@@ -2420,25 +2445,68 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 		ConstValue::String(text) => made_string(text),
 		_ => Err("expected text".to_owned())
 	};
-	let bits = |offset: usize, mask: u32, on: bool| Bits(offset, mask, if on { mask } else { 0 });
+	let bits = |offset: usize, mask: u32, on: bool| Bits {
+		offset,
+		mask,
+		bits: if on { mask } else { 0 }
+	};
 	Ok(match var {
-		"name" => vec![Text(TextPlace::Field(type_fields::NAME), string()?)],
-		"desc" => vec![Text(TextPlace::Field(type_fields::DESC), string()?)],
-		"icon_state" => vec![Text(TextPlace::Field(type_fields::ICON_STATE), string()?)],
-		"text" => vec![Text(TextPlace::Field(type_fields::TEXT), string()?)],
-		"suffix" => vec![Text(TextPlace::Field(type_fields::SUFFIX), string()?)],
-		"maptext" => vec![Text(TextPlace::Field(type_fields::MAPTEXT), string()?)],
-		"icon" => vec![Word(type_fields::ICON, match value {
-			ConstValue::Null => NONE,
-			ConstValue::Resource(file) => AssembleEnv::resource_index(file).ok_or_else(|| format!("could not find file {}", file))?,
-			_ => return Err("expected a resource file".to_owned())
-		})],
-		"layer" => vec![Word(type_fields::LAYER, number()?.to_bits())],
-		"dir" => vec![Byte(type_fields::DIR, number()? as u8)],
-		"maptext_x" => vec![Half(type_fields::MAPTEXT_X, number()? as i16 as u16)],
-		"maptext_y" => vec![Half(type_fields::MAPTEXT_Y, number()? as i16 as u16)],
-		"maptext_width" => vec![Half(type_fields::MAPTEXT_WIDTH, number()? as u16)],
-		"maptext_height" => vec![Half(type_fields::MAPTEXT_HEIGHT, number()? as u16)],
+		"name" => vec![Text {
+			place: TextPlace::Field(type_fields::NAME),
+			text: string()?
+		}],
+		"desc" => vec![Text {
+			place: TextPlace::Field(type_fields::DESC),
+			text: string()?
+		}],
+		"icon_state" => vec![Text {
+			place: TextPlace::Field(type_fields::ICON_STATE),
+			text: string()?
+		}],
+		"text" => vec![Text {
+			place: TextPlace::Field(type_fields::TEXT),
+			text: string()?
+		}],
+		"suffix" => vec![Text {
+			place: TextPlace::Field(type_fields::SUFFIX),
+			text: string()?
+		}],
+		"maptext" => vec![Text {
+			place: TextPlace::Field(type_fields::MAPTEXT),
+			text: string()?
+		}],
+		"icon" => vec![Word {
+			offset: type_fields::ICON,
+			word: match value {
+				ConstValue::Null => NONE,
+				ConstValue::Resource(file) => AssembleEnv::resource_index(file).ok_or_else(|| format!("could not find file {}", file))?,
+				_ => return Err("expected a resource file".to_owned())
+			}
+		}],
+		"layer" => vec![Word {
+			offset: type_fields::LAYER,
+			word: number()?.to_bits()
+		}],
+		"dir" => vec![Byte {
+			offset: type_fields::DIR,
+			byte: number()? as u8
+		}],
+		"maptext_x" => vec![Half {
+			offset: type_fields::MAPTEXT_X,
+			half: number()? as i16 as u16
+		}],
+		"maptext_y" => vec![Half {
+			offset: type_fields::MAPTEXT_Y,
+			half: number()? as i16 as u16
+		}],
+		"maptext_width" => vec![Half {
+			offset: type_fields::MAPTEXT_WIDTH,
+			half: number()? as u16
+		}],
+		"maptext_height" => vec![Half {
+			offset: type_fields::MAPTEXT_HEIGHT,
+			half: number()? as u16
+		}],
 		"opacity" => vec![bits(type_fields::FLAGS, 0x1, number()? != 0.0)],
 		"density" => vec![bits(type_fields::FLAGS, 0x2, number()? != 0.0)],
 		"mouse_drop_zone" => vec![bits(type_fields::FLAGS, 0x100, number()? != 0.0)],
@@ -2450,9 +2518,17 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				ConstValue::String(g) if g == "plural" => 3,
 				_ => return Err("must be \"neuter\", \"male\", \"female\", or \"plural\"".to_owned())
 			};
-			vec![Bits(type_fields::FLAGS, 0xC0, gender << 6)]
+			vec![Bits {
+				offset: type_fields::FLAGS,
+				mask: 0xC0,
+				bits: gender << 6
+			}]
 		}
-		"mouse_opacity" => vec![Bits(type_fields::FLAGS, 0x3000, ((number()? as i32 - 1) as u32 & 3) << 12)],
+		"mouse_opacity" => vec![Bits {
+			offset: type_fields::FLAGS,
+			mask: 0x3000,
+			bits: ((number()? as i32 - 1) as u32 & 3) << 12
+		}],
 		"animate_movement" => {
 			let bits = match number()? as i32 {
 				0 => 0xC400,
@@ -2461,7 +2537,11 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				3 | -1 => 0x8000,
 				_ => return Err("must be -1, 0, 1, 2, or 3".to_owned())
 			};
-			vec![Bits(type_fields::FLAGS, 0xC400, bits)]
+			vec![Bits {
+				offset: type_fields::FLAGS,
+				mask: 0xC400,
+				bits
+			}]
 		}
 		"appearance_flags" => {
 			let flags = number()? as u32;
@@ -2469,8 +2549,16 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				return Err("exceeds BYOND's maximum of 4095".to_owned());
 			}
 			vec![
-				Bits(type_fields::FLAGS, 0x7FF << 21, (flags & 0x7FF) << 21),
-				Bits(type_fields::FLAGS_HIGH, 1, flags >> 11),
+				Bits {
+					offset: type_fields::FLAGS,
+					mask: 0x7FF << 21,
+					bits: (flags & 0x7FF) << 21
+				},
+				Bits {
+					offset: type_fields::FLAGS_HIGH,
+					mask: 1,
+					bits: flags >> 11
+				},
 			]
 		}
 		"alpha"
@@ -2524,12 +2612,24 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				vec![tag | ((data & 0xFF_0000) >> 8), data & 0xFFFF]
 			};
 			let name = crate::byond().string_ref(var).map_err(|_| format!("could not create string {}", var))?;
-			vec![Listed(name, words, text)]
+			vec![Listed { name, words, text }]
 		}
-		"key" => vec![Text(TextPlace::MobKey, string()?)],
-		"sight" => vec![Mob("sight", number()? as u32)],
-		"see_in_dark" => vec![Mob("see_in_dark", number()? as u32)],
-		"see_invisible" => vec![Mob("see_invisible", number()? as u32)],
+		"key" => vec![Text {
+			place: TextPlace::MobKey,
+			text: string()?
+		}],
+		"sight" => vec![Mob {
+			var: "sight",
+			value: number()? as u32
+		}],
+		"see_in_dark" => vec![Mob {
+			var: "see_in_dark",
+			value: number()? as u32
+		}],
+		"see_invisible" => vec![Mob {
+			var: "see_invisible",
+			value: number()? as u32
+		}],
 		_ => return Err("built-in variable cannot be changed by hot reload".to_owned())
 	})
 }
@@ -2538,15 +2638,15 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 	use runtime_tables::{set_type_byte, set_type_field, set_type_half, type_field};
 	for write in writes {
 		match write {
-			BuiltinWrite::Word(offset, word) => unsafe { set_type_field(type_id, offset, word) }?,
-			BuiltinWrite::Text(place, text) => set_type_string(type_id, place, text)?,
-			BuiltinWrite::Half(offset, half) => unsafe { set_type_half(type_id, offset, half) }?,
-			BuiltinWrite::Byte(offset, byte) => unsafe { set_type_byte(type_id, offset, byte) }?,
-			BuiltinWrite::Bits(offset, mask, bits) => {
+			BuiltinWrite::Word { offset, word } => unsafe { set_type_field(type_id, offset, word) }?,
+			BuiltinWrite::Text { place, text } => set_type_string(type_id, place, text)?,
+			BuiltinWrite::Half { offset, half } => unsafe { set_type_half(type_id, offset, half) }?,
+			BuiltinWrite::Byte { offset, byte } => unsafe { set_type_byte(type_id, offset, byte) }?,
+			BuiltinWrite::Bits { offset, mask, bits } => {
 				let word = unsafe { type_field(type_id, offset) }?;
 				unsafe { set_type_field(type_id, offset, (word & !mask) | bits) }?;
 			}
-			BuiltinWrite::Listed(name, value, text) => {
+			BuiltinWrite::Listed { name, words: value, text } => {
 				let name_id = name.id().index();
 				let list = unsafe { runtime_tables::misc_words(type_field(type_id, type_fields::BUILTIN_VALUES)?) }.unwrap_or_default();
 				let mut words = vec![];
@@ -2567,7 +2667,7 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 				std::mem::forget(text);
 				hold_listed(type_id, name_id, Some(text_id));
 			}
-			BuiltinWrite::Mob(var, value) => unsafe {
+			BuiltinWrite::Mob { var, value } => unsafe {
 				runtime_tables::set_mob_type(type_id, |mob| match var {
 					"sight" => mob.sight = value,
 					"see_in_dark" => mob.see_in_dark = value as u8,
