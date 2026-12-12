@@ -6167,3 +6167,49 @@ fn a_missing_else_arm_at_the_end_of_a_statement_is_refused() {
     );
     assert!(refused.contains("end of a statement"), "{}", refused);
 }
+
+#[test]
+fn retyping_a_var_recompiles_implied_type_users_and_static_initializers() {
+    let before = "/datum/a\n/datum/b\n/datum/holder\n\tvar/datum/a/x\n\
+                  /datum/holder/proc/make()\n\tx = new __IMPLIED_TYPE__\n\treturn x\n\
+                  /datum/holder/proc/check()\n\treturn istype(x, __IMPLIED_TYPE__)\n\
+                  /datum/holder/proc/cast()\n\treturn astype(x, __IMPLIED_TYPE__)\n\
+                  /datum/holder/proc/other()\n\treturn 1\n";
+    let after = before.replace("var/datum/a/x", "var/datum/b/x");
+    let changes = changes("retyped-implied-type", before, &after);
+    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
+    assert_eq!(
+        reloaded(&changes),
+        [
+            key("/datum/holder/cast", 0),
+            key("/datum/holder/check", 0),
+            key("/datum/holder/make", 0),
+        ]
+    );
+
+    let static_before = "/datum/a\n/datum/b\n\n/proc/item()\n\
+                         \tvar/static/datum/a/item = new __IMPLIED_TYPE__\n\treturn item\n";
+    let static_after = static_before.replace("datum/a/item", "datum/b/item");
+    let world = World::new("static-new-implied-retyped", static_before);
+    let old = world.parse();
+    world.write(&static_after);
+    let edited: HashSet<PathBuf> = vec![PathBuf::from("code/code.dm")].into_iter().collect();
+    let full = diff(&old, &world.parse(), Some(&edited));
+    let shown: Vec<String> = full.deferred.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        shown,
+        ["code/code.dm:5: /proc/item: item: changed initializer"]
+    );
+    let init = full.global_init.as_ref().expect("global init proc");
+    assert!(
+        init.code.nodes.iter().any(|node| matches!(
+            node,
+            Node::Instruction(
+                Instruction::PushVal(dmasm_bytecode::Value::Path(path)),
+                ()
+            ) if path == "/datum/b"
+        )),
+        "{:?}",
+        init.code.nodes
+    );
+}

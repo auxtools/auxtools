@@ -1346,6 +1346,11 @@ impl<'a> Walk<'a> {
                 Term::__TYPE__ => self.types.contains(&t.index().index()),
                 Term::Ident(name) => self.value_set(init, name, false, finishing),
                 Term::GlobalIdent(name) => self.value_set(init, name, true, finishing),
+                Term::NewMiniExpr { expr, .. }
+                    if expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty() =>
+                {
+                    self.declared_ready(snapshot, declared)
+                }
                 Term::NewMiniExpr { expr, .. } => {
                     self.value_set(init, &expr.ident, false, finishing)
                         && self.chain_statics_set(

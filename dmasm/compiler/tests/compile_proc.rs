@@ -6399,3 +6399,53 @@ fn zero_arg_input_with_clause_compiles_and_bare_input_is_rejected() {
         error
     );
 }
+
+#[test]
+fn implied_type_in_new_istype_and_astype_matches_dreammaker() {
+    let types = "/datum/w\n\tvar/datum/w/child\n/datum/other\n";
+    assert_eq!(
+        compile(
+            &format!("{types}/proc/f()\n\tvar/datum/w/a = new __IMPLIED_TYPE__\n\treturn a\n"),
+            "",
+            "f",
+        ),
+        compile(
+            &format!("{types}/proc/f()\n\tvar/datum/w/a = new\n\treturn a\n"),
+            "",
+            "f",
+        ),
+    );
+    let istype_code = compile(
+        &format!(
+            "{types}/proc/f(datum/w/a)\n\tvar/datum/other/o = istype(a, __IMPLIED_TYPE__)\n\treturn o\n"
+        ),
+        "",
+        "f",
+    );
+    assert_has(
+        &istype_code,
+        &["GetVar arg(0)", "PushVal /datum/w", "IsType"],
+    );
+    let astype_code = compile(
+        &format!(
+            "{types}/proc/f(datum/w/a)\n\tvar/datum/other/o = astype(a, __IMPLIED_TYPE__)\n\treturn o\n"
+        ),
+        "",
+        "f",
+    );
+    assert_has(
+        &astype_code,
+        &["GetVar arg(0)", "PushVal /datum/w", "AsType"],
+    );
+    for bad in [
+        "/proc/g()\n\tvar/x = new __IMPLIED_TYPE__\n\treturn x\n",
+        "/proc/g()\n\tnew __IMPLIED_TYPE__\n",
+        "/proc/g(u)\n\treturn istype(u, __IMPLIED_TYPE__)\n",
+        "/datum/other\n/proc/g(u)\n\tvar/datum/other/o = istype(u, __IMPLIED_TYPE__)\n\treturn o\n",
+        "/datum/other\n/proc/g(u)\n\tvar/datum/other/o = astype(u, __IMPLIED_TYPE__)\n\treturn o\n",
+        "/proc/g(u)\n\treturn __IMPLIED_TYPE__\n",
+    ] {
+        let error = compile_error(bad);
+        assert!(!error.is_empty(), "expected error for: {}", bad);
+    }
+}

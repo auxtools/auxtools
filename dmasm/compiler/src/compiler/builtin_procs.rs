@@ -595,6 +595,25 @@ fn emit_code(
                 name.into_bytes(),
             ))));
         }
+        "istype" | "astype" if n == 2 => {
+            push_args(compiler, &args[..1])?;
+            let implied = match compiler
+                .static_type_name(&args[0])
+                .or_else(|| declared_world_type(compiler, &args[0]))
+            {
+                Some(path) => Some(super::Implied::Type(path)),
+                None => Some(super::Implied::Untyped(super::destination_name(&args[0]))),
+            };
+            let outer = std::mem::replace(&mut compiler.implicit_type, implied);
+            let result = push_args(compiler, &args[1..]);
+            compiler.implicit_type = outer;
+            result?;
+            compiler.emit_ins(if name == "istype" {
+                Instruction::IsType
+            } else {
+                Instruction::AsType
+            });
+        }
         "istype" if n == 1 => {
             let path = compiler
                 .static_type_name(&args[0])

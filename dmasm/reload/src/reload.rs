@@ -1447,7 +1447,16 @@ impl Snapshot {
         let mut expression = expression.clone();
         let made = constructed_type(declared, &expression);
         if let (Some(declared), Expression::Base { term, .. }) = (made, &mut expression) {
-            if let Term::NewImplicit { args } = &term.elem {
+            let implicit_args = match &term.elem {
+                Term::NewImplicit { args } => Some(args.clone()),
+                Term::NewMiniExpr { expr, args }
+                    if expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty() =>
+                {
+                    Some(args.clone())
+                }
+                _ => None,
+            };
+            if let Some(args) = implicit_args {
                 let mut parts = declared.split('/').filter(|part| !part.is_empty());
                 let Some(first) = parts.next() else {
                     return Err(Diagnostic::error(
@@ -1461,7 +1470,7 @@ impl Snapshot {
                 }
                 term.elem = Term::NewPrefab {
                     prefab: Box::new(Prefab::from(path)),
-                    args: args.clone(),
+                    args,
                 };
             }
         }
@@ -2708,6 +2717,11 @@ fn implicit_type_changes(
         match expr {
             Expression::Base { term, follow } if follow.is_empty() => match &term.elem {
                 Term::NewImplicit { .. } | Term::__IMPLIED_TYPE__ => true,
+                Term::NewMiniExpr { expr, .. }
+                    if expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty() =>
+                {
+                    true
+                }
                 Term::Locate { args, .. } => args.is_empty(),
                 Term::Call(name, args) => name.as_str() == "astype" && args.len() == 1,
                 Term::Expr(inner) => takes_type(inner),
@@ -2721,6 +2735,26 @@ fn implicit_type_changes(
             Expression::TernaryOp { if_, else_, .. } => takes_type(if_) || takes_type(else_),
             _ => false,
         }
+    }
+    fn uses_implied_type(expr: &Expression) -> bool {
+        let mut used = false;
+        syntax::walk_expression(expr, &mut |node| {
+            if used {
+                return;
+            }
+            if let syntax::Node::Term(term) = node {
+                used = match term {
+                    Term::NewImplicit { .. } | Term::__IMPLIED_TYPE__ => true,
+                    Term::NewMiniExpr { expr, .. } => {
+                        expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty()
+                    }
+                    Term::Locate { args, .. } => args.is_empty(),
+                    Term::Call(name, args) => name.as_str() == "astype" && args.len() == 1,
+                    _ => false,
+                };
+            }
+        });
+        used
     }
     fn destination_casts(expr: &Expression, casts: &mut HashSet<usize>) {
         match expr {
@@ -2775,8 +2809,8 @@ fn implicit_type_changes(
             }
             syntax::Node::Term(term @ Term::Call(name, args))
                 if matches!(name.as_str(), "astype" | "istype")
-                    && args.len() == 1
-                    && !casts.contains(&(term as *const Term as usize)) =>
+                    && ((args.len() == 1 && !casts.contains(&(term as *const Term as usize)))
+                        || (args.len() == 2 && uses_implied_type(&args[1]))) =>
             {
                 (&args[0], false)
             }
@@ -4307,7 +4341,13 @@ pub(crate) fn constructed_type<'d>(
     let Expression::Base { term, .. } = expression else {
         return None;
     };
-    if !matches!(term.elem, Term::NewImplicit { .. }) {
+    let is_implicit_new = matches!(term.elem, Term::NewImplicit { .. })
+        || matches!(
+            &term.elem,
+            Term::NewMiniExpr { expr, .. }
+                if expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty()
+        );
+    if !is_implicit_new {
         return None;
     }
     let path = declared.trim_start_matches('/');

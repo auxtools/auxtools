@@ -1038,3 +1038,21 @@ var/y = list(2)
 === z9: x a
 var/a = world.Export("x")
 var/x = list(1)
+=== implied_type_new_and_istype: G5 s A B G1 G2 G4 G6 G7 G8 t
+var/datum/custom/G1 = new __IMPLIED_TYPE__
+var/datum/custom/G2 = new
+var/G3 = 1
+var/datum/custom/G4 = new __IMPLIED_TYPE__(G5)
+var/G5 = list(1)
+var/datum/other/G6 = new __IMPLIED_TYPE__()
+var/G7 = istype(G6, __IMPLIED_TYPE__)
+var/G8 = istype(G1, new)
+/datum/custom
+	var/static/s = list(1)
+	var/static/datum/other/t = new __IMPLIED_TYPE__
+/datum/other
+	var/static/o = 1
+/proc/p()
+	var/static/datum/custom/A = new __IMPLIED_TYPE__
+	var/static/datum/other/B = new __IMPLIED_TYPE__(1)
+	return A
