@@ -371,13 +371,22 @@ pub struct Coverage {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct CoveredFile {
 	pub file: String,
-	pub lines: Vec<CoveredLine>
+	pub lines: Vec<CoveredLine>,
+	pub branches: Vec<CoveredBranch>
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoveredLine {
 	pub line: u32,
 	pub hits: u64
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct CoveredBranch {
+	pub line: u32,
+	pub proc: ProcRef,
+	pub decision: u32,
+	pub hits: Vec<u64>
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -459,7 +468,7 @@ pub struct JournalFrame {
 	pub line: Option<u32>
 }
 
-#[derive(Serialize, Deserialize, Debug, Hash, PartialEq, Eq, Clone)]
+#[derive(Serialize, Deserialize, Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Clone)]
 pub struct ProcRef {
 	pub path: String,
 	pub override_id: u32

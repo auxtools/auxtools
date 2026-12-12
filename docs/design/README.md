@@ -83,7 +83,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [A skin reload reaches only later logins](debug-server/0045-skin-reload-reaches-only-later-logins.md)
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md)
 - [Reloading a resource file](debug-server/0047-reloading-a-resource-file.md)
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md)
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md)
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md)
 - [Building new proc entries explicitly](debug-server/0052-new-proc-entries-set-every-word.md)
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md)

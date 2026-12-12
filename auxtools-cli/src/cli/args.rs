@@ -183,9 +183,9 @@ pub struct Launch {
 		help = "Use the BYOND installation at PATH.\n[default: BYOND_SYSTEM, then standard install locations]"
 	)]
 	pub byond: Option<PathBuf>,
-	#[arg(long, value_name = "FILE", help = "Write LCOV line coverage to FILE on exit.")]
+	#[arg(long, value_name = "FILE", help = "Write LCOV line and branch coverage to FILE on exit.")]
 	pub lcov: Option<PathBuf>,
-	#[arg(long, value_name = "FILE", help = "Write Cobertura XML line coverage to FILE on exit.")]
+	#[arg(long, value_name = "FILE", help = "Write Cobertura XML line and branch coverage to FILE on exit.")]
 	pub cobertura: Option<PathBuf>,
 	#[arg(long, hide = true)]
 	pub detached: bool,

@@ -3,7 +3,7 @@ use std::{
 	collections::{BTreeMap, HashMap},
 	sync::{
 		atomic::{AtomicBool, Ordering},
-		OnceLock
+		Mutex, OnceLock
 	}
 };
 
@@ -110,6 +110,12 @@ pub fn runs_spawns(proc: &Proc) -> bool {
 	KEEPALIVE_OURS.load(Ordering::Relaxed) && matches!(proc.path(), "/auxtools_keepalive" | "/auxtools_spawned")
 }
 
+static INSTALLED_HELPERS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+pub fn is_installed_helper(id: ProcId) -> bool {
+	INSTALLED_HELPERS.lock().unwrap().contains(&id.index())
+}
+
 pub fn is_helper(proc: &Proc) -> bool {
 	proc.path().trim_start_matches("/proc").starts_with("/auxtools_")
 }
@@ -180,6 +186,7 @@ fn prepare(_: Byond) -> Result<(), String> {
 }
 
 fn add_helper_procs() -> Result<(), String> {
+	INSTALLED_HELPERS.lock().unwrap().clear();
 	crate::world_resources::loading();
 	let request = helper_procs()?;
 	KEEPALIVE_OURS.store(
@@ -200,6 +207,14 @@ fn add_helper_procs() -> Result<(), String> {
 		.map_err(|errors| errors.join("; "))?;
 	let mut failures = vec![];
 	hot_reload::apply(appended, &mut HashMap::<_, BTreeMap<(), ()>>::new(), &mut warnings, &mut failures);
+	{
+		let mut installed = INSTALLED_HELPERS.lock().unwrap();
+		for new_proc in &request.plan.new_procs {
+			if let Some(proc) = crate::byond().proc_override(&new_proc.code.proc.path, new_proc.code.proc.override_id) {
+				installed.push(proc.id().index());
+			}
+		}
+	}
 	for warning in warnings {
 		eprintln!("auxtools: {}", warning);
 	}

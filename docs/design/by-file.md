@@ -61,7 +61,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`, `PassiveProject`, `start_passive_macros`, `refresh_passive_macros`, `finish_macros_pending`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `source_named`, `apply_breakpoints`
 - [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `Adapter::expression_pending`, `Adapter::retry_macro_breakpoints`, `Adapter::finish_macros_pending`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `LaunchArguments`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `LaunchArguments`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `Adapter::reload`
 
 ### `auxtools-cli/src/adapter/data.rs`
@@ -87,7 +87,7 @@ file after adding a note or changing an `## Applies to` list.
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Prepared::of`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `same_code` check in `start`, `connected`, `say_ready`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `connected`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Adapter::record_coverage`, `Adapter::connected`, `Adapter::start`
 - [World output reaches the launcher only from `dreamdaemon`](tests/0014-world-output-reaches-the-launcher-only-from-dreamdaemon.md): `Adapter::start`
 
 ### `auxtools-cli/src/adapter/profile.rs`
@@ -119,7 +119,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `run`, `interrupts::listen`
 - [The detached launcher reports one status line and outlives its parent](cli/0025-the-detached-launcher.md): `DETACHED`, `COMING_UP`, both `spawn` functions, `catch`, and detached launcher startup
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `catch`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `report_coverage`, `run`, `WORLD_FAILED`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `report_coverage`, `run`, `WORLD_FAILED`
 
 ### `auxtools-cli/src/cli/log.rs`
 
@@ -156,11 +156,11 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/coverage.rs`
 
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Report`, `Report::add`, `Report::cobertura`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Report`, `Report::add`, `Report::lcov`, `Report::cobertura`
 
 ### `auxtools-cli/src/dap.rs`
 
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Output::coverage`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Output::coverage`
 
 ### `auxtools-cli/src/debuggee.rs`
 
@@ -291,7 +291,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ReadOf`, `ShadowingProc`, `HotReloadRequest`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`, `Response::Heartbeat`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Request::Coverage`, `Response::CoverageEnded`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Request::Coverage`, `Response::CoverageEnded`, `CoveredBranch`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `PlacedBreakpoint::unlinked`
 
 ### `auxtools-protocol/src/plan_format.rs`
@@ -397,7 +397,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Running proc hooks from the instruction hook when calls bypass the detour](auxtools/0005-hooks-run-from-the-instruction-hook-where-proc-calls-bypass-the-detour.md): `init`, `handle_instruction`, `instruction_first`, the `first_stub_*` stubs
 - [Entering the instruction hook from BYOND's dispatcher](auxtools/0008-how-the-instruction-hook-enters-from-byonds-dispatcher.md): `take_table`, `writable`, `detour`, `handle_instruction`, `instruction_dispatched`, `about_to_run`, `FrameStart`, `MOST_OPCODES`, `table_stub!`, `unknown_stub!`, `execute_instruction_hook`
 - [Synchronizing rewrites to the opcode jump table](auxtools/0009-the-opcode-jump-table-is-rewritten-only-under-one-lock.md): `Table`, `LISTENING`, `ALL`, `hear_all`, `hear_only`, `ORIGINAL_TABLE`, `DISPATCH_START`, `UNKNOWN_ORIGINAL`, `UNKNOWN_NEXT`, `PASS`, `PASS_UNKNOWN`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `hears_all`, `hear_only`, `hear_all`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `hears_all`, `hear_only`, `hear_all`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `hear_all`
 
 ### `auxtools/src/instruction_hook/execute_instruction_hook.windows.S`
@@ -618,7 +618,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `Code::place`
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `of`, `running`, `proc_changed`, `by_file`, `world_ended`, `world_loaded`, `Code::read`
 - [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `index`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `Code::offset_of`
 
 ### `debug_server/src/connection.rs`
@@ -627,7 +627,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/coverage.rs`
 
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Recording`, `enter`, `start`, `stop`, `discard`, `lines_with_code`, `MOST_LINES`, `coverage_shutdown`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Recording`, `HeardOpcodes`, `PendingBranch`, `BRANCH_OPCODES`, `discover_branches`, `enter`, `runtime_error`, `with_heard`, `start`, `stop`, `discard`, `current_procs`, `Recording::build_report`, `MOST_LINES`, `coverage_shutdown`
 
 ### `debug_server/src/crash_handler_windows.rs`
 
@@ -679,7 +679,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `runs_another_procs_code`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `BreakOnNext` arm of `Server::handle_instruction`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`, `handle_runtime`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `rest`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `rest`, `handle_runtime`, `original_dbg_line`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Stepper`, `handle_runtime`, `passes`, `Server::handle_instruction`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`, `rearm_stepped_over_while_held`, `unhook_all`
 
 ### `debug_server/src/journal.rs`
@@ -694,7 +694,7 @@ file after adding a note or changing an `## Applies to` list.
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `HELPER_PROCS`, `HELPER_OVERRIDES`, `helper_procs`, `add_helper_procs`, `start`, `world_del`, `world_reboot`, `world_reboot_declined`, `spawn_inbox`, `spawn_next`
 - [Holding closed socket handles in DreamDaemon on Windows](debug-server/0024-hold-closed-socket-handles-on-windows.md): `auxtools_debug_attach`
 - [Resources before the world has loaded them](debug-server/0046-resources-before-the-world-has-loaded-them.md): `start`, `world_new`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `world_del`, `start`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `world_del`, `start`, `is_installed_helper`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `start`, `world_new`, `world_del`, `world_reboot_declined`, `spawn_inbox`, `spawn_next`, `spawn_done`
 - [Running test worlds at 100 ticks per second](tests/0001-test-worlds-run-at-100-ticks-a-second.md): `auxtools_keepalive` in the launcher world code
 - [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `start`
@@ -704,7 +704,7 @@ file after adding a note or changing an `## Applies to` list.
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `settle`, `give_up`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `server_held`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `WorldWatch`, `LOST`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `SERVER_FRAMES`, `ENDED_WHILE_HELD`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `abandon_ended_server`, `release_held`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
 - [Instruction hooks run from a snapshot of the list](debug-server/0054-instruction-hooks-run-from-a-snapshot.md): `DebugServerInstructionHook`, `install_server`
 
@@ -745,7 +745,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Request::Defines`, `Request::SourceGlobals`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `Server::recover_from_panic`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `drop_hangs_up_on_clients_and_the_next_server_takes_new_ones`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `recover_from_panic`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `recover_from_panic`
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): `Server::handle_request`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::process`, `Server::handle_request`, `Server::stepping`
 - [Launched worlds wait for a debugger and answer before global initialization](tests/0003-a-world-waits-for-its-debugger-and-answers-before-global-init.md): `Server::process_until_configured`
@@ -766,7 +766,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/coverage.rs`
 
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Server::coverage`, `Server::coverage_ended`, `Server::world_may_end`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Server::coverage`, `Server::coverage_ended`, `Server::world_may_end`
 
 ### `debug_server/src/server/eval.rs`
 
@@ -827,7 +827,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Acceptor`, `refuse_on`, `take_events`, `serve`, `HEARTBEAT_INTERVAL`, `Sessions::writer`
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `remove_client`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
-- [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`, `world_shutting_down`, `wait_until_sent`, `COVERAGE_PATIENCE`
+- [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`, `world_shutting_down`, `wait_until_sent`, `COVERAGE_PATIENCE`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::abandon`, `Server::stop_accepting`
 
 ### `debug_server/src/server/spawn.rs`
