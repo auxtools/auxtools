@@ -498,6 +498,7 @@ pub(super) enum After {
     Typed,
     Index,
     Call,
+    Loose,
 }
 
 impl After {
@@ -505,6 +506,14 @@ impl After {
         match follow {
             dreammaker::ast::Follow::Index(..) => After::Index,
             _ => After::Typed,
+        }
+    }
+
+    pub(super) fn after_field(self, ty: Option<TypeRef>) -> After {
+        match self {
+            After::Index | After::Loose => After::Loose,
+            After::Call if ty.is_none() => After::Loose,
+            After::Typed | After::Call => After::Typed,
         }
     }
 }
@@ -521,11 +530,13 @@ pub(super) fn field_var<'a>(
         (PropertyAccessKind::Scope, _) => ty.and_then(|t| member_var(t, name)),
         (_, After::Index) | (PropertyAccessKind::SafeColon, _) => colon_var(compiler, None, name),
         (PropertyAccessKind::Colon, After::Call) => colon_var(compiler, None, name),
-        (PropertyAccessKind::Colon, After::Typed) => colon_var(compiler, ty, name),
-        (PropertyAccessKind::Dot | PropertyAccessKind::SafeDot, After::Call) => match ty {
-            Some(t) => member_var(t, name),
-            None => colon_var(compiler, None, name),
-        },
+        (PropertyAccessKind::Colon, After::Typed | After::Loose) => colon_var(compiler, ty, name),
+        (PropertyAccessKind::Dot | PropertyAccessKind::SafeDot, After::Call | After::Loose) => {
+            match ty {
+                Some(t) => member_var(t, name),
+                None => colon_var(compiler, None, name),
+            }
+        }
         (PropertyAccessKind::Dot | PropertyAccessKind::SafeDot, After::Typed) => {
             ty.and_then(|t| member_var(t, name))
         }
@@ -570,7 +581,7 @@ pub(super) fn check_field(
     let undefined = match kind {
         PropertyAccessKind::Scope => false,
         PropertyAccessKind::Dot | PropertyAccessKind::SafeDot
-            if after == After::Typed && !named =>
+            if matches!(after, After::Typed | After::Loose) && !named =>
         {
             colon_var(compiler, None, name).is_none()
         }
@@ -672,7 +683,11 @@ pub(super) fn start_type<'a>(
             PropertyAccessKind::Dot,
             name,
         ),
-        _ => (term_type(compiler, term), After::Typed),
+        Term::Ident(name) if name.as_str() == "." => (None, After::Loose),
+        Term::Ident(_) | Term::GlobalIdent(_) => (term_type(compiler, term), After::Typed),
+        Term::List(_) | Term::SizedList(_) => (compiler.proc.tree.find("/list"), After::Typed),
+        Term::Alist(_) => (compiler.proc.tree.find("/alist"), After::Typed),
+        _ => (None, After::Loose),
     }
 }
 
@@ -1380,8 +1395,8 @@ pub(super) fn expr_type<'a>(
         match &f.elem {
             Follow::Field(kind, name) => {
                 let decl = field_var(compiler, ty, *kind, name.as_str(), after)?;
+                after = after.after_field(ty);
                 ty = declared_type(compiler, &decl.get().var_type);
-                after = After::Typed;
             }
             Follow::Call(access, name, _) => {
                 (ty, after) = call_result(compiler, ty, *access, name.as_str());
@@ -1524,6 +1539,9 @@ fn follow_parts<'f>(
             _ if global && i == 0 => compiler.proc.tree.root().get_var_declaration(name),
             _ => field_var(compiler, ty, *kind, name.as_str(), before),
         };
+        if !(global && i == 0) {
+            after = before.after_field(ty);
+        }
         found.push(
             decl.filter(|d| !d.ty().is_root() && is_global_member(d))
                 .map(|d| d.ty().get().path.clone()),

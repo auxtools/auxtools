@@ -10,10 +10,13 @@ and the proc decides the call's name and return type.
 ## Typing and lookup rules
 
 - After an index, DreamMaker ignores the list's declared element type, so a field of a list element
-  is looked up untyped.
+  is looked up untyped. Subsequent `.` steps keep that untyped fallback (`After::Loose`) whenever a
+  field along the chain is untyped, until a call with a declared return type resets it.
 - After a call to a proc defined in code, only `.` uses the proc's declared `as /type` return type.
-  With no declared return type, `.` falls back to the untyped search. `:` after a call is always
-  untyped.
+  With no declared return type, `.` falls back to the untyped search and subsequent `.` steps stay
+  `After::Loose`. `:` after a call is always untyped.
+- Computed non-variable receivers other than list literals and built-in proc calls (such as
+  `(a || b)`, `new /datum/w()`, `"abc"`, or `(.)`) also start as `After::Loose`.
 - A built-in proc's result is untyped and is treated as a plain value rather than a call result.
   `.name` after a built-in proc therefore finds no declaration (a plain field), unlike `.name`
   after a user proc with no declared return type.

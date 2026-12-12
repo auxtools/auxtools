@@ -6449,3 +6449,54 @@ fn implied_type_in_new_istype_and_astype_matches_dreammaker() {
         assert!(!error.is_empty(), "expected error for: {}", bad);
     }
 }
+
+#[test]
+fn dot_on_untyped_field_after_list_element_or_untyped_call_compiles() {
+    let types = "/datum/w\n\tvar/datum/w/n\n\tvar/list/l\n\tvar/p\n\tproc/g()\n\t\treturn src\n\tproc/gw() as /datum/w\n\t\treturn src\n/datum/other\n\tvar/static/so = 2\n";
+    for body in [
+        "world << a.l[1].n.p.p",
+        "world << l[1].n.p.p",
+        "world << l[1].p.p",
+        "world << a.l?[1].n.p.p",
+        "world << l[1]?.n.p.p",
+        "world << a.g().n.p.p",
+        "a?.l[1].n.p.p = 1",
+        "for (a.n.l[1].n.p.p in l)\n\t\tworld << 1",
+        "for (*a.n.l[1].n.p.p in l)\n\t\tworld << 1",
+    ] {
+        compile(
+            &format!("{types}/proc/f(datum/w/a, list/l)\n\t{body}\n"),
+            "",
+            "f",
+        );
+    }
+    for expr in [
+        "l[1].n.p.so",
+        "(a || b).p.so",
+        "(a || b).n.p.so",
+        "new /datum/w().n.p.so",
+        "(.).so",
+    ] {
+        let code = compile(
+            &format!("{types}/proc/f(datum/w/a, datum/w/b, list/l)\n\treturn {expr}\n"),
+            "",
+            "f",
+        );
+        assert_has(&code, &["GetVar global(\"so\")"]);
+    }
+    for (body, name) in [
+        ("world << a.p.p", ".p"),
+        ("world << a.gw().n.p.p", ".p"),
+        ("world << l[1].n.gw().p.p", ".p"),
+        ("world << l[1].n.zz", ".zz"),
+        ("world << l[1].n.p.zz", ".zz"),
+    ] {
+        let error = compile_error(&format!("{types}/proc/g(datum/w/a, list/l)\n\t{body}\n"));
+        assert!(
+            error.contains(&format!("undefined variable: {name}")),
+            "{}: {}",
+            body,
+            error
+        );
+    }
+}
