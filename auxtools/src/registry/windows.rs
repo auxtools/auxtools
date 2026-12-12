@@ -60,8 +60,10 @@ const APPEARANCE_BOUNDS_515: &str =
 const APPEARANCE_BOUNDS: &str =
 	"55 8B EC 83 EC 0C 8D 45 F4 56 57 6A 00 68 FF FF 00 00 50 8B F1 E8 ?? ?? ?? ?? 80 BE B5 00 00 00 00 8D BE CC 00 00 00 F3";
 
-const APPEARANCE_RELEASE: &str =
-	"68 ?? ?? ?? ?? E8 ?? ?? ?? ?? 83 C4 0C 8D 4F 14 56 E8 ?? ?? ?? ?? B8 FF FF 00 00 EB 50 8B 47 44 8B 5E 14 89 85 F8 FE FF";
+const APPEARANCE_TREE_UNLINK: &str = "55 8B EC 56 8B 75 08 57 8B F9 85 F6 0F 84 ?? ?? ?? ?? 53 8B 06 85 C0 0F 84 ?? ?? ?? ?? 83 7E 04 00";
+
+const APPEARANCE_TREE_REBALANCE: &str = "55 8B EC 6A FF 68 ?? ?? ?? ?? 64 A1 00 00 00 00 50 51 53 56 57 A1 ?? ?? ?? ?? 33 C5 50 8D 45 F4 64 A3 00 \
+                                         00 00 00 8B D9 8B 43 1C 85 C0 75 ?? 68 F0 00 00 00";
 
 const SKIN: &str = "68 AF 00 00 00 8D 8D ?? ?? ?? ?? E8 ?? ?? ?? ?? 56 C7 45 FC ?? ?? ?? ?? E8 ?? ?? ?? ?? 8B D8 83 C4 04 85 DB 0F 84 ?? ?? ?? ?? \
                     A1 ?? ?? ?? ?? 8B 48 0C 8B 41 ?? 3D FF FF 00 00";
@@ -674,15 +676,15 @@ pub(super) const RECIPES: &[Recipe] = &[
 	Recipe {
 		name: "appearance_tree_unlink",
 		versions: EVERY_BUILD,
-		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE),
-		hops: &[1, 0],
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_TREE_UNLINK),
+		hops: &[],
 		extract: Extract::Entry
 	},
 	Recipe {
 		name: "appearance_tree_rebalance",
 		versions: EVERY_BUILD,
-		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_RELEASE),
-		hops: &[1, 1],
+		anchor: Anchor::Signature(SignatureTreatment::NoOffset, APPEARANCE_TREE_REBALANCE),
+		hops: &[],
 		extract: Extract::Entry
 	},
 	Recipe {

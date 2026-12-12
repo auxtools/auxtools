@@ -4,7 +4,7 @@ use std::{
 };
 
 use auxtools::internals::registry::{self, Platform};
-use byond_scan::{resolve_recipe_with_trace, AddressRange, Module, Recipe};
+use byond_scan::{AddressRange, Module, Recipe};
 
 const EXIT_RECIPE_FAILED: u8 = 1;
 const EXIT_BUILD_REFUSED: u8 = 2;
@@ -80,7 +80,7 @@ fn check(module: &Module, platform: Platform, (major, build): (u32, u32), only: 
 	let mut matched = 0;
 	for recipe in platform.recipes().iter().filter(|recipe| wanted(recipe.name)) {
 		let within = recipe.versions.contains(build);
-		let result = resolve_recipe_with_trace(module, recipe, |name| registry::resolve(module, platform, (major, build), name).ok());
+		let result = registry::resolve_with_trace(module, platform, (major, build), recipe);
 		let (status, detail) = match (&result, within) {
 			(Ok(found), true) => ("found", format!("0x{:08X} (at 0x{:08X})", found.value, found.extraction_address)),
 			(Ok(found), false) => ("found outside its range", format!("0x{:08X}", found.value)),

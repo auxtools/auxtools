@@ -9,7 +9,7 @@ pub mod builds;
 mod linux;
 mod windows;
 
-use byond_scan::{resolve_recipe, Module, Recipe};
+use byond_scan::{resolve_recipe_with_trace, Module, Recipe, ResolvedRecipe};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -105,6 +105,16 @@ pub fn resolve(module: &Module, platform: Platform, (version, build): (u32, u32)
 	resolve_checked(module, platform, (version, build), recipe)
 }
 
+pub fn resolve_with_trace(module: &Module, platform: Platform, (version, build): (u32, u32), recipe: &Recipe) -> Result<ResolvedRecipe, String> {
+	if platform == Platform::Linux {
+		if let Some(custom) = linux::resolve_custom(module, recipe, |dep| resolve(module, platform, (version, build), dep)) {
+			return custom;
+		}
+	}
+	let earlier = |name: &str| resolve(module, platform, (version, build), name).ok();
+	resolve_recipe_with_trace(module, recipe, earlier).map_err(|err| err.to_string())
+}
+
 fn resolve_checked(module: &Module, platform: Platform, (version, build): (u32, u32), recipe: &Recipe) -> Result<usize, String> {
 	let name = recipe.name;
 
@@ -122,8 +132,9 @@ fn resolve_checked(module: &Module, platform: Platform, (version, build): (u32, 
 		));
 	}
 
-	let earlier = |name: &str| resolve(module, platform, (version, build), name).ok();
-	resolve_recipe(module, recipe, earlier).map_err(|err| format!("could not find {name} ({err})"))
+	resolve_with_trace(module, platform, (version, build), recipe)
+		.map(|found| found.value)
+		.map_err(|err| format!("could not find {name} ({err})"))
 }
 
 fn module_and_build() -> Result<(Module, (u32, u32)), String> {
