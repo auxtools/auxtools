@@ -29,7 +29,14 @@ pub enum BytecodeError {
 }
 
 pub fn scan(bytecode: &[u32]) -> Result<ScannedBytecode<'_>, BytecodeError> {
-    let mut cursor = Cursor::new(bytecode);
+    scan_for(bytecode, true)
+}
+
+pub fn scan_for(
+    bytecode: &[u32],
+    has_caller_and_callee: bool,
+) -> Result<ScannedBytecode<'_>, BytecodeError> {
+    let mut cursor = Cursor::new(bytecode, has_caller_and_callee);
     let mut instructions = Vec::with_capacity(bytecode.len() / 2);
     let mut label_operands = Vec::new();
 
@@ -59,25 +66,27 @@ pub fn scan(bytecode: &[u32]) -> Result<ScannedBytecode<'_>, BytecodeError> {
     })
 }
 
-pub fn reads_caller(bytecode: &[u32]) -> Result<bool, BytecodeError> {
+pub fn reads_caller(bytecode: &[u32], has_caller_and_callee: bool) -> Result<bool, BytecodeError> {
     let has_word = bytecode
         .iter()
         .any(|&word| matches!(word, access_modifiers::Caller | access_modifiers::Callee));
-    Ok(has_word && scan(bytecode)?.reads_caller)
+    Ok(has_word && scan_for(bytecode, has_caller_and_callee)?.reads_caller)
 }
 
 pub(crate) struct Cursor<'a> {
     bytecode: &'a [u32],
     offset: usize,
+    has_caller_and_callee: bool,
     reads_caller: bool,
     local_operands: Vec<u32>,
 }
 
 impl<'a> Cursor<'a> {
-    fn new(bytecode: &'a [u32]) -> Self {
+    fn new(bytecode: &'a [u32], has_caller_and_callee: bool) -> Self {
         Self {
             bytecode,
             offset: 0,
+            has_caller_and_callee,
             reads_caller: false,
             local_operands: Vec::new(),
         }
@@ -254,7 +263,7 @@ pub(crate) fn scan_variable(cursor: &mut Cursor<'_>) -> Result<(), BytecodeError
     let offset = cursor.offset();
     let param = cursor.peek()?;
 
-    if !access_modifiers::is_access_modifier(param) {
+    if !access_modifiers::is_access_modifier_for(param, cursor.has_caller_and_callee) {
         cursor.skip(1)?;
         return Ok(());
     }
@@ -383,9 +392,13 @@ mod tests {
         let same_word = [Opcode::CallGlob.word(), 0, 0xFFF0];
         assert!(!scan(&same_word).unwrap().reads_caller);
 
-        assert_eq!(reads_caller(&nested), Ok(true));
-        assert_eq!(reads_caller(&same_word), Ok(false));
-        assert_eq!(reads_caller(&[Opcode::End.word()]), Ok(false));
+        assert_eq!(reads_caller(&nested, true), Ok(true));
+        assert_eq!(reads_caller(&nested, false), Ok(false));
+        assert_eq!(reads_caller(&callee, false), Ok(false));
+        assert!(!scan_for(&nested, false).unwrap().reads_caller);
+        assert!(!scan_for(&callee, false).unwrap().reads_caller);
+        assert_eq!(reads_caller(&same_word, true), Ok(false));
+        assert_eq!(reads_caller(&[Opcode::End.word()], true), Ok(false));
     }
 
     #[test]

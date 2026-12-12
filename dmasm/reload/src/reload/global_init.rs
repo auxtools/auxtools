@@ -909,7 +909,14 @@ impl<'a> Walk<'a> {
         if init.scoped_late && !self.last_pass {
             return false;
         }
-        self.declared_ready(snapshot, &init.declared)
+        let sized = init.expression.is_some_and(|e| {
+            matches!(
+                e,
+                Expression::Base { term, follow }
+                    if follow.is_empty() && matches!(term.elem, Term::SizedList(_))
+            )
+        });
+        (sized || self.declared_ready(snapshot, &init.declared))
             && init
                 .expression
                 .is_none_or(|e| self.ready(snapshot, init, e))
@@ -1346,6 +1353,11 @@ impl<'a> Walk<'a> {
                 Term::__TYPE__ => self.types.contains(&t.index().index()),
                 Term::Ident(name) => self.value_set(init, name, false, finishing),
                 Term::GlobalIdent(name) => self.value_set(init, name, true, finishing),
+                Term::NewMiniExpr { expr, .. }
+                    if expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty() =>
+                {
+                    self.declared_ready(snapshot, declared)
+                }
                 Term::NewMiniExpr { expr, .. } => {
                     self.value_set(init, &expr.ident, false, finishing)
                         && self.chain_statics_set(

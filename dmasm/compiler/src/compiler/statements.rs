@@ -2516,7 +2516,7 @@ fn chain_type<'a>(
             Follow::Field(kind, name) => (
                 super::procs::field_var(compiler, ty, *kind, name.as_str(), after)
                     .and_then(|d| super::procs::declared_type(compiler, &d.get().var_type)),
-                After::Typed,
+                after.after_field(ty),
             ),
             Follow::Index(..) => (None, After::Index),
             Follow::Call(access, name, _) => {
@@ -2551,9 +2551,9 @@ fn check_written_fields<'a>(
         if written && at + 1 == fields.len() {
             compiler.refuse_constant(field)?;
         }
-        named = super::procs::names_declared((ty, after), name.as_str());
+        named = named && super::procs::names_declared((ty, after), name.as_str());
+        after = after.after_field(ty);
         ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
-        after = super::procs::After::Typed;
     }
     Ok(())
 }
@@ -2586,8 +2586,8 @@ fn fields_var<'a>(
             None => Field::Named(name.as_str().to_owned()),
         };
         builder.append(field);
+        after = after.after_field(ty);
         ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
-        after = super::procs::After::Typed;
     }
     builder.get_field(Field::Named(last.as_str().to_owned()))
 }
@@ -3219,9 +3219,9 @@ fn last_member<'a, 'f>(
         match f {
             Follow::Field(kind, name) => {
                 let found = super::procs::field_var(compiler, ty, *kind, name.as_str(), after)?;
+                after = after.after_field(ty);
                 ty = super::procs::declared_type(compiler, &found.get().var_type);
                 decl = Some((name, found));
-                after = super::procs::After::Typed;
             }
             Follow::Index(..) => {
                 (ty, after, decl) = (None, super::procs::After::Index, None);

@@ -53,10 +53,15 @@ all types):
   typing `args` and array declarations (`var/L[5]`, where DreamMaker builds `L.len`) as `/list`,
   and `callee` and `caller` as `/callee`.
 - **Other receivers.** For a built-in proc call, a call to a proc without a return type, `new`, a
-  parenthesized operator expression, a text literal, `.`, a list element, or a field found by
-  untyped search, dmasm refuses a `.` field only when no type declares that name. DreamMaker builds
-  `(o || p).zz`, `new /obj().zz` (with `zz` declared only on `/datum/w`), `"abc".len`, and
-  `(.).name`, and refuses `.nonexistent` on each.
+  parenthesized operator expression, a text literal, `.`, or a list element, dmasm refuses a `.`
+  field only when no type declares that name. Subsequent `.` steps keep that untyped fallback until
+  a call with a declared return type resets it. This allows `.` on an untyped field reached after a
+  list element or untyped call (such as `l[1].n.p.p` or `a.g().n.p.p`), while still refusing unknown
+  names (`l[1].n.zz`) and `.` on an untyped field of a declared variable or typed call (`a.p.p`, or
+  `l[1].n.gw().p.p` when `gw()` returns a declared type). DreamMaker builds `(o || p).zz`,
+  `new /obj().zz` (with `zz` declared only on `/datum/w`), `"abc".len`, and `(.).name`, refuses
+  `.nonexistent` on each, and refuses `?.` on an untyped field even after a list element
+  (`l[1].n.p?.p`).
 - **Colon access (`:` and `?:`).** A field is refused only when no type declares its name. With
   `var/u`, both DreamMaker and dmasm refuse `u:nonexistent` while building `u:x` (for `x` declared
   on some type) and `u:type`.

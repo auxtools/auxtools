@@ -6005,6 +6005,66 @@ fn colon_readers_reload_when_the_type_order_changes() {
 }
 
 #[test]
+fn loose_field_chain_readers_and_initializers_reload_when_type_order_changes() {
+    let support = "/datum/w\n\tvar/p\n\tproc/g()\n\t\treturn src\n";
+    let procs = concat!(
+        "/proc/p_index(list/l)\n\treturn l[1].v\n",
+        "/proc/p_index_chain(list/l)\n\treturn l[1].p.v\n",
+        "/proc/p_computed(a, b)\n\treturn (a || b).v\n",
+        "/proc/p_computed_chain(a, b)\n\treturn (a || b).p.v\n",
+        "/proc/p_call_chain(datum/w/a)\n\treturn a.g().p.v\n",
+        "/proc/p_new_chain()\n\treturn new /datum/w().p.v\n",
+    );
+    let before = format!("{support}/za/var/static/v = 1\n/zb/var/v = 2\n{procs}");
+    let swapped = format!("{support}/zb/var/v = 2\n/za/var/static/v = 1\n{procs}");
+    let changes = changes_of("loose-chain-procs", &before, &swapped);
+    let mut got = reloaded(&changes);
+    got.sort();
+    let mut expected = vec![
+        key("/p_call_chain", 0),
+        key("/p_computed", 0),
+        key("/p_computed_chain", 0),
+        key("/p_index", 0),
+        key("/p_index_chain", 0),
+        key("/p_new_chain", 0),
+    ];
+    expected.sort();
+    assert_eq!(got, expected);
+    for reload in &changes.plan.reloads {
+        let code = dmasm_bytecode::format(&reload.nodes);
+        assert!(
+            code.contains("cache[\"v\"]"),
+            "{}:\n{}",
+            reload.proc.path,
+            code
+        );
+    }
+
+    let global_init_body = "var/ga\nvar/gb\nvar/g = (ga || gb).p.v\n";
+    let before = format!("{support}/za/var/static/v = 1\n/zb/var/v = 2\n{global_init_body}");
+    let swapped = format!("{support}/zb/var/v = 2\n/za/var/static/v = 1\n{global_init_body}");
+    let changes = changes_of("loose-chain-global-init", &before, &swapped);
+    let init = changes
+        .global_init
+        .as_ref()
+        .expect("global_init should rebuild for loose computed receiver");
+    let code = dmasm_bytecode::format(&init.code.nodes);
+    assert!(code.contains("cache[\"v\"]"), "{}", code);
+
+    let proc_static_body =
+        "var/list/gl = list()\n/proc/holder()\n\tvar/static/s = gl[1].p.v\n\treturn s\n";
+    let before = format!("{support}/za/var/static/v = 1\n/zb/var/v = 2\n{proc_static_body}");
+    let swapped = format!("{support}/zb/var/v = 2\n/za/var/static/v = 1\n{proc_static_body}");
+    let changes = changes_of("loose-chain-proc-static-init", &before, &swapped);
+    let init = changes
+        .global_init
+        .as_ref()
+        .expect("global_init should rebuild for loose proc-static initializer");
+    let code = dmasm_bytecode::format(&init.code.nodes);
+    assert!(code.contains("cache[\"v\"]"), "{}", code);
+}
+
+#[test]
 fn colon_readers_reload_when_a_type_is_reparented() {
     let types = "/datum/a1\n/datum/a2\n/datum/a3\n/datum/a2/c/var/v = 2\n";
     let reader = "/proc/p(datum/a2/x)\n\treturn x:v\n";
@@ -6166,4 +6226,50 @@ fn a_missing_else_arm_at_the_end_of_a_statement_is_refused() {
         "/proc/f(a)\n\tvar/x = a ? 1 :\n\tworld << x\n",
     );
     assert!(refused.contains("end of a statement"), "{}", refused);
+}
+
+#[test]
+fn retyping_a_var_recompiles_implied_type_users_and_static_initializers() {
+    let before = "/datum/a\n/datum/b\n/datum/holder\n\tvar/datum/a/x\n\
+                  /datum/holder/proc/make()\n\tx = new __IMPLIED_TYPE__\n\treturn x\n\
+                  /datum/holder/proc/check()\n\treturn istype(x, __IMPLIED_TYPE__)\n\
+                  /datum/holder/proc/cast()\n\treturn astype(x, __IMPLIED_TYPE__)\n\
+                  /datum/holder/proc/other()\n\treturn 1\n";
+    let after = before.replace("var/datum/a/x", "var/datum/b/x");
+    let changes = changes("retyped-implied-type", before, &after);
+    assert!(changes.refused.is_empty(), "{:?}", changes.refused);
+    assert_eq!(
+        reloaded(&changes),
+        [
+            key("/datum/holder/cast", 0),
+            key("/datum/holder/check", 0),
+            key("/datum/holder/make", 0),
+        ]
+    );
+
+    let static_before = "/datum/a\n/datum/b\n\n/proc/item()\n\
+                         \tvar/static/datum/a/item = new __IMPLIED_TYPE__\n\treturn item\n";
+    let static_after = static_before.replace("datum/a/item", "datum/b/item");
+    let world = World::new("static-new-implied-retyped", static_before);
+    let old = world.parse();
+    world.write(&static_after);
+    let edited: HashSet<PathBuf> = vec![PathBuf::from("code/code.dm")].into_iter().collect();
+    let full = diff(&old, &world.parse(), Some(&edited));
+    let shown: Vec<String> = full.deferred.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        shown,
+        ["code/code.dm:5: /proc/item: item: changed initializer"]
+    );
+    let init = full.global_init.as_ref().expect("global init proc");
+    assert!(
+        init.code.nodes.iter().any(|node| matches!(
+            node,
+            Node::Instruction(
+                Instruction::PushVal(dmasm_bytecode::Value::Path(path)),
+                ()
+            ) if path == "/datum/b"
+        )),
+        "{:?}",
+        init.code.nodes
+    );
 }

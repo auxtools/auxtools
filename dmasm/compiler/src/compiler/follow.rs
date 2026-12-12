@@ -70,7 +70,8 @@ pub(super) fn emit_after<'a>(
     let mut field_buffer = vec![];
 
     let mut after = after;
-    let mut named = super::procs::names_variable(compiler, &kind);
+    let mut named =
+        super::procs::names_variable(compiler, &kind) || (after == After::Call && ty.is_some());
     let mut follow = follow.into_iter();
     while let Some(sub_expr) = follow.next() {
         let before = std::mem::replace(&mut after, After::of(&sub_expr));
@@ -110,7 +111,7 @@ pub(super) fn emit_after<'a>(
                     )));
                 }
                 if access_kind == PropertyAccessKind::Colon
-                    && before == After::Typed
+                    && matches!(before, After::Typed | After::Loose)
                     && !compiler.debugger
                     && super::procs::falls_back_to_another_types_global(
                         compiler,
@@ -132,8 +133,10 @@ pub(super) fn emit_after<'a>(
                         ident.as_str(),
                         field_ty.is_some(),
                     )?;
+                    after = before.after_field(ty);
                 }
-                named = global_head || super::procs::names_declared(receiver, ident.as_str());
+                named = global_head
+                    || (receiver_named && super::procs::names_declared(receiver, ident.as_str()));
                 ty =
                     field_ty.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
                 elem_ty = field_ty.and_then(|d| {
@@ -257,6 +260,7 @@ pub(super) fn emit_after<'a>(
                     index_kind,
                     &ident,
                 );
+                named = ty.is_some();
 
                 match index_kind {
                     PropertyAccessKind::Dot
@@ -943,7 +947,8 @@ fn emit_safe_inner<'a>(
                     ident.as_str(),
                     before,
                 );
-                named = super::procs::names_declared((receiver_ty, before), ident.as_str());
+                named = receiver_named
+                    && super::procs::names_declared((receiver_ty, before), ident.as_str());
                 super::procs::check_field(
                     compiler,
                     before,
@@ -952,6 +957,7 @@ fn emit_safe_inner<'a>(
                     ident.as_str(),
                     decl.is_some(),
                 )?;
+                after = before.after_field(receiver_ty);
                 ty = decl.and_then(|d| super::procs::declared_type(compiler, &d.get().var_type));
                 match decl {
                     Some(decl) if super::procs::is_global_member(&decl) => {
@@ -972,6 +978,7 @@ fn emit_safe_inner<'a>(
             Follow::Call(access, ident, args) if !called => {
                 called = true;
                 (ty, after) = super::procs::call_result(compiler, receiver_ty, access, &ident);
+                named = ty.is_some();
                 let rooted_in_value =
                     !field_buffer.is_empty() && matches!(kind, EvalKind::Stack | EvalKind::ListRef);
                 kind = commit_field_buffer(compiler, kind, &mut field_buffer)?;
@@ -1013,6 +1020,7 @@ fn emit_safe_inner<'a>(
             }
             Follow::Call(access, ident, args) => {
                 (ty, after) = super::procs::call_result(compiler, receiver_ty, access, &ident);
+                named = ty.is_some();
                 let rooted_in_value =
                     !field_buffer.is_empty() && matches!(kind, EvalKind::Stack | EvalKind::ListRef);
                 kind = commit_field_buffer(compiler, kind, &mut field_buffer)?;

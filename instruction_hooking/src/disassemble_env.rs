@@ -35,4 +35,8 @@ impl dmasm_bytecode::disassembler::DisassembleEnv for DisassembleEnv {
 			}
 		}
 	}
+
+	fn has_caller_and_callee(&self) -> bool {
+		dmasm_bytecode::has_caller_and_callee(auxtools::internals::version::get().1)
+	}
 }

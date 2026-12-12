@@ -4519,6 +4519,10 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 		AssembleEnv::resource_index(path)
 	}
 
+	fn has_caller_and_callee(&self) -> bool {
+		crate::has_caller_and_callee()
+	}
+
 	fn get_instance(&mut self, path: &str, init: &[u32]) -> Option<u32> {
 		let Some(value) = AssembleEnv::type_of(path) else {
 			self.error = Some(format!("type {} not found in the running world", path));
@@ -4684,6 +4688,10 @@ impl dmasm::disassembler::DisassembleEnv for LenientDisassembleEnv {
 		crate::DisassembleEnv { byond: crate::byond() }
 			.value_to_string_data(tag, data)
 			.or_else(|| Some(format!("<value {:#x} {}>", tag, data).into_bytes()))
+	}
+
+	fn has_caller_and_callee(&self) -> bool {
+		crate::has_caller_and_callee()
 	}
 }
 

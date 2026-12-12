@@ -271,6 +271,18 @@ pub(super) fn emit(compiler: &mut Compiler<'_>, term: Term) -> Result<EvalKind, 
             emit_new(compiler, args)
         }
         Term::NewImplicit { .. } => Err(CompileError::UnsupportedImplicitNew),
+        Term::NewMiniExpr { expr, args } if expr.ident.as_str() == "__IMPLIED_TYPE__" => {
+            if !expr.fields.is_empty() {
+                return Err(CompileError::UnsupportedCompilerMacro {
+                    name: "__IMPLIED_TYPE__".to_string(),
+                });
+            }
+            let Some(path) = compiler.implied_type()? else {
+                return Err(CompileError::UnsupportedImplicitNew);
+            };
+            compiler.emit_ins(Instruction::PushVal(Value::Path(path)));
+            emit_new(compiler, args)
+        }
         Term::NewMiniExpr { expr, args } => {
             if expr.ident.as_str() == "src" && !expr.fields.is_empty() {
                 compiler.explicit_src = true;
@@ -636,7 +648,7 @@ fn emit_input(
     in_list: Option<Expression>,
 ) -> Result<EvalKind, CompileError> {
     use dreammaker::ast::InputType;
-    if args.is_empty() || args.len() > 4 {
+    if (args.is_empty() && input_type.is_none() && in_list.is_none()) || args.len() > 4 {
         return Err(CompileError::IncorrectArgCount("input".to_owned()));
     }
     let builtin = in_list.as_ref().and_then(|l| input_source(compiler, l));

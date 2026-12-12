@@ -7,8 +7,9 @@ mod instructions;
 mod list_operands;
 pub mod operands;
 
+pub use access_modifiers::has_caller_and_callee;
 pub use bytecode::{
-    reads_caller, scan, BytecodeError, InstructionSpan, LabelOperand, ScannedBytecode,
+    reads_caller, scan, scan_for, BytecodeError, InstructionSpan, LabelOperand, ScannedBytecode,
 };
 pub use disassembler::DebugData;
 pub use instructions::{Instruction, Opcode};

@@ -879,15 +879,19 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/bytecode/src/access_modifiers.rs`
 
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `STRING_NOT_MODIFIER_BIT`, `is_access_modifier`
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `STRING_NOT_MODIFIER_BIT`, `CALLER_AND_CALLEE_BUILD`, `has_caller_and_callee`, `is_access_modifier_for`
 
 ### `dmasm/bytecode/src/assembler.rs`
 
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `get_instance`
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `AssembleEnv::has_caller_and_callee`, `get_instance`
 
 ### `dmasm/bytecode/src/bytecode.rs`
 
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `reads_caller`
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `scan_for`, `reads_caller`
+
+### `dmasm/bytecode/src/disassembler.rs`
+
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `DisassembleEnv::has_caller_and_callee`
 
 ### `dmasm/bytecode/src/encodings.rs`
 
@@ -901,7 +905,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/bytecode/src/operands.rs`
 
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `GlobalVar`, `StaticScope`
-- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `DMString::disassemble_field`, the `Field` case of `Variable`'s assembly, `IsInParams`, `Value::Prefab`, and the `0x20` case of `Value`'s disassembly
+- [Bytecode operand encoding and decoding](compiler/0033-bytecode-operand-encoding.md): `DMString::disassemble_field`, the `Field` case of `Variable`'s assembly and disassembly, `IsInParams`, `Value::Prefab`, and the `0x20` case of `Value`'s disassembly
 
 ### `dmasm/compiler/Cargo.toml`
 
@@ -973,6 +977,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `initial_safe`, `safe_initial_place`, and the `initial()` and `issaved()` arms of `emit_code`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `initial_static_field` and the `initial()` and `issaved()` arms of `emit_code`
+- [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `emit_code` (`istype` and `astype` arms)
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `emit_tests` (for the `isnan()` and `isinf()` cases)
 - [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `rgb2num_space`, `rgb2num_const`
 - [Compiling built-in proc calls to match DreamMaker's arguments](compiler/0021-builtin-proc-calls.md): `browse`, `gradient`, and `animate` arms of `emit_code`
@@ -1048,6 +1053,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/term.rs`
 
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): the `call()` term and the `__PROC__` term
+- [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `Term::NewMiniExpr` (`__IMPLIED_TYPE__` arm)
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): weighted `pick()` arm, `pick_weight`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): the `SizedList` term, the `Input` term
 - [Compiling `null` literals as variable reads](compiler/0029-null-is-a-var.md): the `Null` term, the `Omitted` term

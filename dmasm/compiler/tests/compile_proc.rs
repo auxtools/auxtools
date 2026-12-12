@@ -6364,3 +6364,139 @@ fn a_use_of_a_variable_with_an_undefined_type_warns() {
         assert_eq!(leniency_warnings(code, latest), [], "{}", code);
     }
 }
+
+#[test]
+fn zero_arg_input_with_clause_compiles_and_bare_input_is_rejected() {
+    let in_list = compile("/proc/f(list/L)\n\treturn input() in L\n", "", "f");
+    assert_has(
+        &in_list,
+        &[
+            "GetVar arg(0)",
+            "PushVal null",
+            "PushVal null",
+            "PushVal null",
+            "PushVal null",
+            "Input 0 0 64",
+            "PromptCheck",
+        ],
+    );
+    let as_text = compile("/proc/f()\n\treturn input() as text\n", "", "f");
+    assert_has(
+        &as_text,
+        &[
+            "PushVal null",
+            "PushVal null",
+            "PushVal null",
+            "PushVal null",
+            "Input 4 0 0",
+            "PromptCheck",
+        ],
+    );
+    let error = compile_error("/proc/g()\n\treturn input()\n");
+    assert!(
+        error.contains("wrong number of arguments for `input`"),
+        "{}",
+        error
+    );
+}
+
+#[test]
+fn implied_type_in_new_istype_and_astype_matches_dreammaker() {
+    let types = "/datum/w\n\tvar/datum/w/child\n/datum/other\n";
+    assert_eq!(
+        compile(
+            &format!("{types}/proc/f()\n\tvar/datum/w/a = new __IMPLIED_TYPE__\n\treturn a\n"),
+            "",
+            "f",
+        ),
+        compile(
+            &format!("{types}/proc/f()\n\tvar/datum/w/a = new\n\treturn a\n"),
+            "",
+            "f",
+        ),
+    );
+    let istype_code = compile(
+        &format!(
+            "{types}/proc/f(datum/w/a)\n\tvar/datum/other/o = istype(a, __IMPLIED_TYPE__)\n\treturn o\n"
+        ),
+        "",
+        "f",
+    );
+    assert_has(
+        &istype_code,
+        &["GetVar arg(0)", "PushVal /datum/w", "IsType"],
+    );
+    let astype_code = compile(
+        &format!(
+            "{types}/proc/f(datum/w/a)\n\tvar/datum/other/o = astype(a, __IMPLIED_TYPE__)\n\treturn o\n"
+        ),
+        "",
+        "f",
+    );
+    assert_has(
+        &astype_code,
+        &["GetVar arg(0)", "PushVal /datum/w", "AsType"],
+    );
+    for bad in [
+        "/proc/g()\n\tvar/x = new __IMPLIED_TYPE__\n\treturn x\n",
+        "/proc/g()\n\tnew __IMPLIED_TYPE__\n",
+        "/proc/g(u)\n\treturn istype(u, __IMPLIED_TYPE__)\n",
+        "/datum/other\n/proc/g(u)\n\tvar/datum/other/o = istype(u, __IMPLIED_TYPE__)\n\treturn o\n",
+        "/datum/other\n/proc/g(u)\n\tvar/datum/other/o = astype(u, __IMPLIED_TYPE__)\n\treturn o\n",
+        "/proc/g(u)\n\treturn __IMPLIED_TYPE__\n",
+    ] {
+        let error = compile_error(bad);
+        assert!(!error.is_empty(), "expected error for: {}", bad);
+    }
+}
+
+#[test]
+fn dot_on_untyped_field_after_list_element_or_untyped_call_compiles() {
+    let types = "/datum/w\n\tvar/datum/w/n\n\tvar/list/l\n\tvar/p\n\tproc/g()\n\t\treturn src\n\tproc/gw() as /datum/w\n\t\treturn src\n/datum/other\n\tvar/static/so = 2\n";
+    for body in [
+        "world << a.l[1].n.p.p",
+        "world << l[1].n.p.p",
+        "world << l[1].p.p",
+        "world << a.l?[1].n.p.p",
+        "world << l[1]?.n.p.p",
+        "world << a.g().n.p.p",
+        "a?.l[1].n.p.p = 1",
+        "for (a.n.l[1].n.p.p in l)\n\t\tworld << 1",
+        "for (*a.n.l[1].n.p.p in l)\n\t\tworld << 1",
+    ] {
+        compile(
+            &format!("{types}/proc/f(datum/w/a, list/l)\n\t{body}\n"),
+            "",
+            "f",
+        );
+    }
+    for expr in [
+        "l[1].n.p.so",
+        "(a || b).p.so",
+        "(a || b).n.p.so",
+        "new /datum/w().n.p.so",
+        "(.).so",
+    ] {
+        let code = compile(
+            &format!("{types}/proc/f(datum/w/a, datum/w/b, list/l)\n\treturn {expr}\n"),
+            "",
+            "f",
+        );
+        assert_has(&code, &["GetVar global(\"so\")"]);
+    }
+    for (body, name) in [
+        ("world << a.p.p", ".p"),
+        ("world << a.gw().n.p.p", ".p"),
+        ("world << l[1].n.gw().p.p", ".p"),
+        ("world << l[1].n.zz", ".zz"),
+        ("world << l[1].n.p.zz", ".zz"),
+    ] {
+        let error = compile_error(&format!("{types}/proc/g(datum/w/a, list/l)\n\t{body}\n"));
+        assert!(
+            error.contains(&format!("undefined variable: {name}")),
+            "{}: {}",
+            body,
+            error
+        );
+    }
+}

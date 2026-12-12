@@ -1447,7 +1447,16 @@ impl Snapshot {
         let mut expression = expression.clone();
         let made = constructed_type(declared, &expression);
         if let (Some(declared), Expression::Base { term, .. }) = (made, &mut expression) {
-            if let Term::NewImplicit { args } = &term.elem {
+            let implicit_args = match &term.elem {
+                Term::NewImplicit { args } => Some(args.clone()),
+                Term::NewMiniExpr { expr, args }
+                    if expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty() =>
+                {
+                    Some(args.clone())
+                }
+                _ => None,
+            };
+            if let Some(args) = implicit_args {
                 let mut parts = declared.split('/').filter(|part| !part.is_empty());
                 let Some(first) = parts.next() else {
                     return Err(Diagnostic::error(
@@ -1461,7 +1470,7 @@ impl Snapshot {
                 }
                 term.elem = Term::NewPrefab {
                     prefab: Box::new(Prefab::from(path)),
-                    args: args.clone(),
+                    args,
                 };
             }
         }
@@ -2120,31 +2129,56 @@ pub(crate) fn colon_calls<'a>(
     colon_names_of(term, follow).filter_map(|(name, call)| call.then_some(name))
 }
 
+fn unparenthesised(mut term: &dreammaker::ast::Term) -> &dreammaker::ast::Term {
+    use dreammaker::ast::{Expression, Term};
+    while let Term::Expr(inner) = term {
+        match &**inner {
+            Expression::Base {
+                term: inner,
+                follow,
+            } if follow.is_empty() => term = &inner.elem,
+            _ => break,
+        }
+    }
+    term
+}
+
 pub(crate) fn colon_names_of<'a>(
     term: &dreammaker::ast::Term,
     follow: &'a [dreammaker::ast::Spanned<dreammaker::ast::Follow>],
 ) -> impl Iterator<Item = (&'a str, bool)> {
     use dreammaker::ast::{Follow, PropertyAccessKind, Term};
-    let after_index = std::iter::once(matches!(term, Term::Call(..) | Term::GlobalCall(..))).chain(
-        follow
-            .iter()
-            .map(|f| matches!(f.elem, Follow::Index(..) | Follow::Call(..))),
-    );
+    let loose = match unparenthesised(term) {
+        Term::Ident(name) if name.as_str() == "." => true,
+        Term::Ident(_)
+        | Term::GlobalIdent(_)
+        | Term::List(_)
+        | Term::SizedList(_)
+        | Term::Alist(_) => false,
+        _ => true,
+    };
     follow
         .iter()
-        .zip(after_index)
-        .filter_map(|(f, after_index)| {
-            let (kind, name, call) = match &f.elem {
-                Follow::Field(kind, name) => (*kind, name.as_str(), false),
-                Follow::Call(kind, name, _) => (*kind, name.as_str(), true),
-                _ => return None,
+        .scan(loose, |loose, f| {
+            let was_loose = *loose;
+            *loose = match &f.elem {
+                Follow::Index(..) | Follow::Call(..) => true,
+                Follow::Field(..) => was_loose,
+                Follow::StaticField(_) | Follow::Unary(_) | Follow::ProcReference(_) => false,
             };
-            match kind {
+            let entry = match &f.elem {
+                Follow::Field(kind, name) => Some((*kind, name.as_str(), false)),
+                Follow::Call(kind, name, _) => Some((*kind, name.as_str(), true)),
+                _ => None,
+            }
+            .and_then(|(kind, name, call)| match kind {
                 PropertyAccessKind::Colon | PropertyAccessKind::SafeColon => Some((name, call)),
                 PropertyAccessKind::Scope => None,
-                _ => after_index.then_some((name, call)),
-            }
+                _ => was_loose.then_some((name, call)),
+            });
+            Some(entry)
         })
+        .flatten()
 }
 
 fn colon_reads_any(value: &ProcValue, names: &HashSet<&str>) -> bool {
@@ -2708,6 +2742,11 @@ fn implicit_type_changes(
         match expr {
             Expression::Base { term, follow } if follow.is_empty() => match &term.elem {
                 Term::NewImplicit { .. } | Term::__IMPLIED_TYPE__ => true,
+                Term::NewMiniExpr { expr, .. }
+                    if expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty() =>
+                {
+                    true
+                }
                 Term::Locate { args, .. } => args.is_empty(),
                 Term::Call(name, args) => name.as_str() == "astype" && args.len() == 1,
                 Term::Expr(inner) => takes_type(inner),
@@ -2721,6 +2760,26 @@ fn implicit_type_changes(
             Expression::TernaryOp { if_, else_, .. } => takes_type(if_) || takes_type(else_),
             _ => false,
         }
+    }
+    fn uses_implied_type(expr: &Expression) -> bool {
+        let mut used = false;
+        syntax::walk_expression(expr, &mut |node| {
+            if used {
+                return;
+            }
+            if let syntax::Node::Term(term) = node {
+                used = match term {
+                    Term::NewImplicit { .. } | Term::__IMPLIED_TYPE__ => true,
+                    Term::NewMiniExpr { expr, .. } => {
+                        expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty()
+                    }
+                    Term::Locate { args, .. } => args.is_empty(),
+                    Term::Call(name, args) => name.as_str() == "astype" && args.len() == 1,
+                    _ => false,
+                };
+            }
+        });
+        used
     }
     fn destination_casts(expr: &Expression, casts: &mut HashSet<usize>) {
         match expr {
@@ -2775,8 +2834,8 @@ fn implicit_type_changes(
             }
             syntax::Node::Term(term @ Term::Call(name, args))
                 if matches!(name.as_str(), "astype" | "istype")
-                    && args.len() == 1
-                    && !casts.contains(&(term as *const Term as usize)) =>
+                    && ((args.len() == 1 && !casts.contains(&(term as *const Term as usize)))
+                        || (args.len() == 2 && uses_implied_type(&args[1]))) =>
             {
                 (&args[0], false)
             }
@@ -4307,7 +4366,13 @@ pub(crate) fn constructed_type<'d>(
     let Expression::Base { term, .. } = expression else {
         return None;
     };
-    if !matches!(term.elem, Term::NewImplicit { .. }) {
+    let is_implicit_new = matches!(term.elem, Term::NewImplicit { .. })
+        || matches!(
+            &term.elem,
+            Term::NewMiniExpr { expr, .. }
+                if expr.ident.as_str() == "__IMPLIED_TYPE__" && expr.fields.is_empty()
+        );
+    if !is_implicit_new {
         return None;
     }
     let path = declared.trim_start_matches('/');
