@@ -12,7 +12,7 @@ use crate::{
 	BuiltStatics, HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals, PROTOCOL_VERSION
 };
 
-const RECORDED: (u32, u64) = (24, 0xE903_7E21_0AD4_837E);
+const RECORDED: (u32, u64) = (25, 0xE903_7E21_0AD4_837E);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {

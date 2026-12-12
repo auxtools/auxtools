@@ -99,6 +99,30 @@ mod tests {
 	}
 
 	#[test]
+	fn coverage_with_branches_round_trips() {
+		let coverage = crate::Coverage {
+			files: vec![crate::CoveredFile {
+				file: "code/a.dm".to_owned(),
+				lines: vec![crate::CoveredLine { line: 4, hits: 2 }],
+				branches: vec![crate::CoveredBranch {
+					line: 4,
+					proc: crate::ProcRef {
+						path: "/proc/f".to_owned(),
+						override_id: 1
+					},
+					decision: 0,
+					hits: vec![2, 0]
+				}]
+			}]
+		};
+		let wire = frame(&Response::CoverageEnded(coverage.clone())).unwrap();
+		match read::<Response>(&mut Cursor::new(wire)).unwrap() {
+			Response::CoverageEnded(got) => assert_eq!(got, coverage),
+			other => panic!("read {:?}", other)
+		}
+	}
+
+	#[test]
 	fn a_frame_is_what_write_sends() {
 		let mut wire = vec![];
 		write(&mut wire, &Response::Resumed).unwrap();

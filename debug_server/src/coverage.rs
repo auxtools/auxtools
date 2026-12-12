@@ -6,6 +6,7 @@ use std::{
 use auxtools::{
 	internals::{
 		instruction_hook,
+		procs::ProcInternals,
 		raw_types::{
 			procs::{ExecutionContext, ProcId},
 			strings::StringId
@@ -14,41 +15,78 @@ use auxtools::{
 	},
 	*
 };
-use auxtools_protocol::{Coverage, CoveredFile, CoveredLine, HELPER_FILE};
+use auxtools_protocol::{Coverage, CoveredBranch, CoveredFile, CoveredLine, ProcRef, HELPER_FILE};
 
-use crate::{code_index::Code, instruction_hooking::original_code};
+use crate::{
+	code_index::Code,
+	instruction_hooking::{original_code, original_dbg_line, original_opcode, original_words}
+};
 
-pub const DBG_LINE: u32 = dmasm::Opcode::DbgLine.word();
+const DBG_LINE: u32 = dmasm::Opcode::DbgLine.word();
 const DBG_FILE: u32 = dmasm::Opcode::DbgFile.word();
+const OPCODE_THROW: u32 = dmasm::Opcode::Throw.word();
+
+const OPCODE_JNZ: u32 = dmasm::Opcode::Jnz.word();
+const OPCODE_JZ: u32 = dmasm::Opcode::Jz.word();
+const OPCODE_SWITCH: u32 = dmasm::Opcode::Switch.word();
+const OPCODE_PICK_SWITCH: u32 = dmasm::Opcode::PickSwitch.word();
+const OPCODE_SWITCH_RANGE: u32 = dmasm::Opcode::SwitchRange.word();
+const OPCODE_PICK_PROB: u32 = dmasm::Opcode::PickProb.word();
+const OPCODE_JMP_OR: u32 = dmasm::Opcode::JmpOr.word();
+const OPCODE_JMP_AND: u32 = dmasm::Opcode::JmpAnd.word();
+const OPCODE_JNZ_LOOP: u32 = dmasm::Opcode::JnzLoop.word();
+const OPCODE_JZ_LOOP: u32 = dmasm::Opcode::JzLoop.word();
+const OPCODE_FOR_RANGE: u32 = dmasm::Opcode::ForRange.word();
+const OPCODE_FOR_RANGE_STEP: u32 = dmasm::Opcode::ForRangeStep.word();
+const OPCODE_SET_CACHE_JMP_IF_NULL: u32 = dmasm::Opcode::SetCacheJmpIfNull.word();
+const OPCODE_SET_CACHE_POP_JMP_IF_NULL: u32 = dmasm::Opcode::SetCachePopJmpIfNull.word();
 
 const MOST_LINES: usize = 1 << 22;
 
-#[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const BRANCH_OPCODES: [u32; 14] = [
-	dmasm::Opcode::Jnz.word(),
-	dmasm::Opcode::Jz.word(),
-	dmasm::Opcode::Switch.word(),
-	dmasm::Opcode::PickSwitch.word(),
-	dmasm::Opcode::SwitchRange.word(),
-	dmasm::Opcode::PickProb.word(),
-	dmasm::Opcode::JmpOr.word(),
-	dmasm::Opcode::JmpAnd.word(),
-	dmasm::Opcode::JnzLoop.word(),
-	dmasm::Opcode::JzLoop.word(),
-	dmasm::Opcode::ForRange.word(),
-	dmasm::Opcode::ForRangeStep.word(),
-	dmasm::Opcode::SetCacheJmpIfNull.word(),
-	dmasm::Opcode::SetCachePopJmpIfNull.word()
+const BRANCH_OPCODES: [u32; 14] = [
+	OPCODE_JNZ,
+	OPCODE_JZ,
+	OPCODE_SWITCH,
+	OPCODE_PICK_SWITCH,
+	OPCODE_SWITCH_RANGE,
+	OPCODE_PICK_PROB,
+	OPCODE_JMP_OR,
+	OPCODE_JMP_AND,
+	OPCODE_JNZ_LOOP,
+	OPCODE_JZ_LOOP,
+	OPCODE_FOR_RANGE,
+	OPCODE_FOR_RANGE_STEP,
+	OPCODE_SET_CACHE_JMP_IF_NULL,
+	OPCODE_SET_CACHE_POP_JMP_IF_NULL
 ];
 
-#[cfg_attr(not(test), allow(dead_code))]
+#[inline]
+const fn is_branch_opcode(opcode: u32) -> bool {
+	matches!(
+		opcode,
+		OPCODE_JNZ
+			| OPCODE_JZ
+			| OPCODE_SWITCH
+			| OPCODE_PICK_SWITCH
+			| OPCODE_SWITCH_RANGE
+			| OPCODE_PICK_PROB
+			| OPCODE_JMP_OR
+			| OPCODE_JMP_AND
+			| OPCODE_JNZ_LOOP
+			| OPCODE_JZ_LOOP
+			| OPCODE_FOR_RANGE
+			| OPCODE_FOR_RANGE_STEP
+			| OPCODE_SET_CACHE_JMP_IF_NULL
+			| OPCODE_SET_CACHE_POP_JMP_IF_NULL
+	)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum BranchKind {
 	Binary,
 	Multiway
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 const fn branch_kind(opcode: dmasm::Opcode) -> Option<BranchKind> {
 	match opcode {
 		dmasm::Opcode::Jnz
@@ -66,7 +104,6 @@ const fn branch_kind(opcode: dmasm::Opcode) -> Option<BranchKind> {
 	}
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct BranchSite {
 	offset: u32,
@@ -77,7 +114,6 @@ struct BranchSite {
 	targets: Vec<u32>
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 fn discover_branches(words: &[u32], has_caller_and_callee: bool, mut file_name: impl FnMut(u32) -> Option<String>) -> Vec<BranchSite> {
 	let Ok(scanned) = dmasm::scan_for(words, has_caller_and_callee) else {
 		return vec![];
@@ -178,6 +214,116 @@ fn discover_branches(words: &[u32], has_caller_and_callee: bool, mut file_name: 
 	sites
 }
 
+fn discover_branches_with_opcodes(
+	words: &[u32],
+	has_caller_and_callee: bool,
+	file_name: impl FnMut(u32) -> Option<String>
+) -> (Vec<BranchSite>, Vec<u32>) {
+	let sites = discover_branches(words, has_caller_and_callee, file_name);
+	let mut successor_opcodes = vec![];
+	for site in &sites {
+		for &target in &site.targets {
+			if let Some(&op) = words.get(target as usize) {
+				if !successor_opcodes.contains(&op) {
+					successor_opcodes.push(op);
+				}
+			}
+		}
+	}
+	(sites, successor_opcodes)
+}
+
+fn byond_file_name(id: u32) -> Option<String> {
+	let name = unsafe { StringRef::from_id(StringId::new(id)) };
+	Some(String::from_utf8_lossy(&name.to_bytes()).into_owned())
+}
+
+fn load_branch_code(byond: Byond, proc_id: ProcId, bytecode: *mut u32) -> Option<(Vec<BranchSite>, Vec<u32>)> {
+	if crate::launched::is_installed_helper(proc_id) {
+		return None;
+	}
+	let proc = auxtools::internals::procs::from_id(byond, proc_id)?;
+	let (current, _) = unsafe { proc.bytecode_mut_ptr() };
+	let has_caller_and_callee = crate::has_caller_and_callee();
+	if std::ptr::eq(current, bytecode) {
+		let words = original_code(&proc);
+		Some(discover_branches_with_opcodes(&words, has_caller_and_callee, byond_file_name))
+	} else {
+		let hooked = auxtools::internals::bytecode::bytecode_at(byond, bytecode)?;
+		let words = original_words(bytecode, hooked);
+		Some(discover_branches_with_opcodes(&words, has_caller_and_callee, byond_file_name))
+	}
+}
+
+struct HeardOpcodes {
+	opcodes: Vec<u32>,
+	mask: [u64; 8]
+}
+
+impl HeardOpcodes {
+	fn new() -> Self {
+		let mut heard = Self {
+			opcodes: Vec::with_capacity(32),
+			mask: [0; 8]
+		};
+		heard.insert(OPCODE_THROW);
+		heard.insert(DBG_LINE);
+		for opcode in BRANCH_OPCODES {
+			heard.insert(opcode);
+		}
+		heard
+	}
+
+	fn insert(&mut self, opcode: u32) -> bool {
+		let idx = opcode as usize;
+		if idx < 512 {
+			let bit = 1u64 << (idx & 63);
+			let slot = &mut self.mask[idx >> 6];
+			if *slot & bit != 0 {
+				return false;
+			}
+			*slot |= bit;
+			self.opcodes.push(opcode);
+			return true;
+		}
+		if self.opcodes.contains(&opcode) {
+			return false;
+		}
+		self.opcodes.push(opcode);
+		true
+	}
+
+	fn as_slice(&self) -> &[u32] {
+		&self.opcodes
+	}
+}
+
+struct RecordedSite {
+	site: BranchSite,
+	hits: Vec<u64>
+}
+
+struct BranchCode {
+	sites: Vec<RecordedSite>
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PendingBranch {
+	proc: u32,
+	bytecode: usize,
+	site: usize
+}
+
+struct CurrentProc {
+	proc_id: u32,
+	proc_ref: ProcRef,
+	linked: bool,
+	helper: bool,
+	bytecode_addr: usize,
+	lines: Vec<(String, u32)>,
+	sites: Vec<BranchSite>
+}
+
 struct File {
 	name: String,
 	hits: Vec<u32>
@@ -185,7 +331,10 @@ struct File {
 
 struct Recording {
 	files: HashMap<u32, Box<File>>,
-	last: (u32, *mut File)
+	last: (u32, *mut File),
+	heard: HeardOpcodes,
+	branch_codes: HashMap<(u32, usize), Option<BranchCode>>,
+	pending: HashMap<u32, PendingBranch>
 }
 
 static RECORDING: ByondCell<RefCell<Option<Box<Recording>>>> = ByondCell::new(|| RefCell::new(None));
@@ -196,10 +345,7 @@ fn take(byond: Byond) -> Option<Box<Recording>> {
 
 pub fn start(byond: Byond) {
 	if let Some(mut recording) = RECORDING.get(byond).ok().and_then(|recording| recording.try_borrow_mut().ok()) {
-		*recording = Some(Box::new(Recording {
-			files: HashMap::new(),
-			last: (0, std::ptr::null_mut())
-		}));
+		*recording = Some(Box::new(Recording::new()));
 	}
 	instruction_hook::hear_all();
 }
@@ -208,6 +354,12 @@ pub fn running(byond: Byond) -> bool {
 	RECORDING
 		.get(byond)
 		.is_ok_and(|recording| recording.try_borrow().is_ok_and(|recording| recording.is_some()))
+}
+
+pub(crate) fn with_heard<R>(byond: Byond, use_heard: impl FnOnce(&[u32]) -> R) -> Option<R> {
+	let recording = RECORDING.get(byond).ok()?.try_borrow().ok()?;
+	let recording = recording.as_deref()?;
+	Some(use_heard(recording.heard.as_slice()))
 }
 
 pub fn stop(byond: Byond) -> Option<Coverage> {
@@ -219,6 +371,24 @@ pub fn stop(byond: Byond) -> Option<Coverage> {
 pub fn discard(byond: Byond) {
 	if take(byond).is_some() {
 		instruction_hook::hear_all();
+	}
+}
+
+pub(crate) fn runtime_error(byond: Byond, ctx: *mut ExecutionContext) {
+	if ctx.is_null() {
+		return;
+	}
+	let Some(mut recording) = RECORDING.get(byond).ok().and_then(|recording| recording.try_borrow_mut().ok()) else {
+		return;
+	};
+	let Some(recording) = recording.as_mut() else {
+		return;
+	};
+	unsafe {
+		let instance = *(*ctx).proc_instance();
+		if !instance.is_null() {
+			recording.clear_pending((*instance).argslist_idx.id);
+		}
 	}
 }
 
@@ -236,25 +406,119 @@ pub fn enter(byond: Byond, ctx: *mut ExecutionContext) {
 		let Some(recording) = recording.as_mut() else {
 			return;
 		};
-		let at = (*(*ctx).bytecode()).add(*(*ctx).bytecode_offset() as usize);
-		if *at == DBG_LINE && !matches!(*at.add(2), DBG_LINE | DBG_FILE) {
-			recording.ran(*(*ctx).filename(), *at.add(1));
+		let bytecode = *(*ctx).bytecode();
+		let offset = *(*ctx).bytecode_offset() as u32;
+		let at = bytecode.add(offset as usize);
+		let opcode = original_opcode(at);
+		let instance = *(*ctx).proc_instance();
+		if !instance.is_null() {
+			let instance_id = (*instance).argslist_idx.id;
+			let proc_id = (*instance).proc;
+			let grew = recording.step_branch(instance_id, proc_id.index(), bytecode as usize, offset, opcode, || {
+				load_branch_code(byond, proc_id, bytecode)
+			});
+			if grew {
+				instruction_hook::hear_all();
+			}
+		}
+		if let Some(line) = original_dbg_line(at) {
+			if !matches!(original_opcode(at.add(2)), DBG_LINE | DBG_FILE) {
+				recording.ran(*(*ctx).filename(), line);
+			}
 		}
 	}
 }
 
 impl Recording {
+	fn new() -> Self {
+		Self {
+			files: HashMap::new(),
+			last: (0, std::ptr::null_mut()),
+			heard: HeardOpcodes::new(),
+			branch_codes: HashMap::new(),
+			pending: HashMap::new()
+		}
+	}
+
+	fn clear_pending(&mut self, instance_id: u32) {
+		self.pending.remove(&instance_id);
+	}
+
 	#[inline]
-	unsafe fn ran(&mut self, file: StringId, line: u32) {
-		if self.last.0 != file.index() || self.last.1.is_null() {
-			let known = self.files.entry(file.index()).or_insert_with(|| {
-				let name = unsafe { StringRef::from_id(file) };
-				Box::new(File {
-					name: String::from_utf8_lossy(&name.to_bytes()).into_owned(),
-					hits: vec![]
+	fn step_branch(
+		&mut self,
+		instance_id: u32,
+		proc_id: u32,
+		bytecode_addr: usize,
+		offset: u32,
+		opcode: u32,
+		load: impl FnOnce() -> Option<(Vec<BranchSite>, Vec<u32>)>
+	) -> bool {
+		if !self.pending.is_empty() {
+			if let Some(pending) = self.pending.remove(&instance_id) {
+				if pending.proc == proc_id && pending.bytecode == bytecode_addr {
+					if let Some(Some(code)) = self.branch_codes.get_mut(&(pending.proc, pending.bytecode)) {
+						if let Some(entry) = code.sites.get_mut(pending.site) {
+							if let Some(target_idx) = entry.site.targets.iter().position(|&target| target == offset) {
+								entry.hits[target_idx] = entry.hits[target_idx].saturating_add(1);
+							}
+						}
+					}
+				}
+			}
+		}
+
+		if !is_branch_opcode(opcode) {
+			return false;
+		}
+
+		let mut grew = false;
+		let key = (proc_id, bytecode_addr);
+		if !self.branch_codes.contains_key(&key) {
+			let loaded = load().and_then(|(sites, successor_opcodes)| {
+				if sites.is_empty() {
+					return None;
+				}
+				for op in successor_opcodes {
+					grew |= self.heard.insert(op);
+				}
+				Some(BranchCode {
+					sites: sites
+						.into_iter()
+						.map(|site| {
+							let len = site.targets.len();
+							RecordedSite { site, hits: vec![0; len] }
+						})
+						.collect()
 				})
 			});
-			self.last = (file.index(), &mut **known);
+			self.branch_codes.insert(key, loaded);
+		}
+		if let Some(Some(code)) = self.branch_codes.get(&key) {
+			if let Ok(site) = code.sites.binary_search_by_key(&offset, |entry| entry.site.offset) {
+				self.pending.insert(instance_id, PendingBranch {
+					proc: proc_id,
+					bytecode: bytecode_addr,
+					site
+				});
+			}
+		}
+		grew
+	}
+
+	#[inline]
+	unsafe fn ran(&mut self, file: StringId, line: u32) {
+		self.ran_in(file.index(), line, || {
+			let name = unsafe { StringRef::from_id(file) };
+			String::from_utf8_lossy(&name.to_bytes()).into_owned()
+		});
+	}
+
+	#[inline]
+	fn ran_in(&mut self, file: u32, line: u32, name: impl FnOnce() -> String) {
+		if self.last.0 != file || self.last.1.is_null() {
+			let known = self.files.entry(file).or_insert_with(|| Box::new(File { name: name(), hits: vec![] }));
+			self.last = (file, &mut **known);
 		}
 		let hits = unsafe { &mut (*self.last.1).hits };
 		let line = line as usize;
@@ -268,49 +532,149 @@ impl Recording {
 	}
 
 	fn report(self, byond: Byond) -> Coverage {
-		let mut files = lines_with_code(byond);
+		self.build_report(current_procs(byond))
+	}
+
+	fn build_report(self, procs: Vec<CurrentProc>) -> Coverage {
+		let mut files: BTreeMap<String, (BTreeMap<u32, u64>, Vec<CoveredBranch>)> = BTreeMap::new();
+		for proc in &procs {
+			for (file, line) in &proc.lines {
+				if file == HELPER_FILE {
+					continue;
+				}
+				let (lines, _) = files.entry(file.clone()).or_default();
+				lines.entry(*line).or_insert(0);
+			}
+		}
+
 		for file in self.files.into_values() {
-			let Some(lines) = files.get_mut(&file.name) else {
+			let Some((lines, _)) = files.get_mut(&file.name) else {
 				continue;
 			};
 			for (line, hits) in lines.iter_mut() {
-				*hits += file.hits.get(*line as usize).copied().unwrap_or(0) as u64;
+				*hits = hits.saturating_add(file.hits.get(*line as usize).copied().unwrap_or(0) as u64);
 			}
 		}
+
+		let mut recorded_by_proc: HashMap<u32, Vec<(usize, BranchCode)>> = HashMap::new();
+		for ((proc_id, bytecode_addr), code) in self.branch_codes {
+			if let Some(code) = code {
+				recorded_by_proc.entry(proc_id).or_default().push((bytecode_addr, code));
+			}
+		}
+
+		for proc in procs {
+			if !proc.linked || proc.helper || proc.sites.is_empty() {
+				continue;
+			}
+			let mut hits: Vec<Vec<u64>> = proc.sites.iter().map(|site| vec![0; site.targets.len()]).collect();
+			if let Some(recorded_codes) = recorded_by_proc.get(&proc.proc_id) {
+				for (bytecode_addr, code) in recorded_codes {
+					if *bytecode_addr == proc.bytecode_addr {
+						for recorded in &code.sites {
+							if let Ok(idx) = proc.sites.binary_search_by_key(&recorded.site.offset, |site| site.offset) {
+								if hits[idx].len() == recorded.hits.len() {
+									for (total, added) in hits[idx].iter_mut().zip(&recorded.hits) {
+										*total = total.saturating_add(*added);
+									}
+								}
+							}
+						}
+					} else {
+						for recorded in &code.sites {
+							if let Some(idx) = proc.sites.iter().position(|site| {
+								site.file == recorded.site.file
+									&& site.line == recorded.site.line
+									&& site.decision == recorded.site.decision
+									&& site.opcode == recorded.site.opcode
+									&& site.targets.len() == recorded.hits.len()
+							}) {
+								for (total, added) in hits[idx].iter_mut().zip(&recorded.hits) {
+									*total = total.saturating_add(*added);
+								}
+							}
+						}
+					}
+				}
+			}
+			for (site, site_hits) in proc.sites.into_iter().zip(hits) {
+				let Some((lines, branches)) = files.get_mut(&site.file) else {
+					continue;
+				};
+				if !lines.contains_key(&site.line) {
+					continue;
+				}
+				branches.push(CoveredBranch {
+					line: site.line,
+					proc: proc.proc_ref.clone(),
+					decision: site.decision,
+					hits: site_hits
+				});
+			}
+		}
+
+		for (_, branches) in files.values_mut() {
+			branches.sort_by(|a, b| (a.line, &a.proc, a.decision).cmp(&(b.line, &b.proc, b.decision)));
+		}
+
 		Coverage {
 			files: files
 				.into_iter()
-				.map(|(file, lines)| CoveredFile {
+				.map(|(file, (lines, branches))| CoveredFile {
 					file,
-					lines: lines.into_iter().map(|(line, hits)| CoveredLine { line, hits }).collect()
+					lines: lines.into_iter().map(|(line, hits)| CoveredLine { line, hits }).collect(),
+					branches
 				})
 				.collect()
 		}
 	}
 }
 
-fn lines_with_code(byond: Byond) -> BTreeMap<String, BTreeMap<u32, u64>> {
-	let mut files: BTreeMap<String, BTreeMap<u32, u64>> = BTreeMap::new();
+fn current_procs(byond: Byond) -> Vec<CurrentProc> {
+	let has_caller_and_callee = crate::has_caller_and_callee();
+	let mut procs = vec![];
 	for id in 0..unsafe { runtime_tables::proc_count() } {
 		let Some(proc) = auxtools::internals::procs::from_id(byond, ProcId::new(id)) else {
 			continue;
 		};
-		let code = Code::read(&original_code(&proc), &mut crate::DisassembleEnv { byond });
-		for (file, line) in code.lines_with_code() {
-			if file == HELPER_FILE {
-				continue;
-			}
-			match files.get_mut(file) {
-				Some(lines) => {
-					lines.entry(line).or_insert(0);
-				}
-				None => {
-					files.insert(file.to_owned(), BTreeMap::from([(line, 0)]));
-				}
-			}
+		let words = original_code(&proc);
+		let code = Code::read(&words, &mut crate::DisassembleEnv { byond });
+		let lines: Vec<(String, u32)> = code
+			.lines_with_code()
+			.into_iter()
+			.filter(|(file, _)| *file != HELPER_FILE)
+			.map(|(file, line)| (file.to_owned(), line))
+			.collect();
+		let helper = crate::launched::is_installed_helper(proc.id());
+		let sites = if helper {
+			vec![]
+		} else {
+			discover_branches(&words, has_caller_and_callee, byond_file_name)
+		};
+		if lines.is_empty() && sites.is_empty() {
+			continue;
 		}
+		let proc_ref = if sites.is_empty() {
+			ProcRef {
+				path: String::new(),
+				override_id: 0
+			}
+		} else {
+			crate::unnamed::proc_ref(&proc)
+		};
+		let linked = sites.is_empty() || crate::unnamed::find(&proc_ref.path, proc_ref.override_id).is_some_and(|found| found.id() == proc.id());
+		let (bytecode_ptr, _) = unsafe { proc.bytecode_mut_ptr() };
+		procs.push(CurrentProc {
+			proc_id: id,
+			proc_ref,
+			linked,
+			helper,
+			bytecode_addr: bytecode_ptr as usize,
+			lines,
+			sites
+		});
 	}
-	files
+	procs
 }
 
 #[cfg(test)]
@@ -650,5 +1014,336 @@ mod tests {
 
 		let trailing = [file(1).as_slice(), line(7).as_slice(), &[Opcode::Jz.word(), 0]].concat();
 		assert_eq!(discover_branches(&trailing, true, test_file_name), []);
+	}
+
+	fn proc_ref(path: &str, override_id: u32) -> ProcRef {
+		ProcRef {
+			path: path.to_owned(),
+			override_id
+		}
+	}
+
+	fn step(recording: &mut Recording, instance_id: u32, proc_id: u32, bytecode_addr: usize, offset: u32, words: &[u32]) -> bool {
+		recording.step_branch(instance_id, proc_id, bytecode_addr, offset, words[offset as usize], || {
+			Some(discover_branches_with_opcodes(words, true, test_file_name))
+		})
+	}
+
+	fn current_proc(proc_id: u32, path: &str, override_id: u32, bytecode_addr: usize, lines: &[(&str, u32)], words: &[u32]) -> CurrentProc {
+		CurrentProc {
+			proc_id,
+			proc_ref: proc_ref(path, override_id),
+			linked: true,
+			helper: false,
+			bytecode_addr,
+			lines: lines.iter().map(|&(f, l)| (f.to_owned(), l)).collect(),
+			sites: discover_branches(words, true, test_file_name)
+		}
+	}
+
+	#[test]
+	fn records_taken_fallthrough_consecutive_and_shared_successors_without_dbgline() {
+		let mut words: Vec<u32> = vec![];
+		words.extend(file(1));
+		words.extend(line(10));
+		let first_branch = words.len() as u32;
+		words.extend([Opcode::JmpAnd.word(), 0]);
+		let second_branch = words.len() as u32;
+		words.extend([Opcode::Jz.word(), 0]);
+		let body = words.len() as u32;
+		words.extend([Opcode::PushInt.word(), 1]);
+		let shared = words.len() as u32;
+		words.push(Opcode::Ret.word());
+		words[first_branch as usize + 1] = shared;
+		words[second_branch as usize + 1] = shared;
+
+		let mut recording = Recording::new();
+		assert!(recording.heard.as_slice().contains(&OPCODE_THROW));
+		assert!(recording.heard.as_slice().contains(&DBG_LINE));
+		for op in BRANCH_OPCODES {
+			assert!(recording.heard.as_slice().contains(&op));
+		}
+		assert!(!recording.heard.as_slice().contains(&Opcode::PushInt.word()));
+		assert!(!recording.heard.as_slice().contains(&Opcode::Ret.word()));
+
+		let grew = step(&mut recording, 1, 7, 0x1000, first_branch, &words);
+		assert!(grew);
+		assert!(recording.heard.as_slice().contains(&Opcode::PushInt.word()));
+		assert!(recording.heard.as_slice().contains(&Opcode::Ret.word()));
+
+		assert!(!step(&mut recording, 1, 7, 0x1000, second_branch, &words));
+		assert!(!step(&mut recording, 1, 7, 0x1000, body, &words));
+
+		assert!(!step(&mut recording, 2, 7, 0x1000, first_branch, &words));
+		assert!(!step(&mut recording, 2, 7, 0x1000, shared, &words));
+
+		assert!(!step(&mut recording, 3, 7, 0x1000, first_branch, &words));
+		assert!(!step(&mut recording, 3, 7, 0x1000, second_branch, &words));
+		assert!(!step(&mut recording, 3, 7, 0x1000, shared, &words));
+
+		let report = recording.build_report(vec![current_proc(7, "/proc/check", 0, 0x1000, &[("file1.dm", 10)], &words)]);
+		assert_eq!(report.files.len(), 1);
+		assert_eq!(report.files[0].branches, [
+			CoveredBranch {
+				line: 10,
+				proc: proc_ref("/proc/check", 0),
+				decision: 0,
+				hits: vec![2, 1]
+			},
+			CoveredBranch {
+				line: 10,
+				proc: proc_ref("/proc/check", 0),
+				decision: 1,
+				hits: vec![1, 1]
+			}
+		]);
+	}
+
+	#[test]
+	fn isolates_nested_and_sleeping_frames_by_proc_instance_id() {
+		let mut words: Vec<u32> = vec![];
+		words.extend(file(1));
+		words.extend(line(12));
+		let jz = words.len() as u32;
+		words.extend([Opcode::Jz.word(), 0]);
+		let fall = words.len() as u32;
+		words.push(Opcode::Sleep.word());
+		let jump = words.len() as u32;
+		words.push(Opcode::Ret.word());
+		words[jz as usize + 1] = jump;
+
+		let mut recording = Recording::new();
+		assert!(step(&mut recording, 10, 3, 0x2000, jz, &words));
+		assert!(!step(&mut recording, 11, 3, 0x2000, jz, &words));
+		assert!(!step(&mut recording, 11, 3, 0x2000, jump, &words));
+		assert!(!step(&mut recording, 10, 3, 0x2000, fall, &words));
+
+		let report = recording.build_report(vec![current_proc(3, "/proc/sleeper", 0, 0x2000, &[("file1.dm", 12)], &words)]);
+		assert_eq!(report.files[0].branches, [CoveredBranch {
+			line: 12,
+			proc: proc_ref("/proc/sleeper", 0),
+			decision: 0,
+			hits: vec![1, 1]
+		}]);
+	}
+
+	#[test]
+	fn merges_compatible_reloaded_bytecode_and_drops_incompatible_or_removed_sites() {
+		let make_binary = |opcode: Opcode, line_num: u32| -> (Vec<u32>, u32, u32, u32) {
+			let mut words = vec![];
+			words.extend(file(1));
+			words.extend(line(line_num));
+			let at = words.len() as u32;
+			words.extend([opcode.word(), 0]);
+			let fall = words.len() as u32;
+			words.push(Opcode::Pop.word());
+			let jump = words.len() as u32;
+			words.push(Opcode::Ret.word());
+			words[at as usize + 1] = jump;
+			(words, at, fall, jump)
+		};
+
+		let (old_same, old_at, old_fall, _) = make_binary(Opcode::Jz, 5);
+		let (new_same, new_at, _, new_jump) = make_binary(Opcode::Jz, 5);
+		let (old_changed, changed_at, changed_fall, _) = make_binary(Opcode::Jz, 8);
+		let (new_changed, ..) = make_binary(Opcode::Jnz, 8);
+		let (uncalled, ..) = make_binary(Opcode::Jz, 15);
+
+		let mut recording = Recording::new();
+		step(&mut recording, 1, 1, 0x1000, old_at, &old_same);
+		step(&mut recording, 1, 1, 0x1000, old_fall, &old_same);
+		step(&mut recording, 2, 1, 0x1100, new_at, &new_same);
+		step(&mut recording, 2, 1, 0x1100, new_jump, &new_same);
+
+		step(&mut recording, 3, 2, 0x2000, changed_at, &old_changed);
+		step(&mut recording, 3, 2, 0x2000, changed_fall, &old_changed);
+
+		step(&mut recording, 4, 99, 0x9000, old_at, &old_same);
+		step(&mut recording, 4, 99, 0x9000, old_fall, &old_same);
+
+		let report = recording.build_report(vec![
+			current_proc(1, "/proc/reloaded", 0, 0x1100, &[("file1.dm", 5)], &new_same),
+			current_proc(2, "/proc/changed", 0, 0x2100, &[("file1.dm", 8)], &new_changed),
+			current_proc(3, "/proc/uncalled", 0, 0x3000, &[("file1.dm", 15)], &uncalled),
+		]);
+		assert_eq!(report.files[0].branches, [
+			CoveredBranch {
+				line: 5,
+				proc: proc_ref("/proc/reloaded", 0),
+				decision: 0,
+				hits: vec![1, 1]
+			},
+			CoveredBranch {
+				line: 8,
+				proc: proc_ref("/proc/changed", 0),
+				decision: 0,
+				hits: vec![0, 0]
+			},
+			CoveredBranch {
+				line: 15,
+				proc: proc_ref("/proc/uncalled", 0),
+				decision: 0,
+				hits: vec![0, 0]
+			}
+		]);
+	}
+
+	#[test]
+	fn unlinked_removed_proc_does_not_leak_hits_into_reintroduced_replacement() {
+		let mut words: Vec<u32> = vec![];
+		words.extend(file(1));
+		words.extend(line(14));
+		let jz = words.len() as u32;
+		words.extend([Opcode::Jz.word(), 0]);
+		let fall = words.len() as u32;
+		words.push(Opcode::Pop.word());
+		let jump = words.len() as u32;
+		words.push(Opcode::Ret.word());
+		words[jz as usize + 1] = jump;
+
+		let mut recording = Recording::new();
+		step(&mut recording, 1, 10, 0x1000, jz, &words);
+		step(&mut recording, 1, 10, 0x1000, fall, &words);
+
+		let mut removed = current_proc(10, "/proc/reborn", 0, 0x1000, &[("file1.dm", 14)], &words);
+		removed.linked = false;
+		let replacement = current_proc(11, "/proc/reborn", 0, 0x2000, &[("file1.dm", 14)], &words);
+
+		let report = recording.build_report(vec![removed, replacement]);
+		assert_eq!(report.files[0].branches, [CoveredBranch {
+			line: 14,
+			proc: proc_ref("/proc/reborn", 0),
+			decision: 0,
+			hits: vec![0, 0]
+		}]);
+	}
+
+	#[test]
+	fn excludes_installed_debugger_helpers_but_keeps_world_owned_auxtools_procs() {
+		let mut words: Vec<u32> = vec![];
+		words.extend(file(1));
+		words.extend(line(6));
+		let jz = words.len() as u32;
+		words.extend([Opcode::Jz.word(), 0]);
+		let fall = words.len() as u32;
+		words.push(Opcode::Pop.word());
+		let jump = words.len() as u32;
+		words.push(Opcode::Ret.word());
+		words[jz as usize + 1] = jump;
+
+		let mut recording = Recording::new();
+		step(&mut recording, 1, 20, 0x5000, jz, &words);
+		step(&mut recording, 1, 20, 0x5000, fall, &words);
+		step(&mut recording, 2, 21, 0x6000, jz, &words);
+		step(&mut recording, 2, 21, 0x6000, jump, &words);
+
+		let world_keepalive = current_proc(20, "/proc/auxtools_keepalive", 0, 0x5000, &[("file1.dm", 6)], &words);
+		let mut installed_stub = current_proc(21, "/proc/auxtools_expr_stub", 0, 0x6000, &[("file1.dm", 6)], &words);
+		installed_stub.helper = true;
+		let report = recording.build_report(vec![world_keepalive, installed_stub]);
+		assert_eq!(report.files[0].branches, [CoveredBranch {
+			line: 6,
+			proc: proc_ref("/proc/auxtools_keepalive", 0),
+			decision: 0,
+			hits: vec![1, 0]
+		}]);
+	}
+
+	#[test]
+	fn handles_patched_opcodes_unwinding_mismatch_saturation_and_reset() {
+		let mut words: Vec<u32> = vec![];
+		words.extend(file(1));
+		let skipped_dbg_line = words.len() as u32;
+		words.extend(line(2));
+		let active_dbg_line = words.len() as u32;
+		words.extend(line(3));
+		let jz = words.len() as u32;
+		words.extend([Opcode::Jz.word(), 0]);
+		let fall = words.len() as u32;
+		words.push(Opcode::Pop.word());
+		let jump = words.len() as u32;
+		words.push(Opcode::Ret.word());
+		let other = words.len() as u32;
+		words.push(Opcode::End.word());
+		words[jz as usize + 1] = jump;
+
+		let mut patched = words.clone();
+		let addr = patched.as_ptr() as usize;
+		let base = patched.as_mut_ptr();
+		let mut recording = Recording::new();
+
+		let patches = unsafe {
+			[
+				(
+					base.add(skipped_dbg_line as usize),
+					&words[skipped_dbg_line as usize..skipped_dbg_line as usize + 2]
+				),
+				(
+					base.add(active_dbg_line as usize),
+					&words[active_dbg_line as usize..active_dbg_line as usize + 2]
+				),
+				(base.add(jz as usize), &words[jz as usize..jz as usize + 2]),
+				(base.add(jump as usize), &words[jump as usize..jump as usize + 1])
+			]
+		};
+
+		crate::instruction_hooking::with_patched(&patches, || {
+			assert_eq!(patched[active_dbg_line as usize], Opcode::AuxtoolsDebugBreak.word());
+			assert_eq!(patched[active_dbg_line as usize + 1], Opcode::AuxtoolsDebugBreakNop.word());
+			assert_eq!(patched[jz as usize], Opcode::AuxtoolsDebugBreak.word());
+			assert_eq!(patched[jz as usize + 1], Opcode::AuxtoolsDebugBreakNop.word());
+			assert_eq!(patched[jump as usize], Opcode::AuxtoolsDebugBreak.word());
+
+			unsafe {
+				let skipped_ptr = base.add(skipped_dbg_line as usize);
+				assert_eq!(original_dbg_line(skipped_ptr), Some(2));
+				assert_eq!(original_opcode(skipped_ptr.add(2)), DBG_LINE);
+
+				let active_ptr = base.add(active_dbg_line as usize);
+				let line_num = original_dbg_line(active_ptr).expect("patched DbgLine recovers line");
+				assert_eq!(line_num, 3);
+				assert!(!matches!(original_opcode(active_ptr.add(2)), DBG_LINE | DBG_FILE));
+				recording.ran_in(1, line_num, || "file1.dm".to_owned());
+
+				let jz_op = original_opcode(base.add(jz as usize));
+				assert_eq!(jz_op, Opcode::Jz.word());
+				let grew = recording.step_branch(5, 4, addr, jz, jz_op, || {
+					let unpatched = original_words(base, patched.clone());
+					Some(discover_branches_with_opcodes(&unpatched, true, test_file_name))
+				});
+				assert!(grew);
+				assert!(recording.heard.as_slice().contains(&Opcode::Ret.word()));
+				assert!(!recording.heard.as_slice().contains(&Opcode::AuxtoolsDebugBreak.word()));
+
+				let jump_op = original_opcode(base.add(jump as usize));
+				assert_eq!(jump_op, Opcode::Ret.word());
+				recording.step_branch(5, 4, addr, jump, jump_op, || None);
+			}
+		});
+
+		recording.step_branch(6, 4, addr, jz, Opcode::Jz.word(), || None);
+		recording.clear_pending(6);
+		recording.step_branch(6, 4, addr, fall, Opcode::Pop.word(), || None);
+
+		recording.step_branch(7, 4, addr, jz, Opcode::Jz.word(), || None);
+		recording.step_branch(7, 4, addr, other, Opcode::End.word(), || None);
+		recording.step_branch(7, 4, addr, fall, Opcode::Pop.word(), || None);
+
+		if let Some(Some(code)) = recording.branch_codes.get_mut(&(4, addr)) {
+			assert_eq!(code.sites[0].hits, vec![0, 1]);
+			code.sites[0].hits[1] = u64::MAX;
+		}
+		recording.step_branch(8, 4, addr, jz, Opcode::Jz.word(), || None);
+		recording.step_branch(8, 4, addr, jump, Opcode::Ret.word(), || None);
+
+		let report = recording.build_report(vec![current_proc(4, "/proc/edge", 0, addr, &[("file1.dm", 3)], &words)]);
+		assert_eq!(report.files[0].lines, [CoveredLine { line: 3, hits: 1 }]);
+		assert_eq!(report.files[0].branches[0].hits, vec![0, u64::MAX]);
+
+		let fresh = Recording::new();
+		assert!(!fresh.heard.as_slice().contains(&Opcode::Pop.word()));
+		assert!(!fresh.heard.as_slice().contains(&Opcode::Ret.word()));
+		assert!(fresh.pending.is_empty());
+		assert!(fresh.branch_codes.is_empty());
 	}
 }
