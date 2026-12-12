@@ -46,6 +46,11 @@ const IMAGE_APPEARANCE: usize = 0x00;
 const TURF_RECORD_APPEARANCE: usize = 0x04;
 const TURF_RECORD_MISC: usize = 0x0C;
 const TURF_RECORD_PINNED: usize = 0x10;
+const TAG_TURF: u32 = 0x01;
+const TAG_OBJ: u32 = 0x02;
+const TAG_MOB: u32 = 0x03;
+const TAG_AREA: u32 = 0x04;
+const TAG_IMAGE: u32 = 0x0D;
 const RESOURCE_TAG: u8 = 0x0C;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -685,6 +690,7 @@ unsafe fn set_color_at(node: *mut u8, offset: usize, color: u16) {
 
 struct Appearances<'a> {
 	tables: &'a Tables,
+	manager: *mut u8,
 	tree: *mut *mut u8,
 	table: *mut *mut u8,
 	capacity: usize
@@ -705,10 +711,17 @@ impl<'a> Appearances<'a> {
 		}
 		Ok(Appearances {
 			tables,
+			manager,
 			tree,
 			table,
 			capacity
 		})
+	}
+
+	const unsafe fn refresh(&mut self) {
+		let layout = self.layout();
+		self.table = *(self.manager.add(layout.manager_table) as *const *mut *mut u8);
+		self.capacity = *(self.manager.add(layout.manager_capacity) as *const u32) as usize;
 	}
 
 	const fn layout(&self) -> AppearanceLayout {
@@ -992,7 +1005,7 @@ pub unsafe fn repoint(mappings: &[(u32, u32)]) -> Result<Repointed, String> {
 		}
 	}
 	unsafe {
-		let appearances = Appearances::new(tables)?;
+		let mut appearances = Appearances::new(tables)?;
 		appearances.check().map_err(unexpected)?;
 		let layout = appearances.layout();
 		let points = |node: *mut u8, field: PointerField| -> Option<u32> {
@@ -1015,6 +1028,8 @@ pub unsafe fn repoint(mappings: &[(u32, u32)]) -> Result<Repointed, String> {
 				warnings: vec![]
 			});
 		}
+		let changing_ids: Vec<u32> = changing.iter().map(|&node| appearances.node_id(node)).collect();
+		let changed_set: HashSet<u32> = changing_ids.iter().copied().collect();
 		let shown_in = appearances.shown_in();
 
 		let tree = appearances.tree as *mut u8;
@@ -1047,28 +1062,116 @@ pub unsafe fn repoint(mappings: &[(u32, u32)]) -> Result<Repointed, String> {
 		for node in appearances.bounds_order(&changing, &shown_in) {
 			(tables.bounds)(node);
 		}
-		let mut warnings = vec![];
-		let holders = HolderTables::from_globals(tables.holders);
-		let mut warned_pairs: HashSet<(u32, u32)> = HashSet::new();
 		for &node in &changing {
 			appearances.insert(node);
-			if let Some(same) = appearances.equal_neighbour(node) {
-				let id = appearances.node_id(node);
-				let other_id = appearances.node_id(same);
-				let pair = if id <= other_id { (id, other_id) } else { (other_id, id) };
-				if warned_pairs.insert(pair) {
-					let census = appearances.census(id, &holders, |misc| crate::runtime_tables::misc_words(misc));
-					warnings.push(duplicate_warning(id, other_id, &census));
+		}
+
+		let mut warnings = vec![];
+		let holders = HolderTables::from_globals(tables.holders);
+		let mut released: HashSet<u32> = HashSet::new();
+		let mut warned_pairs: HashSet<(u32, u32)> = HashSet::new();
+		for &candidate_id in &changing_ids {
+			if released.contains(&candidate_id) {
+				continue;
+			}
+			let Some(node) = appearances.lookup(candidate_id) else {
+				continue;
+			};
+			let class = appearances.equal_class(node);
+			if class.len() < 2 {
+				continue;
+			}
+			let mut unmovable: HashSet<u32> = HashSet::new();
+			for &id in &class {
+				let census = appearances.census(id, &holders, |misc| crate::runtime_tables::misc_words(misc));
+				if !census.is_movable() || !census.parent_refs.is_empty() {
+					unmovable.insert(id);
 				}
 			}
+			let survivor = choose_survivor(&class, &changed_set, &unmovable);
+			let Some(survivor_node) = appearances.lookup(survivor) else {
+				released.insert(survivor);
+				continue;
+			};
+			if appearances.node_refcount(survivor_node).checked_add(1).is_none() {
+				for &dup_id in &class {
+					if dup_id == survivor || released.contains(&dup_id) {
+						continue;
+					}
+					let pair = if dup_id <= survivor { (dup_id, survivor) } else { (survivor, dup_id) };
+					if warned_pairs.insert(pair) {
+						warnings.push(format!(
+							"appearance {dup_id} now duplicates appearance {survivor}, keeping both IDs (reference count headroom exhausted)"
+						));
+					}
+				}
+				continue;
+			}
+			(tables.retain)(survivor);
+			for &dup_id in &class {
+				if dup_id == survivor || released.contains(&dup_id) {
+					continue;
+				}
+				if appearances.lookup(dup_id).is_none() {
+					released.insert(dup_id);
+					continue;
+				}
+				let census = appearances.census(dup_id, &holders, |misc| crate::runtime_tables::misc_words(misc));
+				if !census.is_movable() || !census.parent_refs.is_empty() {
+					let pair = if dup_id <= survivor { (dup_id, survivor) } else { (survivor, dup_id) };
+					if warned_pairs.insert(pair) {
+						warnings.push(duplicate_warning(dup_id, survivor, &census));
+					}
+					continue;
+				}
+				let Some(live_survivor) = appearances.lookup(survivor) else {
+					warnings.push(format!("appearance {survivor} disappeared while merging duplicate appearance {dup_id}"));
+					break;
+				};
+				let turf_check = appearances.collect_turf_misc_headroom(&census);
+				let has_headroom = match turf_check {
+					Ok((turf_miscs, child_refcounts)) => has_direct_merge_headroom(
+						census.live_refcount,
+						appearances.node_refcount(live_survivor),
+						survivor,
+						&census,
+						&turf_miscs,
+						&child_refcounts
+					),
+					Err(_) => false
+				};
+				if !has_headroom {
+					let pair = if dup_id <= survivor { (dup_id, survivor) } else { (survivor, dup_id) };
+					if warned_pairs.insert(pair) {
+						warnings.push(format!(
+							"appearance {dup_id} now duplicates appearance {survivor}, keeping both IDs (reference count headroom exhausted)"
+						));
+					}
+					continue;
+				}
+				if let Err(why) = appearances.merge_direct_duplicate(dup_id, survivor, &census, &holders) {
+					warnings.push(why);
+				} else {
+					released.insert(dup_id);
+				}
+			}
+			(tables.release)(survivor);
+			appearances.refresh();
+			if appearances.lookup(survivor).is_none() {
+				released.insert(survivor);
+			}
 		}
+
 		if let Err(why) = appearances.check() {
 			warnings.push(format!(
 				"appearance-tree validation failed after reload ({why}). Restart the world to avoid incorrect behavior."
 			));
 		}
+		let mut remaining: Vec<u32> = changing_ids.into_iter().filter(|id| !released.contains(id)).collect();
+		remaining.sort_unstable();
+		remaining.dedup();
 		Ok(Repointed {
-			appearances: changing.iter().map(|&node| appearances.node_id(node)).collect(),
+			appearances: remaining,
 			counts,
 			pointers,
 			warnings
@@ -1132,11 +1235,124 @@ impl Appearances<'_> {
 		order
 	}
 
-	unsafe fn equal_neighbour(&self, node: *mut u8) -> Option<*mut u8> {
+	unsafe fn equal_class(&self, node: *mut u8) -> Vec<u32> {
 		let layout = self.layout();
-		[link(node, layout.smaller), link(node, layout.larger)]
-			.into_iter()
-			.find(|&other| !other.is_null() && self.compare(node, other) == 0)
+		let mut ids = Vec::new();
+		let id = self.node_id(node);
+		if id != UNUSED_ID as u32 {
+			ids.push(id);
+		}
+		for dir in [layout.smaller, layout.larger] {
+			let mut cursor = link(node, dir);
+			let mut steps = 0usize;
+			while !cursor.is_null() && steps <= self.capacity && self.compare(node, cursor) == 0 {
+				let other_id = self.node_id(cursor);
+				if other_id != UNUSED_ID as u32 {
+					ids.push(other_id);
+				}
+				cursor = link(cursor, dir);
+				steps += 1;
+			}
+		}
+		ids.sort_unstable();
+		ids.dedup();
+		ids
+	}
+
+	unsafe fn collect_turf_misc_headroom(&self, census: &OwnershipCensus) -> Result<(Vec<TurfMiscHeadroom>, HashMap<u32, u32>), String> {
+		let mut turf_miscs = Vec::new();
+		let mut child_refcounts = HashMap::new();
+		for owner in &census.direct_owners {
+			let DirectOwner::TurfRecord { turfs, misc_id, .. } = owner else {
+				continue;
+			};
+			if turfs.is_empty() || *misc_id == UNUSED_ID as u32 {
+				continue;
+			}
+			let misc_refcount = crate::raw_types::misc::refcount(crate::raw_types::misc::MiscId::from_raw(*misc_id))
+				.ok_or_else(|| format!("could not read turf misc entry {misc_id} refcount"))?;
+			let words = crate::runtime_tables::misc_words(*misc_id).ok_or_else(|| format!("could not read turf misc entry {misc_id}"))?;
+			for &word in &words {
+				if word != UNUSED_ID as u32 && !child_refcounts.contains_key(&word) {
+					let Some(node) = self.lookup(word) else {
+						return Err(format!("child appearance {word} in turf misc entry {misc_id} is missing"));
+					};
+					child_refcounts.insert(word, self.node_refcount(node));
+				}
+			}
+			turf_miscs.push(TurfMiscHeadroom {
+				misc_id: *misc_id,
+				misc_refcount,
+				turf_count: turfs.len(),
+				words
+			});
+		}
+		Ok((turf_miscs, child_refcounts))
+	}
+
+	unsafe fn merge_direct_duplicate(
+		&mut self,
+		dup_id: u32,
+		survivor_id: u32,
+		census: &OwnershipCensus,
+		holders: &HolderTables
+	) -> Result<(), String> {
+		let tables = self.tables;
+		(tables.retain)(dup_id);
+
+		let mut need_turf_gc = false;
+		for owner in &census.direct_owners {
+			match owner {
+				DirectOwner::Obj(id) => set_appearance(tables.set_appearance, TAG_OBJ, *id, survivor_id),
+				DirectOwner::ObjCacheSlot { id, offset } => {
+					if let Some(ptr) = holders.objs().and_then(|objs| objs.get(*id as usize)).copied().filter(|p| !p.is_null()) {
+						let slot = ptr.add(*offset) as *mut u32;
+						if *slot == dup_id {
+							*slot = UNUSED_ID as u32;
+							(tables.release)(dup_id);
+						}
+					}
+				}
+				DirectOwner::Mob(id) => set_appearance(tables.set_appearance, TAG_MOB, *id, survivor_id),
+				DirectOwner::MobCacheSlot { id, offset } => {
+					if let Some(ptr) = holders.mobs().and_then(|mobs| mobs.get(*id as usize)).copied().filter(|p| !p.is_null()) {
+						let slot = ptr.add(*offset) as *mut u32;
+						if *slot == dup_id {
+							*slot = UNUSED_ID as u32;
+							(tables.release)(dup_id);
+						}
+					}
+				}
+				DirectOwner::Area(id) => set_appearance(tables.set_appearance, TAG_AREA, *id, survivor_id),
+				DirectOwner::Image(id) => set_appearance(tables.set_appearance, TAG_IMAGE, *id, survivor_id),
+				DirectOwner::TurfRecord { turfs, .. } => {
+					for &turf_id in turfs {
+						set_appearance(tables.set_appearance, TAG_TURF, turf_id, survivor_id);
+					}
+					need_turf_gc = true;
+				}
+			}
+		}
+		for &type_id in &census.type_caches {
+			if let Some(slot) = holders.type_cache_slot_mut(type_id) {
+				(tables.retain)(survivor_id);
+				*slot = survivor_id;
+				(tables.release)(dup_id);
+			}
+		}
+		if need_turf_gc {
+			*(tables.holders.turf_gc_last as *mut u32) = 0;
+			(tables.turf_gc)(1);
+		}
+
+		(tables.release)(dup_id);
+		self.refresh();
+		if self.lookup(dup_id).is_some() {
+			return Err(format!(
+				"appearance {dup_id} remained live after redirecting owners to appearance {survivor_id}"
+			));
+		}
+		Ok(())
 	}
 
 	unsafe fn census(&self, target_id: u32, holders: &HolderTables, misc_words: impl Fn(u32) -> Option<Vec<u32>>) -> OwnershipCensus {
@@ -1318,16 +1534,26 @@ impl Appearances<'_> {
 	}
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum DirectOwner {
 	Obj(u32),
-	ObjCacheSlot { id: u32, offset: usize },
+	ObjCacheSlot {
+		id: u32,
+		offset: usize
+	},
 	Mob(u32),
-	MobCacheSlot { id: u32, offset: usize },
+	MobCacheSlot {
+		id: u32,
+		offset: usize
+	},
 	Area(u32),
 	Image(u32),
-	TurfRecord { record_id: u32, turfs: Vec<u32>, misc_id: u32 }
+	TurfRecord {
+		#[allow(dead_code)]
+		record_id: u32,
+		turfs: Vec<u32>,
+		misc_id: u32
+	}
 }
 
 #[allow(dead_code)]
@@ -1368,7 +1594,6 @@ struct OwnershipCensus {
 	blocked: Option<CensusBlock>
 }
 
-#[allow(dead_code)]
 impl OwnershipCensus {
 	fn accounted_refs(&self) -> usize {
 		let parent_total: usize = self.parent_refs.iter().map(|entry| entry.ref_count()).sum();
@@ -1468,6 +1693,114 @@ impl HolderTables {
 	const unsafe fn type_cache(&self) -> Option<&[u32]> {
 		Self::u32_slice(self.type_count, self.type_cache as *const *const u32)
 	}
+
+	const unsafe fn type_cache_slot_mut(&self, type_id: u32) -> Option<*mut u32> {
+		if self.type_count.is_null() || self.type_cache.is_null() {
+			return None;
+		}
+		let count = *self.type_count;
+		let table = *self.type_cache;
+		if type_id >= count || table.is_null() {
+			return None;
+		}
+		Some(table.add(type_id as usize))
+	}
+}
+
+struct TurfMiscHeadroom {
+	misc_id: u32,
+	misc_refcount: u32,
+	turf_count: usize,
+	words: Vec<u32>
+}
+
+fn check_turf_misc_headroom(
+	turf_miscs: &[TurfMiscHeadroom],
+	survivor_id: u32,
+	survivor_refcount: &mut u32,
+	child_refcounts: &HashMap<u32, u32>
+) -> bool {
+	let mut misc_adds: HashMap<u32, (u32, u32)> = HashMap::new();
+	let mut child_adds: HashMap<u32, u32> = HashMap::new();
+	for tm in turf_miscs {
+		let Ok(turf_add) = u32::try_from(tm.turf_count) else {
+			return false;
+		};
+		let entry = misc_adds.entry(tm.misc_id).or_insert((tm.misc_refcount, 0));
+		let Some(next_misc_add) = entry.1.checked_add(turf_add) else {
+			return false;
+		};
+		if entry.0.checked_add(next_misc_add).is_none() {
+			return false;
+		}
+		entry.1 = next_misc_add;
+		for &word in &tm.words {
+			if word == UNUSED_ID as u32 {
+				continue;
+			}
+			if word == survivor_id {
+				let Some(next) = survivor_refcount.checked_add(turf_add) else {
+					return false;
+				};
+				*survivor_refcount = next;
+			} else {
+				let child_entry = child_adds.entry(word).or_default();
+				let Some(next) = child_entry.checked_add(turf_add) else {
+					return false;
+				};
+				*child_entry = next;
+			}
+		}
+	}
+	for (word, add) in child_adds {
+		let Some(&base) = child_refcounts.get(&word) else {
+			return false;
+		};
+		if base.checked_add(add).is_none() {
+			return false;
+		}
+	}
+	true
+}
+
+fn direct_survivor_peak_add(census: &OwnershipCensus) -> Option<u32> {
+	let mut add: u32 = 0;
+	for owner in &census.direct_owners {
+		let delta = match owner {
+			DirectOwner::Obj(_) | DirectOwner::Mob(_) | DirectOwner::Area(_) | DirectOwner::Image(_) => 1usize,
+			DirectOwner::ObjCacheSlot { .. } | DirectOwner::MobCacheSlot { .. } => 0usize,
+			DirectOwner::TurfRecord { turfs, .. } => turfs.len()
+		};
+		add = add.checked_add(u32::try_from(delta).ok()?)?;
+	}
+	add.checked_add(u32::try_from(census.type_caches.len()).ok()?)
+}
+
+fn has_direct_merge_headroom(
+	dup_refcount: u32,
+	survivor_refcount: u32,
+	survivor_id: u32,
+	census: &OwnershipCensus,
+	turf_miscs: &[TurfMiscHeadroom],
+	child_refcounts: &HashMap<u32, u32>
+) -> bool {
+	if dup_refcount.checked_add(1).is_none() {
+		return false;
+	}
+	let Some(mut cur_survivor) = direct_survivor_peak_add(census).and_then(|delta| survivor_refcount.checked_add(delta)) else {
+		return false;
+	};
+	check_turf_misc_headroom(turf_miscs, survivor_id, &mut cur_survivor, child_refcounts)
+}
+
+fn choose_survivor(class: &[u32], changed: &HashSet<u32>, unmovable: &HashSet<u32>) -> u32 {
+	if let Some(&resident) = class.iter().find(|id| !changed.contains(id)) {
+		return resident;
+	}
+	if let Some(&pinned) = class.iter().find(|id| unmovable.contains(id)) {
+		return pinned;
+	}
+	class[0]
 }
 
 fn duplicate_warning(id: u32, other_id: u32, census: &OwnershipCensus) -> String {
@@ -1519,6 +1852,28 @@ pub unsafe fn resend(appearances: &[u32]) -> Result<usize, String> {
 		}
 		Ok(reached)
 	}
+}
+
+#[cfg(windows)]
+unsafe fn set_appearance(function: usize, tag: u32, object_id: u32, appearance_id: u32) {
+	let setter: extern "cdecl" fn(u32, u32, u32) = std::mem::transmute(function);
+	setter(tag, object_id, appearance_id);
+}
+
+#[cfg(unix)]
+unsafe fn set_appearance(function: usize, tag: u32, object_id: u32, appearance_id: u32) {
+	std::arch::asm!(
+		"mov edi, esp",
+		"and esp, -16",
+		"call {function}",
+		"mov esp, edi",
+		function = in(reg) function,
+		out("edi") _,
+		inout("eax") tag => _,
+		inout("edx") object_id => _,
+		inout("ecx") appearance_id => _,
+		clobber_abi("C"),
+	);
 }
 
 #[cfg(windows)]
@@ -2317,5 +2672,70 @@ mod tests {
 			let zero = appearances.census(1, &holders, misc_lookup);
 			assert_eq!(zero.blocked, Some(CensusBlock::ZeroRefcount));
 		}
+	}
+
+	#[test]
+	fn survivor_selection_prefers_unchanged_resident_and_excludes_unused_id() {
+		let changed: HashSet<u32> = [2, 5].into_iter().collect();
+		let empty: HashSet<u32> = HashSet::new();
+		assert_eq!(choose_survivor(&[2, 5, 7], &changed, &empty), 7);
+		assert_eq!(choose_survivor(&[2, 5], &changed, &empty), 2);
+		let pinned: HashSet<u32> = [5].into_iter().collect();
+		assert_eq!(choose_survivor(&[2, 5], &changed, &pinned), 5);
+		assert_eq!(choose_survivor(&[2, 5, 7], &changed, &pinned), 7);
+	}
+
+	#[test]
+	fn refcount_headroom_overflow_is_refused() {
+		let census = OwnershipCensus {
+			appearance_id: 2,
+			live_refcount: 4,
+			direct_owners: vec![
+				DirectOwner::Obj(1),
+				DirectOwner::ObjCacheSlot {
+					id: 1,
+					offset: OBJ_SECONDARY_APPEARANCES[0]
+				},
+				DirectOwner::TurfRecord {
+					record_id: 0,
+					turfs: vec![1, 2],
+					misc_id: UNUSED_ID as u32
+				},
+			],
+			type_caches: vec![7],
+			parent_refs: vec![],
+			blocked: None
+		};
+		let empty_children = HashMap::new();
+		assert_eq!(direct_survivor_peak_add(&census), Some(4));
+		assert!(has_direct_merge_headroom(4, u32::MAX - 4, 1, &census, &[], &empty_children));
+		assert!(!has_direct_merge_headroom(4, u32::MAX - 3, 1, &census, &[], &empty_children));
+		assert!(!has_direct_merge_headroom(u32::MAX, 1, 1, &census, &[], &empty_children));
+
+		let turf_misc = TurfMiscHeadroom {
+			misc_id: 50,
+			misc_refcount: u32::MAX - 2,
+			turf_count: 2,
+			words: vec![9, 9]
+		};
+		let ok_turf_children: HashMap<u32, u32> = [(9, u32::MAX - 4)].into_iter().collect();
+		assert!(has_direct_merge_headroom(4, 1, 1, &census, &[turf_misc], &ok_turf_children));
+
+		let tight_misc = TurfMiscHeadroom {
+			misc_id: 50,
+			misc_refcount: u32::MAX - 1,
+			turf_count: 2,
+			words: vec![9, 9]
+		};
+		assert!(!has_direct_merge_headroom(4, 1, 1, &census, &[tight_misc], &ok_turf_children));
+
+		let tight_turf_child = TurfMiscHeadroom {
+			misc_id: 50,
+			misc_refcount: 1,
+			turf_count: 2,
+			words: vec![9, 9]
+		};
+		let tight_turf_children: HashMap<u32, u32> = [(9, u32::MAX - 3)].into_iter().collect();
+		assert!(!has_direct_merge_headroom(4, 1, 1, &census, &[tight_turf_child], &tight_turf_children));
 	}
 }
