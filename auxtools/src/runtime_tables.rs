@@ -525,18 +525,11 @@ pub unsafe fn misc_words(id: u32) -> Option<Vec<u32>> {
 	}
 }
 
-/// Returns the ID of a BYOND misc table entry containing `words`, creating one
-/// if none exists.
-///
-/// Adds a permanent reference on every call. Because BYOND deduplicates misc
-/// entries with identical contents, callers must not mutate the returned entry
-/// in place.
-///
-/// # Errors
-///
-/// Returns an error if `words` exceeds 65,535 elements, if BYOND fails to
-/// create the entry, or if required runtime table symbols are unavailable.
-pub unsafe fn intern_misc(words: &[u32]) -> Result<u32, String> {
+pub(crate) fn misc_intern_available() -> bool {
+	functions().is_ok()
+}
+
+pub(crate) unsafe fn intern_misc_unretained(words: &[u32]) -> Result<u32, String> {
 	if words.len() > u16::MAX as usize {
 		return Err(format!("misc entry length of {} words exceeds the 65535-word limit", words.len()));
 	}
@@ -567,7 +560,25 @@ pub unsafe fn intern_misc(words: &[u32]) -> Result<u32, String> {
 	if id == NONE {
 		return Err("BYOND could not create the misc entry".to_owned());
 	}
-	misc::add_ref(&misc::MiscId::from_raw(id));
+	Ok(id)
+}
+
+/// Returns the ID of a BYOND misc table entry containing `words`, creating one
+/// if none exists.
+///
+/// Adds a permanent reference on every call. Because BYOND deduplicates misc
+/// entries with identical contents, callers must not mutate the returned entry
+/// in place.
+///
+/// # Errors
+///
+/// Returns an error if `words` exceeds 65,535 elements, if BYOND fails to
+/// create the entry, or if required runtime table symbols are unavailable.
+pub unsafe fn intern_misc(words: &[u32]) -> Result<u32, String> {
+	let id = intern_misc_unretained(words)?;
+	if !misc::add_ref(&misc::MiscId::from_raw(id)) {
+		return Err(format!("could not retain misc entry {id}"));
+	}
 	crate::bytecode_manager::interned(id);
 	Ok(id)
 }
@@ -746,11 +757,19 @@ pub unsafe fn add_in_list(proc: ProcId) -> Result<u32, String> {
 /// symbols are unavailable.
 pub unsafe fn forget_type_appearance(type_id: u32) -> Result<(), String> {
 	let functions = functions()?;
-	unsafe {
+	let (slot, old) = unsafe {
 		if type_id >= *functions.type_count {
 			return Err(format!("type ID {} does not exist", type_id));
 		}
-		*(*functions.appearance_cache).add(type_id as usize) = NONE;
+		let slot = (*functions.appearance_cache).add(type_id as usize);
+		(slot, *slot)
+	};
+	if old != NONE {
+		let release = crate::appearance_tables::release_fn()?;
+		unsafe {
+			*slot = NONE;
+			release(old);
+		}
 	}
 	Ok(())
 }

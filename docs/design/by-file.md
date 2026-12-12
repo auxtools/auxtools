@@ -320,7 +320,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/appearance_tables.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `AppearanceLayout`, `resolve_and_validate`, `check_module`, `find`, `Appearances::new`, `Appearances::insert`, `Appearances::check`, `shown_in`, `bounds_order`, `equal_neighbour`, `repoint`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `AppearanceLayout`, `HolderLayout`, `resolve_and_validate`, `check_module`, `find`, `release_fn`, `Appearances::new`, `Appearances::insert`, `Appearances::check`, `Appearances::census`, `Appearances::equal_class`, `Appearances::merge_duplicate`, `Appearances::rebuild_parent`, `shown_in`, `bounds_order`, `repoint`
 
 ### `auxtools/src/byond.rs`
 
@@ -466,6 +466,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/raw_types/misc.rs`
 
 - [BYOND misc entry layout and interning](auxtools/0012-byond-misc-entry-layout-and-how-auxtools-interns-one.md): `Bytecode_V2`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `add_ref`, `refcount`
 
 ### `auxtools/src/raw_types/procs.rs`
 
@@ -484,7 +485,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/registry.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_with_trace`, `resolve_traced`, `resolve_appearance_unlink_tail`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_with_trace`, `resolve_traced`, `resolve_appearance_unlink_tail`, `resolve_appearance_set_member`
 
 ### `auxtools/src/registry/builds.rs`
 
@@ -494,7 +495,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/registry/linux.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_custom`, `appearance_manager`, `appearance_tree_unlink`, `appearance_tree_rebalance`, and appearance layout recipes
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_custom`, `appearance_manager`, `appearance_tree_unlink`, `appearance_tree_rebalance`, `appearance_retain`, `appearance_release`, `appearance_set`, `appearance_turf_gc`, `appearance_misc_release`, and appearance layout and holder recipes
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `value_is_list` recipes
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `SKIN`, `SKIN_EARLY`, `SCRIPT`, `SCRIPT_EARLY`, and the `world_skin`, `world_skin_data`, `world_skin_field`, `client_script_send`, `client_script_data`, and `client_script_count` recipes
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): the `call_parent_handler` and `resolve_proc_by_name` recipes
@@ -502,7 +503,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/registry/windows.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `appearance_manager`, `appearance_tree_unlink`, `appearance_tree_rebalance`, and appearance layout recipes
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_custom`, `appearance_manager`, `appearance_tree_unlink`, `appearance_tree_rebalance`, `appearance_retain`, `appearance_release`, `appearance_set`, `appearance_turf_gc`, `appearance_misc_release`, and appearance layout and holder recipes
 - [List checks call the function behind `islist()`](auxtools/0019-list-checks-call-the-function-behind-islist.md): `value_is_list` recipes
 - [Skin and script field offsets, and proc layout test baselines](auxtools/0025-skin-and-script-field-offsets-are-read-from-byonds-code.md): `SKIN`, `SCRIPT`, and the `world_skin`, `world_skin_data`, `world_skin_field`, `client_script_send`, `client_script_data`, and `client_script_count` recipes
 - [Assigning keys to guest logins](debug-server/0050-assigning-keys-to-guest-logins.md): the `guest_key_formatter_call` recipe
@@ -514,6 +515,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Allocating BYOND tables and reading them through globals](auxtools/0014-byond-tables-are-grown-with-byonds-allocator-and-read-through-their-globals.md): `ucrtbase`, `crt_realloc`, `crt_free`, and every caller of `functions.crt_realloc`, `functions`, `LeakedCache`, `reset`
 - [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `add_type`, `copy_type_matrix`, `forget_type_appearance`, `add_mob_type`, `NONE`, `path_cache`, `recache_path`, `recaches_paths`
 - [Global variable defaults and the sorted global variable list](auxtools/0016-the-global-value-table-holds-defaults-and-the-global-var-list-stays-sorted.md): `global_values`, `global_vars`, `set_global_value`, `set_global_words`, `global_value`, `add_global_vars`, `global_var_ids`, `add_variable`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `forget_type_appearance`, `intern_misc`, `intern_misc_unretained`, `misc_intern_available`
 - [Reserving new IDs before assembling reload bytecode](debug-server/0026-new-ids-are-reserved-before-code-is-assembled.md): `add_proc`, `append_proc`
 - [The world's proc name map](debug-server/0039-the-worlds-proc-name-map.md): `set_named_procs`, `world_names_built`
 
@@ -647,6 +649,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Frame ordering and local variable names in call stacks](auxtools/0013-reading-call-stacks-frame-order-and-local-names.md): `names_need_copy`, `moved_names_need_copy`, names step of `apply_code`
 - [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `stale_text2path_warning`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `apply` (propagates `forget_type_appearance` failures)
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `ProcGlobals::told_apart_by_line`, `GlobalUses::lines_of`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `evaluated_global`, `frame_static`, `WorldGlobals::own_static`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `restore_breakpoints` loop in `apply`

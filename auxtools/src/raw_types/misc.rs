@@ -147,8 +147,19 @@ pub unsafe fn add_ref<T: AsMiscId>(id: &T) -> bool {
 	if misc.is_null() {
 		return false;
 	}
-	(*misc).locals.refcount += 1;
+	let Some(next) = (*misc).locals.refcount.checked_add(1) else {
+		return false;
+	};
+	(*misc).locals.refcount = next;
 	true
+}
+
+pub(crate) unsafe fn refcount(id: MiscId) -> Option<u32> {
+	let misc = misc_entry(id);
+	if misc.is_null() {
+		return None;
+	}
+	Some((*misc).locals.refcount)
 }
 
 /// Returns the bytecode pointer and word count for misc entry `id`.
