@@ -641,7 +641,7 @@ mod tests {
 
     #[test]
     fn iter_load_round_trips() {
-        use crate::{disassembler::DisassembleError, TypeFilter};
+        use crate::{disassembler::DisassembleError, IteratorKind, TypeFilter};
 
         let cases = [
             (0x0, TypeFilter::empty()),
@@ -691,8 +691,42 @@ mod tests {
             let nodes = assert_round_trips(&bytecode);
             assert_eq!(
                 nodes,
-                [Node::Instruction(Instruction::IterLoad(5, expected), ())]
+                [Node::Instruction(
+                    Instruction::IterLoad(IteratorKind::List, expected),
+                    ()
+                )]
             );
+        }
+
+        let kinds = [
+            (5, IteratorKind::List),
+            (6, IteratorKind::Block),
+            (7, IteratorKind::View),
+            (8, IteratorKind::OView),
+            (13, IteratorKind::Range),
+            (14, IteratorKind::ORange),
+            (15, IteratorKind::Viewers),
+            (16, IteratorKind::OViewers),
+            (17, IteratorKind::Hearers),
+            (18, IteratorKind::OHearers),
+            (19, IteratorKind::BlockCoordinates),
+            (20, IteratorKind::KeyValue),
+            (0, IteratorKind::Unknown(0)),
+            (99, IteratorKind::Unknown(99)),
+        ];
+        for (word, expected) in kinds {
+            assert_eq!(IteratorKind::from_word(word), expected);
+            assert_eq!(expected.word(), word);
+            let bytecode = [crate::Opcode::IterLoad.word(), word, 0];
+            let nodes = assert_round_trips(&bytecode);
+            assert_eq!(
+                nodes,
+                [Node::Instruction(
+                    Instruction::IterLoad(expected, TypeFilter::empty()),
+                    ()
+                )]
+            );
+            assert_eq!(crate::format(&nodes), format!("IterLoad {} ()\n", word));
         }
 
         for unknown in [0x2000, 0x2003, 0x40000] {

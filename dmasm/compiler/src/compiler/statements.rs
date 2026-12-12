@@ -618,7 +618,11 @@ fn emit_statement_inner(
                         for arg in args.iter() {
                             emit_value(compiler, arg)?;
                         }
-                        let wanted = if kind == 19 { 6 } else { 2 };
+                        let wanted = if kind == crate::IteratorKind::BlockCoordinates {
+                            6
+                        } else {
+                            2
+                        };
                         for _ in args.len().min(wanted)..wanted {
                             compiler.emit_ins(Instruction::PushVal(Value::Null));
                         }
@@ -626,12 +630,12 @@ fn emit_statement_inner(
                     }
                     None => {
                         emit_value(compiler, list)?;
-                        5
+                        crate::IteratorKind::List
                     }
                 },
                 None => {
                     compiler.emit_ins(Instruction::GetVar(Variable::World));
-                    5
+                    crate::IteratorKind::List
                 }
             };
             let nested = ctx(compiler).iterators > 0;
@@ -1110,7 +1114,7 @@ fn emit_statement_inner(
                 Some(input) => (loop_input_filter(input), None),
                 _ => loop_filter(compiler, &declared.path),
             };
-            compiler.emit_ins(Instruction::IterLoad(20, filter));
+            compiler.emit_ins(Instruction::IterLoad(crate::IteratorKind::KeyValue, filter));
             let head = compiler.new_label();
             let end = compiler.new_label();
             compiler.emit_loop_label(head.clone());
@@ -1502,7 +1506,8 @@ fn emit_var_statement(
     Ok(())
 }
 
-fn iterator_kind(list: &Expression) -> Option<(u32, &[Expression])> {
+fn iterator_kind(list: &Expression) -> Option<(crate::IteratorKind, &[Expression])> {
+    use crate::IteratorKind;
     let Expression::Base { term, follow } = strip_parens(list) else {
         return None;
     };
@@ -1513,19 +1518,19 @@ fn iterator_kind(list: &Expression) -> Option<(u32, &[Expression])> {
         return None;
     };
     let kind = match name.as_str() {
-        "block" if args.len() == 2 => 6,
-        "block" if (3..=6).contains(&args.len()) => 19,
-        "view" => 7,
-        "oview" => 8,
-        "range" => 13,
-        "orange" => 14,
-        "viewers" => 15,
-        "oviewers" => 16,
-        "hearers" => 17,
-        "ohearers" => 18,
+        "block" if args.len() == 2 => IteratorKind::Block,
+        "block" if (3..=6).contains(&args.len()) => IteratorKind::BlockCoordinates,
+        "view" => IteratorKind::View,
+        "oview" => IteratorKind::OView,
+        "range" => IteratorKind::Range,
+        "orange" => IteratorKind::ORange,
+        "viewers" => IteratorKind::Viewers,
+        "oviewers" => IteratorKind::OViewers,
+        "hearers" => IteratorKind::Hearers,
+        "ohearers" => IteratorKind::OHearers,
         _ => return None,
     };
-    if args.len() > 2 && kind != 19 {
+    if args.len() > 2 && kind != IteratorKind::BlockCoordinates {
         return None;
     }
     Some((kind, args))

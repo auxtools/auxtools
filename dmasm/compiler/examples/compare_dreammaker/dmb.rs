@@ -143,7 +143,7 @@ impl Dmb {
 
         for _ in 0..r.word()? {
             dmb.mob_types.push(r.word()?);
-            r.object()?;
+            let _key = r.object()?;
             if r.u8()? >= 0x80 {
                 r.take(6)?;
             }
@@ -163,8 +163,8 @@ impl Dmb {
         for _ in 0..r.word()? {
             let path = r.object()?;
             let name = r.object()?;
-            r.object()?;
-            r.object()?;
+            let _desc = r.object()?;
+            let _category = r.object()?;
             r.take(2)?;
             if r.u8()? & 0x80 != 0 {
                 r.take(5)?;
