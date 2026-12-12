@@ -50,7 +50,8 @@ reconnects automatically and restores breakpoints and hot reloads.
 
 ## Debugger features
 
-- Line, function (proc), instruction, and data breakpoints with DM conditions and hit counts
+- Line, function (proc), instruction, and value-change data breakpoints with DM conditions and hit
+  counts
 - Logpoints with interpolated DM expressions
 - Pausing on caught or uncaught runtime errors, with include and exclude message filters
 - Source-line and bytecode-instruction stepping (`step-over`, `step-in`, `step-out`)

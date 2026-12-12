@@ -343,5 +343,65 @@ pub fn run() {
 	world.resume_through("watch");
 	assert!(!world.has_event("breakpoint"), "unexpected additional watch update");
 	ok("restore only global watches after reboot");
+	same_value_writes(&mut world);
 	world.end();
+}
+
+fn same_value_writes(world: &mut World) {
+	let at = world.marks.clone();
+	let stop = |marker: &str, what: &str, id: u64| {
+		(
+			"data breakpoint".to_owned(),
+			format!("/sc_watch_same:{}", at.line(marker)),
+			what.to_owned(),
+			vec![id]
+		)
+	};
+
+	for (hit, expected_label) in [
+		("", "same-value writes skipped on local, global, list, and object"),
+		("== 2", "same-value writes do not increment hit counts")
+	] {
+		world.run_to("watch_same", "/sc_watch_same", "watch_same_start");
+		let frame = world.frame_id();
+		let locals = world.scope(&frame, "Locals");
+		let globals = world.scope(&frame, "Globals");
+		let first_ref = world.variables(&locals).into_iter().find(|v| v["name"] == "first_ref").unwrap()["variablesReference"].clone();
+		let asked = [
+			info(world, Some(&locals), "local_same"),
+			info(world, Some(&globals), "watched_same"),
+			info(world, None, "watched_same_list[1]"),
+			info(world, Some(&first_ref), "other")
+		];
+		let wanted: Vec<(&Value, &str, &str)> = asked.iter().map(|a| (&a["dataId"], "", hit)).collect();
+		let set = watch(world, &wanted);
+		let ids: Vec<u64> = set.iter().map(id).collect();
+		let (local_same, watched_same, list_entry, object_var) = (ids[0], ids[1], ids[2], ids[3]);
+
+		let seen = stops(world, "watch_same");
+		let expected = if hit.is_empty() {
+			vec![
+				stop("watch_same_local_2", "local_same changed: 1 → 2", local_same),
+				stop("watch_same_global_2", "watched_same changed: 1 → 2", watched_same),
+				stop("watch_same_list_2", "watched_same_list[1] changed: first → second", list_entry),
+				stop("watch_same_object_2", "first_ref.other changed: first → second", object_var),
+				stop("watch_same_local_3", "local_same changed: 2 → 3", local_same),
+				stop("watch_same_global_3", "watched_same changed: 2 → 3", watched_same),
+				stop("watch_same_list_3", "watched_same_list[1] changed: second → first", list_entry),
+				stop("watch_same_object_3", "first_ref.other changed: second → first", object_var),
+			]
+		} else {
+			vec![
+				stop("watch_same_local_3", "local_same changed: 2 → 3", local_same),
+				stop("watch_same_global_3", "watched_same changed: 2 → 3", watched_same),
+				stop("watch_same_list_3", "watched_same_list[1] changed: second → first", list_entry),
+				stop("watch_same_object_3", "first_ref.other changed: second → first", object_var),
+			]
+		};
+		assert_eq!(seen, expected);
+		assert_eq!(changed(world), (local_same, false, "target proc returned".to_owned()));
+		watch(world, &[]);
+		assert!(!world.has_event("breakpoint"), "unexpected additional watch update");
+		ok(expected_label);
+	}
 }
