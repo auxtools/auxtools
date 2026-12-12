@@ -169,7 +169,8 @@ that proc wakes up.
 
 While paused, right-click a variable in the Variables view and choose **Break on Value Change**. The
 world pauses immediately after the variable's value changes, usually on the next line, and logs the
-old and new values in the Debug Console.
+old and new values in the Debug Console. Assigning the same value does not pause or increment the
+hit count.
 
 Data breakpoints work on object variables, list entries (and associative list values), globals,
 locals, arguments, `.` (dot), and pointer targets. A data breakpoint on a variable holding a list

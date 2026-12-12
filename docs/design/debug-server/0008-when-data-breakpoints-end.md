@@ -1,9 +1,20 @@
-# Data breakpoint lifetimes and detecting DM throws
+# Data breakpoint detection, lifetimes, and DM throws
 
 Data breakpoints monitor a pointer target or a frame slot (a local variable, an argument, or `.`)
-and are checked before each instruction while active. BYOND's behavior around deleted targets,
-unwinding, and `throw` determines which targets are accepted and when data breakpoints end.
+and compare each reading against the last observed value. Pointer targets are checked before every
+instruction while active, while frame slots are checked only while the watched proc instance is
+executing. BYOND's behavior around deleted targets, unwinding, and `throw` determines which targets
+are accepted and when data breakpoints end.
 
+- **Value-change detection:** Data breakpoints trigger only when the observed value changes, not on
+  every write. `same` compares raw `Value` `tag` and `data.id` bits, so assigning the same value
+  (including the same object, list, or interned string identity) neither pauses execution nor
+  increments the hit count. Hooking write opcodes instead is deliberately rejected because resolving
+  every assignment opcode's target across frames, chains, pointers, and list indices is complex and
+  still misses writes performed by the BYOND engine itself.
+- **DAP access type:** `data_breakpoint_info` and `unwatched` advertise `accessTypes: ["write"]`
+  because DAP has no `"change"` access type and VS Code maps `"write"` to its **Break on Value
+  Change** action.
 - **Deleted targets:** Reading a pointer whose target was deleted raises a runtime error. Because
   `watched_changes` reads pointers inside the instruction hook while the debug server is held,
   `handle_runtime` sends a runtime error raised while `server_held()` to `Evaluation::runtime`
@@ -28,8 +39,9 @@ unwinding, and `throw` determines which targets are accepted and when data break
 
 ## Applies to
 
-- `debug_server/src/server/watches.rs`: `watched_changes`, `note_unwinding`, `end_unwound_watches`,
-  `end_returning_watches`, `pointer_to`
+- `debug_server/src/server/watches.rs`: `same`, `watched_changes`, `note_unwinding`,
+  `end_unwound_watches`, `end_returning_watches`, `pointer_to`
+- `auxtools-cli/src/adapter/data.rs`: `data_breakpoint_info`, `unwatched`
 - `debug_server/src/instruction_hooking.rs`: `OPCODE_THROW` branch of `Server::handle_instruction`,
   `rest`, `handle_runtime`
 - `debug_server/src/server/eval.rs`: `Evaluation::runtime`, `Evaluation::forget_error`

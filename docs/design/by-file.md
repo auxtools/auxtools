@@ -67,6 +67,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/adapter/data.rs`
 
 - [DAP and VS Code display rules](cli/0023-dap-and-vs-code-display-rules.md): `data_breakpoint_info`, `unwatched`, `set_data_breakpoints`
+- [Data breakpoint detection, lifetimes, and DM throws](debug-server/0008-when-data-breakpoints-end.md): `data_breakpoint_info`, `unwatched`
 
 ### `auxtools-cli/src/adapter/files.rs`
 
@@ -678,7 +679,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `OPCODE_DEBUG_BREAK` branch of `Server::handle_instruction`
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md): `runs_another_procs_code`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `BreakOnNext` arm of `Server::handle_instruction`
-- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`, `handle_runtime`
+- [Data breakpoint detection, lifetimes, and DM throws](debug-server/0008-when-data-breakpoints-end.md): `OPCODE_THROW` branch of `Server::handle_instruction`, `rest`, `handle_runtime`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `rest`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Stepper`, `handle_runtime`, `passes`, `Server::handle_instruction`, `STEPPED_OVER_WHILE_HELD`, `runs_while_held`, `rearm_stepped_over_while_held`, `unhook_all`
 
@@ -702,7 +703,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/lib.rs`
 
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `settle`, `give_up`
-- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `server_held`
+- [Data breakpoint detection, lifetimes, and DM throws](debug-server/0008-when-data-breakpoints-end.md): `server_held`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `WorldEnded`, `WORLD_ENDS`, `WorldWatch`, `LOST`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `DebugServerInstructionHook::handle_instruction`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `DEBUG_SERVER`, `SERVER_HELD`, `SERVER_LENT`, `SERVER_FRAMES`, `ENDED_WHILE_HELD`, `server_held`, `free_server`, `guard`, `guard_server`, `settle`, `give_up`, `GIVING_UP`, `on_server`, `lend`, `debugger_shutdown`, `abandon_ended_server`, `release_held`, `DebugServerInstructionHook`, `attend`, `overhear`, `install_server`
@@ -772,7 +773,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): evaluation path
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `GLOBALS`, `compile_and_run_expr`
-- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `Evaluation::runtime`, `Evaluation::forget_error`
+- [Data breakpoint detection, lifetimes, and DM throws](debug-server/0008-when-data-breakpoints-end.md): `Evaluation::runtime`, `Evaluation::forget_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
 - [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
@@ -850,7 +851,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `watch_trigger`
 - [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `Place::Slot`, `instance_id`, `watched_changes`
-- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `watched_changes`, `note_unwinding`, `end_unwound_watches`, `end_returning_watches`, `pointer_to`
+- [Data breakpoint detection, lifetimes, and DM throws](debug-server/0008-when-data-breakpoints-end.md): `same`, `watched_changes`, `note_unwinding`, `end_unwound_watches`, `end_returning_watches`, `pointer_to`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
 
 ### `debug_server/src/skin.rs`

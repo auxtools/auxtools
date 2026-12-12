@@ -53,7 +53,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Breakpoints in shared proc bytecode](debug-server/0005-breakpoints-in-code-that-several-procs-share.md)
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md)
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md)
-- [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md)
+- [Data breakpoint detection, lifetimes, and DM throws](debug-server/0008-when-data-breakpoints-end.md)
 - [The profiler does not count engine work between instructions](debug-server/0009-the-profiler-does-not-count-engine-work.md)
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md)
 - [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md)

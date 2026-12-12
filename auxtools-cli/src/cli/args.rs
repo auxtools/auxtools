@@ -429,7 +429,8 @@ pub struct WaitPause {
 	#[arg(
 		long = "change",
 		value_name = "EXPR",
-		help = "Set a data breakpoint on a variable or list entry.\nRepeatable."
+		help = "Set a data breakpoint on a variable or list entry.\nPauses when the watched value changes. Assigning\nthe same value does not pause \
+		        or count as a hit.\nRepeatable."
 	)]
 	pub changes: Vec<String>,
 	#[arg(
