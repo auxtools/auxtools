@@ -6364,3 +6364,38 @@ fn a_use_of_a_variable_with_an_undefined_type_warns() {
         assert_eq!(leniency_warnings(code, latest), [], "{}", code);
     }
 }
+
+#[test]
+fn zero_arg_input_with_clause_compiles_and_bare_input_is_rejected() {
+    let in_list = compile("/proc/f(list/L)\n\treturn input() in L\n", "", "f");
+    assert_has(
+        &in_list,
+        &[
+            "GetVar arg(0)",
+            "PushVal null",
+            "PushVal null",
+            "PushVal null",
+            "PushVal null",
+            "Input 0 0 64",
+            "PromptCheck",
+        ],
+    );
+    let as_text = compile("/proc/f()\n\treturn input() as text\n", "", "f");
+    assert_has(
+        &as_text,
+        &[
+            "PushVal null",
+            "PushVal null",
+            "PushVal null",
+            "PushVal null",
+            "Input 4 0 0",
+            "PromptCheck",
+        ],
+    );
+    let error = compile_error("/proc/g()\n\treturn input()\n");
+    assert!(
+        error.contains("wrong number of arguments for `input`"),
+        "{}",
+        error
+    );
+}

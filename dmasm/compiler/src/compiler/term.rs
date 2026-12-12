@@ -636,7 +636,7 @@ fn emit_input(
     in_list: Option<Expression>,
 ) -> Result<EvalKind, CompileError> {
     use dreammaker::ast::InputType;
-    if args.is_empty() || args.len() > 4 {
+    if (args.is_empty() && input_type.is_none() && in_list.is_none()) || args.len() > 4 {
         return Err(CompileError::IncorrectArgCount("input".to_owned()));
     }
     let builtin = in_list.as_ref().and_then(|l| input_source(compiler, l));
