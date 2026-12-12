@@ -42,7 +42,28 @@ for url in "${BYOND_MIRROR:-https://byond-builds.dm-lang.org}/$major/$zip" "http
 done
 [ -f "$dest/$zip" ] || { echo "couldn't fetch $zip" >&2; exit 1; }
 
-unzip -q "$dest/$zip" -d "$dest"
+if command -v unzip >/dev/null 2>&1; then
+	unzip -q "$dest/$zip" -d "$dest"
+else
+	archive=$dest/$zip
+	out=$dest
+	if command -v cygpath >/dev/null 2>&1; then
+		archive=$(cygpath -w "$archive")
+		out=$(cygpath -w "$out")
+	fi
+	if command -v 7z >/dev/null 2>&1; then
+		7z x -y -bd "-o$out" "$archive" >/dev/null
+	elif command -v pwsh >/dev/null 2>&1; then
+		ZIP=$archive DEST=$out pwsh -NoProfile -Command 'Expand-Archive -LiteralPath $env:ZIP -DestinationPath $env:DEST -Force'
+	elif command -v powershell >/dev/null 2>&1; then
+		ZIP=$archive DEST=$out powershell -NoProfile -Command 'Expand-Archive -LiteralPath $env:ZIP -DestinationPath $env:DEST -Force'
+	elif command -v python3 >/dev/null 2>&1; then
+		python3 -m zipfile -e "$dest/$zip" "$dest"
+	else
+		echo "$0: need unzip, 7z, PowerShell, or python3 to unpack $zip" >&2
+		exit 1
+	fi
+fi
 rm "$dest/$zip"
 [ -d "$dest/byond/bin" ] || { echo "$zip has no byond/bin" >&2; exit 1; }
 echo "$expected" >"$dest/sha256"
