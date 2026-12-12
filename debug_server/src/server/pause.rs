@@ -342,7 +342,7 @@ impl Server {
 					path: String::new(),
 					override_id: 0
 				}),
-				offset: u32::from(*(*ctx).bytecode_offset())
+				offset_words: u32::from(*(*ctx).bytecode_offset())
 			}
 		};
 		let stop = Stop {

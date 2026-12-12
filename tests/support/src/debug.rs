@@ -217,7 +217,7 @@ impl Client {
 				Sorted::Late(..) => self.late += 1,
 				Sorted::Event(Response::Notification { message }) => println!("  [debug server] {}", message),
 				Sorted::Event(Response::ShuttingDown) => println!("  [debug server] {}", WORLD_SHUTTING_DOWN),
-				Sorted::Event(Response::Resumed | Response::CodeChanged | Response::StepEnded) => {}
+				Sorted::Event(Response::Resumed | Response::CodeChanged | Response::StepEnded | Response::Heartbeat) => {}
 				Sorted::Event(Response::BreakpointHit { .. }) if self.watcher => {}
 				Sorted::Event(response) => return Some(response)
 			}
@@ -257,8 +257,13 @@ impl Client {
 
 	#[track_caller]
 	pub fn wait_closed(self) {
+		let until = Instant::now() + TIMEOUT;
 		loop {
-			match self.messages.recv_timeout(TIMEOUT).map(|message| message.response) {
+			match self
+				.messages
+				.recv_timeout(until.saturating_duration_since(Instant::now()))
+				.map(|message| message.response)
+			{
 				Ok(Response::Disconnect) | Err(mpsc::RecvTimeoutError::Disconnected) => return,
 				Ok(_) => {}
 				Err(mpsc::RecvTimeoutError::Timeout) => panic!("timed out waiting for debug server disconnect")

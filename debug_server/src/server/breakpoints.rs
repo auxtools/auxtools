@@ -130,9 +130,9 @@ impl Server {
 			});
 			return;
 		};
-		let on_entry = !exact && instruction.offset == 0;
+		let on_entry = !exact && instruction.offset_words == 0;
 		if !exact {
-			instruction.offset = Breakpoints::breakpoint_offset(&proc, instruction.offset);
+			instruction.offset_words = Breakpoints::breakpoint_offset(&proc, instruction.offset_words);
 		}
 
 		if let Some(reason) = Breakpoints::trigger_error(&proc, condition.as_deref(), log.as_deref()) {
@@ -144,13 +144,13 @@ impl Server {
 		if let Some(old) = self.breakpoints.find(client, id) {
 			self.breakpoints.remove(old);
 		}
-		if hook_instruction(&proc, instruction.offset).is_err() {
+		if hook_instruction(&proc, instruction.offset_words).is_err() {
 			self.answer(Response::BreakpointSet {
 				result: BreakpointSetResult::Failed
 			});
 			return;
 		}
-		let key = (proc.id(), instruction.offset as u16);
+		let key = (proc.id(), instruction.offset_words as u16);
 		self.breakpoints
 			.claims
 			.entry(key)
@@ -174,7 +174,7 @@ impl Server {
 			line,
 			at: InstructionRef {
 				proc: unnamed::proc_ref(proc),
-				offset: offset.into()
+				offset_words: offset.into()
 			},
 			file
 		}
@@ -244,7 +244,7 @@ impl Server {
 					id: who.id,
 					at: InstructionRef {
 						proc: named.clone(),
-						offset: offset.into()
+						offset_words: offset.into()
 					},
 					file,
 					line,

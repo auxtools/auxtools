@@ -604,26 +604,26 @@ impl World {
 	fn status(&mut self) -> Result<()> {
 		let reason = self.paused()?;
 		let (mut document, mut lines) = self.execution(reason.as_ref())?;
-		let (loaded, up, world_time, loads, last_reload) = match self.request(Request::Uptime)? {
+		let (loaded, up, world_time_ds, loads, last_reload) = match self.request(Request::Uptime)? {
 			Response::Uptime {
 				loaded,
 				up,
-				world_time,
+				world_time_ds,
 				loads,
 				last_reload,
 				..
-			} => (loaded, up, world_time, loads, last_reload),
+			} => (loaded, up, world_time_ds, loads, last_reload),
 			other => return Err(unexpected(&other))
 		};
 		document.insert("uptime_ms".to_owned(), json!((up * 1000.0).round() as u64));
-		document.insert("world_time".to_owned(), json!(world_time));
+		document.insert("world_time".to_owned(), json!(world_time_ds));
 		document.insert("loads".to_owned(), json!(loads));
 		document.insert("last_reload".to_owned(), last_reload.as_ref().map_or(Value::Null, log::to_json));
 		lines.push(format!(
 			"uptime: {} (loaded at {}), world.time {}, world loads: {}",
 			log::duration(up),
 			log::clock(loaded),
-			log::number(world_time),
+			log::number(world_time_ds),
 			loads
 		));
 		lines.push(match &last_reload {
@@ -696,12 +696,12 @@ impl World {
 	}
 
 	fn instruction_of(&mut self, frame: &StackFrame) -> Result<(u32, String)> {
-		let offset = frame.instruction.offset;
+		let offset = frame.instruction.offset_words;
 		let disassembly = self.instructions(frame.code)?;
 		let text = disassembly
 			.instructions
 			.iter()
-			.find(|instruction| u32::from(instruction.offset) == offset)
+			.find(|instruction| u32::from(instruction.offset_words) == offset)
 			.map(|instruction| instruction.text.clone())
 			.filter(|text| !text.is_empty())
 			.unwrap_or_else(|| "(not disassembled)".to_owned());
@@ -1001,7 +1001,7 @@ impl World {
 			let instructions: Vec<_> = disassembly
 				.instructions
 				.iter()
-				.map(|instruction| json!({ "offset": instruction.offset, "text": text(instruction), "line": instruction.line }))
+				.map(|instruction| json!({ "offset": instruction.offset_words, "text": text(instruction), "line": instruction.line }))
 				.collect();
 			let document = json!({
 				"proc": proc_name(&disassembly.proc),
@@ -1021,7 +1021,7 @@ impl World {
 				line = instruction.line;
 				say!("line {}:", line.unwrap());
 			}
-			say!("{:>6}  {}", instruction.offset, text(instruction));
+			say!("{:>6}  {}", instruction.offset_words, text(instruction));
 		}
 		Ok(())
 	}
@@ -1292,7 +1292,13 @@ impl World {
 				let proc = self
 					.find_proc(&proc)
 					.map_err(|Failure(code, why)| Failure(code, format!("cannot set breakpoint at {}: {}", place, why)))?;
-				(vec![InstructionRef { proc: proc.proc, offset: 0 }], None)
+				(
+					vec![InstructionRef {
+						proc: proc.proc,
+						offset_words: 0
+					}],
+					None
+				)
 			}
 			Place::Line(file, line) => {
 				let named = self.name_in_world(file, place)?;

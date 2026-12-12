@@ -311,14 +311,20 @@ impl Adapter {
 		}
 		self.set.lock().unwrap().clear();
 		self.removed_by_reload.clear();
-		self.refused_at.clear();
+		self.refused_breakpoint_places.clear();
 		self.relocated.clear();
 		self.watches_lost();
 
+		if self.leaving.load(Ordering::Relaxed) {
+			return;
+		}
 		let byond = match self.request(&AuxRequest::ByondVersion) {
 			Ok(AuxResponse::ByondVersion { version, build }) => (version, build),
 			_ => return
 		};
+		if self.leaving.load(Ordering::Relaxed) {
+			return;
+		}
 		self.world.shutting_down = false;
 		self.world.rebooting = false;
 		self.record_coverage();
@@ -413,6 +419,9 @@ impl Adapter {
 	}
 
 	pub(super) fn configure(&mut self) {
+		if self.leaving.load(Ordering::Relaxed) {
+			return;
+		}
 		if self.debugging {
 			let _ = self.catch_runtimes();
 			let files: Vec<String> = self.breakpoints.keys().filter(|file| !self.deferred.contains(*file)).cloned().collect();
@@ -446,9 +455,10 @@ impl Adapter {
 	}
 
 	pub(super) fn catch_up_on_pause(&mut self) {
-		if self.debugging {
+		if self.debugging && !self.leaving.load(Ordering::Relaxed) {
+			let leaving = self.leaving.clone();
 			if let Some(debuggee) = &mut self.debuggee {
-				let _ = debuggee.catch_up_on_pause();
+				let _ = debuggee.catch_up_on_pause(Some(&leaving));
 			}
 		}
 	}

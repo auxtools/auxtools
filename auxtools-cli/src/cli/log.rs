@@ -290,8 +290,8 @@ pub fn block(entry: &JournalEntry) -> String {
 	let mut text = format!(
 		"#{} {} (world.time {}) {}",
 		entry.number,
-		clock(entry.time),
-		number(entry.world_time),
+		clock(entry.unix_ms),
+		number(entry.world_time_ds),
 		what
 	);
 	for line in more {
@@ -438,8 +438,8 @@ pub fn to_json(entry: &JournalEntry) -> serde_json::Value {
 		})
 	};
 	value["number"] = entry.number.into();
-	value["time"] = entry.time.into();
-	value["world_time"] = entry.world_time.into();
+	value["time"] = entry.unix_ms.into();
+	value["world_time"] = entry.world_time_ds.into();
 	value
 }
 
@@ -452,8 +452,8 @@ mod tests {
 	fn runtime() -> JournalEntry {
 		JournalEntry {
 			number: 7,
-			time: 86_400_000 + 3_723_004,
-			world_time: 45.0,
+			unix_ms: 86_400_000 + 3_723_004,
+			world_time_ds: 45.0,
 			event: JournalEvent::Runtime {
 				message: "cannot read from list".to_owned(),
 				caught: false,
@@ -500,6 +500,10 @@ mod tests {
 		let value = to_json(&runtime());
 		assert_eq!(value["kind"], "runtime");
 		assert_eq!(value["number"], 7);
+		assert_eq!(value["time"], 86_400_000 + 3_723_004);
+		assert_eq!(value["world_time"], 45.0);
+		assert!(value.get("unix_ms").is_none());
+		assert!(value.get("world_time_ds").is_none());
 		assert_eq!(
 			(&value["proc"], &value["file"], &value["line"]),
 			(&"/fail".into(), &"code.dm".into(), &30.into())

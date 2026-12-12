@@ -35,7 +35,7 @@ fn start_of(proc: &str) -> InstructionRef {
 			path: proc.to_owned(),
 			override_id: 0
 		},
-		offset: 0
+		offset_words: 0
 	}
 }
 
@@ -229,7 +229,10 @@ fn protocol(world: &World, mut client: Client) -> Client {
 		proc: start_of(BREAKPOINT_TARGET).proc,
 		line: returns
 	});
-	let Response::Offset { offset: Some(offset) } = response else {
+	let Response::Offset {
+		offset_words: Some(offset_words)
+	} = response
+	else {
 		panic!("expected the offset of breakpoint_target's line, got {:?}", response);
 	};
 	let response = client.request(Request::Offset {
@@ -237,7 +240,7 @@ fn protocol(world: &World, mut client: Client) -> Client {
 		line: returns + 100
 	});
 	assert!(
-		matches!(response, Response::Offset { offset: None }),
+		matches!(response, Response::Offset { offset_words: None }),
 		"a line the proc doesn't have got {:?}",
 		response
 	);
@@ -245,7 +248,7 @@ fn protocol(world: &World, mut client: Client) -> Client {
 
 	let expected = vec![InstructionRef {
 		proc: start_of(BREAKPOINT_TARGET).proc,
-		offset
+		offset_words
 	}];
 	for file in [
 		"debug_test_host.dm",
@@ -358,7 +361,7 @@ fn protocol(world: &World, mut client: Client) -> Client {
 		panic!("couldn't set a breakpoint on {}", BREAKPOINT_TARGET);
 	};
 	let inside = InstructionRef {
-		offset: at.offset + 1,
+		offset_words: at.offset_words + 1,
 		..at.clone()
 	};
 	let response = set(&mut client, &inside);
@@ -416,7 +419,7 @@ fn protocol(world: &World, mut client: Client) -> Client {
 			path: frames[0].instruction.proc.path.clone(),
 			override_id: frames[0].instruction.proc.override_id
 		},
-		offset: frames[0].instruction.offset
+		offset_words: frames[0].instruction.offset_words
 	};
 	let response = client.request(Request::BreakpointSet {
 		id: breakpoint_id(&here(), true),
@@ -685,7 +688,7 @@ fn profile(world: &World, mut client: Client) -> Client {
 		panic!("expected the disassembly of {:?}", looped);
 	};
 	for instruction in &instructions {
-		let text = (disassembly.instructions.iter().find(|at| at.offset == instruction.offset))
+		let text = (disassembly.instructions.iter().find(|at| at.offset_words == instruction.offset_words))
 			.unwrap_or_else(|| panic!("no instruction starts at {:?}", instruction));
 		let turns = if text.text.starts_with("AugAdd") { 1000 } else { instruction.hits };
 		assert_eq!(instruction.hits, turns, "{}", text.text);
@@ -735,9 +738,9 @@ fn profile(world: &World, mut client: Client) -> Client {
 	assert_eq!(profiled(&totals, "/profiled_loop").total.calls, 1);
 	println!("ok: proc filters");
 
-	let starts = [0, 2].map(|offset| InstructionRef {
+	let starts = [0, 2].map(|offset_words| InstructionRef {
 		proc: proc("/profiled_loop"),
-		offset
+		offset_words
 	});
 	for start in &starts {
 		let response = client.request(Request::BreakpointSet {
@@ -753,7 +756,7 @@ fn profile(world: &World, mut client: Client) -> Client {
 				result: BreakpointSetResult::Success { .. }
 			}),
 			"a breakpoint at word {} of /profiled_loop got {:?}",
-			start.offset,
+			start.offset_words,
 			response
 		);
 	}
@@ -846,7 +849,7 @@ fn loop_back_to_the_start() {
 			panic!("expected the instructions of {:?}", counted);
 		};
 		assert_eq!(
-			instructions.first().map(|first| (first.offset, first.hits)),
+			instructions.first().map(|first| (first.offset_words, first.hits)),
 			Some((0, 6)),
 			"{:?}",
 			instructions
@@ -865,7 +868,7 @@ fn loop_back_to_the_start() {
 		.unwrap_or_else(|| panic!("no jump back in {:?}", disassembly.instructions));
 	let back_at = InstructionRef {
 		proc: counted.proc.clone(),
-		offset: back.offset as u32
+		offset_words: back.offset_words as u32
 	};
 	let break_back = |client: &mut Client, condition: Option<&str>| {
 		let response = client.request(Request::BreakpointSet {
@@ -893,7 +896,7 @@ fn loop_back_to_the_start() {
 		eval(client, None, "spawn()\n\tprofiled_countdown(3)");
 		client.resume();
 		assert_eq!(client.expect_pause(), BreakpointReason::Breakpoint);
-		assert_eq!(paused_at(client), (counted.proc.path.clone(), back.offset as u32));
+		assert_eq!(paused_at(client), (counted.proc.path.clone(), back.offset_words as u32));
 		let response = client.request(Request::Continue {
 			kind: ContinueKind::StepOverInstruction { stack_id: 0 }
 		});
@@ -937,7 +940,7 @@ fn loop_back_to_the_start() {
 		panic!("expected the instructions of {:?}", looped);
 	};
 	assert_eq!(
-		(looped.total.calls, instructions.first().map(|first| (first.offset, first.hits))),
+		(looped.total.calls, instructions.first().map(|first| (first.offset_words, first.hits))),
 		(1, Some((0, 6))),
 		"{:?} {:?}",
 		looped,
@@ -977,7 +980,7 @@ fn loop_back_to_the_start() {
 		};
 		assert_eq!(client.expect_pause(), changed);
 		if old == "2" {
-			assert_eq!(paused_at(&mut client), (counted.proc.path.clone(), back.offset as u32));
+			assert_eq!(paused_at(&mut client), (counted.proc.path.clone(), back.offset_words as u32));
 			let response = client.request(Request::Continue {
 				kind: ContinueKind::StepOverInstruction { stack_id: 0 }
 			});
@@ -1075,13 +1078,13 @@ fn watches_at_the_end() {
 	};
 	let last = disassembly.instructions.last().expect("no instructions in /watched_steps");
 	let end = InstructionRef {
-		offset: last.offset as u32,
+		offset_words: last.offset_words as u32,
 		..start_of("/watched_steps")
 	};
 
 	let dot = watch_steps(&mut client, ".");
 	assert_eq!(client.expect_pause(), changed(dot, ".", "null", "2"));
-	assert_eq!(paused_at(&mut client), ("/watched_steps".to_owned(), end.offset));
+	assert_eq!(paused_at(&mut client), ("/watched_steps".to_owned(), end.offset_words));
 	client.resume();
 	expect_returned(&mut client, dot);
 	println!("ok: a frame watch stops for a change right before its proc returns");
@@ -1091,14 +1094,14 @@ fn watches_at_the_end() {
 	let steps = watch_steps(&mut client, "steps");
 	assert_eq!(client.expect_pause(), changed(steps, "steps", "null", "1"));
 	let first_change = InstructionRef {
-		offset: paused_at(&mut client).1,
+		offset_words: paused_at(&mut client).1,
 		..start_of("/watched_steps")
 	};
 	client.resume();
 	assert_eq!(client.expect_pause(), changed(steps, "steps", "1", "2"));
 	client.resume();
 	assert_eq!(client.expect_pause(), BreakpointReason::Breakpoint);
-	assert_eq!(paused_at(&mut client), ("/watched_steps".to_owned(), end.offset));
+	assert_eq!(paused_at(&mut client), ("/watched_steps".to_owned(), end.offset_words));
 	client.resume();
 	expect_returned(&mut client, steps);
 	pause(&mut client);
@@ -1134,7 +1137,7 @@ fn watches_at_the_end() {
 	expect_breakpoint_in(&mut client, "/watched_steps");
 	client.resume();
 	assert_eq!(client.expect_pause(), BreakpointReason::Breakpoint);
-	assert_eq!(paused_at(&mut client), ("/watched_steps".to_owned(), end.offset));
+	assert_eq!(paused_at(&mut client), ("/watched_steps".to_owned(), end.offset_words));
 	let response = client.request(Request::WatchSet {
 		place: WatchPlace::Expression {
 			frame_id: Some(0),
@@ -1208,7 +1211,7 @@ fn false_condition_on_a_caught_throw() {
 		.unwrap_or_else(|| panic!("no throw in {:?}", disassembly.instructions));
 	let throw_at = InstructionRef {
 		proc: throw_caught.clone(),
-		offset: throw.offset as u32
+		offset_words: throw.offset_words as u32
 	};
 	let break_throw = |client: &mut Client, condition: Option<&str>, log: Option<&str>| {
 		let response = client.request(Request::BreakpointSet {
@@ -1240,7 +1243,7 @@ fn false_condition_on_a_caught_throw() {
 	eval(&mut client, None, "spawn()\n\tthrow_caught()");
 	client.resume();
 	assert_eq!(client.expect_pause(), caught);
-	assert_eq!(paused_at(&mut client), ("/throw_caught".to_owned(), throw.offset as u32));
+	assert_eq!(paused_at(&mut client), ("/throw_caught".to_owned(), throw.offset_words as u32));
 	println!("ok: a caught throw under a breakpoint with a false condition stops for caught errors");
 
 	break_throw(&mut client, None, Some("logged"));
@@ -1260,11 +1263,11 @@ fn false_condition_on_a_caught_throw() {
 	});
 	assert!(matches!(response, Response::BreakpointUnset { success: true, .. }), "{:?}", response);
 	let before = (disassembly.instructions.iter().rev())
-		.find(|instruction| instruction.offset < throw.offset)
+		.find(|instruction| instruction.offset_words < throw.offset_words)
 		.unwrap_or_else(|| panic!("nothing before the throw in {:?}", disassembly.instructions));
 	let before_at = InstructionRef {
 		proc: throw_caught.clone(),
-		offset: before.offset as u32
+		offset_words: before.offset_words as u32
 	};
 	let response = client.request(Request::BreakpointSet {
 		id: breakpoint_id(&before_at, true),
@@ -1285,7 +1288,7 @@ fn false_condition_on_a_caught_throw() {
 	eval(&mut client, None, "spawn()\n\tthrow_caught()");
 	client.resume();
 	assert_eq!(client.expect_pause(), BreakpointReason::Breakpoint);
-	assert_eq!(paused_at(&mut client), ("/throw_caught".to_owned(), before.offset as u32));
+	assert_eq!(paused_at(&mut client), ("/throw_caught".to_owned(), before.offset_words as u32));
 	let runtimes = |client: &mut Client| match client.request(Request::Journal {
 		after: 0,
 		kinds: vec![JournalKind::Runtime],
@@ -1305,7 +1308,7 @@ fn false_condition_on_a_caught_throw() {
 		response
 	);
 	assert_eq!(client.expect_pause(), BreakpointReason::Step);
-	assert_eq!(paused_at(&mut client), ("/throw_caught".to_owned(), throw.offset as u32));
+	assert_eq!(paused_at(&mut client), ("/throw_caught".to_owned(), throw.offset_words as u32));
 	client.resume();
 	let journaled: Vec<_> = (runtimes(&mut client).into_iter().skip(seen))
 		.map(|entry| match entry.event {
@@ -1326,7 +1329,7 @@ fn paused_at(client: &mut Client) -> (String, u32) {
 	let Response::StackFrames { frames, .. } = response else {
 		panic!("expected StackFrames, got {:?}", response);
 	};
-	(frames[0].instruction.proc.path.clone(), frames[0].instruction.offset)
+	(frames[0].instruction.proc.path.clone(), frames[0].instruction.offset_words)
 }
 
 fn waiting_world_ends() {

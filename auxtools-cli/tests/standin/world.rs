@@ -183,8 +183,11 @@ fn record() {
 
 	let (dir, dme) = code("record", HELD);
 	paths::compile(&dme);
-	let library = PathBuf::from(std::env::var("STANDIN_DEBUG_LIBRARY").unwrap());
-	let log = std::fs::File::create(std::env::var("STANDIN_RECORD").unwrap()).unwrap();
+	let library = PathBuf::from(
+		std::env::var("STANDIN_DEBUG_LIBRARY").expect("set STANDIN_DEBUG_LIBRARY to the debug library path to record a stand-in session")
+	);
+	let record_path = std::env::var("STANDIN_RECORD").expect("set STANDIN_RECORD to the output file path to record a stand-in session");
+	let log = std::fs::File::create(record_path).unwrap();
 	let world = Game::start(
 		Launch {
 			program: paths::find_dreamdaemon(),

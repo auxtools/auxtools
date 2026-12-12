@@ -207,8 +207,8 @@ impl Adapter {
 			.iter()
 			.filter(|breakpoint| breakpoint.watch.is_some())
 			.map(|breakpoint| SetBreakpoint {
-				id: breakpoint.id,
-				claim: 0,
+				client_id: breakpoint.id,
+				world_id: 0,
 				at: None,
 				file: None,
 				line: None,

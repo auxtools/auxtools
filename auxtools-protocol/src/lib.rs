@@ -8,8 +8,8 @@ mod messages;
 mod plan_format;
 
 pub use framing::{frame, read, write, MAX_MESSAGE_LEN};
-pub use hello::{old_socket_name, world_socket_name, Hello, LAST_NAMED_PROTOCOL};
+pub use hello::{frame_hello, old_socket_name, read_hello, world_socket_name, write_hello, Hello, LAST_NAMED_PROTOCOL};
 pub use ids::{ClientMessage, Pending, RequestId, ServerMessage, Sorted};
 pub use messages::*;
 
-pub const PROTOCOL_VERSION: u32 = 19;
+pub const PROTOCOL_VERSION: u32 = 22;

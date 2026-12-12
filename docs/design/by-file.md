@@ -53,8 +53,8 @@ file after adding a note or changing an `## Applies to` list.
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Adapter::pause`
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
-- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`
-- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_disconnect`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`, `address_text`, `parse_address`, `instruction_window`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_leave`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
 - [DAP and VS Code display rules](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md): `UnsavedArguments`, `unsaved_changed`, `set_breakpoints`, `code_changed`, and the `code::Event::Reload` arm of `code_event`
@@ -82,7 +82,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Lifecycle`, `terminate`, `terminate_overdue`, `world_shutting_down`, `exit_overdue`, `outliving_its_world`, `reboot`, `reboot_overdue`, `restart`, `relaunched`, `connection_closed`, `TERMINATE_GRACE`, `rebooting`
 - [DreamSeeker clients cannot follow a new process](cli/0011-dreamseeker-cannot-follow-a-new-process.md): `relaunched`, `ended` (callers of `Joined::world_ended`)
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `connect`, `connection_closed`
-- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `disconnect`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `connected`, `configure`, `catch_up_on_pause`, `disconnect`
 - [How the launcher starts a world](cli/0028-how-the-launcher-starts-a-world.md): `Prepared::of`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `same_code` check in `start`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `connected`
@@ -115,6 +115,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/cli/launch.rs`
 
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `run`, `interrupts::listen`
 - [The detached launcher reports one status line and outlives its parent](cli/0025-the-detached-launcher.md): `DETACHED`, `COMING_UP`, both `spawn` functions, `catch`, and detached launcher startup
 - [Routing Ctrl+C to the launcher instead of the world](cli/0026-ctrl-c-goes-to-the-launcher.md): `catch`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `report_coverage`, `run`, `WORLD_FAILED`
@@ -135,7 +136,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Client::tell`
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Client::leave`
-- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `when_listening`, `LISTEN_INTERVAL`, `Client::next`
+- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `when_listening`, `LISTEN_INTERVAL`, `Client::next`, `Listener::heartbeat`
 - [Joining threads and skipping the pipe linger thread under Wine](cli/0020-avoid-threads-ending-as-the-process-exits-under-wine.md): `Client::close`
 
 ### `auxtools-cli/src/client/ops.rs`
@@ -163,8 +164,8 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/debuggee.rs`
 
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Debuggee::end`
-- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `RESPONSE_TIMEOUT`
-- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
+- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `RESPONSE_TIMEOUT`, `inactivity_deadline`
+- [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `Debuggee::catch_up_on_pause`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`, `Debuggee::stopped_at`
 
 ### `auxtools-cli/src/entry_stub.rs`
@@ -193,6 +194,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/src/profile.rs`
 
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `stop`
 - [Restricting the profile report webview to its own scripts](reload/0030-build-and-release-profile-report-view-runs-only-its-own-scripts.md): `html`
 
 ### `auxtools-cli/src/reload.rs`
@@ -222,7 +224,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-cli/tests/standin.rs`
 
-- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process`
+- [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `world_process_entry`
 
 ## `auxtools-dm/`
 
@@ -230,6 +232,10 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `resource_crcs`, `header`, `Reader`, `byond_crc`, `crc_byte`, `crc_table`
 - [Mapping and resolving resource files as DreamMaker does](cli/0002-find-resource-files-as-dreammaker-does.md): `resource_crcs`
+
+### `auxtools-dm/src/rsc.rs`
+
+- [Reading `.dmb` and `.rsc` tables in DreamMaker's order](cli/0001-read-dmb-tables-in-dreammakers-order.md): `ResourceName`, `names`
 
 ## `auxtools-impl/`
 
@@ -255,7 +261,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-protocol/src/framing.rs`
 
-- [Length-prefixed protocol frames](cli/0004-length-prefixed-protocol-frames.md): `frame`, `write`, `read`, `MAX_MESSAGE_LEN`
+- [Length-prefixed protocol frames](cli/0004-length-prefixed-protocol-frames.md): `frame`, `write`, `read`, `encode_payload`, `decode_payload`, `frame_payload`, `write_payload`, `read_payload`, `MAX_MESSAGE_LEN`
 
 ### `auxtools-protocol/src/guest.rs`
 
@@ -263,7 +269,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools-protocol/src/hello.rs`
 
-- [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `Hello`, `world_socket_name`, `LAST_NAMED_PROTOCOL`, `old_socket_name`
+- [Length-prefixed protocol frames](cli/0004-length-prefixed-protocol-frames.md): `frame_hello`, `write_hello`, `read_hello`
+- [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `Hello`, `frame_hello`, `write_hello`, `read_hello`, `world_socket_name`, `LAST_NAMED_PROTOCOL`, `old_socket_name`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `world_socket_name`
 
 ### `auxtools-protocol/src/lib.rs`
@@ -279,9 +286,9 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Request::Eval` (`ending` field), `Response::ShuttingDown`
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Request::Journal`, `Request::JournalAdd`, `Request::Spawn`, `Response::Spawned`, `JournalEntry`, `JournalEvent`, `JournalKind`
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `EvalError`
-- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `address`, `from_address`, `CodeRef`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `InstructionAddress`, `CURRENT_CODE`, `UNNUMBERED`, `MAX_OLD_CODE`, `MAX_INSTRUCTION_ADDRESS`, `CodeRef`, `address`, `from_address`, `address_with_offset`, `shift_address`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ReadOf`, `ShadowingProc`, `HotReloadRequest`
-- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`
+- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`, `Response::Heartbeat`
 - [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Request::Coverage`, `Response::CoverageEnded`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `PlacedBreakpoint::unlinked`
@@ -750,7 +757,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/code.rs`
 
-- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `UNNUMBERED`
+- [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `OldCodes`, `Codes::old_code_number`, `Codes::old_code`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `procs_in`
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `Codes::place_running`, `place_of`, `frame_place`
 
@@ -814,7 +821,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `recv_request`, `remove_client`, `has_debuggers`
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `remove_client`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `world_shutting_down`
-- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Acceptor`, `refuse_on`, `take_events`, `serve`
+- [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Acceptor`, `refuse_on`, `take_events`, `serve`, `HEARTBEAT_INTERVAL`, `Sessions::writer`
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `remove_client`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`, `world_shutting_down`, `wait_until_sent`, `COVERAGE_PATIENCE`

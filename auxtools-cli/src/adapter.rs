@@ -236,6 +236,19 @@ impl StepArguments {
 	}
 }
 
+#[derive(Deserialize, Clone, Copy, Default, PartialEq, Eq)]
+#[serde(transparent)]
+struct WordOffset(i64);
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DisassembleRequestArguments {
+	memory_reference: String,
+	offset: Option<WordOffset>,
+	instruction_offset: Option<i64>,
+	instruction_count: i64
+}
+
 #[derive(Deserialize)]
 struct InstructionBreakpointsArguments {
 	breakpoints: Vec<InstructionBreakpoint>
@@ -245,7 +258,7 @@ struct InstructionBreakpointsArguments {
 #[serde(rename_all = "camelCase")]
 struct InstructionBreakpoint {
 	instruction_reference: String,
-	offset: Option<i64>,
+	offset: Option<WordOffset>,
 	condition: Option<String>,
 	hit_condition: Option<String>
 }
@@ -290,7 +303,6 @@ pub struct Adapter {
 	out: Arc<Output>,
 	inputs: mpsc::Sender<Input>,
 	leaving: Arc<AtomicBool>,
-	answering: bool,
 
 	debugging: bool,
 	wanted_defines: Option<Vec<String>>,
@@ -319,8 +331,8 @@ pub struct Adapter {
 	breakpoint_texts: HashMap<String, Option<Vec<String>>>,
 	unsaved: HashSet<String>,
 	world_texts: HashMap<String, Option<Vec<String>>>,
-	caught_up: Option<code::Texts>,
-	running_built: code::Texts,
+	texts_read_while_rebooting: Option<code::Texts>,
+	built_code_files: code::Texts,
 	world_as_of: Option<std::time::SystemTime>,
 	deferred: HashSet<String>,
 	waiting: HashSet<String>,
@@ -331,7 +343,7 @@ pub struct Adapter {
 	function_breakpoints: Vec<FunctionBreakpoint>,
 	instruction_breakpoints: Vec<(i64, InstructionBreakpoint)>,
 	removed_by_reload: HashSet<i64>,
-	refused_at: HashMap<i64, InstructionRef>,
+	refused_breakpoint_places: HashMap<i64, InstructionRef>,
 	relocated: HashSet<String>,
 	claims: u32,
 	function_breakpoint_ids: Vec<i64>,
@@ -354,7 +366,7 @@ pub fn run() {
 	std::thread::spawn(move || {
 		let mut stdin = BufReader::new(std::io::stdin());
 		while let Ok(Some(message)) = dap::read_message(&mut stdin) {
-			if asks_to_disconnect(&message) {
+			if asks_to_leave(&message) {
 				stdin_leaving.store(true, Ordering::Relaxed);
 			}
 			if stdin_inputs.send(Input::Message(message)).is_err() {
@@ -368,12 +380,13 @@ pub fn run() {
 	serve(Output::new(), inputs, &receiver, leaving);
 }
 
-fn asks_to_disconnect(message: &str) -> bool {
+fn asks_to_leave(message: &str) -> bool {
 	#[derive(Deserialize)]
 	struct Asked {
 		command: Option<String>
 	}
-	message.contains("disconnect") && serde_json::from_str::<Asked>(message).is_ok_and(|asked| asked.command.as_deref() == Some("disconnect"))
+	(message.contains("disconnect") || message.contains("terminate"))
+		&& serde_json::from_str::<Asked>(message).is_ok_and(|asked| matches!(asked.command.as_deref(), Some("disconnect" | "terminate")))
 }
 
 pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver<Input>, leaving: Arc<AtomicBool>) {
@@ -381,7 +394,6 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		out: Arc::new(out),
 		inputs,
 		leaving,
-		answering: false,
 		debugging: true,
 		wanted_defines: None,
 		joined: join::Joined::default(),
@@ -410,15 +422,15 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		reload_seen: None,
 		reloaded_resources: vec![],
 		world_texts: HashMap::new(),
-		caught_up: None,
-		running_built: code::Texts::new(),
+		texts_read_while_rebooting: None,
+		built_code_files: code::Texts::new(),
 		world_as_of: None,
 		said_changed: HashSet::new(),
 		next_breakpoint_id: 1,
 		function_breakpoints: vec![],
 		instruction_breakpoints: vec![],
 		removed_by_reload: HashSet::new(),
-		refused_at: HashMap::new(),
+		refused_breakpoint_places: HashMap::new(),
 		relocated: HashSet::new(),
 		claims: 0,
 		function_breakpoint_ids: vec![],
@@ -476,18 +488,8 @@ fn json(value: impl serde::Serialize) -> Handled {
 impl Adapter {
 	fn handle(&mut self, input: Input) -> bool {
 		match input {
-			Input::Message(message) => {
-				self.answering = true;
-				let more = self.message(&message);
-				self.answering = false;
-				return more;
-			}
-			Input::Asked(ask) => {
-				self.answering = true;
-				let more = self.asked(ask);
-				self.answering = false;
-				return more;
-			}
+			Input::Message(message) => return self.message(&message),
+			Input::Asked(ask) => return self.asked(ask),
 			Input::StdinClosed | Input::Quit => return false,
 			Input::Connected { generation, stream } => {
 				if generation == self.world.generation && self.debuggee.is_none() {
@@ -788,7 +790,7 @@ impl Adapter {
 			code::Event::Ready => {
 				if self.world.waiting_for_code {
 					self.world.waiting_for_code = false;
-					if let Some(texts) = self.caught_up.take() {
+					if let Some(texts) = self.texts_read_while_rebooting.take() {
 						self.reapply_breakpoints(Some(&texts));
 					}
 					self.ready();
@@ -830,7 +832,7 @@ impl Adapter {
 			code::Event::NotReloaded {
 				refused, warnings, built, ..
 			} if !refused.is_empty() => {
-				self.running_built.extend(built.into_iter().map(|file| (file, None)));
+				self.built_code_files.extend(built.into_iter().map(|file| (file, None)));
 				self.refused(refused, texts(&warnings));
 			}
 			code::Event::NotReloaded {
@@ -840,7 +842,7 @@ impl Adapter {
 				built,
 				..
 			} => {
-				self.running_built.extend(built.into_iter().map(|file| (file, None)));
+				self.built_code_files.extend(built.into_iter().map(|file| (file, None)));
 				self.reload_state("failed", Some(summary.clone()));
 				self.journal_reload(false, summary, errors, texts(&warnings));
 			}
@@ -893,14 +895,14 @@ impl Adapter {
 
 	fn code_changed(&mut self, texts: Option<&code::Texts>) {
 		match texts {
-			Some(texts) => self.running_built.retain(|file, _| !texts.contains_key(file)),
-			None => self.running_built.clear()
+			Some(texts) => self.built_code_files.retain(|file, _| !texts.contains_key(file)),
+			None => self.built_code_files.clear()
 		}
 		self.world_as_of = self.reload_seen.take().or_else(|| Some(std::time::SystemTime::now()));
 		if self.code_read && self.debuggee.is_some() && self.debugging {
 			match (self.world.waiting_for_code, texts) {
 				(false, _) => self.reapply_breakpoints(texts),
-				(true, Some(texts)) => self.caught_up.get_or_insert_default().extend(texts.clone()),
+				(true, Some(texts)) => self.texts_read_while_rebooting.get_or_insert_default().extend(texts.clone()),
 				(true, None) => {}
 			}
 		}
@@ -1018,7 +1020,7 @@ impl Adapter {
 	}
 
 	fn follow_reloaded_breakpoints(&mut self) {
-		self.refused_at.clear();
+		self.refused_breakpoint_places.clear();
 		if !self.debugging || self.debuggee.is_none() {
 			return;
 		}
@@ -1035,10 +1037,10 @@ impl Adapter {
 				if breakpoint.at.is_none() {
 					return true;
 				}
-				let now = placed.iter().find(|placed| placed.id == breakpoint.claim);
+				let now = placed.iter().find(|placed| placed.id == breakpoint.world_id);
 				let renumbered = |now: &aux::PlacedBreakpoint| breakpoint.at.as_ref().is_some_and(|at| at.proc != now.at.proc);
 				if by_name && now.is_some_and(|now| now.unlinked || renumbered(now)) {
-					find_again.push(breakpoint.claim);
+					find_again.push(breakpoint.world_id);
 					return false;
 				}
 				if now.is_some_and(|now| breakpoint.at.as_ref() == Some(&now.at) && breakpoint.file == now.file && breakpoint.line == now.line) {
@@ -1046,7 +1048,7 @@ impl Adapter {
 				}
 				changed.insert(key.clone());
 				if exact {
-					instructions.push((breakpoint.id, now.is_none()));
+					instructions.push((breakpoint.client_id, now.is_none()));
 				}
 				let Some(now) = now else {
 					return false;
@@ -1153,8 +1155,11 @@ impl Adapter {
 	}
 
 	fn request(&mut self, request: &AuxRequest) -> Result<AuxResponse, String> {
-		let leaving = self.answering.then(|| self.leaving.clone());
-		self.debuggee()?.request(request, leaving.as_deref())
+		if self.leaving.load(Ordering::Relaxed) {
+			return Err("stopped waiting for the debug server: the client asked to disconnect".to_owned());
+		}
+		let leaving = self.leaving.clone();
+		self.debuggee()?.request(request, Some(&leaving))
 	}
 
 	fn ack(&mut self, request: &AuxRequest) -> Result<(), String> {
@@ -1252,7 +1257,7 @@ impl Adapter {
 	}
 
 	fn runs_built(&self, path: &str) -> bool {
-		!self.running_built.is_empty() && reloaded_text(&self.running_built, path).is_some()
+		!self.built_code_files.is_empty() && reloaded_text(&self.built_code_files, path).is_some()
 	}
 
 	fn waiting_for_the_world(wanted: &[(i64, SourceBreakpoint)]) -> Vec<Breakpoint> {
@@ -1386,7 +1391,7 @@ impl Adapter {
 
 			let moved: Vec<SetBreakpoint> = live
 				.extract_if(.., |b| {
-					b.id == number && b.file.as_ref().is_some_and(|file| !same_file(file, &world_name))
+					b.client_id == number && b.file.as_ref().is_some_and(|file| !same_file(file, &world_name))
 				})
 				.collect();
 			for kept in moved {
@@ -1420,7 +1425,7 @@ impl Adapter {
 				};
 				for instruction in instructions {
 					let kept = (live.iter())
-						.position(|b| b.id == number && b.at.as_ref() == Some(&instruction))
+						.position(|b| b.client_id == number && b.at.as_ref() == Some(&instruction))
 						.map(|at| live.remove(at));
 					let claimed = match kept.map(|kept| self.keep(kept, &trigger, log.clone())) {
 						Some(Ok(None)) | None => self.claim(number, &instruction, &trigger, log.clone(), false),
@@ -1477,8 +1482,8 @@ impl Adapter {
 			Placed::Refused(reason) => return Err(reason)
 		};
 		Ok(Some(SetBreakpoint {
-			id,
-			claim,
+			client_id: id,
+			world_id: claim,
 			at: Some(at),
 			file,
 			line,
@@ -1492,7 +1497,7 @@ impl Adapter {
 		if kept.trigger == *trigger && kept.log == log {
 			return Ok(Some(kept));
 		}
-		match self.edit_breakpoint(kept.claim, trigger, log.as_deref().map(aux::LogPart::parse))? {
+		match self.edit_breakpoint(kept.world_id, trigger, log.as_deref().map(aux::LogPart::parse))? {
 			Placed::Set { at, file, line } => {
 				kept.at = Some(at);
 				kept.file = file;
@@ -1503,7 +1508,7 @@ impl Adapter {
 			}
 			Placed::Nowhere => Ok(None),
 			Placed::Refused(reason) => {
-				let _ = self.remove_breakpoint(kept.claim);
+				let _ = self.remove_breakpoint(kept.world_id);
 				Err(reason)
 			}
 		}
@@ -1511,7 +1516,7 @@ impl Adapter {
 
 	fn release(&mut self, breakpoints: Vec<SetBreakpoint>) {
 		for breakpoint in breakpoints {
-			let _ = self.remove_breakpoint(breakpoint.claim);
+			let _ = self.remove_breakpoint(breakpoint.world_id);
 		}
 	}
 
@@ -1580,11 +1585,11 @@ impl Adapter {
 	) -> (Breakpoint, Option<SetBreakpoint>) {
 		let instruction = InstructionRef {
 			proc: named_proc(name),
-			offset: 0
+			offset_words: 0
 		};
 		let claimed = hit_condition(hit).and_then(|hit| {
 			let trigger = Trigger { condition, hit };
-			let kept = live.iter().position(|b| b.id == id).map(|at| live.remove(at));
+			let kept = live.iter().position(|b| b.client_id == id).map(|at| live.remove(at));
 			match kept.map(|kept| self.keep(kept, &trigger, None)) {
 				Some(Ok(None)) | None => self.claim(id, &instruction, &trigger, None, false),
 				Some(kept) => kept
@@ -1621,7 +1626,7 @@ impl Adapter {
 			self.function_breakpoints
 				.iter()
 				.zip(&self.function_breakpoint_ids)
-				.filter(|(_, id)| !in_world.iter().any(|b| b.id == **id))
+				.filter(|(_, id)| !in_world.iter().any(|b| b.client_id == **id))
 				.map(|(b, id)| (*id, b.name.clone(), b.condition.clone(), b.hitCondition.clone()))
 				.collect()
 		};
@@ -1640,19 +1645,21 @@ impl Adapter {
 		self.tell(told, false);
 	}
 
-	fn requested_address(breakpoint: &InstructionBreakpoint) -> Option<u64> {
-		parse_address(&breakpoint.instruction_reference).map(|address| address.wrapping_add_signed(breakpoint.offset.unwrap_or(0)))
+	fn requested_address(breakpoint: &InstructionBreakpoint) -> Option<aux::InstructionAddress> {
+		parse_address(&breakpoint.instruction_reference)
+			.map(|address| aux::shift_address(address, i128::from(breakpoint.offset.unwrap_or_default().0)))
 	}
 
-	fn live_address(&self, id: i64, breakpoint: &InstructionBreakpoint) -> Option<u64> {
+	fn live_address(&self, id: i64, breakpoint: &InstructionBreakpoint) -> Option<aux::InstructionAddress> {
 		let set = self.set.lock().unwrap();
-		let claimed = set.get(INSTRUCTION_BREAKPOINTS).and_then(|set| set.iter().find(|b| b.id == id));
-		let at = claimed.and_then(|b| b.at.as_ref()).or_else(|| self.refused_at.get(&id))?;
-		Some(Self::requested_address(breakpoint)? & !0xFFFF | u64::from(at.offset))
+		let claimed = set.get(INSTRUCTION_BREAKPOINTS).and_then(|set| set.iter().find(|b| b.client_id == id));
+		let at = claimed.and_then(|b| b.at.as_ref()).or_else(|| self.refused_breakpoint_places.get(&id))?;
+		let offset = u16::try_from(at.offset_words).ok()?;
+		Some(aux::address_with_offset(Self::requested_address(breakpoint)?, offset))
 	}
 
 	fn set_instruction_breakpoints(&mut self, args: InstructionBreakpointsArguments) -> Handled {
-		type Had = (i64, InstructionBreakpoint, Option<u64>);
+		type Had = (i64, InstructionBreakpoint, Option<aux::InstructionAddress>);
 		let had: Vec<Had> = (self.instruction_breakpoints.iter())
 			.map(|(id, breakpoint)| (*id, breakpoint.clone(), self.live_address(*id, breakpoint)))
 			.collect();
@@ -1698,7 +1705,7 @@ impl Adapter {
 			return InstructionShown::unverified(id, reference, REMOVED_BY_RELOAD.to_owned());
 		}
 		let line = (self.set.lock().unwrap().get(INSTRUCTION_BREAKPOINTS))
-			.and_then(|set| set.iter().find(|b| b.id == id))
+			.and_then(|set| set.iter().find(|b| b.client_id == id))
 			.map(|b| b.line);
 		match (line, self.live_address(id, breakpoint)) {
 			(Some(line), Some(address)) => InstructionShown {
@@ -1715,7 +1722,8 @@ impl Adapter {
 	fn apply_instruction_breakpoints(&mut self) -> Vec<InstructionShown> {
 		let wanted = self.instruction_breakpoints.clone();
 		self.removed_by_reload.retain(|id| wanted.iter().any(|(wanted, _)| wanted == id));
-		self.refused_at.retain(|id, _| wanted.iter().any(|(wanted, _)| wanted == id));
+		self.refused_breakpoint_places
+			.retain(|id, _| wanted.iter().any(|(wanted, _)| wanted == id));
 		let mut live = self.set.lock().unwrap().remove(INSTRUCTION_BREAKPOINTS).unwrap_or_default();
 		let mut breakpoints = vec![];
 		let mut set = vec![];
@@ -1735,13 +1743,13 @@ impl Adapter {
 				breakpoints.push(unverified(format!("invalid instruction address: {:?}", reference)));
 				continue;
 			};
-			let kept = live.iter().position(|b| b.id == id).map(|at| live.remove(at));
+			let kept = live.iter().position(|b| b.client_id == id).map(|at| live.remove(at));
 			let hit = match hit_condition(breakpoint.hit_condition.as_deref()) {
 				Ok(hit) => hit,
 				Err(e) => {
 					if let Some(kept) = kept {
-						self.refused_at.extend(kept.at.map(|at| (id, at)));
-						let _ = self.remove_breakpoint(kept.claim);
+						self.refused_breakpoint_places.extend(kept.at.map(|at| (id, at)));
+						let _ = self.remove_breakpoint(kept.world_id);
 					}
 					breakpoints.push(unverified(e));
 					continue;
@@ -1751,12 +1759,15 @@ impl Adapter {
 				condition: breakpoint.condition.clone(),
 				hit
 			};
-			let shown = |claimed: &SetBreakpoint| InstructionShown {
-				id,
-				verified: true,
-				message: None,
-				line: claimed.line,
-				instruction_reference: address_text(address & !0xFFFF | u64::from(claimed.at.as_ref().map_or(0, |at| at.offset)))
+			let shown = |claimed: &SetBreakpoint| {
+				let offset = claimed.at.as_ref().and_then(|at| u16::try_from(at.offset_words).ok()).unwrap_or(0);
+				InstructionShown {
+					id,
+					verified: true,
+					message: None,
+					line: claimed.line,
+					instruction_reference: address_text(aux::address_with_offset(address, offset))
+				}
 			};
 
 			if let Some(kept) = kept {
@@ -1772,16 +1783,16 @@ impl Adapter {
 						unverified(REMOVED_BY_RELOAD.to_owned())
 					}
 					Err(e) => {
-						self.refused_at.extend(at.map(|at| (id, at)));
+						self.refused_breakpoint_places.extend(at.map(|at| (id, at)));
 						unverified(e)
 					}
 				});
 				continue;
 			}
-			if let Some(at) = self.refused_at.get(&id).cloned() {
+			if let Some(at) = self.refused_breakpoint_places.get(&id).cloned() {
 				breakpoints.push(match self.claim(id, &at, &trigger, None, true) {
 					Ok(Some(claimed)) => {
-						self.refused_at.remove(&id);
+						self.refused_breakpoint_places.remove(&id);
 						let reply = shown(&claimed);
 						set.push(claimed);
 						reply
@@ -1793,7 +1804,7 @@ impl Adapter {
 			}
 
 			let (place, offset) = aux::from_address(address);
-			if place.old != 0 {
+			if place.old != aux::CURRENT_CODE {
 				breakpoints.push(unverified("cannot set a breakpoint in pre-reload bytecode".to_owned()));
 				continue;
 			}
@@ -1811,12 +1822,12 @@ impl Adapter {
 				.instructions
 				.iter()
 				.rev()
-				.find(|instruction| instruction.offset <= offset)
-				.map(|instruction| instruction.offset);
+				.find(|instruction| instruction.offset_words <= offset)
+				.map(|instruction| instruction.offset_words);
 			let past_end = disassembly
 				.instructions
 				.last()
-				.is_none_or(|last| usize::from(offset) >= usize::from(last.offset) + last.words.len());
+				.is_none_or(|last| usize::from(offset) >= usize::from(last.offset_words) + last.words.len());
 			match starts {
 				_ if past_end => {
 					breakpoints.push(unverified(format!("{} is past the end of {}", address_text(address), proc.path)));
@@ -1834,7 +1845,10 @@ impl Adapter {
 				_ => {}
 			}
 
-			let instruction = InstructionRef { proc, offset: offset.into() };
+			let instruction = InstructionRef {
+				proc,
+				offset_words: offset.into()
+			};
 			breakpoints.push(match self.claim(id, &instruction, &trigger, None, true) {
 				Ok(Some(claimed)) => {
 					let reply = shown(&claimed);
@@ -1967,7 +1981,9 @@ impl Adapter {
 				} else {
 					proc.path.clone()
 				},
-				instructionPointerReference: Some(address_text(aux::address(frame.code, frame.instruction.offset as u16))),
+				instructionPointerReference: u16::try_from(frame.instruction.offset_words)
+					.ok()
+					.map(|offset| address_text(aux::address(frame.code, offset))),
 				column: if i == 0 { 1 } else { 0 },
 				..Default::default()
 			};
@@ -2199,10 +2215,10 @@ impl Adapter {
 		}
 	}
 
-	fn disassemble(&mut self, args: DisassembleArguments) -> Handled {
-		let count = usize::try_from(args.instructionCount).map_err(|_| "instruction count cannot be negative".to_owned())?;
-		let reference = parse_address(&args.memoryReference).ok_or_else(|| format!("invalid instruction address: {:?}", args.memoryReference))?;
-		let reference = reference.wrapping_add_signed(args.offset.unwrap_or(0));
+	fn disassemble(&mut self, args: DisassembleRequestArguments) -> Handled {
+		let count = usize::try_from(args.instruction_count).map_err(|_| "instruction count cannot be negative".to_owned())?;
+		let reference = parse_address(&args.memory_reference).ok_or_else(|| format!("invalid instruction address: {:?}", args.memory_reference))?;
+		let reference = aux::shift_address(reference, i128::from(args.offset.unwrap_or_default().0));
 		let (code, offset) = aux::from_address(reference);
 		let disassembly = match self.request(&AuxRequest::Disassemble { code })? {
 			AuxResponse::Disassemble(Ok(disassembly)) => Some(disassembly),
@@ -2214,11 +2230,11 @@ impl Adapter {
 		let listed = disassembly.as_ref().map_or(&empty, |disassembly| &disassembly.instructions);
 		let file = disassembly
 			.as_ref()
-			.filter(|_| code.old == 0)
+			.filter(|_| code.old == aux::CURRENT_CODE)
 			.and_then(|disassembly| disassembly.file.clone());
 		let symbol = disassembly.as_ref().map(|disassembly| {
 			let path = &disassembly.proc.path;
-			if code.old != 0 {
+			if code.old != aux::CURRENT_CODE {
 				format!("{} (old code)", path)
 			} else {
 				path.clone()
@@ -2227,7 +2243,7 @@ impl Adapter {
 		let error = disassembly.as_ref().and_then(|disassembly| disassembly.error.clone());
 
 		let instructions: Vec<DisassembledInstruction> =
-			instruction_window(reference, code, offset, listed, args.instructionOffset.unwrap_or(0), count)
+			instruction_window(reference, code, offset, listed, args.instruction_offset.unwrap_or(0), count)
 				.into_iter()
 				.map(|place| match place {
 					Ok(index) => {
@@ -2238,7 +2254,7 @@ impl Adapter {
 							(_, None) => "(not read)".to_owned()
 						};
 						DisassembledInstruction {
-							address: address_text(aux::address(code, instruction.offset)),
+							address: address_text(aux::address(code, instruction.offset_words)),
 							instructionBytes: Some(instruction.words.iter().map(|word| format!("{:08X}", word)).collect::<Vec<_>>().join(" ")),
 							instruction: text,
 							symbol: symbol.clone(),
@@ -2445,47 +2461,49 @@ fn hit_condition(text: Option<&str>) -> Result<Option<aux::HitCondition>, String
 }
 
 fn same_file(one: &str, other: &str) -> bool {
-	one.replace('\\', "/").eq_ignore_ascii_case(&other.replace('\\', "/"))
+	aux::file_names::normalized(one) == aux::file_names::normalized(other)
 }
 
-fn address_text(address: u64) -> String {
-	format!("0x{:016X}", address)
+fn address_text(address: aux::InstructionAddress) -> String {
+	format!("0x{:020X}", address)
 }
 
-fn parse_address(text: &str) -> Option<u64> {
+fn parse_address(text: &str) -> Option<aux::InstructionAddress> {
 	let text = text.trim();
-	match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
-		Some(hex) => u64::from_str_radix(hex, 16).ok(),
+	let value = match text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+		Some(hex) => aux::InstructionAddress::from_str_radix(hex, 16).ok(),
 		None => text.parse().ok()
-	}
+	}?;
+	(value <= aux::MAX_INSTRUCTION_ADDRESS).then_some(value)
 }
 
 fn instruction_window(
-	reference: u64,
+	reference: aux::InstructionAddress,
 	code: aux::CodeRef,
 	offset: u16,
 	instructions: &[aux::BytecodeInstruction],
 	shift: i64,
 	count: usize
-) -> Vec<Result<usize, u64>> {
+) -> Vec<Result<usize, aux::InstructionAddress>> {
+	let shift = i128::from(shift);
 	let Some(last) = instructions.last() else {
-		return (0..count as i64).map(|k| Err(reference.wrapping_add_signed(shift + k))).collect();
+		return (0..count as i128).map(|k| Err(aux::shift_address(reference, shift + k))).collect();
 	};
 	let start = aux::address(code, 0);
-	let length = i64::from(last.offset) + last.words.len() as i64;
-	let listed = instructions.len() as i64;
-	let at = if i64::from(offset) >= length {
-		listed + i64::from(offset) - length
+	let length = i128::from(last.offset_words) + last.words.len() as i128;
+	let listed = instructions.len() as i128;
+	let at = if i128::from(offset) >= length {
+		listed + i128::from(offset) - length
 	} else {
-		instructions.partition_point(|instruction| instruction.offset <= offset) as i64 - 1
+		instructions.partition_point(|instruction| instruction.offset_words <= offset) as i128 - 1
 	};
-	(0..count as i64)
+	(0..count as i128)
 		.map(|k| {
 			let index = at + shift + k;
 			if index < 0 {
-				Err(start.wrapping_add_signed(index))
+				Err(aux::shift_address(start, index))
 			} else if index >= listed {
-				Err(start.wrapping_add_signed(length + index - listed))
+				Err(aux::shift_address(start, length + index - listed))
 			} else {
 				Ok(index as usize)
 			}
@@ -2611,17 +2629,22 @@ mod tests {
 	}
 
 	#[test]
-	fn a_disconnect_is_known_as_it_is_read() {
-		let asks = super::asks_to_disconnect;
+	fn a_disconnect_or_terminate_is_known_as_it_is_read() {
+		let asks = super::asks_to_leave;
 		assert!(asks(
 			r#"{"seq":9,"type":"request","command":"disconnect","arguments":{"terminateDebuggee":true}}"#
 		));
 		assert!(asks(r#"{"command":"disconnect"}"#));
+		assert!(asks(r#"{"seq":5,"type":"request","command":"terminate"}"#));
 		assert!(!asks(
-			r#"{"seq":4,"type":"request","command":"evaluate","arguments":{"expression":""disconnect""}}"#
+			r#"{"seq":4,"type":"request","command":"evaluate","arguments":{"expression":"\"disconnect\""}}"#
 		));
-		assert!(!asks(r#"{"seq":5,"type":"request","command":"terminate"}"#));
+		assert!(!asks(
+			r#"{"seq":6,"type":"request","command":"evaluate","arguments":{"expression":"\"terminate\""}}"#
+		));
+		assert!(!asks(r#"{"seq":7,"type":"request","command":"continue"}"#));
 		assert!(!asks("disconnect"));
+		assert!(!asks("terminate"));
 	}
 
 	#[test]
@@ -2847,8 +2870,8 @@ mod tests {
 	fn three() -> Vec<auxtools_protocol::BytecodeInstruction> {
 		[(0, 2), (2, 1), (3, 3)]
 			.into_iter()
-			.map(|(offset, length)| auxtools_protocol::BytecodeInstruction {
-				offset,
+			.map(|(offset_words, length)| auxtools_protocol::BytecodeInstruction {
+				offset_words,
 				words: vec![0; length],
 				text: "x".to_owned(),
 				line: None
@@ -2858,18 +2881,43 @@ mod tests {
 
 	#[test]
 	fn an_address_is_the_proc_its_code_and_the_offset() {
-		use auxtools_protocol::{address, from_address, CodeRef};
+		use super::address_text;
+		use auxtools_protocol::{address, address_with_offset, from_address, shift_address, CodeRef, MAX_INSTRUCTION_ADDRESS, MAX_OLD_CODE};
 		let code = CodeRef { proc: 0x2a, old: 3 };
-		assert_eq!(address(code, 0x10), 0x0000_002a_0003_0010);
-		assert_eq!(from_address(0x0000_002a_0003_0010), (code, 0x10));
-		assert_eq!(parse_address("0x0000002A00030010"), Some(0x0000_002a_0003_0010));
+		let packed = 0x0000_002a_0000_0003_0010u128;
+		assert_eq!(address(code, 0x10), packed);
+		assert_eq!(from_address(packed), (code, 0x10));
+		assert_eq!(address_text(packed), "0x0000002A000000030010");
+		assert_eq!(parse_address("0x0000002A000000030010"), Some(packed));
+		assert_eq!(parse_address(" 0X0000002a000000030010 "), Some(packed));
 		assert_eq!(parse_address("16"), Some(16));
 		assert_eq!(parse_address("nowhere"), None);
+		assert_eq!(parse_address("0x100000000000000000000"), None);
+
+		for proc in [0, 0x2a, u32::MAX] {
+			for old in [0, 1, 65_534, 65_535, 65_536, MAX_OLD_CODE] {
+				for offset in [0, 1, u16::MAX] {
+					let code = CodeRef { proc, old };
+					let encoded = address(code, offset);
+					assert!(encoded <= MAX_INSTRUCTION_ADDRESS);
+					let text = address_text(encoded);
+					assert_eq!(text.len(), 22);
+					assert_eq!(parse_address(&text), Some(encoded));
+					assert_eq!(from_address(encoded), (code, offset));
+				}
+			}
+		}
+
+		assert_eq!(address_with_offset(packed, 0x22), address(code, 0x22));
+		assert_eq!(shift_address(0, -1), MAX_INSTRUCTION_ADDRESS);
+		assert_eq!(shift_address(MAX_INSTRUCTION_ADDRESS, 1), 0);
+		assert_eq!(shift_address(packed, -0x10), address(code, 0));
+		assert_eq!(shift_address(packed, 0x05), address(code, 0x15));
 	}
 
 	#[test]
 	fn a_window_has_as_many_places_as_asked_for_in_order() {
-		use auxtools_protocol::{address, CodeRef};
+		use auxtools_protocol::{address, shift_address, CodeRef};
 		let code = CodeRef { proc: 7, old: 0 };
 		let start = address(code, 0);
 		let listed = three();
@@ -2882,5 +2930,21 @@ mod tests {
 			Err(start + 7)
 		]);
 		assert_eq!(instruction_window(100, code, 100, &[], -1, 3), [Err(99), Err(100), Err(101)]);
+
+		let high_empty = instruction_window(100, code, 100, &[], i64::MAX, 2);
+		assert_eq!(high_empty, [
+			Err(shift_address(100, i128::from(i64::MAX))),
+			Err(shift_address(100, i128::from(i64::MAX) + 1))
+		]);
+		let high_listed = instruction_window(start + 2, code, 2, &listed, i64::MAX, 2);
+		assert_eq!(high_listed, [
+			Err(shift_address(start, 6 + (1 + i128::from(i64::MAX)) - 3)),
+			Err(shift_address(start, 6 + (1 + i128::from(i64::MAX) + 1) - 3))
+		]);
+		let low_listed = instruction_window(start, code, 0, &listed, i64::MIN, 2);
+		assert_eq!(low_listed, [
+			Err(shift_address(start, i128::from(i64::MIN))),
+			Err(shift_address(start, i128::from(i64::MIN) + 1))
+		]);
 	}
 }

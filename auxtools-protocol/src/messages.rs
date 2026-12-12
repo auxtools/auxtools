@@ -179,7 +179,7 @@ pub enum Response {
 		skipped: u32
 	},
 	Offset {
-		offset: Option<u32>
+		offset_words: Option<u32>
 	},
 	Stacks {
 		stacks: Vec<Stack>,
@@ -254,7 +254,7 @@ pub enum Response {
 	Uptime {
 		loaded: u64,
 		up: f64,
-		world_time: f64,
+		world_time_ds: f64,
 		loads: u32,
 		last_reload: Option<JournalEntry>,
 		started: bool
@@ -278,7 +278,8 @@ pub enum Response {
 	Breakpoints(Vec<PlacedBreakpoint>),
 	Coverage(Result<(), String>),
 	CoverageEnded(Coverage),
-	GuestKey(Result<(), String>)
+	GuestKey(Result<(), String>),
+	Heartbeat
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -356,7 +357,7 @@ pub struct ProfiledTotal {
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProfiledInstruction {
-	pub offset: u16,
+	pub offset_words: u16,
 	pub hits: u64,
 	pub own_ns: u64,
 	pub callee_ns: u64
@@ -388,8 +389,8 @@ pub enum Reconnected {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct JournalEntry {
 	pub number: u64,
-	pub time: u64,
-	pub world_time: f64,
+	pub unix_ms: u64,
+	pub world_time_ds: f64,
 	pub event: JournalEvent
 }
 
@@ -467,25 +468,40 @@ pub struct ProcRef {
 #[derive(Serialize, Deserialize, Debug, Hash, PartialEq, Eq, Clone)]
 pub struct InstructionRef {
 	pub proc: ProcRef,
-	pub offset: u32
+	pub offset_words: u32
 }
+
+pub type InstructionAddress = u128;
+
+pub const CURRENT_CODE: u32 = 0;
+pub const UNNUMBERED: u32 = u32::MAX;
+pub const MAX_OLD_CODE: u32 = UNNUMBERED - 1;
+pub const MAX_INSTRUCTION_ADDRESS: InstructionAddress = (1u128 << 80) - 1;
 
 #[derive(Serialize, Deserialize, Debug, Hash, PartialEq, Eq, Clone, Copy)]
 pub struct CodeRef {
 	pub proc: u32,
-	pub old: u16
+	pub old: u32
 }
 
-pub const fn address(code: CodeRef, offset: u16) -> u64 {
-	(code.proc as u64) << 32 | (code.old as u64) << 16 | offset as u64
+pub const fn address(code: CodeRef, offset_words: u16) -> InstructionAddress {
+	(code.proc as u128) << 48 | (code.old as u128) << 16 | offset_words as u128
 }
 
-pub const fn from_address(address: u64) -> (CodeRef, u16) {
+pub const fn from_address(address: InstructionAddress) -> (CodeRef, u16) {
 	let code = CodeRef {
-		proc: (address >> 32) as u32,
-		old: (address >> 16) as u16
+		proc: ((address >> 48) & 0xFFFF_FFFF) as u32,
+		old: ((address >> 16) & 0xFFFF_FFFF) as u32
 	};
 	(code, address as u16)
+}
+
+pub const fn address_with_offset(address: InstructionAddress, offset_words: u16) -> InstructionAddress {
+	(address & MAX_INSTRUCTION_ADDRESS & !0xFFFF) | offset_words as u128
+}
+
+pub const fn shift_address(address: InstructionAddress, delta_words: i128) -> InstructionAddress {
+	address.wrapping_add(delta_words as u128) & MAX_INSTRUCTION_ADDRESS
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -498,7 +514,7 @@ pub struct Disassembly {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct BytecodeInstruction {
-	pub offset: u16,
+	pub offset_words: u16,
 	pub words: Vec<u32>,
 	pub text: String,
 	pub line: Option<u32>
