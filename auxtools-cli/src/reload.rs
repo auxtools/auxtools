@@ -191,12 +191,13 @@ fn without_existing_statics(plan: &mut Plan, changes: &Changes, before: &Snapsho
 		let sent = |local: &StaticVar, read_now: bool| -> Option<bool> {
 			let old_nth = was(&local.name, local_number(&local.scope));
 			let initialized = local.init.is_some() && local.value.is_none() && !local.constant;
+			if local.constant {
+				return (old_nth.is_none() || read_now).then_some(old_nth.is_some());
+			}
 			if !old_nth.is_some_and(|old_nth| old.read_as(&local.name, old_nth)) {
 				return (old_nth.is_none() || read_now && !initialized).then_some(false);
 			}
-			(local.constant && read_now)
-				.then_some(true)
-				.or_else(|| (read_now && !initialized && old.parsed(&local.name)).then_some(false))
+			(read_now && !initialized && old.parsed(&local.name)).then_some(false)
 		};
 		let run_once: Vec<&[Node]> = (code.statics.iter())
 			.filter(|local| !local.constant && local.value.is_none())
@@ -219,19 +220,36 @@ fn without_existing_statics(plan: &mut Plan, changes: &Changes, before: &Snapsho
 			local.constant = constant;
 			true
 		});
-		found.extend(old.reads.iter().map(|entry| {
-			LocalReads {
+		let mut names: Vec<&str> = old.declared.iter().map(|local| local.name).collect();
+		for entry in &old.reads {
+			if !names.contains(&entry.name.as_str()) {
+				names.push(entry.name.as_str());
+			}
+		}
+		let mut seen_names: Vec<&str> = vec![];
+		for name in names {
+			if seen_names.contains(&name) {
+				continue;
+			}
+			seen_names.push(name);
+			let (reads, parsed) = old
+				.reads
+				.iter()
+				.find(|entry| entry.name == name)
+				.map(|entry| (entry.reads.clone(), entry.parsed.clone()))
+				.unwrap_or_default();
+			found.push(LocalReads {
 				proc: code.proc.clone(),
-				name: entry.name.clone(),
-				reads: entry.reads.clone(),
-				parsed: entry.parsed.clone(),
+				name: name.to_owned(),
+				reads,
+				parsed,
 				kept: matched
 					.iter()
-					.filter(|(had, _, old_nth)| *had == entry.name && old.read_as(had, *old_nth))
+					.filter(|(had, ..)| *had == name)
 					.map(|(_, new, old)| (*new, *old))
 					.collect()
-			}
-		}));
+			});
+		}
 	}
 	found
 }
@@ -240,13 +258,31 @@ fn removed_locals(plan: &Plan, before: &Snapshot) -> Vec<LocalReads> {
 	let mut found = vec![];
 	for removed in &plan.removed_procs {
 		let old = OldLocals::of(before, &removed.proc);
-		found.extend(old.reads.into_iter().map(|entry| LocalReads {
-			proc: removed.proc.clone(),
-			name: entry.name,
-			reads: entry.reads,
-			parsed: entry.parsed,
-			kept: vec![]
-		}));
+		let mut seen_names: Vec<&str> = vec![];
+		for name in old
+			.declared
+			.iter()
+			.map(|local| local.name)
+			.chain(old.reads.iter().map(|e| e.name.as_str()))
+		{
+			if seen_names.contains(&name) {
+				continue;
+			}
+			seen_names.push(name);
+			let (reads, parsed) = old
+				.reads
+				.iter()
+				.find(|entry| entry.name == name)
+				.map(|entry| (entry.reads.clone(), entry.parsed.clone()))
+				.unwrap_or_default();
+			found.push(LocalReads {
+				proc: removed.proc.clone(),
+				name: name.to_owned(),
+				reads,
+				parsed,
+				kept: vec![]
+			});
+		}
 	}
 	found
 }
@@ -264,18 +300,36 @@ fn owners_locals(init: &GlobalInit, plan: &Plan, before: &Snapshot) -> Vec<Local
 		}
 		seen.push(proc);
 		let old = OldLocals::of(before, proc);
-		found.extend(old.reads.iter().map(|entry| {
-			LocalReads {
+		let mut seen_names: Vec<&str> = vec![];
+		for name in old
+			.declared
+			.iter()
+			.map(|local| local.name)
+			.chain(old.reads.iter().map(|e| e.name.as_str()))
+		{
+			if seen_names.contains(&name) {
+				continue;
+			}
+			seen_names.push(name);
+			let (reads, parsed) = old
+				.reads
+				.iter()
+				.find(|entry| entry.name == name)
+				.map(|entry| (entry.reads.clone(), entry.parsed.clone()))
+				.unwrap_or_default();
+			found.push(LocalReads {
 				proc: proc.clone(),
-				name: entry.name.clone(),
-				reads: entry.reads.clone(),
-				parsed: entry.parsed.clone(),
-				kept: (old.declared.iter())
-					.filter(|local| local.name == entry.name && old.read_as(&entry.name, local.nth))
+				name: name.to_owned(),
+				reads,
+				parsed,
+				kept: old
+					.declared
+					.iter()
+					.filter(|local| local.name == name)
 					.map(|local| (local.nth, local.nth))
 					.collect()
-			}
-		}));
+			});
+		}
 	}
 	found
 }
@@ -638,7 +692,7 @@ mod tests {
 					.map(move |local| format!("{} {} {}", reload.proc, local.name, local.constant))
 			})
 			.collect();
-		assert_eq!(statics, ["/f LIMIT false"]);
+		assert_eq!(statics, ["/f LIMIT true"]);
 		let reads: Vec<String> = sent
 			.local_reads
 			.iter()
@@ -685,10 +739,10 @@ mod tests {
 			.iter()
 			.map(|local| format!("{} {}", local.name, local.constant))
 			.collect();
-		assert_eq!(statics, ["LIMIT false", "count false"]);
+		assert_eq!(statics, ["LIMIT true", "count false"]);
 		assert_eq!(parsed_reads(&sent), ["LIMIT [] 13-13:-", "count [] 11-11:0 13-13:0"]);
 		let kept: Vec<String> = sent.local_reads.iter().map(|reads| format!("{} {:?}", reads.name, reads.kept)).collect();
-		assert_eq!(kept, ["LIMIT []", "count [(0, 0)]"]);
+		assert_eq!(kept, ["LIMIT [(0, 0)]", "count [(0, 0)]"]);
 	}
 
 	#[test]
@@ -749,6 +803,18 @@ mod tests {
 		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		assert!(sent_statics(&sent).is_empty(), "expected no statics sent, got {:?}", sent_statics(&sent));
 		assert_eq!(sent.local_reads[0].kept, [(0, 0)]);
+	}
+
+	#[test]
+	fn a_request_sends_kept_pairs_for_unread_computed_statics_across_branch_insertion() {
+		let before = "/proc/mk(n)\n\treturn n\n/proc/f(x)\n\tif (x == 1)\n\t\tvar/static/n = mk(1)\n\treturn 0\n";
+		let after = "/proc/mk(n)\n\treturn n\n/proc/f(x)\n\tif (x == 2)\n\t\tvar/static/n = mk(2)\n\t\treturn n\n\tif (x == 1)\n\t\tvar/static/n = \
+		             mk(1)\n\t\treturn n\n\treturn 0\n";
+		let (old, changes) = edited("unread-branch-added", before, after);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
+		assert_eq!(sent_statics(&sent), ["n Proc { path: \"/proc/f\", nth: 0 }"]);
+		let kept: Vec<String> = sent.local_reads.iter().map(|reads| format!("{} {:?}", reads.name, reads.kept)).collect();
+		assert_eq!(kept, ["n [(1, 0)]"]);
 	}
 
 	#[test]
