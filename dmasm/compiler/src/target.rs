@@ -61,7 +61,7 @@ impl ByondVersion {
         self.at_least(1644)
     }
 
-    pub(crate) const fn rounds_colours_as_folded(self) -> bool {
+    pub(crate) const fn rounds_colours_through_single(self) -> bool {
         self.at_least(1644)
     }
 

@@ -167,15 +167,35 @@ fn tan_folds_as_each_build_does() {
 #[test]
 fn a_colour_left_to_run_keeps_a_null_alpha_as_0() {
     for byond in [B515_1637, ByondVersion::new(515, 1643)] {
-        let code = ret(byond, "rgb(10, 20, 50, null, COLORSPACE_HSL)");
-        assert!(code.ends_with("PushInt 0\nPushInt 2\nRgbEx"), "{}", code);
-        let code = ret(byond, "rgb(a, 20, 50, null, COLORSPACE_HSL)");
-        assert!(code.ends_with("GetVar null\nPushInt 2\nRgbEx"), "{}", code);
+        assert_eq!(
+            ret(byond, "rgb(10, 20, 50, null, COLORSPACE_HSL)"),
+            "PushVal \"#996e6600\""
+        );
     }
     for byond in [ByondVersion::new(515, 1644), B515_1647, B516_1688] {
         assert_eq!(
             ret(byond, "rgb(10, 20, 50, null, COLORSPACE_HSL)"),
             "PushVal \"#996f6600\""
+        );
+    }
+    for byond in [B515_1637, ByondVersion::new(515, 1644), B516_1688] {
+        let code = ret(byond, "rgb(10, 20, 50, null, 4)");
+        assert!(code.ends_with("PushInt 0\nPushInt 4\nRgbEx"), "{}", code);
+        let code = ret(byond, "rgb(10, 20, 50, \"x\", 1.5)");
+        assert!(code.ends_with("PushInt 0\nPushVal 1.5\nRgbEx"), "{}", code);
+        let code = ret(byond, "rgb(a, 20, 50, null, COLORSPACE_HSL)");
+        assert!(code.ends_with("GetVar null\nPushInt 2\nRgbEx"), "{}", code);
+        let code = ret(byond, "rgb(a, 20, 50, \"x\", COLORSPACE_HSL)");
+        assert!(
+            code.ends_with("PushVal \"x\"\nPushInt 2\nRgbEx"),
+            "{}",
+            code
+        );
+        let code = ret(byond, "rgb(10, 20, 50, null, a)");
+        assert!(
+            code.ends_with("GetVar null\nGetVar arg(0)\nRgbEx"),
+            "{}",
+            code
         );
     }
 }
@@ -750,6 +770,102 @@ fn a_colour_of_constants_is_its_text_in_any_colour_space() {
         text("rgb(0, 60, 25, space = COLORSPACE_HCY)"),
         "PushVal \"#991919\""
     );
+    for byond in [B515_1637, ByondVersion::new(515, 1643)] {
+        assert_eq!(
+            ret(byond, "rgb(158, 53, 70, 64, COLORSPACE_HSV)"),
+            "PushVal \"#54b29040\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 70, space = COLORSPACE_HSV)"),
+            "PushVal \"#b2b2b2\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 70, space = COLORSPACE_HSL)"),
+            "PushVal \"#b3b3b3\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 70, space = COLORSPACE_HCY)"),
+            "PushVal \"#b2b2b2\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(330, 60, 75, space = COLORSPACE_HCY)"),
+            "PushVal \"#e6aac8\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(200, 100, 75, space = COLORSPACE_HSV)"),
+            "PushVal \"#0080bf\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 0.19607842, space = COLORSPACE_HSV)"),
+            "PushVal \"#000000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 0.19607842, space = COLORSPACE_HSL)"),
+            "PushVal \"#000000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 0.19607842, space = COLORSPACE_HCY)"),
+            "PushVal \"#000000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(h = 90, s = 100.4, v = 64)"),
+            "PushVal \"#51a300\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(h = -30, s = 150, v = 64)"),
+            "PushVal \"#a30029\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(1e9, 100, 100, space = COLORSPACE_HSV)"),
+            "PushVal \"#ff00ff\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(1e18, 100, 100, space = COLORSPACE_HSV)"),
+            "PushVal \"#ff0000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(-1e18, 100, 100, space = COLORSPACE_HSV)"),
+            "PushVal \"#ff0000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(1e18, 100, 50, space = COLORSPACE_HSL)"),
+            "PushVal \"#ff0000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(1e18, 100, 50, space = COLORSPACE_HCY)"),
+            "PushVal \"#ff4949\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(-1e18, 100, 50, space = COLORSPACE_HCY)"),
+            "PushVal \"#ff4949\""
+        );
+    }
+    for byond in [ByondVersion::new(515, 1644), B515_1647, B516_1688] {
+        assert_eq!(
+            ret(byond, "rgb(1e9, 100, 100, space = COLORSPACE_HSV)"),
+            "PushVal \"#aa00ff\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(1e18, 100, 100, space = COLORSPACE_HSV)"),
+            "PushVal \"#ffaa00\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(-1e18, 100, 100, space = COLORSPACE_HSV)"),
+            "PushVal \"#ff00aa\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(1e18, 100, 50, space = COLORSPACE_HSL)"),
+            "PushVal \"#ffaa00\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(1e18, 100, 50, space = COLORSPACE_HCY)"),
+            "PushVal \"#be7f00\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(-1e18, 100, 50, space = COLORSPACE_HCY)"),
+            "PushVal \"#ff33bb\""
+        );
+    }
     for byond in [ByondVersion::new(515, 1644), B515_1647] {
         assert_eq!(
             ret(byond, "rgb(330, 60, 75, space = COLORSPACE_HCY)"),
@@ -763,15 +879,95 @@ fn a_colour_of_constants_is_its_text_in_any_colour_space() {
             ret(byond, "rgb(0, 0, 70, space = COLORSPACE_HSV)"),
             "PushVal \"#b3b3b3\""
         );
-    }
-    for byond in [B515_1637, ByondVersion::new(515, 1643)] {
-        assert!(ret(byond, "rgb(158, 53, 70, 64, COLORSPACE_HSV)").ends_with("RgbEx"));
-        assert!(ret(byond, "rgb(0, 0, 70, space = COLORSPACE_HSV)").ends_with("RgbEx"));
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 70, space = COLORSPACE_HCY)"),
+            "PushVal \"#b3b3b3\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 0.19607842, space = COLORSPACE_HSV)"),
+            "PushVal \"#010101\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 0.19607842, space = COLORSPACE_HSL)"),
+            "PushVal \"#010101\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 0, 0.19607842, space = COLORSPACE_HCY)"),
+            "PushVal \"#010101\""
+        );
     }
     assert_eq!(
         ret(B515_1637, "rgb(0, 0, 71, space = COLORSPACE_HSV)"),
         "PushVal \"#b5b5b5\""
     );
+    for byond in [B515_1637, ByondVersion::new(515, 1644), B516_1688] {
+        assert_eq!(
+            ret(byond, "hsl2rgb(0, 0, 0.19607842)"),
+            "PushVal \"#000000\""
+        );
+        assert_eq!(ret(byond, "hsl2rgb(10, 20, 50)"), "PushVal \"#996f66\"");
+        assert_eq!(ret(byond, "rgb(1e20, -1e20, 300)"), "PushVal \"#ff00ff\"");
+        assert_eq!(
+            ret(byond, "rgb(0, 100, 1e6, space = COLORSPACE_HSV)"),
+            "PushVal \"#ff0000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 1e10, 1e10, space = COLORSPACE_HSL)"),
+            "PushVal \"#ffffff\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 1e10, 1e10, space = COLORSPACE_HCY)"),
+            "PushVal \"#000000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(120, 100, 1e10, space = COLORSPACE_HCY)"),
+            "PushVal \"#00ff00\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 100, 1e6, space = COLORSPACE_HCY)"),
+            "PushVal \"#ffffff\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 100, 1e9, space = COLORSPACE_HCY)"),
+            "PushVal \"#ff0000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 100, 1.#INF, space = COLORSPACE_HCY)"),
+            "PushVal \"#000000\""
+        );
+    }
+    for byond in [
+        B515_1637,
+        ByondVersion::new(515, 1644),
+        ByondVersion::new(516, 1656),
+    ] {
+        assert_eq!(
+            ret(byond, "rgb(0, 1e10, 1e10, space = COLORSPACE_HSV)"),
+            "PushVal \"#000000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 100, 1e9, space = COLORSPACE_HSV)"),
+            "PushVal \"#000000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 100, 1.#INF, space = COLORSPACE_HSV)"),
+            "PushVal \"#000000\""
+        );
+    }
+    for byond in [ByondVersion::new(516, 1657), B516_1688] {
+        assert_eq!(
+            ret(byond, "rgb(0, 1e10, 1e10, space = COLORSPACE_HSV)"),
+            "PushVal \"#ff0000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 100, 1e9, space = COLORSPACE_HSV)"),
+            "PushVal \"#ff0000\""
+        );
+        assert_eq!(
+            ret(byond, "rgb(0, 100, 1.#INF, space = COLORSPACE_HSV)"),
+            "PushVal \"#ff0000\""
+        );
+    }
     assert!(text("rgb(a, 2, 3)").ends_with("Rgb"));
     assert!(text("rgb(h = a, s = 2, v = 3)").ends_with("RgbEx"));
 }

@@ -3257,19 +3257,58 @@ fn a_fold_that_differs_by_platform_is_warned_about() {
     quiet("arctan(2)", dmasm_compiler::ByondVersion::new(515, 1637));
     warned(
         "rgb(0, 60, 25, space = COLORSPACE_HSV)",
-        "`rgb()` is folded to `#401919`, matching Linux DreamMaker",
+        "`rgb()` is folded to `#401919` following Linux DreamMaker's rounding",
     );
     warned(
         "rgb(h = 180, s = 60, l = 25)",
-        "Windows may round a channel differently",
+        "Windows or Linux x87 extended precision may round a channel differently",
     );
     quiet("rgb(0, 60, 26, space = COLORSPACE_HSV)", latest);
     quiet("rgb(127.5, 2, 3)", latest);
     quiet("rgb(0, 60, a, space = COLORSPACE_HSV)", latest);
-    quiet(
+    let old = dmasm_compiler::ByondVersion::new(515, 1637);
+    let warned_on = |byond, expr: &str, expected: &str| {
+        let compiled = compiled_of(&format!("/proc/f(a)\n\treturn {expr}\n"), "", "f", byond);
+        assert!(
+            compiled
+                .warnings
+                .iter()
+                .any(|w| w.message.contains(expected)),
+            "{expr} on {byond}: {:?}",
+            compiled.warnings
+        );
+    };
+    warned_on(
+        old,
         "rgb(0, 60, 25, space = COLORSPACE_HSV)",
-        dmasm_compiler::ByondVersion::new(515, 1637),
+        "`rgb()` is folded to `#401919` following Linux DreamMaker's rounding",
     );
+    warned_on(
+        old,
+        "rgb(0, 0, 70, space = COLORSPACE_HSV)",
+        "`rgb()` is folded to `#b2b2b2` following Linux DreamMaker's rounding",
+    );
+    warned_on(
+        old,
+        "rgb(24, 100, 0.49019605, space = COLORSPACE_HSV)",
+        "Windows or Linux x87 extended precision may round a channel differently",
+    );
+    warned_on(
+        latest,
+        "rgb(24, 100, 0.49019605, space = COLORSPACE_HSV)",
+        "Windows or Linux x87 extended precision may round a channel differently",
+    );
+    warned_on(
+        latest,
+        "rgb(1e18, 100, 100, space = COLORSPACE_HSV)",
+        "`rgb()` is folded to `#ffaa00` following Linux DreamMaker's rounding",
+    );
+    warned_on(
+        latest,
+        "rgb(1e20, 100, 100, space = COLORSPACE_HSV)",
+        "Windows or Linux x87 extended precision may round a channel differently",
+    );
+    quiet("rgb(0, 0, 71, space = COLORSPACE_HSV)", old);
 }
 
 #[test]
