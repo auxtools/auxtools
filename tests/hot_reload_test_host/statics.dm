@@ -428,3 +428,76 @@ var/datum/st_scoped/st_scoped_holder
 
 /proc/st_scoped_calls()
 	return 0
+
+#define ST_MACRO_PAIR if (which == 1) { var/static/st_mac = st_next_seq(); } if (which == 2) { var/static/st_mac = st_next_seq(); }
+
+var/st_seq = 0
+
+/proc/st_next_seq()
+	st_seq++
+	return st_seq
+
+/proc/st_macro_unread(which)
+	ST_MACRO_PAIR
+	return 0
+
+/proc/st_ident_a()
+	var/static/st_ident = st_next_seq()
+	return 0
+
+/proc/st_ident_b()
+	var/static/st_ident = st_next_seq()
+	return 0
+
+/datum/st_ident_ov/proc/get()
+	var/static/st_ident = st_next_seq()
+	return 0
+
+/datum/st_ident_ov/get()
+	var/static/st_ident = st_next_seq()
+	return ..()
+
+var/st_five = 100
+
+/datum/st_five
+	var/static/st_five = 200
+
+/datum/st_five/proc/with_param(st_five)
+	return st_five
+
+/datum/st_five/proc/with_const()
+	var/const/st_five = 300
+	return 0
+
+/datum/st_five/proc/with_static()
+	var/static/st_five = st_next_seq()
+	return 0
+
+/proc/st_def_icon()
+	return null
+
+/proc/st_def_target(which)
+	if (which == 1)
+		var/static/st_def_val = st_def_seed()
+		return 0
+	return 0
+
+var/st_def_runs = 0
+
+/proc/st_def_seed()
+	st_def_runs++
+	return 7
+
+var/st_ov_seq = 0
+
+/proc/st_ov_next()
+	st_ov_seq++
+	return st_ov_seq
+
+/datum/st_ov_reboot/proc/get()
+	var/static/st_ov = st_ov_next()
+	return "[st_ov]"
+
+/datum/st_ov_reboot/get()
+	var/static/st_ov = st_ov_next() + 20
+	return "[..()] [st_ov]"

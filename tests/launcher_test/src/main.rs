@@ -2465,56 +2465,96 @@ fn without_debug_info(server: &str) {
 }
 
 fn unread_statics(server: &str) {
-	let (dir, dme) = attach_host_copy("statics");
-	let code = dir.join("attach_host.dm");
-	let mut source = std::fs::read_to_string(&code).unwrap();
-	source.push_str(
-		"\nvar/inits = 0\n\n/proc/count_init(x)\n\tinits++\n\treturn x\n\n/proc/unread_static()\n\tvar/static/kept = count_init(1)\n\treturn \
-		 1\n\n// __PROC__ needs BYOND 515.1644.\n#if DM_VERSION > 515 || DM_BUILD >= 1644\n#define STATIC_NAME __PROC__\n#else\n#define STATIC_NAME \
-		 2\n#endif\n\n/proc/unread_static_proc()\n\tvar/static/named = count_init(STATIC_NAME)\n\treturn 1\n"
-	);
-	std::fs::write(&code, &source).unwrap();
-	paths::compile(&dme);
-	let dmb = dme.with_extension("dmb");
-
-	let mut started = Started::default();
-	let args = launch_args(&dmb, server, &["--detach", "--json"]);
-	let (got, printed) = launcher_command(&args.iter().map(String::as_str).collect::<Vec<_>>());
-	assert_eq!(got, 0, "unexpected launch --detach output: {}", printed);
-	let launched: serde_json::Value = serde_json::from_str(printed.lines().next().unwrap_or_default())
-		.unwrap_or_else(|_| panic!("unexpected launch --detach --json output: {}", printed));
-	let pid = launched["pid"].as_u64().unwrap();
-	started.pids.extend([pid, launched["launcher"].as_u64().unwrap()]);
-	let pid_text = pid.to_string();
-	let cli = Cli::new(&pid_text);
-	assert_eq!(cli.run(&["eval", "inits"], 0).trim(), "2");
-
-	for (n, edited) in ["1 + 1", "3"].iter().enumerate() {
-		let before = if n == 0 { "1".to_owned() } else { "1 + 1".to_owned() };
-		source = source.replace(
-			&format!("count_init(1)\n\treturn {}\n", before),
-			&format!("count_init(1)\n\treturn {}\n", edited)
+	for debug_info in [true, false] {
+		let tag = if debug_info { "statics" } else { "statics_nodebug" };
+		let (dir, dme) = attach_host_copy(tag);
+		if !debug_info {
+			let dme_text = std::fs::read_to_string(&dme).unwrap().replace("#define DEBUG\n", "");
+			std::fs::write(&dme, dme_text).unwrap();
+		}
+		let code = dir.join("attach_host.dm");
+		let mut source = std::fs::read_to_string(&code).unwrap();
+		source.push_str(
+			"\n#define UNREAD_PAIR if (which == 1) { var/static/pair = count_init(10); } if (which == 2) { var/static/pair = count_init(20); \
+			 }\n\nvar/inits = 0\n\n/proc/count_init(x)\n\tinits++\n\treturn isnum(x) ? x + inits : x\n\n/proc/unread_static()\n\tvar/static/kept = \
+			 count_init(1)\n\treturn 1\n\n/proc/unread_macro(which)\n\tUNREAD_PAIR\n\treturn 0\n\n/proc/unread_ident_a()\n\tvar/static/same = \
+			 count_init(100)\n\treturn 0\n\n/proc/unread_ident_b()\n\tvar/static/same = count_init(100)\n\treturn 0\n\n// __PROC__ needs BYOND \
+			 515.1644.\n#if DM_VERSION > 515 || DM_BUILD >= 1644\n#define STATIC_NAME __PROC__\n#else\n#define STATIC_NAME \
+			 2\n#endif\n\n/proc/unread_static_proc()\n\tvar/static/named = count_init(STATIC_NAME)\n\treturn 1\n"
 		);
-		source = source.replace(
-			&format!("count_init(STATIC_NAME)\n\treturn {}\n", before),
-			&format!("count_init(STATIC_NAME)\n\treturn {}\n", edited)
-		);
+		std::fs::write(&code, &source).unwrap();
+		paths::compile(&dme);
+		let dmb = dme.with_extension("dmb");
+
+		let mut started = Started::default();
+		let args = launch_args(&dmb, server, &["--detach", "--json"]);
+		let (got, printed) = launcher_command(&args.iter().map(String::as_str).collect::<Vec<_>>());
+		assert_eq!(got, 0, "unexpected launch --detach output: {}", printed);
+		let launched: serde_json::Value = serde_json::from_str(printed.lines().next().unwrap_or_default())
+			.unwrap_or_else(|_| panic!("unexpected launch --detach --json output: {}", printed));
+		let pid = launched["pid"].as_u64().unwrap();
+		started.pids.extend([pid, launched["launcher"].as_u64().unwrap()]);
+		let pid_text = pid.to_string();
+		let cli = Cli::new(&pid_text);
+		assert_eq!(cli.run(&["eval", "inits"], 0).trim(), "6");
+
+		for (n, edited) in ["1 + 1", "3"].iter().enumerate() {
+			let before = if n == 0 { "1".to_owned() } else { "1 + 1".to_owned() };
+			source = source.replace(
+				&format!("count_init(1)\n\treturn {}\n", before),
+				&format!("count_init(1)\n\treturn {}\n", edited)
+			);
+			source = source.replace(
+				&format!("count_init(STATIC_NAME)\n\treturn {}\n", before),
+				&format!("count_init(STATIC_NAME)\n\treturn {}\n", edited)
+			);
+			let since = journal::newest(pid).to_string();
+			std::fs::write(&code, &source).unwrap();
+			let printed = cli.run(&["wait", "reload", "--since", &since, "--timeout", "15"], 0);
+			assert!(printed.contains("hot reload applied"), "the reload said {}", printed);
+			assert_eq!(cli.run(&["eval", "inits"], 0).trim(), "6", "an initializer ran again");
+		}
+		assert_eq!(cli.run(&["eval", "unread_static() + unread_static_proc()"], 0).trim(), "6");
+
+		source = source
+			.replace("count_init(1)\n\treturn 3\n", "count_init(1)\n\treturn kept + 10\n")
+			.replace(
+				"/proc/unread_macro(which)\n\tUNREAD_PAIR\n\treturn 0\n",
+				"/proc/unread_macro(which)\n\tif (which == 1)\n\t\tvar/static/pair = count_init(10)\n\t\treturn pair\n\tif (which == \
+				 2)\n\t\tvar/static/pair = count_init(20)\n\t\treturn pair\n\treturn 0\n"
+			)
+			.replace(
+				"/proc/unread_ident_a()\n\tvar/static/same = count_init(100)\n\treturn 0\n",
+				"/proc/unread_ident_a()\n\tvar/static/same = count_init(100)\n\treturn same\n"
+			)
+			.replace(
+				"/proc/unread_ident_b()\n\tvar/static/same = count_init(100)\n\treturn 0\n",
+				"/proc/unread_ident_b()\n\tvar/static/same = count_init(100)\n\treturn same\n"
+			);
 		let since = journal::newest(pid).to_string();
 		std::fs::write(&code, &source).unwrap();
 		let printed = cli.run(&["wait", "reload", "--since", &since, "--timeout", "15"], 0);
 		assert!(printed.contains("hot reload applied"), "the reload said {}", printed);
-		assert_eq!(cli.run(&["eval", "inits"], 0).trim(), "2", "an initializer ran again");
-	}
-	assert_eq!(cli.run(&["eval", "unread_static() + unread_static_proc()"], 0).trim(), "6");
+		assert_eq!(cli.run(&["eval", "unread_static()"], 0).trim(), "12");
+		assert_eq!(cli.run(&["eval", "\"[unread_macro(1)] [unread_macro(2)]\""], 0).trim(), "\"12 23\"");
+		assert_eq!(cli.run(&["eval", "\"[unread_ident_a()] [unread_ident_b()]\""], 0).trim(), "\"104 105\"");
+		assert_eq!(cli.run(&["eval", "inits"], 0).trim(), "6", "an initializer ran again");
 
-	source = source.replace("count_init(1)\n\treturn 3\n", "count_init(1)\n\treturn kept + 10\n");
-	let since = journal::newest(pid).to_string();
-	std::fs::write(&code, &source).unwrap();
-	let printed = cli.run(&["wait", "reload", "--since", &since, "--timeout", "15"], 0);
-	assert!(printed.contains("hot reload applied"), "the reload said {}", printed);
-	assert_eq!(cli.run(&["eval", "unread_static()"], 0).trim(), "11");
-	assert_eq!(cli.run(&["eval", "inits"], 0).trim(), "2", "an initializer ran again");
-	cli.run(&["stop", "--timeout", "10", "--kill"], 0);
-	drop(started);
-	println!("ok: reloads keep static locals the code doesn't read");
+		cli.run(&["reboot", "--timeout", "15"], 0);
+		assert_eq!(cli.run(&["eval", "unread_static()"], 0).trim(), "12");
+		assert_eq!(cli.run(&["eval", "\"[unread_macro(1)] [unread_macro(2)]\""], 0).trim(), "\"12 23\"");
+		assert_eq!(cli.run(&["eval", "\"[unread_ident_a()] [unread_ident_b()]\""], 0).trim(), "\"104 105\"");
+		assert_eq!(cli.run(&["eval", "inits"], 0).trim(), "6", "an initializer ran again after reboot");
+
+		paths::compile(&dme);
+		cli.run(&["reboot", "--timeout", "15"], 0);
+		assert_eq!(cli.run(&["eval", "unread_static()"], 0).trim(), "12");
+		assert_eq!(cli.run(&["eval", "\"[unread_macro(1)] [unread_macro(2)]\""], 0).trim(), "\"12 23\"");
+		assert_eq!(cli.run(&["eval", "\"[unread_ident_a()] [unread_ident_b()]\""], 0).trim(), "\"104 105\"");
+		assert_eq!(cli.run(&["eval", "inits"], 0).trim(), "6", "an initializer ran again after rebuild");
+
+		cli.run(&["stop", "--timeout", "10", "--kill"], 0);
+		drop(started);
+	}
+	println!("ok: reloads keep static locals the code doesn't read (with and without debug info, across reboot and rebuild)");
 }

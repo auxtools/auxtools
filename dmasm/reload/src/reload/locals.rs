@@ -5,6 +5,7 @@ use crate::syntax::catch_declarations;
 pub struct Declared<'a> {
     pub name: &'a str,
     pub nth: u32,
+    pub constant: bool,
     pub type_path: String,
     place: Vec<Step<'a>>,
     blocks: Vec<u32>,
@@ -96,6 +97,7 @@ impl<'a> Walk<'a> {
             self.out.push(Declared {
                 name,
                 nth: self.out.iter().filter(|had| had.name == name).count() as u32,
+                constant: var_type.flags.is_const(),
                 type_path: var_type.type_path.to_string(),
                 place: self.place.clone(),
                 blocks: self.blocks.clone(),

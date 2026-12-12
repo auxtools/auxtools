@@ -1,9 +1,12 @@
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals};
+use auxtools_protocol::{
+	BuiltLocalReads, BuiltProcStatics, BuiltStaticInit, BuiltStaticKind, BuiltStaticLocal, BuiltStaticName, BuiltStaticSlot, BuiltStatics,
+	HotReloadRequest, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals
+};
 use dmasm::{
 	diagnostic::Id,
-	reload::{locals, Changes, GlobalInit, Plan, ProcKey, ProcReload, Refusal, Snapshot, StaticVar},
+	reload::{locals, BuiltStaticKind as ReloadStaticKind, Changes, GlobalInit, Plan, ProcKey, ProcReload, Refusal, Snapshot, StaticVar},
 	Node, StaticScope
 };
 
@@ -80,6 +83,68 @@ pub fn source_globals(source: &Snapshot) -> SourceGlobals {
 	}
 }
 
+pub fn built_statics(source: &Snapshot) -> BuiltStatics {
+	let mut procs = vec![];
+	for key in source.procs() {
+		let old = OldLocals::of(source, key);
+		if old.declared.is_empty() {
+			continue;
+		}
+		let locals = old
+			.declared
+			.iter()
+			.map(|local| BuiltStaticLocal {
+				name: local.name.to_owned(),
+				nth: local.nth,
+				constant: local.constant
+			})
+			.collect();
+		let reads = old
+			.reads
+			.into_iter()
+			.map(|entry| BuiltLocalReads {
+				name: entry.name,
+				reads: entry.reads,
+				parsed: entry.parsed
+			})
+			.collect();
+		procs.push(BuiltProcStatics {
+			proc: key.clone(),
+			locals,
+			reads
+		});
+	}
+	let mut by_name: BTreeMap<String, BuiltStaticName> = BTreeMap::new();
+	for entry in source.built_statics() {
+		let kind = match entry.kind {
+			ReloadStaticKind::Global => BuiltStaticKind::Global,
+			ReloadStaticKind::Type(path) => BuiltStaticKind::Type(path),
+			ReloadStaticKind::Proc { proc, nth } => BuiltStaticKind::Proc { proc, nth }
+		};
+		let group = by_name.entry(entry.name.clone()).or_insert_with(|| BuiltStaticName {
+			name: entry.name,
+			slots: vec![],
+			inits: vec![]
+		});
+		group.slots.push(BuiltStaticSlot {
+			kind: kind.clone(),
+			constant: entry.constant,
+			computed: entry.computed
+		});
+		if entry.computed {
+			group.inits.push(BuiltStaticInit {
+				kind,
+				code_hash: entry.init_hash,
+				reads: entry.init_reads
+			});
+		}
+	}
+	BuiltStatics {
+		procs,
+		names: by_name.into_values().collect()
+	}
+}
+
 pub fn shadowing_procs(source: &Snapshot) -> Vec<ShadowingProc> {
 	let globals = &source.tree().root().get().vars;
 	let mut found = vec![];
@@ -126,12 +191,13 @@ fn without_existing_statics(plan: &mut Plan, changes: &Changes, before: &Snapsho
 		let sent = |local: &StaticVar, read_now: bool| -> Option<bool> {
 			let old_nth = was(&local.name, local_number(&local.scope));
 			let initialized = local.init.is_some() && local.value.is_none() && !local.constant;
+			if local.constant {
+				return (old_nth.is_none() || read_now).then_some(old_nth.is_some());
+			}
 			if !old_nth.is_some_and(|old_nth| old.read_as(&local.name, old_nth)) {
 				return (old_nth.is_none() || read_now && !initialized).then_some(false);
 			}
-			(local.constant && read_now)
-				.then_some(true)
-				.or_else(|| (read_now && !initialized && old.parsed(&local.name)).then_some(false))
+			(read_now && !initialized && old.parsed(&local.name)).then_some(false)
 		};
 		let run_once: Vec<&[Node]> = (code.statics.iter())
 			.filter(|local| !local.constant && local.value.is_none())
@@ -154,19 +220,36 @@ fn without_existing_statics(plan: &mut Plan, changes: &Changes, before: &Snapsho
 			local.constant = constant;
 			true
 		});
-		found.extend(old.reads.iter().map(|entry| {
-			LocalReads {
+		let mut names: Vec<&str> = old.declared.iter().map(|local| local.name).collect();
+		for entry in &old.reads {
+			if !names.contains(&entry.name.as_str()) {
+				names.push(entry.name.as_str());
+			}
+		}
+		let mut seen_names: Vec<&str> = vec![];
+		for name in names {
+			if seen_names.contains(&name) {
+				continue;
+			}
+			seen_names.push(name);
+			let (reads, parsed) = old
+				.reads
+				.iter()
+				.find(|entry| entry.name == name)
+				.map(|entry| (entry.reads.clone(), entry.parsed.clone()))
+				.unwrap_or_default();
+			found.push(LocalReads {
 				proc: code.proc.clone(),
-				name: entry.name.clone(),
-				reads: entry.reads.clone(),
-				parsed: entry.parsed.clone(),
+				name: name.to_owned(),
+				reads,
+				parsed,
 				kept: matched
 					.iter()
-					.filter(|(had, _, old_nth)| *had == entry.name && old.read_as(had, *old_nth))
+					.filter(|(had, ..)| *had == name)
 					.map(|(_, new, old)| (*new, *old))
 					.collect()
-			}
-		}));
+			});
+		}
 	}
 	found
 }
@@ -175,13 +258,31 @@ fn removed_locals(plan: &Plan, before: &Snapshot) -> Vec<LocalReads> {
 	let mut found = vec![];
 	for removed in &plan.removed_procs {
 		let old = OldLocals::of(before, &removed.proc);
-		found.extend(old.reads.into_iter().map(|entry| LocalReads {
-			proc: removed.proc.clone(),
-			name: entry.name,
-			reads: entry.reads,
-			parsed: entry.parsed,
-			kept: vec![]
-		}));
+		let mut seen_names: Vec<&str> = vec![];
+		for name in old
+			.declared
+			.iter()
+			.map(|local| local.name)
+			.chain(old.reads.iter().map(|e| e.name.as_str()))
+		{
+			if seen_names.contains(&name) {
+				continue;
+			}
+			seen_names.push(name);
+			let (reads, parsed) = old
+				.reads
+				.iter()
+				.find(|entry| entry.name == name)
+				.map(|entry| (entry.reads.clone(), entry.parsed.clone()))
+				.unwrap_or_default();
+			found.push(LocalReads {
+				proc: removed.proc.clone(),
+				name: name.to_owned(),
+				reads,
+				parsed,
+				kept: vec![]
+			});
+		}
 	}
 	found
 }
@@ -190,24 +291,45 @@ fn owners_locals(init: &GlobalInit, plan: &Plan, before: &Snapshot) -> Vec<Local
 	let mut found = vec![];
 	let mut seen: Vec<&ProcKey> = vec![];
 	for owner in init.owners.iter().flatten() {
+		if owner.new {
+			continue;
+		}
 		let proc = &owner.proc;
 		if seen.contains(&proc) || plan.reloads.iter().any(|code| code.proc == *proc) {
 			continue;
 		}
 		seen.push(proc);
 		let old = OldLocals::of(before, proc);
-		found.extend(old.reads.iter().map(|entry| {
-			LocalReads {
+		let mut seen_names: Vec<&str> = vec![];
+		for name in old
+			.declared
+			.iter()
+			.map(|local| local.name)
+			.chain(old.reads.iter().map(|e| e.name.as_str()))
+		{
+			if seen_names.contains(&name) {
+				continue;
+			}
+			seen_names.push(name);
+			let (reads, parsed) = old
+				.reads
+				.iter()
+				.find(|entry| entry.name == name)
+				.map(|entry| (entry.reads.clone(), entry.parsed.clone()))
+				.unwrap_or_default();
+			found.push(LocalReads {
 				proc: proc.clone(),
-				name: entry.name.clone(),
-				reads: entry.reads.clone(),
-				parsed: entry.parsed.clone(),
-				kept: (old.declared.iter())
-					.filter(|local| local.name == entry.name && old.read_as(&entry.name, local.nth))
+				name: name.to_owned(),
+				reads,
+				parsed,
+				kept: old
+					.declared
+					.iter()
+					.filter(|local| local.name == name)
 					.map(|local| (local.nth, local.nth))
 					.collect()
-			}
-		}));
+			});
+		}
 	}
 	found
 }
@@ -497,7 +619,7 @@ mod tests {
 
 	use auxtools_protocol::{HotReloadRequest, ReadOf, SourceGlobals};
 
-	use super::{merge, request, shadowing_procs, source_globals, unmatched_locals};
+	use super::{built_statics, merge, request, shadowing_procs, source_globals, unmatched_locals};
 
 	fn edited(name: &str, before: &str, after: &str) -> (Snapshot, Changes) {
 		let dir = std::env::temp_dir().join(format!("auxtools-reload-{}-{}", name, std::process::id()));
@@ -570,7 +692,7 @@ mod tests {
 					.map(move |local| format!("{} {} {}", reload.proc, local.name, local.constant))
 			})
 			.collect();
-		assert_eq!(statics, ["/f LIMIT false"]);
+		assert_eq!(statics, ["/f LIMIT true"]);
 		let reads: Vec<String> = sent
 			.local_reads
 			.iter()
@@ -617,10 +739,10 @@ mod tests {
 			.iter()
 			.map(|local| format!("{} {}", local.name, local.constant))
 			.collect();
-		assert_eq!(statics, ["LIMIT false", "count false"]);
+		assert_eq!(statics, ["LIMIT true", "count false"]);
 		assert_eq!(parsed_reads(&sent), ["LIMIT [] 13-13:-", "count [] 11-11:0 13-13:0"]);
 		let kept: Vec<String> = sent.local_reads.iter().map(|reads| format!("{} {:?}", reads.name, reads.kept)).collect();
-		assert_eq!(kept, ["LIMIT []", "count [(0, 0)]"]);
+		assert_eq!(kept, ["LIMIT [(0, 0)]", "count [(0, 0)]"]);
 	}
 
 	#[test]
@@ -681,6 +803,18 @@ mod tests {
 		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
 		assert!(sent_statics(&sent).is_empty(), "expected no statics sent, got {:?}", sent_statics(&sent));
 		assert_eq!(sent.local_reads[0].kept, [(0, 0)]);
+	}
+
+	#[test]
+	fn a_request_sends_kept_pairs_for_unread_computed_statics_across_branch_insertion() {
+		let before = "/proc/mk(n)\n\treturn n\n/proc/f(x)\n\tif (x == 1)\n\t\tvar/static/n = mk(1)\n\treturn 0\n";
+		let after = "/proc/mk(n)\n\treturn n\n/proc/f(x)\n\tif (x == 2)\n\t\tvar/static/n = mk(2)\n\t\treturn n\n\tif (x == 1)\n\t\tvar/static/n = \
+		             mk(1)\n\t\treturn n\n\treturn 0\n";
+		let (old, changes) = edited("unread-branch-added", before, after);
+		let sent = request(&changes, &old, shadowing_procs(&old), SourceGlobals::default(), false);
+		assert_eq!(sent_statics(&sent), ["n Proc { path: \"/proc/f\", nth: 0 }"]);
+		let kept: Vec<String> = sent.local_reads.iter().map(|reads| format!("{} {:?}", reads.name, reads.kept)).collect();
+		assert_eq!(kept, ["n [(1, 0)]"]);
 	}
 
 	#[test]
@@ -813,5 +947,80 @@ mod tests {
 		let mut procs: Vec<&str> = changes.plan.reloads.iter().map(|reload| reload.proc.path.as_str()).collect();
 		procs.sort_unstable();
 		assert_eq!(procs, ["/f", "/g"]);
+	}
+
+	#[test]
+	fn built_statics_describes_unread_consts_and_initializer_order() {
+		let source = [
+			"#define PAIR if (1) { var/static/x = mk(1); } if (1) { var/static/x = mk(2); }",
+			"/proc/mk(n)",
+			"\treturn n",
+			"var/x = mk(10)",
+			"/proc/p_mac()",
+			"\tPAIR",
+			"\tvar/const/c = 5",
+			"\treturn 0",
+			"/datum/a",
+			"\tvar/static/x = 20",
+			"\tproc/f()",
+			"\t\tvar/static/x = mk(30)",
+			"\t\treturn 0",
+			"/datum/a/f()",
+			"\tvar/static/x = mk(30)",
+			"\treturn 0",
+			""
+		]
+		.join("\n");
+		let (old, _) = edited("built-statics", &source, &source);
+		let manifest = built_statics(&old);
+
+		let p_mac = manifest.procs.iter().find(|entry| entry.proc.path == "/p_mac").expect("p_mac listed");
+		assert_eq!(
+			p_mac
+				.locals
+				.iter()
+				.map(|local| (local.name.as_str(), local.nth, local.constant))
+				.collect::<Vec<_>>(),
+			[("x", 0, false), ("x", 1, false), ("c", 0, true)]
+		);
+		assert!(p_mac.reads.is_empty(), "unread statics have no proc reads: {:?}", p_mac.reads);
+
+		let x = manifest.names.iter().find(|entry| entry.name == "x").expect("x listed");
+		assert_eq!(x.slots.len(), 6, "{:?}", x.slots);
+		assert_eq!(x.inits.len(), 5, "{:?}", x.inits);
+		assert_eq!(x.inits.iter().map(|init| &init.kind).collect::<Vec<_>>(), [
+			&auxtools_protocol::BuiltStaticKind::Proc {
+				proc: dmasm::reload::ProcKey {
+					path: "/p_mac".to_owned(),
+					override_id: 0
+				},
+				nth: 0
+			},
+			&auxtools_protocol::BuiltStaticKind::Proc {
+				proc: dmasm::reload::ProcKey {
+					path: "/p_mac".to_owned(),
+					override_id: 0
+				},
+				nth: 1
+			},
+			&auxtools_protocol::BuiltStaticKind::Global,
+			&auxtools_protocol::BuiltStaticKind::Proc {
+				proc: dmasm::reload::ProcKey {
+					path: "/datum/a/f".to_owned(),
+					override_id: 0
+				},
+				nth: 0
+			},
+			&auxtools_protocol::BuiltStaticKind::Proc {
+				proc: dmasm::reload::ProcKey {
+					path: "/datum/a/f".to_owned(),
+					override_id: 1
+				},
+				nth: 0
+			}
+		]);
+		assert!(x.inits.iter().all(|init| init.code_hash.is_some()), "{:?}", x.inits);
+		assert_ne!(x.inits[0].code_hash, x.inits[1].code_hash);
+		assert_eq!(x.inits[3].code_hash, x.inits[4].code_hash);
 	}
 }

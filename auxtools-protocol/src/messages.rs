@@ -156,7 +156,8 @@ pub enum Request {
 	GuestKey {
 		key: String
 	},
-	SourceGlobals(SourceGlobals)
+	SourceGlobals(SourceGlobals),
+	BuiltStatics(BuiltStatics)
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -868,6 +869,66 @@ pub struct ShadowingProc {
 	pub reads: Vec<Option<u32>>,
 	#[serde(default)]
 	pub parsed: Vec<ParsedRead>
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct BuiltStatics {
+	pub procs: Vec<BuiltProcStatics>,
+	pub names: Vec<BuiltStaticName>
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BuiltProcStatics {
+	pub proc: dmasm::reload::ProcKey,
+	pub locals: Vec<BuiltStaticLocal>,
+	#[serde(default)]
+	pub reads: Vec<BuiltLocalReads>
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BuiltStaticLocal {
+	pub name: String,
+	pub nth: u32,
+	pub constant: bool
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BuiltLocalReads {
+	pub name: String,
+	#[serde(default)]
+	pub reads: Vec<Option<u32>>,
+	#[serde(default)]
+	pub parsed: Vec<ParsedRead>
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BuiltStaticName {
+	pub name: String,
+	pub slots: Vec<BuiltStaticSlot>,
+	#[serde(default)]
+	pub inits: Vec<BuiltStaticInit>
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BuiltStaticSlot {
+	pub kind: BuiltStaticKind,
+	pub constant: bool,
+	pub computed: bool
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
+pub enum BuiltStaticKind {
+	Global,
+	Type(String),
+	Proc { proc: dmasm::reload::ProcKey, nth: u32 }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct BuiltStaticInit {
+	pub kind: BuiltStaticKind,
+	pub code_hash: Option<u64>,
+	#[serde(default)]
+	pub reads: Vec<(String, Option<u32>)>
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]

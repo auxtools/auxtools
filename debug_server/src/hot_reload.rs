@@ -17,7 +17,7 @@ use auxtools::{
 	},
 	shutdown, Proc, StringRef
 };
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc, SourceGlobals};
+use auxtools_protocol::{BuiltStatics, HotReloadRequest, LocalReads, ParsedRead, ReadOf, Reloaded, ShadowingProc, SourceGlobals};
 use dmasm::{
 	encodings::{var_flags, ChoiceSource},
 	reload::{
@@ -36,6 +36,8 @@ use crate::{
 mod inherit;
 #[path = "reload_reparent.rs"]
 mod reparent;
+#[path = "reload_statics.rs"]
+mod statics;
 
 #[derive(Default)]
 pub struct Prepared {
@@ -60,9 +62,9 @@ pub struct Prepared {
 	reparent: reparent::PreparedReparents,
 	new_types: Vec<String>,
 	table_strings: Vec<StringRef>,
-	proc_locals: Vec<u32>,
+	statics: Option<statics::ProcStatics>,
 	code_strings: CodeStrings,
-	source_globals: SourceGlobals
+	source_globals: Option<SourceGlobals>
 }
 
 struct PreparedNewVar {
@@ -82,8 +84,8 @@ struct AddedVars {
 	instances: StagedInstances,
 	statics: HashMap<(StaticScope, Vec<u8>), u32>,
 	owned_statics: NewStatics,
+	new_proc_ids: HashMap<ProcKey, u32>,
 	const_values: Vec<(u32, (u32, u32), Option<StringRef>)>,
-	proc_locals: Vec<u32>,
 	code_strings: CodeStrings
 }
 
@@ -438,6 +440,7 @@ fn find(proc: &ProcKey) -> Result<Proc, String> {
 pub fn prepare(
 	request: &HotReloadRequest,
 	reset_types: &[u32],
+	early: bool,
 	warnings: &mut Vec<String>,
 	skipped: &mut Vec<String>
 ) -> Result<Prepared, Vec<String>> {
@@ -485,7 +488,7 @@ pub fn prepare(
 	let mut prepared = Prepared {
 		new_types: new_types.iter().map(|new| new.path.clone()).collect(),
 		appearances: reset_types.iter().copied().collect(),
-		source_globals: source_globals.clone(),
+		source_globals: (!early).then(|| source_globals.clone()),
 		..Default::default()
 	};
 	let mut errors = vec![];
@@ -526,8 +529,8 @@ pub fn prepare(
 		instances: StagedInstances::default(),
 		statics: HashMap::new(),
 		owned_statics: HashMap::new(),
+		new_proc_ids: HashMap::new(),
 		const_values: vec![],
-		proc_locals: vec![],
 		code_strings: CodeStrings::default()
 	};
 	for new in new_vars {
@@ -560,8 +563,11 @@ pub fn prepare(
 			continue;
 		}
 		if let Ok(proc) = find(&removed.proc) {
-			let own = world_globals.globals_of(&proc).locals;
-			added.proc_locals.extend(own.values().flat_map(|own| own.values().copied()));
+			if !world_globals.statics.initialized {
+				let own = world_globals.globals_of(&proc).locals;
+				world_globals.statics.owned_ids.extend(own.values().flat_map(|own| own.values().copied()));
+			}
+			world_globals.statics.retire_proc(proc.id().index());
 		}
 		match prepare_removal(removed, &mut staged) {
 			Ok(p) => {
@@ -575,6 +581,7 @@ pub fn prepare(
 	}
 
 	for (new, &id) in new_procs.iter().zip(&ids) {
+		added.new_proc_ids.insert(new.code.proc.clone(), id);
 		match prepare_new_proc(new, id, &pending, &mut world_globals, &mut added, &mut staged) {
 			Ok(p) => {
 				if let Some(on_type) = p.on_type.as_ref().filter(|_| new.verb) {
@@ -705,7 +712,17 @@ pub fn prepare(
 			));
 			continue;
 		}
-		match assemble_with(&name, &code, None, owner_slots, &pending, &mut world_globals, &mut added) {
+		match assemble_with(
+			&name,
+			&code,
+			AssembleTarget {
+				known: owner_slots,
+				..AssembleTarget::default()
+			},
+			&pending,
+			&mut world_globals,
+			&mut added
+		) {
 			Ok(bytecode) => prepared.run_once.push((id, name, bytecode)),
 			Err(e) => errors.push(e)
 		}
@@ -716,7 +733,7 @@ pub fn prepare(
 	}
 
 	prepared.global_values.append(&mut added.const_values);
-	prepared.proc_locals = std::mem::take(&mut added.proc_locals);
+	prepared.statics = (!early).then_some(world_globals.statics);
 	prepared.code_strings = std::mem::take(&mut added.code_strings);
 	prepared.new_vars = added.vars;
 	prepared.new_globals = pending
@@ -769,48 +786,78 @@ pub fn prepare(
 	}
 }
 
+#[derive(Default)]
+struct AssembleTarget<'a> {
+	original: Option<&'a Proc>,
+	proc_id: Option<u32>,
+	known: HashMap<(StaticScope, Vec<u8>), u32>
+}
+
 fn assemble(
 	name: &str,
 	code: &ProcReload,
 	original: Option<&Proc>,
+	target_proc: Option<u32>,
 	pending: &Pending,
 	world_globals: &mut WorldGlobals,
 	added: &mut AddedVars
 ) -> Result<Vec<u32>, String> {
-	assemble_with(name, code, original, HashMap::new(), pending, world_globals, added)
+	assemble_with(
+		name,
+		code,
+		AssembleTarget {
+			original,
+			proc_id: target_proc,
+			known: HashMap::new()
+		},
+		pending,
+		world_globals,
+		added
+	)
 }
 
 fn assemble_with(
 	name: &str,
 	code: &ProcReload,
-	original: Option<&Proc>,
-	known: HashMap<(StaticScope, Vec<u8>), u32>,
+	target: AssembleTarget<'_>,
 	pending: &Pending,
 	world_globals: &mut WorldGlobals,
 	added: &mut AddedVars
 ) -> Result<Vec<u32>, String> {
+	let AssembleTarget {
+		original,
+		proc_id: target_proc,
+		known
+	} = target;
 	let nodes = adapt_debug_info(&code.nodes, &original.map(original_code).unwrap_or_default());
 
-	let place = match original {
-		Some(_) if PLACES_AT_INIT.lock().unwrap().global_init_ahead => GlobalUses::of_nodes(&nodes).place(),
-		Some(proc) => world_globals.place_at_init(proc),
-		None => None
-	};
 	let proc_globals = original.map(|proc| world_globals.globals_of(proc)).unwrap_or_default();
-	added
-		.proc_locals
-		.extend(proc_globals.locals.values().flat_map(|own| own.values().copied()));
+	if let Some(proc) = original {
+		let proc_id = proc.id().index();
+		if let Some(reads) = world_globals.local_reads.get(&proc_id).cloned() {
+			for entry in &reads {
+				let name = entry.name.as_bytes();
+				world_globals
+					.statics
+					.apply_kept(proc_id, name, &entry.kept, proc_globals.locals.get(name));
+			}
+		} else if !world_globals.statics.initialized {
+			world_globals
+				.statics
+				.owned_ids
+				.extend(proc_globals.locals.values().flat_map(|own| own.values().copied()));
+		}
+	}
 	let first_run_once = added.run_once.len();
-	let new_statics = new_statics(code, &proc_globals, pending, added).map_err(|e| format!("{}: {}", name, e))?;
+	let new_statics = new_statics(code, target_proc, &mut world_globals.statics, pending, added).map_err(|e| format!("{}: {}", name, e))?;
 	let mut env = ReloadEnv {
 		proc_globals,
 		world_globals,
 		pending,
 		new_statics,
 		known,
-		proc_locals: &added.proc_locals,
+		target_proc,
 		instances: &mut added.instances,
-		place,
 		strings: CodeStrings::default(),
 		error: None
 	};
@@ -847,7 +894,7 @@ fn prepare_code(
 	if proc.is_hooked() {
 		warnings.push(format!("{}: hooked by auxtools, so the hook runs instead of the new code", name));
 	}
-	let bytecode = assemble(&name, reload, Some(&proc), pending, world_globals, added)?;
+	let bytecode = assemble(&name, reload, Some(&proc), Some(proc.id().index()), pending, world_globals, added)?;
 	prepared_code(proc, name, reload, bytecode, pending, world_globals, added)
 }
 
@@ -962,11 +1009,21 @@ fn prepare_global_init(
 			NAME
 		));
 	}
-	let (owned, _) = owned_slots(init, world_globals, &added.owned_statics)?;
+	let (owned, _) = owned_slots(init, world_globals, &added.owned_statics, &added.new_proc_ids)?;
 	let code = value_code(owned.code);
 	let Some(proc) = global_init_proc() else {
 		let known = global_slots(&code, init, pending, world_globals, added);
-		let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
+		let bytecode = assemble_with(
+			NAME,
+			&code,
+			AssembleTarget {
+				known,
+				..AssembleTarget::default()
+			},
+			pending,
+			world_globals,
+			added
+		)?;
 		return Ok(Some(StartingInit::Now(bytecode)));
 	};
 	if proc.id() != start && debug::CallStacks::active(crate::byond()).iter().any(|frame| frame.proc.id() == proc.id()) {
@@ -974,12 +1031,66 @@ fn prepare_global_init(
 		return Ok(None);
 	}
 	let known = global_slots(&code, init, pending, world_globals, added);
-	let bytecode = assemble_with(NAME, &code, None, known, pending, world_globals, added)?;
+	let bytecode = assemble_with(
+		NAME,
+		&code,
+		AssembleTarget {
+			known,
+			..AssembleTarget::default()
+		},
+		pending,
+		world_globals,
+		added
+	)?;
 	let at_start = proc.id() == start;
 	prepared_code(proc, NAME.to_owned(), &code, bytecode, pending, world_globals, added).map(|code| Some(StartingInit::Proc(code, at_start)))
 }
 
-pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadRequest) -> Result<(dmasm::reload::GlobalInit, usize), String> {
+pub struct EarlyStage(statics::StagedDeferred);
+
+pub fn stage_early_reload(rest: &HotReloadRequest) -> (EarlyStage, Option<Result<(dmasm::reload::GlobalInit, usize), String>>) {
+	let mut staged = STAGED_DEFERRED
+		.lock()
+		.unwrap()
+		.clone()
+		.unwrap_or_else(|| statics::StagedDeferred::from_live(&PROC_STATICS.lock().unwrap()));
+	let live = |path: &str| {
+		crate::byond()
+			.proc_overrides(path)
+			.into_iter()
+			.map(|proc| proc.id().index())
+			.collect::<Vec<_>>()
+	};
+	let mut fallback_globals = WorldGlobals::with_shadowing(rest.shadowing_procs.clone());
+	let fallback_locals = |proc_id: u32, reads: &[LocalReads]| {
+		let Some(proc) = crate::proc_by_id(raw_types::procs::ProcId::new(proc_id)) else {
+			return HashMap::new();
+		};
+		let uses = fallback_globals.of(&proc);
+		ProcGlobals::new(&uses, reads).locals
+	};
+	let pre_overrides = staged.stage_request(rest, live, fallback_locals);
+	let Some(init) = &rest.global_init else {
+		return (EarlyStage(staged), None);
+	};
+	let built = build_early_global_init(init, rest, &pre_overrides, &staged);
+	(EarlyStage(staged), Some(built))
+}
+
+pub fn commit_staged_deferred(staged: EarlyStage) {
+	*STAGED_DEFERRED.lock().unwrap() = Some(staged.0);
+}
+
+pub fn deferred_reloads_starting() {
+	*STAGED_DEFERRED.lock().unwrap() = None;
+}
+
+fn build_early_global_init(
+	init: &dmasm::reload::GlobalInit,
+	rest: &HotReloadRequest,
+	pre_overrides: &HashMap<String, Vec<Option<u32>>>,
+	staged: &statics::StagedDeferred
+) -> Result<(dmasm::reload::GlobalInit, usize), String> {
 	let later: HashSet<(StaticScope, Vec<u8>)> = rest
 		.plan
 		.reloads
@@ -1004,37 +1115,102 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 		instances: StagedInstances::default(),
 		statics: HashMap::new(),
 		owned_statics: HashMap::new(),
+		new_proc_ids: HashMap::new(),
 		const_values: vec![],
-		proc_locals: vec![],
 		code_strings: CodeStrings::default()
 	};
 	let mut world_globals = WorldGlobals::with_shadowing(rest.shadowing_procs.clone());
+	world_globals.statics = staged.statics.clone();
 	for reads in &rest.local_reads {
-		if let Ok(proc) = find(&reads.proc) {
-			world_globals.local_reads.entry(proc.id().index()).or_default().push(reads.clone());
+		if let Some(proc_id) = statics::StagedDeferred::resolve_in(pre_overrides, &reads.proc) {
+			world_globals.local_reads.entry(proc_id).or_default().push(reads.clone());
 		}
 	}
-	let allocated_later: NewStatics = (rest.plan.reloads.iter())
-		.flat_map(|code| {
-			code.statics.iter().filter(|s| !s.constant).filter_map(|s| match s.scope {
-				StaticScope::Proc { nth, .. } => Some(((code.proc.clone(), s.name.as_bytes().to_vec(), nth), None)),
-				_ => None
-			})
-		})
-		.collect();
-	let (init, waits) = owned_slots(init, &mut world_globals, &allocated_later)?;
+	let (init, waits) = early_owned_slots(init, pre_overrides, staged, &mut world_globals)?;
 	let code = value_code(init.code.clone());
 	let known = global_slots(&code, &init, &Pending::default(), &mut world_globals, &added);
 	let (mut left, mut set) = (0, 0);
 	let init = init.without(|var| {
 		let key = (var.scope.clone().unwrap_or_default(), var.name.0.clone());
-		let owned = init.owners.get(set).is_some_and(Option::is_some);
+		let owned = init.owners.get(set).is_some_and(|owner| owner.as_ref().is_some_and(|owner| !owner.new));
 		let leave = waits[set] || !owned && var.id.is_none() && later.contains(&key) && !known.contains_key(&key);
 		set += 1;
 		left += usize::from(leave);
 		leave
 	});
 	Ok((init, left))
+}
+
+fn early_owned_slots(
+	init: &dmasm::reload::GlobalInit,
+	pre_overrides: &HashMap<String, Vec<Option<u32>>>,
+	staged: &statics::StagedDeferred,
+	world_globals: &mut WorldGlobals
+) -> Result<(dmasm::reload::GlobalInit, Vec<bool>), String> {
+	let mut init = init.clone();
+	let dmasm::reload::GlobalInit { code, owners, .. } = &mut init;
+	let mut waits = vec![];
+	let mut later = vec![];
+	for node in &mut code.nodes {
+		let Node::Instruction(ins, _) = node else {
+			continue;
+		};
+		let set = waits.len();
+		let sets = match ins {
+			dmasm::Instruction::SetVar(dmasm::Variable::Global(global)) => Some(global.name.0.clone()),
+			_ => None
+		};
+		if let Some(Some(owner)) = owners.get(set) {
+			let proc_id = (!owner.new)
+				.then(|| statics::StagedDeferred::resolve_in(pre_overrides, &owner.proc))
+				.flatten();
+			for var in ins.variables_mut() {
+				for global in var.globals_mut() {
+					let (None, Some(StaticScope::Proc { nth, .. })) = (global.id, &global.scope) else {
+						continue;
+					};
+					let name = &global.name.0;
+					let Some(proc_id) = proc_id else {
+						later.push(name.clone());
+						continue;
+					};
+					if staged.allocated_later.contains(&(proc_id, name.clone(), *nth)) {
+						later.push(name.clone());
+						continue;
+					}
+					let resolved = match staged.statics.slot(proc_id, name, *nth) {
+						statics::SlotLookup::Resolved(id) => Some(id),
+						statics::SlotLookup::Unresolved => None,
+						statics::SlotLookup::Absent if !staged.statics.initialized => {
+							let proc = crate::proc_by_id(raw_types::procs::ProcId::new(proc_id));
+							proc.and_then(|proc| world_globals.globals_of(&proc).local(name, *nth))
+						}
+						statics::SlotLookup::Absent => None
+					};
+					global.id = Some(resolved.ok_or_else(|| {
+						format!(
+							"static local {} of {}: cannot find its storage in the running world",
+							String::from_utf8_lossy(name),
+							describe(&owner.proc)
+						)
+					})?);
+				}
+			}
+		}
+		if let Some(name) = sets {
+			let wait = later.contains(&name);
+			if let (false, Some(read)) = (wait, later.first()) {
+				return Err(format!(
+					"static local {}: initializer reads new static {}, which the rest of the reload adds",
+					String::from_utf8_lossy(&name),
+					String::from_utf8_lossy(read)
+				));
+			}
+			waits.push(wait);
+			later.clear();
+		}
+	}
+	Ok((init, waits))
 }
 
 fn global_slots(
@@ -1070,7 +1246,7 @@ fn global_slots(
 			.or_else(|| added.statics.get(&key))
 			.copied()
 			.or_else(|| match scope {
-				StaticScope::Global => match world_globals.global_slot(name, &[]) {
+				StaticScope::Global => match world_globals.global_slot(name) {
 					GlobalSlot::Found(id) => Some(id),
 					GlobalSlot::Missing | GlobalSlot::Ambiguous(_) => None
 				},
@@ -1084,12 +1260,13 @@ fn global_slots(
 	known
 }
 
-type NewStatics = HashMap<(ProcKey, Vec<u8>, u32), Option<u32>>;
+type NewStatics = HashMap<(u32, Vec<u8>, u32), Option<u32>>;
 
 fn owned_slots(
 	init: &dmasm::reload::GlobalInit,
 	world_globals: &mut WorldGlobals,
-	new: &NewStatics
+	new: &NewStatics,
+	new_proc_ids: &HashMap<ProcKey, u32>
 ) -> Result<(dmasm::reload::GlobalInit, Vec<bool>), String> {
 	let mut init = init.clone();
 	let dmasm::reload::GlobalInit { code, owners, .. } = &mut init;
@@ -1105,26 +1282,64 @@ fn owned_slots(
 			_ => None
 		};
 		if let Some(Some(owner)) = owners.get(set) {
-			for var in ins.variables_mut() {
-				for global in var.globals_mut() {
-					let (None, Some(StaticScope::Proc { nth, .. })) = (global.id, &global.scope) else {
-						continue;
-					};
-					let name = &global.name.0;
-					global.id = match new.get(&(owner.proc.clone(), name.clone(), *nth)) {
-						Some(Some(id)) => Some(*id),
-						Some(None) => {
+			if owner.new {
+				let proc_id = new_proc_ids.get(&owner.proc).copied();
+				for var in ins.variables_mut() {
+					for global in var.globals_mut() {
+						let (None, Some(StaticScope::Proc { nth, .. })) = (global.id, &global.scope) else {
+							continue;
+						};
+						let name = &global.name.0;
+						let Some(proc_id) = proc_id else {
 							later.push(name.clone());
 							continue;
-						}
-						None => Some(owned_slot(owner, *nth, name, world_globals).ok_or_else(|| {
-							format!(
+						};
+						global.id = match new.get(&(proc_id, name.clone(), *nth)) {
+							Some(Some(id)) => Some(*id),
+							Some(None) => {
+								later.push(name.clone());
+								continue;
+							}
+							None => {
+								return Err(format!(
+									"static local {} of {}: cannot find its storage in the running world",
+									String::from_utf8_lossy(name),
+									describe(&owner.proc)
+								));
+							}
+						};
+					}
+				}
+			} else {
+				let proc = find(&owner.proc).ok();
+				for var in ins.variables_mut() {
+					for global in var.globals_mut() {
+						let (None, Some(StaticScope::Proc { nth, .. })) = (global.id, &global.scope) else {
+							continue;
+						};
+						let name = &global.name.0;
+						let Some(proc) = proc.as_ref() else {
+							return Err(format!(
 								"static local {} of {}: cannot find its storage in the running world",
 								String::from_utf8_lossy(name),
 								describe(&owner.proc)
-							)
-						})?)
-					};
+							));
+						};
+						global.id = match new.get(&(proc.id().index(), name.clone(), *nth)) {
+							Some(Some(id)) => Some(*id),
+							Some(None) => {
+								later.push(name.clone());
+								continue;
+							}
+							None => Some(owned_slot(proc, *nth, name, world_globals).ok_or_else(|| {
+								format!(
+									"static local {} of {}: cannot find its storage in the running world",
+									String::from_utf8_lossy(name),
+									describe(&owner.proc)
+								)
+							})?)
+						};
+					}
 				}
 			}
 		}
@@ -1144,13 +1359,13 @@ fn owned_slots(
 	Ok((init, waits))
 }
 
-fn owned_slot(owner: &dmasm::reload::StaticOwner, nth: u32, name: &[u8], world_globals: &mut WorldGlobals) -> Option<u32> {
-	let proc = find(&owner.proc).ok()?;
-	if let Some(id) = world_globals.globals_of(&proc).local(name, nth) {
-		return Some(id);
+fn owned_slot(proc: &Proc, nth: u32, name: &[u8], world_globals: &mut WorldGlobals) -> Option<u32> {
+	match world_globals.statics.slot(proc.id().index(), name, nth) {
+		statics::SlotLookup::Resolved(id) => Some(id),
+		statics::SlotLookup::Unresolved => None,
+		statics::SlotLookup::Absent if !world_globals.statics.initialized => world_globals.globals_of(proc).local(name, nth),
+		statics::SlotLookup::Absent => None
 	}
-	let ids = world_globals.initialized_within(&proc, name);
-	(ids.len() == 1).then(|| ids.first().copied()).flatten()
 }
 
 fn global_init_proc() -> Option<Proc> {
@@ -1402,7 +1617,7 @@ fn value_code(code: ProcReload) -> ProcReload {
 fn in_list_proc(param: &str, code: &ProcReload, pending: &Pending, world_globals: &mut WorldGlobals, added: &mut AddedVars) -> Result<u32, String> {
 	let shown = format!("parameter {}'s `in` list", param);
 	let code = value_code(code.clone());
-	let bytecode = assemble(&shown, &code, None, pending, world_globals, added)?;
+	let bytecode = assemble(&shown, &code, None, None, pending, world_globals, added)?;
 
 	let entry = NewEntry {
 		path: NONE,
@@ -1693,7 +1908,7 @@ fn prepare_init_proc(
 	let current = (current != NONE)
 		.then(|| crate::proc_by_id(raw_types::procs::ProcId::new(current)))
 		.flatten();
-	let bytecode = assemble(&shown, code, current.as_ref(), pending, world_globals, added)?;
+	let bytecode = assemble(&shown, code, current.as_ref(), None, pending, world_globals, added)?;
 	let path = new_string(&format!("{}/proc/(init)", init.type_path)).map_err(fail)?;
 	let entry = NewEntry {
 		path: path.id().index(),
@@ -1806,7 +2021,7 @@ fn prepare_new_proc(
 	let shown = describe(&new.code.proc);
 	let fail = |e: String| format!("{}: {}", shown, e);
 
-	let bytecode = assemble(&shown, &new.code, None, pending, world_globals, added)?;
+	let bytecode = assemble(&shown, &new.code, None, Some(id), pending, world_globals, added)?;
 
 	let string = |text: &str| {
 		crate::byond()
@@ -2040,7 +2255,8 @@ fn world_keys(entry: &ProcEntryWords) -> Vec<u32> {
 
 fn new_statics(
 	code: &ProcReload,
-	proc_globals: &ProcGlobals,
+	target_proc: Option<u32>,
+	proc_statics: &mut statics::ProcStatics,
 	pending: &Pending,
 	added: &mut AddedVars
 ) -> Result<HashMap<(StaticScope, Vec<u8>), u32>, String> {
@@ -2051,16 +2267,22 @@ fn new_statics(
 			StaticScope::Proc { nth, .. } => *nth,
 			_ => 0
 		};
-		let existing = proc_globals.local(&name, nth);
-		if let (true, Some(id), Some(value)) = (local.constant, existing, &local.value) {
-			let (value, text) = owned_value(value, pending).map_err(|e| format!("local const {}: {}", local.name, e))?;
-			added.const_values.push((id, value, text));
-			out.insert((local.scope.clone(), name), id);
-			continue;
-		}
-		if let (false, Some(id)) = (local.constant, existing) {
-			out.insert((local.scope.clone(), name), id);
-			continue;
+		let existing = target_proc.map_or(statics::SlotLookup::Absent, |proc_id| proc_statics.slot(proc_id, &name, nth));
+		match existing {
+			statics::SlotLookup::Unresolved => {
+				return Err(format!("static local {}: cannot find its storage in the running world", local.name));
+			}
+			statics::SlotLookup::Resolved(id) => {
+				if local.constant {
+					if let Some(value) = &local.value {
+						let (value, text) = owned_value(value, pending).map_err(|e| format!("local const {}: {}", local.name, e))?;
+						added.const_values.push((id, value, text));
+					}
+				}
+				out.insert((local.scope.clone(), name), id);
+				continue;
+			}
+			statics::SlotLookup::Absent => {}
 		}
 		let value = match (&local.value, &local.init) {
 			(Some(value), _) => owned_value(value, pending).map_err(|e| format!("static local {}: {}", local.name, e))?,
@@ -2074,10 +2296,15 @@ fn new_statics(
 				.push((id, format!("static local {}", local.name), (**init).clone(), HashMap::new()));
 		}
 		if let StaticScope::Proc { nth, .. } = local.scope {
-			added.proc_locals.push(id);
-			added.owned_statics.insert((code.proc.clone(), name.clone(), nth), Some(id));
+			if let Some(proc_id) = target_proc {
+				proc_statics.record_owned(proc_id, name.clone(), nth, id);
+				added.owned_statics.insert((proc_id, name.clone(), nth), Some(id));
+			} else {
+				proc_statics.owned_ids.insert(id);
+			}
+		} else {
+			added.statics.insert((local.scope.clone(), name.clone()), id);
 		}
-		added.statics.insert((local.scope.clone(), name.clone()), id);
 		out.insert((local.scope.clone(), name), id);
 	}
 	Ok(out)
@@ -2808,7 +3035,7 @@ fn prepare_redeclared(
 	let fail = |e: String| format!("{}/var/{}: {}", var.type_path, var.var, e);
 
 	if var.type_path.is_empty() {
-		let id = match world_globals.global_slot(var.var.as_bytes(), &[]) {
+		let id = match world_globals.global_slot(var.var.as_bytes()) {
 			GlobalSlot::Found(id) => id,
 			GlobalSlot::Missing => return Err(fail("expected one matching runtime variable, found 0".to_owned())),
 			GlobalSlot::Ambiguous(slots) => return Err(fail(format!("expected one matching runtime variable, found {}", slots)))
@@ -3090,14 +3317,18 @@ pub fn apply<K: Claimant, T>(
 		added: _
 	} = appended;
 	code_changed();
-	source_globals_given(std::mem::take(&mut prepared.source_globals));
+	if let Some(source) = prepared.source_globals.take() {
+		source_globals_given(source);
+	}
 	let mut unsettled = UNSETTLED_TYPES.lock().unwrap();
 	for path in &prepared.new_types {
 		unsettled.remove(path);
 	}
 	drop(unsettled);
 	reparent::apply_tree(&mut prepared.reparent);
-	PROC_LOCALS.lock().unwrap().extend(&prepared.proc_locals);
+	if let Some(statics) = prepared.statics.take() {
+		*PROC_STATICS.lock().unwrap() = statics;
+	}
 	ADDED_GLOBALS
 		.lock()
 		.unwrap()
@@ -3199,17 +3430,10 @@ pub fn apply<K: Claimant, T>(
 
 	let mut renames = prepared.renames;
 	let mut unhooked = vec![];
-	let replaces_global_init = prepared.code.iter().any(|p| p.name == auxtools_protocol::GLOBAL_INIT);
 	for p in prepared.code {
 		renames.extend(p.rename);
 		unhooked.extend(apply_code(p, breakpoints, failures));
 	}
-	let mut places = PLACES_AT_INIT.lock().unwrap();
-	places.replaced_global_init = replaces_global_init;
-	if replaces_global_init {
-		places.places.clear();
-	}
-	drop(places);
 	for code in unhooked {
 		restore_breakpoints(code, breakpoints, warnings);
 	}
@@ -3341,7 +3565,6 @@ fn apply_code<K: Claimant, T>(
 		.local_names
 		.clone()
 		.unwrap_or_else(|| auxtools::internals::debug::local_names_for(&p.proc, old_ptr));
-	PLACES_AT_INIT.lock().unwrap().record(p.proc.id().index(), &old_bytecode);
 	let old_file = debug_file(&old_bytecode);
 	let old_locals = auxtools::internals::debug::local_names_for(&p.proc, old_ptr);
 	let lines = match &p.lines {
@@ -3634,39 +3857,13 @@ pub fn code_generation() -> u32 {
 
 static ADDED_GLOBALS: Mutex<BTreeMap<String, u32>> = Mutex::new(BTreeMap::new());
 
-static PROC_LOCALS: Mutex<BTreeSet<u32>> = Mutex::new(BTreeSet::new());
+static PROC_STATICS: Mutex<statics::ProcStatics> = Mutex::new(statics::ProcStatics::new());
 
-static PLACES_AT_INIT: Mutex<PlacesAtInit> = Mutex::new(PlacesAtInit::new());
+static STAGED_DEFERRED: Mutex<Option<statics::StagedDeferred>> = Mutex::new(None);
 
-struct PlacesAtInit {
-	places: BTreeMap<u32, Option<(Vec<u8>, u32, u32)>>,
-	replaced_global_init: bool,
-	global_init_ahead: bool
-}
-
-impl PlacesAtInit {
-	const fn new() -> Self {
-		Self {
-			places: BTreeMap::new(),
-			replaced_global_init: false,
-			global_init_ahead: false
-		}
-	}
-
-	fn record(&mut self, proc: u32, bytecode: &[u32]) {
-		if !self.global_init_ahead {
-			self.places.entry(proc).or_insert_with(|| GlobalUses::read(bytecode).place());
-		}
-	}
-}
-
-pub fn reload_applied_ahead_of_its_procs() {
-	let mut places = PLACES_AT_INIT.lock().unwrap();
-	places.global_init_ahead |= places.replaced_global_init;
-}
-
-pub fn deferred_reloads_applied() {
-	PLACES_AT_INIT.lock().unwrap().global_init_ahead = false;
+pub fn built_statics_given(manifest: BuiltStatics) {
+	let resolved = statics::resolve_world(&manifest);
+	*PROC_STATICS.lock().unwrap() = resolved;
 }
 
 static SOURCE_GLOBALS: Mutex<SourceGlobals> = Mutex::new(SourceGlobals {
@@ -3684,7 +3881,7 @@ pub fn evaluated_global(name: &str) -> Result<Option<u32>, usize> {
 	if name == "vars" || world_globals.names_a_global(name.as_bytes()) == Some(false) && added_global(name).is_none() {
 		return Ok(None);
 	}
-	match world_globals.global_slot(name.as_bytes(), &[]) {
+	match world_globals.global_slot(name.as_bytes()) {
 		GlobalSlot::Found(id) => Ok(Some(id)),
 		GlobalSlot::Missing => Ok(None),
 		GlobalSlot::Ambiguous(slots) => Err(slots)
@@ -3702,7 +3899,7 @@ pub fn listed_globals() -> Vec<(String, ListedGlobal)> {
 	};
 	let mut world_globals = WorldGlobals::of_running_source();
 	let owners = world_globals.type_owners().clone();
-	let proc_locals = PROC_LOCALS.lock().unwrap().clone();
+	let owned_ids = world_globals.statics.owned_ids.clone();
 	let mut by_name: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
 	for id in listed {
 		if let Some(name) = unsafe { runtime_tables::variable_name(id) } {
@@ -3724,12 +3921,12 @@ pub fn listed_globals() -> Vec<(String, ListedGlobal)> {
 			continue;
 		}
 		let others: Vec<u32> = (slots.iter().copied())
-			.filter(|slot| !owners.contains_key(slot) && !proc_locals.contains(slot))
+			.filter(|slot| !owners.contains_key(slot) && !owned_ids.contains(slot))
 			.collect();
 		let global = match others[..] {
 			[] => continue,
 			[slot] => Ok(slot),
-			_ => match world_globals.global_slot(name.as_bytes(), &[]) {
+			_ => match world_globals.global_slot(name.as_bytes()) {
 				GlobalSlot::Found(slot) => Ok(slot),
 				GlobalSlot::Missing => continue,
 				GlobalSlot::Ambiguous(slots) => Err(slots)
@@ -3947,9 +4144,9 @@ pub(crate) fn world_has_debug_info() -> bool {
 #[shutdown(world)]
 fn forget_world(_: auxtools::Byond) {
 	ADDED_GLOBALS.lock().unwrap().clear();
-	PROC_LOCALS.lock().unwrap().clear();
+	*PROC_STATICS.lock().unwrap() = statics::ProcStatics::new();
+	*STAGED_DEFERRED.lock().unwrap() = None;
 	*SOURCE_GLOBALS.lock().unwrap() = SourceGlobals::default();
-	*PLACES_AT_INIT.lock().unwrap() = PlacesAtInit::new();
 	TYPE_STRINGS.lock().unwrap().clear();
 	PROC_STRINGS.lock().unwrap().clear();
 	TABLE_STRINGS.lock().unwrap().clear();
@@ -4169,9 +4366,8 @@ fn variable_ids(name: &[u8]) -> Vec<u32> {
 #[derive(Default)]
 struct GlobalUses {
 	files: Vec<Vec<u8>>,
-	lines: Option<(u32, u32)>,
-	uses: Vec<(Option<usize>, Vec<u8>, u32, u32)>,
-	sets: Vec<usize>
+	has_lines: bool,
+	uses: Vec<(Option<usize>, Vec<u8>, u32, u32)>
 }
 
 impl GlobalUses {
@@ -4195,13 +4391,10 @@ impl GlobalUses {
 				dmasm::Instruction::DbgLine(at) => {
 					line = *at;
 					if line != 0 {
-						read.lines = Some(read.lines.map_or((line, line), |(first, last)| (first.min(line), last.max(line))));
+						read.has_lines = true;
 					}
 				}
 				_ => {
-					if let dmasm::Instruction::SetVar(dmasm::Variable::Global(dmasm::GlobalVar { id: Some(_), .. })) = ins {
-						read.sets.push(read.uses.len());
-					}
 					for var in ins.variables() {
 						for global in var.globals() {
 							if let Some(id) = global.id {
@@ -4231,7 +4424,7 @@ impl GlobalUses {
 	}
 
 	fn lines_of(&self, name: &[u8]) -> Option<Vec<(u32, u32)>> {
-		let in_own_file = |file: &Option<usize>| self.lines.is_none() || *file == Some(0);
+		let in_own_file = |file: &Option<usize>| !self.has_lines || *file == Some(0);
 		(self.uses.iter())
 			.filter(|(_, used, ..)| used == name)
 			.map(|(file, _, line, id)| in_own_file(file).then_some((*line, *id)))
@@ -4240,7 +4433,7 @@ impl GlobalUses {
 
 	fn parsed_lines(&self, parsed: &[ParsedRead]) -> Vec<ParsedRead> {
 		let lines = |read: &ParsedRead| {
-			if self.lines.is_some() {
+			if self.has_lines {
 				(read.first_line, read.last_line)
 			} else {
 				(0, 0)
@@ -4253,11 +4446,6 @@ impl GlobalUses {
 				of: read.of
 			})
 			.collect()
-	}
-
-	fn place(&self) -> Option<(Vec<u8>, u32, u32)> {
-		let (first, last) = self.lines?;
-		Some((self.files.first()?.clone(), first, last))
 	}
 }
 
@@ -4367,6 +4555,7 @@ impl ProcGlobals {
 	}
 }
 
+#[derive(Debug, PartialEq, Eq)]
 enum GlobalSlot {
 	Found(u32),
 	Missing,
@@ -4378,10 +4567,9 @@ struct WorldGlobals {
 	local_reads: HashMap<u32, Vec<LocalReads>>,
 	shadowing: Vec<ShadowingProc>,
 	root_names: Vec<String>,
+	statics: statics::ProcStatics,
 	type_owners: Option<HashMap<u32, u32>>,
 	users: Option<HashMap<Vec<u8>, Vec<(u32, String)>>>,
-	initialized: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
-	assigned: Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>,
 	procs: HashMap<u32, (usize, u16, Rc<GlobalUses>)>
 }
 
@@ -4389,6 +4577,7 @@ impl WorldGlobals {
 	fn with_shadowing(shadowing: Vec<ShadowingProc>) -> Self {
 		Self {
 			shadowing,
+			statics: PROC_STATICS.lock().unwrap().clone(),
 			..Self::default()
 		}
 	}
@@ -4398,6 +4587,7 @@ impl WorldGlobals {
 		Self {
 			shadowing: source.shadowing_procs,
 			root_names: source.names,
+			statics: PROC_STATICS.lock().unwrap().clone(),
 			..Self::default()
 		}
 	}
@@ -4421,42 +4611,12 @@ impl WorldGlobals {
 		read
 	}
 
-	fn place_at_init(&mut self, proc: &Proc) -> Option<(Vec<u8>, u32, u32)> {
-		let recorded = PLACES_AT_INIT.lock().unwrap().places.get(&proc.id().index()).cloned();
-		recorded.unwrap_or_else(|| self.of(proc).place())
-	}
-
 	fn globals_of(&mut self, proc: &Proc) -> ProcGlobals {
 		let uses = self.of(proc);
 		ProcGlobals::new(&uses, self.local_reads.get(&proc.id().index()).map_or(&[], Vec::as_slice))
 	}
 
-	fn initialized(&mut self) -> &[(Vec<u8>, Vec<u8>, u32, u32)] {
-		if self.initialized.is_none() {
-			self.read_global_init();
-		}
-		self.initialized.as_deref().unwrap_or_default()
-	}
-
-	fn assigned(&mut self) -> &[(Vec<u8>, Vec<u8>, u32, u32)] {
-		if self.assigned.is_none() {
-			self.read_global_init();
-		}
-		self.assigned.as_deref().unwrap_or_default()
-	}
-
-	fn read_global_init(&mut self) {
-		let read = crate::unnamed::find(auxtools_protocol::GLOBAL_INIT, 0).map(|proc| self.of(&proc));
-		let placed = |read: &GlobalUses, at: usize| {
-			let (file, name, line, id) = &read.uses[at];
-			let file = file.map_or_else(Vec::new, |file| read.files[file].clone());
-			(file, name.clone(), *line, *id)
-		};
-		self.initialized = Some(read.iter().flat_map(|read| (0..read.uses.len()).map(|at| placed(read, at))).collect());
-		self.assigned = Some(read.iter().flat_map(|read| read.sets.iter().map(|at| placed(read, *at))).collect());
-	}
-
-	fn global_slot(&mut self, name: &[u8], also_locals: &[u32]) -> GlobalSlot {
+	fn global_slot(&mut self, name: &[u8]) -> GlobalSlot {
 		if let Some(id) = added_global(&String::from_utf8_lossy(name)) {
 			return GlobalSlot::Found(id);
 		}
@@ -4472,48 +4632,52 @@ impl WorldGlobals {
 			return Self::only(&slots, &BTreeSet::new());
 		}
 		slots.retain(is_listed);
-		if slots.len() > 1 {
-			let type_owners = self.type_owners();
-			slots.retain(|id| !type_owners.contains_key(id));
-			let proc_locals = PROC_LOCALS.lock().unwrap();
-			slots.retain(|id| !proc_locals.contains(id) && !also_locals.contains(id));
-		}
-		let mut read_as_global = BTreeSet::new();
-		if slots.len() > 1 {
+		let type_owners = self.type_owners().clone();
+		let read_as_global = self.statics.global_reads.get(name).cloned().unwrap_or_default();
+		let mut shadowing_evidence = vec![];
+		if slots.len() > 1 && (!self.statics.initialized || self.statics.has_unresolved(name)) {
 			let shadowing: Vec<ShadowingProc> = (self.shadowing.iter()).filter(|proc| proc.global.as_bytes() == name).cloned().collect();
 			for shadowing in shadowing {
 				let Ok(proc) = find(&shadowing.proc) else {
 					continue;
 				};
-				if let Some((own, globals)) = Self::own_and_global_slots(&self.of(&proc), name, &shadowing) {
-					slots.retain(|id| !own.contains(id));
-					read_as_global.extend(globals);
+				if let Some(evidence) = Self::own_and_global_slots(&self.of(&proc), name, &shadowing) {
+					shadowing_evidence.push(evidence);
 				}
-				let initialized = self.initialized_within(&proc, name);
-				slots.retain(|id| !initialized.contains(id));
 			}
 		}
-		Self::only(&slots, &read_as_global)
+		resolve_global_slot(slots, &type_owners, &self.statics.owned_ids, read_as_global, shadowing_evidence)
 	}
 
 	fn own_static(&mut self, proc: &Proc, name: &[u8]) -> Result<Option<u32>, Unresolved> {
+		if self.statics.initialized {
+			let declared = self.statics.proc_slots(proc.id().index(), name);
+			return match declared[..] {
+				[] => Ok(None),
+				[(_, Some(id))] => Ok(Some(id)),
+				[(_, None)] => Err(Unresolved::NotFound),
+				_ => {
+					let distinct: BTreeSet<u32> = declared.iter().filter_map(|&(_, id)| id).collect();
+					if distinct.is_empty() {
+						Err(Unresolved::NotFound)
+					} else {
+						Err(Unresolved::Ambiguous(declared.len()))
+					}
+				}
+			};
+		}
 		let uses = self.of(proc);
 		let read: BTreeSet<u32> = uses.ids_of(name).into_iter().collect();
-		let proc_locals = PROC_LOCALS.lock().unwrap();
-		let mut own: BTreeSet<u32> = read.iter().copied().filter(|id| proc_locals.contains(id)).collect();
-		drop(proc_locals);
+		let mut own: BTreeSet<u32> = read.iter().copied().filter(|id| self.statics.owned_ids.contains(id)).collect();
 		if self.names_a_global(name) == Some(false) {
-			let mut named = read;
-			named.extend(self.initialized_within(proc, name));
-			let owners = self.type_owners();
-			own.extend(named.into_iter().filter(|id| !owners.contains_key(id)));
+			let owners = self.type_owners().clone();
+			own.extend(read.into_iter().filter(|id| !owners.contains_key(id)));
 		} else if let Some(shadowing) = (self.shadowing.iter())
 			.find(|shadowing| shadowing.global.as_bytes() == name && find(&shadowing.proc).is_ok_and(|found| found.id() == proc.id()))
 			.cloned()
 		{
 			let (slots, _) = Self::own_and_global_slots(&uses, name, &shadowing).ok_or(Unresolved::NotFound)?;
 			own.extend(slots);
-			own.extend(self.initialized_within(proc, name));
 			if own.is_empty() {
 				return Err(Unresolved::NotFound);
 			}
@@ -4523,16 +4687,6 @@ impl WorldGlobals {
 			1 => Ok(own.first().copied()),
 			slots => Err(Unresolved::Ambiguous(slots))
 		}
-	}
-
-	fn initialized_within(&mut self, proc: &Proc, name: &[u8]) -> BTreeSet<u32> {
-		let Some((file, first, last)) = self.place_at_init(proc) else {
-			return BTreeSet::new();
-		};
-		(self.assigned().iter())
-			.filter(|(at, global, line, _)| *at == file && global == name && (first..=last).contains(line))
-			.map(|(.., id)| *id)
-			.collect()
 	}
 
 	fn only(slots: &[u32], read_as_global: &BTreeSet<u32>) -> GlobalSlot {
@@ -4589,15 +4743,35 @@ impl WorldGlobals {
 	}
 }
 
+fn resolve_global_slot(
+	mut slots: Vec<u32>,
+	type_owners: &HashMap<u32, u32>,
+	owned_ids: &BTreeSet<u32>,
+	mut read_as_global: BTreeSet<u32>,
+	shadowing: impl IntoIterator<Item = (Vec<u32>, Vec<u32>)>
+) -> GlobalSlot {
+	if slots.len() > 1 {
+		slots.retain(|id| !type_owners.contains_key(id) && (!owned_ids.contains(id) || read_as_global.contains(id)));
+	}
+	if slots.len() > 1 {
+		let mut shadowing_own = BTreeSet::new();
+		for (own, globals) in shadowing {
+			shadowing_own.extend(own);
+			read_as_global.extend(globals);
+		}
+		slots.retain(|id| !shadowing_own.contains(id) || read_as_global.contains(id));
+	}
+	WorldGlobals::only(&slots, &read_as_global)
+}
+
 struct ReloadEnv<'a> {
 	proc_globals: ProcGlobals,
 	world_globals: &'a mut WorldGlobals,
 	pending: &'a Pending,
 	new_statics: HashMap<(StaticScope, Vec<u8>), u32>,
 	known: HashMap<(StaticScope, Vec<u8>), u32>,
-	proc_locals: &'a [u32],
+	target_proc: Option<u32>,
 	instances: &'a mut StagedInstances,
-	place: Option<(Vec<u8>, u32, u32)>,
 	strings: CodeStrings,
 	error: Option<String>
 }
@@ -4690,25 +4864,15 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 		}
 
 		if let Some(StaticScope::Proc { nth, .. }) = scope {
-			let id = self.new_statics.get(&key).copied();
-			let id = id.or_else(|| self.proc_globals.local(name, *nth));
-			let id = id.or_else(|| {
-				let (file, first, last) = self.place.as_ref()?;
-				let set: Vec<u32> = self
-					.world_globals
-					.initialized()
-					.iter()
-					.filter(|(at, global, ..)| at == file && global == name)
-					.filter(|(.., line, _)| (*first..=*last).contains(line))
-					.map(|(.., id)| *id)
-					.collect();
-				match set[..] {
-					[id] => Some(id),
-					[] => match variable_ids(name)[..] {
-						[id] => Some(id),
-						_ => None
-					},
-					_ => None
+			let id = self.new_statics.get(&key).copied().or_else(|| {
+				match self.target_proc.map_or(statics::SlotLookup::Absent, |proc_id| {
+					self.world_globals.statics.slot(proc_id, name, *nth)
+				}) {
+					statics::SlotLookup::Resolved(id) => Some(id),
+					statics::SlotLookup::Unresolved => None,
+					statics::SlotLookup::Absent => (!self.world_globals.statics.initialized)
+						.then(|| self.proc_globals.local(name, *nth))
+						.flatten()
 				}
 			});
 			if id.is_none() {
@@ -4725,7 +4889,7 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 		}
 
 		if scope == Some(&StaticScope::Global) {
-			return match self.world_globals.global_slot(name, self.proc_locals) {
+			return match self.world_globals.global_slot(name) {
 				GlobalSlot::Found(id) => Some(id),
 				GlobalSlot::Missing => {
 					self.error = Some(format!("global variable not found in the running world: {}", shown));
@@ -4743,9 +4907,8 @@ impl dmasm::assembler::AssembleEnv for ReloadEnv<'_> {
 
 		let mut candidates = variable_ids(name);
 		if candidates.len() > 1 {
-			let proc_locals = PROC_LOCALS.lock().unwrap();
 			let globals: Vec<u32> = (candidates.iter().copied())
-				.filter(|id| !proc_locals.contains(id) && !self.proc_locals.contains(id))
+				.filter(|id| !self.world_globals.statics.owned_ids.contains(id))
 				.collect();
 			if !globals.is_empty() {
 				candidates = globals;
@@ -4847,7 +5010,7 @@ mod tests {
 		ReadOf::{self, Either, Global, Local}
 	};
 
-	use super::{kept_lines, map_line, remap_lines, GlobalUses, ProcGlobals};
+	use super::{kept_lines, map_line, remap_lines, ProcGlobals};
 
 	fn by_line(read: &[(u32, u32)], parsed: &[(u32, u32, ReadOf)]) -> Option<(Vec<(u32, u32)>, Vec<u32>)> {
 		let parsed: Vec<ParsedRead> = (parsed.iter())
@@ -4898,20 +5061,6 @@ mod tests {
 
 	fn names(names: &[&str]) -> Vec<String> {
 		names.iter().map(|name| name.to_string()).collect()
-	}
-
-	#[test]
-	fn code_without_a_line_is_not_part_of_a_procs_place() {
-		let nodes: Vec<dmasm::Node> = [
-			dmasm::Instruction::DbgFile(dmasm::DMString(b"a.dm".to_vec())),
-			dmasm::Instruction::DbgLine(5),
-			dmasm::Instruction::DbgLine(0),
-			dmasm::Instruction::DbgLine(7)
-		]
-		.into_iter()
-		.map(|ins| dmasm::Node::Instruction(ins, ()))
-		.collect();
-		assert_eq!(GlobalUses::of_nodes(&nodes).place(), Some((b"a.dm".to_vec(), 5, 7)));
 	}
 
 	#[test]
@@ -5090,5 +5239,144 @@ mod tests {
 			(12, 13),
 			(13, 14)
 		]);
+	}
+
+	#[test]
+	fn global_slot_keeps_proven_global_under_contradictory_shadowing() {
+		use super::{resolve_global_slot, GlobalSlot};
+		use std::collections::{BTreeSet, HashMap};
+
+		let got = resolve_global_slot(vec![70, 71], &HashMap::new(), &BTreeSet::new(), BTreeSet::from([70]), vec![(
+			vec![70],
+			vec![]
+		)]);
+		assert_eq!(got, GlobalSlot::Found(70));
+
+		let got = resolve_global_slot(vec![70, 71], &HashMap::new(), &BTreeSet::new(), BTreeSet::new(), vec![
+			(vec![70], vec![]),
+			(vec![], vec![70]),
+		]);
+		assert_eq!(got, GlobalSlot::Found(70));
+	}
+
+	#[test]
+	fn new_statics_refuses_unresolved_kept_slot_instead_of_allocating() {
+		use super::{new_statics, statics, AddedVars, CodeStrings, ConstValue, HashMap, Pending, ProcKey, ProcReload, StagedInstances, StaticScope};
+		let mut proc_statics = statics::ProcStatics {
+			initialized: true,
+			..statics::ProcStatics::new()
+		};
+		proc_statics.slots.insert((7, b"kept".to_vec(), 0), None);
+		let code = ProcReload {
+			proc: ProcKey {
+				path: "/proc/p".to_owned(),
+				override_id: 0
+			},
+			nodes: vec![],
+			locals: vec![],
+			params: vec![],
+			settings: None,
+			statics: vec![dmasm::reload::StaticVar {
+				name: "kept".to_owned(),
+				scope: StaticScope::Proc {
+					path: "/proc/p".to_owned(),
+					nth: 0
+				},
+				value: Some(ConstValue::Number(1.0)),
+				init: None,
+				constant: false
+			}],
+			warnings: vec![]
+		};
+		let pending = Pending::default();
+		let mut added = AddedVars {
+			first: 100,
+			vars: vec![],
+			param_names: HashMap::new(),
+			run_once: vec![],
+			in_lists_before: 0,
+			in_lists: vec![],
+			instances: StagedInstances::default(),
+			statics: HashMap::new(),
+			owned_statics: HashMap::new(),
+			new_proc_ids: HashMap::new(),
+			const_values: vec![],
+			code_strings: CodeStrings::default()
+		};
+		let err = new_statics(&code, Some(7), &mut proc_statics, &pending, &mut added)
+			.expect_err("unresolved kept static must be refused rather than allocated");
+		assert!(err.contains("cannot find its storage"), "unexpected error: {}", err);
+		assert!(added.vars.is_empty());
+		assert!(added.owned_statics.is_empty());
+		assert!(added.statics.is_empty());
+	}
+
+	#[test]
+	fn owned_slots_keeps_two_new_overrides_with_same_static_distinct() {
+		use super::{owned_slots, HashMap, ProcKey, ProcReload, StaticScope, WorldGlobals};
+		use dmasm::{
+			reload::{GlobalInit, StaticOwner},
+			GlobalVar, Instruction, Node, Variable
+		};
+
+		let set_st = || {
+			Node::Instruction(
+				Instruction::SetVar(Variable::Global(GlobalVar::named(
+					b"st",
+					Some(StaticScope::Proc {
+						path: "/datum/ov/get".to_owned(),
+						nth: 0
+					})
+				))),
+				()
+			)
+		};
+		let k1 = ProcKey {
+			path: "/datum/ov/get".to_owned(),
+			override_id: 1
+		};
+		let k2 = ProcKey {
+			path: "/datum/ov/get".to_owned(),
+			override_id: 2
+		};
+		let init = GlobalInit {
+			code: ProcReload {
+				proc: ProcKey {
+					path: "(global init)".to_owned(),
+					override_id: 0
+				},
+				nodes: vec![
+					Node::Instruction(Instruction::PushInt(100), ()),
+					set_st(),
+					Node::Instruction(Instruction::PushInt(200), ()),
+					set_st(),
+				],
+				locals: vec![],
+				params: vec![],
+				settings: None,
+				statics: vec![],
+				warnings: vec![]
+			},
+			table: 0,
+			owners: vec![
+				Some(StaticOwner { proc: k1.clone(), new: true }),
+				Some(StaticOwner { proc: k2.clone(), new: true }),
+			]
+		};
+		let new_proc_ids = HashMap::from([(k1, 200), (k2, 201)]);
+		let new_statics = HashMap::from([((200, b"st".to_vec(), 0), Some(501)), ((201, b"st".to_vec(), 0), Some(502))]);
+		let mut world_globals = WorldGlobals::default();
+		let (resolved, waits) = owned_slots(&init, &mut world_globals, &new_statics, &new_proc_ids).expect("owned_slots failed");
+		assert_eq!(waits, vec![false, false]);
+		let ids: Vec<Option<u32>> = resolved
+			.code
+			.nodes
+			.iter()
+			.filter_map(|node| match node {
+				Node::Instruction(Instruction::SetVar(Variable::Global(global)), _) => Some(global.id),
+				_ => None
+			})
+			.collect();
+		assert_eq!(ids, vec![Some(501), Some(502)]);
 	}
 }

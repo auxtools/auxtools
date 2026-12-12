@@ -7,9 +7,12 @@ use dmasm::{
 	DMString, GlobalVar, Instruction, Label, Node, StaticScope, Value, Variable
 };
 
-use crate::{HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals, PROTOCOL_VERSION};
+use crate::{
+	BuiltLocalReads, BuiltProcStatics, BuiltStaticInit, BuiltStaticKind, BuiltStaticLocal, BuiltStaticName, BuiltStaticSlot, BuiltStatics,
+	HotReloadRequest, HotReloadResource, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals, PROTOCOL_VERSION
+};
 
-const RECORDED: (u32, u64) = (22, 0x4A7D_F8B0_4A5F_9266);
+const RECORDED: (u32, u64) = (23, 0xD8D6_367D_DF38_54B3);
 
 fn key(path: &str, override_id: u32) -> ProcKey {
 	ProcKey {
@@ -212,7 +215,17 @@ fn sample() -> HotReloadRequest {
 		global_init: Some(GlobalInit {
 			code: code("(global init)"),
 			table: 1,
-			owners: vec![None, Some(StaticOwner { proc: key("/datum/a/f", 1) })]
+			owners: vec![
+				None,
+				Some(StaticOwner {
+					proc: key("/datum/a/f", 1),
+					new: false
+				}),
+				Some(StaticOwner {
+					proc: key("/datum/a/f", 2),
+					new: true
+				}),
+			]
 		}),
 		shadowing_procs: vec![ShadowingProc {
 			global: "total".to_owned(),
@@ -259,6 +272,66 @@ fn sample() -> HotReloadRequest {
 	}
 }
 
+fn sample_built_statics() -> BuiltStatics {
+	BuiltStatics {
+		procs: vec![BuiltProcStatics {
+			proc: key("/datum/a/f", 1),
+			locals: vec![
+				BuiltStaticLocal {
+					name: "seen".to_owned(),
+					nth: 0,
+					constant: false
+				},
+				BuiltStaticLocal {
+					name: "limit".to_owned(),
+					nth: 0,
+					constant: true
+				},
+			],
+			reads: vec![BuiltLocalReads {
+				name: "seen".to_owned(),
+				reads: vec![Some(0), None],
+				parsed: vec![ParsedRead {
+					first_line: 4,
+					last_line: 5,
+					of: ReadOf::Local(0)
+				}]
+			}]
+		}],
+		names: vec![BuiltStaticName {
+			name: "seen".to_owned(),
+			slots: vec![
+				BuiltStaticSlot {
+					kind: BuiltStaticKind::Proc {
+						proc: key("/datum/a/f", 1),
+						nth: 0
+					},
+					constant: false,
+					computed: true
+				},
+				BuiltStaticSlot {
+					kind: BuiltStaticKind::Global,
+					constant: false,
+					computed: false
+				},
+				BuiltStaticSlot {
+					kind: BuiltStaticKind::Type("/datum/a".to_owned()),
+					constant: true,
+					computed: false
+				},
+			],
+			inits: vec![BuiltStaticInit {
+				kind: BuiltStaticKind::Proc {
+					proc: key("/datum/a/f", 1),
+					nth: 0
+				},
+				code_hash: Some(0x1234_5678_9ABC_DEF0),
+				reads: vec![("seen".to_owned(), Some(0)), ("total".to_owned(), None)]
+			}]
+		}]
+	}
+}
+
 fn hash(bytes: impl IntoIterator<Item = u8>) -> u64 {
 	bytes.into_iter().fold(0xCBF2_9CE4_8422_2325, |hash, byte| {
 		(hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01B3)
@@ -267,10 +340,11 @@ fn hash(bytes: impl IntoIterator<Item = u8>) -> u64 {
 
 fn shape() -> u64 {
 	let sent = crate::framing::encode_payload(&sample()).expect("the sample serializes");
+	let built = crate::framing::encode_payload(&sample_built_statics()).expect("built statics serialize");
 	let instructions = Instruction::SHAPES
 		.iter()
 		.flat_map(|(name, operands)| format!("{}({});", name, operands.join(",")).into_bytes());
-	hash(sent.into_iter().chain(instructions))
+	hash(sent.into_iter().chain(built).chain(instructions))
 }
 
 #[test]
@@ -299,4 +373,7 @@ fn the_sample_comes_back_as_it_went() {
 	unwarned.iter_mut().for_each(|reload| reload.warnings.clear());
 	assert_eq!(read.plan.reloads, unwarned);
 	assert_eq!(read.len(), 16);
+	let built = crate::framing::encode_payload(&sample_built_statics()).unwrap();
+	let read_built: BuiltStatics = crate::framing::decode_payload(&built).unwrap();
+	assert_eq!(read_built, sample_built_statics());
 }

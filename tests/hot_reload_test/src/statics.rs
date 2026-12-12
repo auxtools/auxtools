@@ -7,6 +7,9 @@ pub fn statics(built: Built) {
 		eval_error(&mut client, "st_late").contains("cannot distinguish the global from static variables"),
 		"evaluating a global beside a static of its name, before the procs that declare such statics are known"
 	);
+	client.send(Request::BuiltStatics(auxtools_cli::reload::built_statics(
+		source.snapshot.as_ref().unwrap()
+	)));
 	client.send(Request::SourceGlobals(auxtools_cli::reload::source_globals(
 		source.snapshot.as_ref().unwrap()
 	)));
@@ -253,10 +256,10 @@ pub fn statics(built: Built) {
 	reload(&mut watcher, &changes);
 	assert_eq!(
 		eval(&mut client, "\"[st_shared_count()] [st_shared_global()]\""),
-		"\"1 100\"",
-		"the static's count from its initial value, and the global of its name"
+		"\"2 100\"",
+		"the static's kept count and the global of its name"
 	);
-	println!("ok: a static read only on lines that also read a global of its name gets a new slot when its proc's old code doesn't compile");
+	println!("ok: a static read only on lines that also read a global of its name keeps its value when its proc's old code doesn't compile");
 
 	assert_eq!(eval(&mut client, "st_early_count()"), "\"11 100\"");
 	let changes = source.edit(
@@ -577,6 +580,278 @@ pub fn statics(built: Built) {
 		"values, call count, and the place seen by `Del()` through a `?.` segment with two calls, reloaded and in DreamMaker's build"
 	);
 	println!("ok: writes and `del` through a `?.` segment with two calls reach the object and clear the place");
+
+	let seq_before: i32 = eval(&mut client, "st_seq").parse().expect("st_seq");
+	assert_eq!(seq_before, 7, "initial unread computed statics ran once");
+
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_macro_unread(which)\n\tST_MACRO_PAIR\n\treturn 0",
+		"/proc/st_macro_unread(which)\n\tif (which == 1)\n\t\tvar/static/st_mac = st_next_seq()\n\t\treturn st_mac\n\tif (which == \
+		 2)\n\t\tvar/static/st_mac = st_next_seq()\n\t\treturn st_mac\n\treturn 0"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(eval(&mut client, "st_seq"), "7", "macro statics did not re-run");
+	let mac1: i32 = eval(&mut client, "st_macro_unread(1)").parse().expect("mac1");
+	let mac2: i32 = eval(&mut client, "st_macro_unread(2)").parse().expect("mac2");
+	assert_eq!((mac1, mac2), (1, 2), "two unread macro statics on one line kept distinct slots");
+	println!("ok: two unread computed statics sharing a name and source line via a macro keep their slots");
+
+	let changes = source.edit(
+		"statics.dm",
+		"/proc/st_macro_unread(which)\n\tif (which == 1)",
+		"/proc/st_macro_unread(which)\n\tif (which == 3)\n\t\tvar/static/st_mac = st_next_seq()\n\t\treturn st_mac\n\tif (which == 1)"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "\"[st_macro_unread(1)] [st_macro_unread(2)] [st_macro_unread(3)] [st_seq]\""),
+		"\"1 2 8 8\"",
+		"surviving macro statics keep their values when a new branch is inserted above"
+	);
+	println!("ok: inserting a same-named static block above surviving unread blocks keeps their slots");
+
+	let saved = source.text("statics.dm");
+	let bad = source.edit_many("statics.dm", &[
+		(
+			"/proc/st_macro_unread(which)\n\tif (which == 3)",
+			"/proc/st_macro_unread(which)\n\tif (which == 4)\n\t\tvar/static/st_mac = st_next_seq()\n\t\treturn st_mac\n\tif (which == 3)"
+		),
+		(
+			"/proc/st_ident_a()\n\tvar/static/st_ident = st_next_seq()\n\treturn 0",
+			"/proc/st_ident_a()\n\tvar/static/st_ident = st_next_seq()\n\treturn 99"
+		)
+	]);
+	let Request::HotReload(mut bad_req) = reload_request(&bad) else {
+		unreachable!()
+	};
+	let macro_pos = bad_req
+		.plan
+		.reloads
+		.iter()
+		.position(|r| r.proc.path.ends_with("/st_macro_unread"))
+		.expect("st_macro_unread reload");
+	bad_req.plan.reloads.swap(0, macro_pos);
+	let other_pos = bad_req
+		.plan
+		.reloads
+		.iter()
+		.position(|r| r.proc.path.ends_with("/st_ident_a"))
+		.expect("st_ident_a reload");
+	assert!(other_pos > 0);
+	bad_req.plan.reloads[other_pos].proc.path = "/proc/no_such_proc_for_statics_test".to_owned();
+	let bad_result = expect_reload_result(watcher.request(Request::HotReload(bad_req)));
+	assert!(!bad_result.applied, "bad reload should be refused");
+	std::fs::write(source.dir.join("statics.dm"), saved).unwrap();
+	source.snapshot = Some(bad.before);
+	let changes = source.edit(
+		"statics.dm",
+		"\tif (which == 2)\n\t\tvar/static/st_mac = st_next_seq()\n\t\treturn st_mac",
+		"\tif (which == 2)\n\t\tvar/static/st_mac = st_next_seq()\n\t\treturn st_mac + 10"
+	);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "\"[st_macro_unread(1)] [st_macro_unread(2)] [st_macro_unread(3)] [st_seq]\""),
+		"\"1 12 8 8\"",
+		"a refused reload after staging a static renumbering left static ownership intact"
+	);
+	println!("ok: a refused reload leaves static ownership untouched");
+
+	let changes = source.edit_many("statics.dm", &[
+		(
+			"/proc/st_ident_a()\n\tvar/static/st_ident = st_next_seq()\n\treturn 0",
+			"/proc/st_ident_a()\n\tvar/static/st_ident = st_next_seq()\n\treturn st_ident"
+		),
+		(
+			"/proc/st_ident_b()\n\tvar/static/st_ident = st_next_seq()\n\treturn 0",
+			"/proc/st_ident_b()\n\tvar/static/st_ident = st_next_seq()\n\treturn st_ident"
+		),
+		(
+			"/datum/st_ident_ov/proc/get()\n\tvar/static/st_ident = st_next_seq()\n\treturn 0",
+			"/datum/st_ident_ov/proc/get()\n\tvar/static/st_ident = st_next_seq()\n\treturn \"[st_ident]\""
+		),
+		(
+			"/datum/st_ident_ov/get()\n\tvar/static/st_ident = st_next_seq()\n\treturn ..()",
+			"/datum/st_ident_ov/get()\n\tvar/static/st_ident = st_next_seq()\n\treturn \"[..()] [st_ident]\""
+		)
+	]);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "\"[st_ident_a()] [st_ident_b()] [(new /datum/st_ident_ov).get()] [st_seq]\""),
+		"\"3 4 5 6 8\"",
+		"identical unread initializers across procs and overrides kept distinct slots"
+	);
+	println!("ok: identical unread initializers across procs and overrides keep distinct slots");
+
+	let changes = source.edit_many("statics.dm", &[
+		("\n/proc/st_ident_a()\n", "\n\n\n/proc/st_ident_a()\n"),
+		(
+			"\n/datum/st_ident_ov/get()\n",
+			"\n/datum/st_ident_ov/get()\n\treturn \"[..()] top\"\n\n/datum/st_ident_ov/get()\n"
+		)
+	]);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "\"[st_ident_a()] [(new /datum/st_ident_ov).get()] [st_seq]\""),
+		"\"3 5 top 6 8\"",
+		"moving a proc and inserting an override preserves existing static slots"
+	);
+	println!("ok: moved procs and inserted overrides preserve existing static slots");
+
+	assert_eq!(eval(&mut client, "st_five"), "100");
+	assert_eq!(eval(&mut client, "/datum/st_five::st_five"), "200");
+	assert_eq!(eval(&mut client, "(new /datum/st_five).with_param(400)"), "400");
+	let changes = source.edit_many("statics.dm", &[
+		(
+			"/datum/st_five/proc/with_const()\n\tvar/const/st_five = 300\n\treturn 0",
+			"/datum/st_five/proc/with_const()\n\tvar/const/st_five = 300\n\treturn st_five"
+		),
+		(
+			"/datum/st_five/proc/with_static()\n\tvar/static/st_five = st_next_seq()\n\treturn 0",
+			"/datum/st_five/proc/with_static()\n\tvar/static/st_five = st_next_seq()\n\treturn st_five"
+		)
+	]);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(
+			&mut client,
+			"\"[st_five] [/datum/st_five::st_five] [(new /datum/st_five).with_param(400)] [(new /datum/st_five).with_const()] [(new \
+			 /datum/st_five).with_static()] [st_seq]\""
+		),
+		"\"100 200 400 300 7 8\"",
+		"root global, type static, parameter, local const, and proc static sharing a name stay disjoint"
+	);
+	println!("ok: root global, type static, parameter, local const, and proc static sharing a name stay distinct");
+
+	eval(&mut client, "request_reboot()");
+	client.wait_closed();
+	watcher.wait_closed();
+	source.restore();
+	let mut watcher = _world.connect_watcher_before_start();
+	watcher.send(Request::BuiltStatics(auxtools_cli::reload::built_statics(
+		source.snapshot.as_ref().unwrap()
+	)));
+	watcher.send(Request::SourceGlobals(auxtools_cli::reload::source_globals(
+		source.snapshot.as_ref().unwrap()
+	)));
+
+	let deferred1 = source.edit_many("statics.dm", &[
+		("/proc/st_def_icon()\n\treturn null", "/proc/st_def_icon()\n\treturn 'lamp_edited.dmi'"),
+		(
+			"/proc/st_def_target(which)\n\tif (which == 1)\n\t\tvar/static/st_def_val = st_def_seed()\n\t\treturn 0",
+			"/proc/st_def_target(which)\n\tif (which == 2)\n\t\tvar/static/st_def_val = st_def_seed() + 100\n\t\treturn st_def_val\n\tif (which == \
+			 1)\n\t\tvar/static/st_def_val = st_def_seed() + 10\n\t\treturn 0"
+		)
+	]);
+	let req1 = Request::HotReload(Box::new(auxtools_cli::reload::request(
+		&deferred1.changes,
+		&deferred1.before,
+		auxtools_cli::reload::shadowing_procs(&deferred1.before),
+		deferred1.after.clone(),
+		true
+	)));
+	let res1 = expect_reload_result(watcher.request(req1));
+	assert!(res1.applied, "first deferred reload failed: {:?}", res1);
+	assert!(
+		res1.warnings.iter().any(|w| w.contains("deferred until world/New")),
+		"expected first reload to defer: {:?}",
+		res1.warnings
+	);
+	assert!(
+		!res1.warnings.iter().any(|w| w.contains("reboot will use the build's")),
+		"first early global init failed: {:?}",
+		res1.warnings
+	);
+
+	let deferred2 = source.edit(
+		"statics.dm",
+		"\tif (which == 1)\n\t\tvar/static/st_def_val = st_def_seed() + 10\n\t\treturn 0",
+		"\tif (which == 1)\n\t\tvar/static/st_def_val = st_def_seed() + 20\n\t\treturn st_def_val"
+	);
+	let req2 = Request::HotReload(Box::new(auxtools_cli::reload::request(
+		&deferred2.changes,
+		&deferred2.before,
+		auxtools_cli::reload::shadowing_procs(&deferred2.before),
+		deferred2.after.clone(),
+		true
+	)));
+	let res2 = expect_reload_result(watcher.request(req2));
+	assert!(res2.applied, "second deferred reload failed: {:?}", res2);
+	assert!(
+		res2.warnings.iter().any(|w| w.contains("queued behind an earlier reload")),
+		"expected second reload to queue: {:?}",
+		res2.warnings
+	);
+	assert!(
+		!res2.warnings.iter().any(|w| w.contains("reboot will use the build's")),
+		"second early global init failed: {:?}",
+		res2.warnings
+	);
+
+	let mut client = _world.connect();
+	wait_for_world_new(&mut client);
+	assert_eq!(
+		eval(&mut client, "\"[st_def_target(1)] [st_def_target(2)] [st_def_runs] [st_five]\""),
+		"\"27 107 2 100\"",
+		"two deferred reloads before world/New kept staged static ownership and globals"
+	);
+	println!("ok: two deferred reloads before world/New resolve early initializers and preserve globals");
+
+	eval(&mut client, "request_reboot()");
+	client.wait_closed();
+	watcher.wait_closed();
+	source.restore();
+	let mut watcher = _world.connect_watcher_before_start();
+	watcher.send(Request::BuiltStatics(auxtools_cli::reload::built_statics(
+		source.snapshot.as_ref().unwrap()
+	)));
+	watcher.send(Request::SourceGlobals(auxtools_cli::reload::source_globals(
+		source.snapshot.as_ref().unwrap()
+	)));
+
+	let ov_reboot = source.edit(
+		"statics.dm",
+		"/datum/st_ov_reboot/get()\n\tvar/static/st_ov = st_ov_next() + 20\n\treturn \"[..()] [st_ov]\"",
+		"/datum/st_ov_reboot/get()\n\tvar/static/st_ov = st_ov_next() + 100\n\treturn \"[..()] \
+		 [st_ov]\"\n\n/datum/st_ov_reboot/get()\n\tvar/static/st_ov = st_ov_next() + 200\n\treturn \"[..()] \
+		 [st_ov]\"\n\n/datum/st_ov_reboot/get()\n\tvar/static/st_ov = st_ov_next() + 20\n\treturn \"[..()] [st_ov]\""
+	);
+	let inserted_ids: Vec<u32> = ov_reboot
+		.changes
+		.plan
+		.new_procs
+		.iter()
+		.filter(|p| p.code.proc.path == "/datum/st_ov_reboot/get")
+		.map(|p| p.code.proc.override_id)
+		.collect();
+	assert_eq!(inserted_ids, vec![1, 2], "two new overrides must insert ahead of the surviving override");
+	assert!(
+		!ov_reboot.changes.plan.reloads.iter().any(|p| p.proc.path == "/datum/st_ov_reboot/get"),
+		"surviving override must shift unchanged instead of pairing with a new override: {:?}",
+		ov_reboot.changes.plan.reloads
+	);
+	let ov_req = Request::HotReload(Box::new(auxtools_cli::reload::request(
+		&ov_reboot.changes,
+		&ov_reboot.before,
+		auxtools_cli::reload::shadowing_procs(&ov_reboot.before),
+		ov_reboot.after.clone(),
+		true
+	)));
+	let ov_res = expect_reload_result(watcher.request(ov_req));
+	assert!(ov_res.applied, "override reboot reload failed: {:?}", ov_res);
+	assert!(
+		!ov_res.warnings.iter().any(|w| w.contains("reboot will use the build's")),
+		"override reboot global init failed: {:?}",
+		ov_res.warnings
+	);
+
+	let mut client = _world.connect();
+	wait_for_world_new(&mut client);
+	assert_eq!(
+		eval(&mut client, "(new /datum/st_ov_reboot).get()"),
+		"\"1 102 203 24\"",
+		"two inserted overrides with same-named computed statics stayed distinct from each other and from the shifted survivor on reboot"
+	);
+	println!("ok: two inserted overrides with same-named computed statics stay distinct from the shifted survivor on reboot");
 }
 
 fn declared_references(client: &mut Client, path: &str) -> (u32, u32) {
