@@ -16,6 +16,7 @@ Every file in this directory is packaged, apart from the names in NOT_PACKAGED.
 """
 
 import argparse
+from collections import namedtuple
 import fnmatch
 import json
 import re
@@ -30,9 +31,12 @@ from xml.sax.saxutils import escape
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 
+Platform = namedtuple("Platform", ["name", "target", "binaries"])
+PackageFile = namedtuple("PackageFile", ["data", "executable"])
+
 PLATFORMS = [
-	("win32", "i686-pc-windows-msvc", ["auxtools.exe", "debug_server.dll"]),
-	("linux", "i686-unknown-linux-gnu", ["auxtools", "libdebug_server.so"]),
+	Platform("win32", "i686-pc-windows-msvc", ["auxtools.exe", "debug_server.dll"]),
+	Platform("linux", "i686-unknown-linux-gnu", ["auxtools", "libdebug_server.so"]),
 ]
 
 NOT_PACKAGED = ["*.test.js", "package.py", "*.vsix", ".*"]
@@ -134,20 +138,20 @@ def main():
 
 	files = {}
 	for name in extension_files():
-		files[f"extension/{name}"] = ((HERE / name).read_bytes(), False)
+		files[f"extension/{name}"] = PackageFile((HERE / name).read_bytes(), executable=False)
 	for name in ["package.json", "README.md", "LICENSE", package["main"]]:
 		if f"extension/{Path(name).as_posix()}" not in files:
 			sys.exit(f"{HERE / name} is missing or left out of the package by NOT_PACKAGED")
 
 	platforms = 0
-	for platform, target, names in PLATFORMS:
-		built = [ROOT / "target" / target / args.profile / name for name in names]
+	for platform in PLATFORMS:
+		built = [ROOT / "target" / platform.target / args.profile / binary for binary in platform.binaries]
 		missing = [str(path) for path in built if not path.is_file()]
 		if missing:
-			print(f"warning: omitting {platform} due to missing binaries: {', '.join(missing)}", file=sys.stderr)
+			print(f"warning: omitting {platform.name} due to missing binaries: {', '.join(missing)}", file=sys.stderr)
 			continue
 		for path in built:
-			files[f"extension/bin/{platform}/{path.name}"] = (stripped(path), True)
+			files[f"extension/bin/{platform.name}/{path.name}"] = PackageFile(stripped(path), executable=True)
 		platforms += 1
 
 	if platforms == 0:
@@ -156,8 +160,8 @@ def main():
 	with zipfile.ZipFile(out, "w") as archive:
 		add(archive, "extension.vsixmanifest", manifest(package, args.pre_release))
 		add(archive, "[Content_Types].xml", content_types(list(files) + ["extension.vsixmanifest"]))
-		for name, (data, executable) in sorted(files.items()):
-			add(archive, name, data, executable)
+		for name, entry in sorted(files.items()):
+			add(archive, name, entry.data, entry.executable)
 	print(f"wrote {out} ({platforms} platform{'s' if platforms != 1 else ''})")
 
 

@@ -9,7 +9,7 @@ pub fn parsed_reads(params: &[Parameter], block: &[Spanned<Statement>], name: &s
 	let declared = locals::declared(block)
 		.into_iter()
 		.filter(|local| local.name == name)
-		.map(|local| (local.line, local.nth))
+		.map(|local| (local.line, local.nth_of_name))
 		.collect();
 	let mut scan = Scan {
 		name,
