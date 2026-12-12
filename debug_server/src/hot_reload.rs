@@ -88,11 +88,18 @@ struct ProcStaticKey {
 type StaticSlots = HashMap<StaticKey, u32>;
 type NewStatics = HashMap<ProcStaticKey, Option<u32>>;
 
+struct PendingInitializer {
+	slot: u32,
+	name: String,
+	init: ProcReload,
+	owner_slots: StaticSlots
+}
+
 struct AddedVars {
 	first: u32,
 	vars: Vec<PreparedNewVar>,
 	param_names: HashMap<String, u32>,
-	run_once: Vec<(u32, String, ProcReload, StaticSlots)>,
+	run_once: Vec<PendingInitializer>,
 	in_lists_before: u32,
 	in_lists: Vec<(u32, ProcEntryWords)>,
 	instances: StagedInstances,
@@ -712,7 +719,13 @@ pub fn prepare(
 
 	inherit::prepare(builtin_inherited, &mut prepared, &mut errors);
 
-	for (id, name, init, owner_slots) in std::mem::take(&mut added.run_once) {
+	for PendingInitializer {
+		slot,
+		name,
+		init,
+		owner_slots
+	} in std::mem::take(&mut added.run_once)
+	{
 		let code = value_code(init);
 		if !code.locals.is_empty() {
 			errors.push(format!(
@@ -722,7 +735,7 @@ pub fn prepare(
 			continue;
 		}
 		match assemble_with(&name, &code, None, owner_slots, &pending, &mut world_globals, &mut added) {
-			Ok(bytecode) => prepared.run_once.push((id, name, bytecode)),
+			Ok(bytecode) => prepared.run_once.push((slot, name, bytecode)),
 			Err(e) => errors.push(e)
 		}
 	}
@@ -835,8 +848,8 @@ fn assemble_with(
 		Err(e) => return Err(format!("{}: {}", name, env.error.take().unwrap_or_else(|| describe_assemble_error(&e))))
 	};
 	added.code_strings.extend(std::mem::take(&mut env.strings));
-	for (.., init, owner_slots) in &mut added.run_once[first_run_once..] {
-		*owner_slots = env.proc_statics_read(&init.nodes);
+	for pending_init in &mut added.run_once[first_run_once..] {
+		pending_init.owner_slots = env.proc_statics_read(&pending_init.init.nodes);
 	}
 
 	if bytecode.len() > u16::MAX as usize {
@@ -2107,9 +2120,12 @@ fn new_statics(code: &ProcReload, proc_globals: &ProcGlobals, pending: &Pending,
 		};
 		let id = added.add(new_string(&local.name)?, value);
 		if let (None, Some(init)) = (&local.value, &local.init) {
-			added
-				.run_once
-				.push((id, format!("static local {}", local.name), (**init).clone(), HashMap::new()));
+			added.run_once.push(PendingInitializer {
+				slot: id,
+				name: format!("static local {}", local.name),
+				init: (**init).clone(),
+				owner_slots: HashMap::new()
+			});
 		}
 		if let StaticScope::Proc { nth, .. } = local.scope {
 			added.proc_locals.push(id);
@@ -2772,9 +2788,12 @@ fn prepare_new_var(
 	let name = name_ref.id().index();
 	type_vars.new_names.insert(id, name);
 	if let Some(init) = &new.init {
-		added
-			.run_once
-			.push((id, format!("{}/var/{}", new.type_path, new.var), (**init).clone(), HashMap::new()));
+		added.run_once.push(PendingInitializer {
+			slot: id,
+			name: format!("{}/var/{}", new.type_path, new.var),
+			init: (**init).clone(),
+			owner_slots: HashMap::new()
+		});
 	}
 
 	if !new.type_path.is_empty() {
@@ -2871,7 +2890,12 @@ fn prepare_redeclared(
 			GlobalSlot::Ambiguous(slots) => return Err(fail(format!("expected one matching runtime variable, found {}", slots)))
 		};
 		if let Some(init) = &var.init {
-			added.run_once.push((id, format!("/var/{}", var.var), (**init).clone(), HashMap::new()));
+			added.run_once.push(PendingInitializer {
+				slot: id,
+				name: format!("/var/{}", var.var),
+				init: (**init).clone(),
+				owner_slots: HashMap::new()
+			});
 		} else if let Some(value) = &var.value {
 			let (value, text) = owned_value(value, pending).map_err(fail)?;
 			global_values.push((id, value, text));
@@ -2914,9 +2938,12 @@ fn prepare_redeclared(
 			id
 		);
 		if let Some(init) = &var.init {
-			added
-				.run_once
-				.push((id, format!("{}/var/{}", var.type_path, var.var), (**init).clone(), HashMap::new()));
+			added.run_once.push(PendingInitializer {
+				slot: id,
+				name: format!("{}/var/{}", var.type_path, var.var),
+				init: (**init).clone(),
+				owner_slots: HashMap::new()
+			});
 		} else if let Some(value) = &var.value {
 			let (value, text) = owned_value(value, pending).map_err(fail)?;
 			global_values.push((id, value, text));
