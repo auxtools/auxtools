@@ -40,3 +40,12 @@
 	var/v
 	for (contents, v in l)
 		world << 1
+/proc/t10(list/l)
+	for (var/k as password, v in l)
+		world << k
+/proc/t11(list/l)
+	for (var/k as command_text, v in l)
+		world << k
+/proc/t12(list/l)
+	for (var/k as color, v in l)
+		world << k

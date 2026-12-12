@@ -174,15 +174,25 @@ The second operand of `IterLoad` encodes the broad category of a typed loop vari
 
 | Bit | Name | Bit | Name |
 | --- | --- | --- | --- |
-| `0x1` | mob | `0x200` | icon |
-| `0x2` | obj | `0x400` | sound |
-| `0x4` | text | `0x800` | message |
-| `0x8` | num | `0x1000` | anything |
+| `0x1` | mob | `0x400` | sound |
+| `0x2` | obj | `0x800` | message |
+| `0x4` | text | `0x1000` | anything |
+| `0x8` | num | `0x2000` | unused (never emitted by DreamMaker or tested by `IterLoad`) |
 | `0x10` | file | `0x4000` | datum instances |
 | `0x20` | turf | `0x8000` | password |
 | `0x40` | key | `0x10000` | command text |
 | `0x80` | null | `0x20000` | color |
 | `0x100` | area | | |
+| `0x200` | icon | | |
+
+No `as` input type, alias, or combination emits `0x2000` across supported BYOND builds (`515.1637`
+through `516.1689`). DreamMaker's `as` clause parser masks loop filters with `0x39FFF` (clearing
+`0x2000` and `0x4000`) and then truncates the `for`-loop filter to 16 bits, so `command_text`
+(`0x10000`) and `color` (`0x20000`) are dropped before `IterLoad` is emitted. In the interpreter,
+`IterLoad` clears `0x80`, clears the whole mask when `0x1000` is set, folds text-like bits
+(`0x38844`, including `0x10000` and `0x20000`) into `text` (`0x4`), folds file-like bits (`0x610`)
+into `file` (`0x10`), and handles `0x4000` specially for datum-instance iteration. It never tests
+`0x2000`.
 
 ## Instructions
 

@@ -641,9 +641,72 @@ mod tests {
 
     #[test]
     fn iter_load_round_trips() {
-        let filter = crate::TypeFilter::MOB | crate::TypeFilter::OBJ;
-        let bytecode = [crate::Opcode::IterLoad.word(), 1, filter.bits()];
-        assert_round_trips(&bytecode);
+        use crate::{disassembler::DisassembleError, TypeFilter};
+
+        let cases = [
+            (0x0, TypeFilter::empty()),
+            (0x1, TypeFilter::MOB),
+            (0x2, TypeFilter::OBJ),
+            (0x4, TypeFilter::TEXT),
+            (0x8, TypeFilter::NUM),
+            (0x10, TypeFilter::FILE),
+            (0x20, TypeFilter::TURF),
+            (0x40, TypeFilter::KEY),
+            (0x80, TypeFilter::NULL),
+            (0x100, TypeFilter::AREA),
+            (0x200, TypeFilter::ICON),
+            (0x400, TypeFilter::SOUND),
+            (0x800, TypeFilter::MESSAGE),
+            (0x1000, TypeFilter::ANYTHING),
+            (0x4000, TypeFilter::DATUM_INSTANCES),
+            (0x8000, TypeFilter::PASSWORD),
+            (0x10000, TypeFilter::COMMAND_TEXT),
+            (0x20000, TypeFilter::COLOR),
+            (0x3, TypeFilter::MOB | TypeFilter::OBJ),
+            (
+                0x123,
+                TypeFilter::MOB | TypeFilter::OBJ | TypeFilter::TURF | TypeFilter::AREA,
+            ),
+            (
+                0x9FFF,
+                TypeFilter::MOB
+                    | TypeFilter::OBJ
+                    | TypeFilter::TEXT
+                    | TypeFilter::NUM
+                    | TypeFilter::FILE
+                    | TypeFilter::TURF
+                    | TypeFilter::KEY
+                    | TypeFilter::NULL
+                    | TypeFilter::AREA
+                    | TypeFilter::ICON
+                    | TypeFilter::SOUND
+                    | TypeFilter::MESSAGE
+                    | TypeFilter::ANYTHING
+                    | TypeFilter::PASSWORD,
+            ),
+        ];
+        for (bits, expected) in cases {
+            assert_eq!(expected.bits(), bits);
+            let bytecode = [crate::Opcode::IterLoad.word(), 5, bits];
+            let nodes = assert_round_trips(&bytecode);
+            assert_eq!(
+                nodes,
+                [Node::Instruction(Instruction::IterLoad(5, expected), ())]
+            );
+        }
+
+        for unknown in [0x2000, 0x2003, 0x40000] {
+            let bytecode = [crate::Opcode::IterLoad.word(), 5, unknown];
+            let (nodes, err) = crate::disassembler::disassemble(&bytecode, &mut MissingEnv);
+            assert!(nodes.is_empty());
+            assert_eq!(
+                err,
+                Some(DisassembleError::UnknownTypeFilter {
+                    offset: 2,
+                    value: unknown,
+                })
+            );
+        }
     }
 
     #[test]

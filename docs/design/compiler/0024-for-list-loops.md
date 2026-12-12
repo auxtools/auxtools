@@ -12,7 +12,8 @@ BYOND's list iterator accepts a type filter (`mob`, `obj`, `turf`, `area`), and 
 
 - The filter comes from the loop's `as` types, else the variable's `as` types, else the declared
   type's kind (`/atom/movable` gives `mob` and `obj`, `/atom` gives all four, and non-atom types
-  give none).
+  give none). DreamMaker truncates `for`-loop `as` filters to 16 bits, dropping `command_text`
+  (`0x10000`) and `color` (`0x20000`) (see `docs/dmasm-specification.md`, "Type filter").
 - When the filter comes from the declared type's kind, an `istype()` check also tests the declared
   type, except for `/mob`, `/turf`, and `/area` (DreamMaker keeps the check for `/obj`).
 - For a type path containing any `list` segment (`var/list/mob/x`, `var/mob/list/x`), the element
@@ -170,7 +171,7 @@ An empty size (`var/L[]`) is refused in a `for` header.
 
 - `dmasm/compiler/src/compiler/statements.rs`: `ForList`, `ForRange`, and `ForKeyValue` arms of
   `emit_statement_inner`, `loop_type`, `BUILTIN_LOOP_TYPES`, `is_untyped_place`,
-  `colon_declaration`, `COLON_LOOP_TYPES`, `loop_filter`, `element_filter`, `is_list_path`,
+  `colon_declaration`, `COLON_LOOP_TYPES`, `loop_input_filter`, `loop_filter`, `element_filter`, `is_list_path`,
   `is_var_chain`, `declare_place_root`, `refuse_step_dreammaker_misreads`,
   `refuse_static_loop_variable`, `refuse_dereferenced_loop_place`, `element_of`, `emit_store`,
   `loop_var`, `emit_safe_loop_store`, `emit_safe_store`, `place_var_without_its_code`,
