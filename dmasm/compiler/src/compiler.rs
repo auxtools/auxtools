@@ -748,10 +748,15 @@ fn parse_body(
     Ok(tree)
 }
 
+pub fn builtin_object_tree(byond: ByondVersion) -> &'static dreammaker::objtree::ObjectTree {
+    &builtins_tree(byond).0
+}
+
 fn builtins_tree(byond: ByondVersion) -> &'static (dreammaker::objtree::ObjectTree, VisitingOrder) {
     type Tree = std::sync::OnceLock<(dreammaker::objtree::ObjectTree, VisitingOrder)>;
-    static TREES: [Tree; 2] = [Tree::new(), Tree::new()];
-    TREES[usize::from(byond.declares_516_builtins())].get_or_init(|| {
+    static TREES: [Tree; ByondVersion::BUILTIN_CONFIG_COUNT] =
+        [const { Tree::new() }; ByondVersion::BUILTIN_CONFIG_COUNT];
+    TREES[byond.builtin_config_index()].get_or_init(|| {
         let ctx = dreammaker::Context::default();
         byond.read_as(&ctx);
         let pp = dreammaker::Preprocessor::from_buffer(&ctx, BODY_FILE.into(), "");

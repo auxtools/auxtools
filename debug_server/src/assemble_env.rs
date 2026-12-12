@@ -236,12 +236,33 @@ fn found(proc: Proc, warning: Option<String>) -> dmasm::compiler::FoundProc {
 	}
 }
 
+fn visible_ancestors<'a>(builtins: &dreammaker::objtree::ObjectTree, ancestors: &'a [String], name: &str) -> Vec<&'a str> {
+	let mut out = Vec::new();
+	let mut hide_procs = false;
+	for at in ancestors {
+		let hidden = hide_procs
+			&& builtins
+				.find(at)
+				.and_then(|ty| ty.get_proc_declaration(name))
+				.is_some_and(|decl| decl.location.is_builtins());
+		if !hidden {
+			out.push(at.as_str());
+		}
+		if builtins.find(at).is_some_and(|ty| ty.hides_builtin_procs()) {
+			hide_procs = true;
+		}
+	}
+	out
+}
+
 pub fn type_proc(ty: &str, name: &str) -> Result<dmasm::compiler::FoundProc, String> {
 	if AssembleEnv::type_of(ty).is_none() {
 		return Err(format!("type {} not found in the running world", ty));
 	}
-	ancestry(ty)
-		.iter()
+	let builtins = dmasm::compiler::builtin_object_tree(crate::world_byond());
+	let ancestors = ancestry(ty);
+	visible_ancestors(builtins, &ancestors, name)
+		.into_iter()
 		.find_map(|at| last_definition(&format!("{}/{}", at, name)))
 		.map(|proc| found(proc, None))
 		.ok_or_else(|| format!("{} has no proc named {}", ty, name))
@@ -255,7 +276,9 @@ pub fn proc_path(path: &str) -> Option<dmasm::compiler::FoundProc> {
 	if ty.is_empty() {
 		return declaration(path).map(|proc| found(proc, None));
 	}
-	let (at, proc) = ancestry(ty)
+	let builtins = dmasm::compiler::builtin_object_tree(crate::world_byond());
+	let ancestors = ancestry(ty);
+	let (at, proc) = visible_ancestors(builtins, &ancestors, name)
 		.into_iter()
 		.filter_map(|at| declaration(&format!("{}/{}", at, name)).map(|proc| (at, proc)))
 		.next_back()?;
@@ -369,4 +392,40 @@ fn case_insensitive_path(path: &str) -> Option<String> {
 		found.push(names.into_iter().next()?);
 	}
 	found.to_str().map(|found| found.replace('\\', "/"))
+}
+
+#[cfg(test)]
+mod tests {
+	use super::visible_ancestors;
+
+	#[test]
+	fn visible_ancestors_hide_builtin_procs_on_1643_only() {
+		let b1643 = dmasm::compiler::builtin_object_tree(dmasm::ByondVersion::new(515, 1643));
+		let b1644 = dmasm::compiler::builtin_object_tree(dmasm::ByondVersion::new(515, 1644));
+		let b516 = dmasm::compiler::builtin_object_tree(dmasm::ByondVersion::new(516, 1689));
+
+		let ma: Vec<String> = ["/mutable_appearance", "/image", "/datum"].into_iter().map(str::to_owned).collect();
+		let ma_sub: Vec<String> = ["/mutable_appearance/sub", "/mutable_appearance", "/image", "/datum"]
+			.into_iter()
+			.map(str::to_owned)
+			.collect();
+
+		assert_eq!(visible_ancestors(b1643, &ma, "Bump"), vec!["/mutable_appearance", "/datum"]);
+		assert_eq!(visible_ancestors(b1643, &ma, "New"), vec!["/mutable_appearance"]);
+		assert_eq!(visible_ancestors(b1643, &ma, "custom"), vec!["/mutable_appearance", "/image", "/datum"]);
+		assert_eq!(visible_ancestors(b1643, &ma_sub, "Bump"), vec![
+			"/mutable_appearance/sub",
+			"/mutable_appearance",
+			"/datum"
+		]);
+		assert_eq!(visible_ancestors(b1643, &ma_sub, "New"), vec![
+			"/mutable_appearance/sub",
+			"/mutable_appearance"
+		]);
+
+		for builtins in [b1644, b516] {
+			assert_eq!(visible_ancestors(builtins, &ma, "Bump"), vec!["/mutable_appearance", "/image", "/datum"]);
+			assert_eq!(visible_ancestors(builtins, &ma, "New"), vec!["/mutable_appearance", "/image", "/datum"]);
+		}
+	}
 }

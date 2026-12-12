@@ -89,10 +89,10 @@ fields with two checks:
 
 `/callee` is left out of the by-name set because DreamMaker's untyped search does not reach
 `/callee` (it builds `u:name = 1` and refuses `u:proc` as undefined). On typed receivers (`callee`,
-`caller`, or `var/callee`), the declaration check still refuses writes to the seven `/callee`
-variables declared const (`name`, `line`, `file`, `desc`, `category`, `caller`, and `type`) on
-BYOND build 516.1689 while allowing `args`, `src`, `proc`, and `usr`. BYOND build 515.1637 has no
-`/callee` type and refuses `callee`, `caller`, and `var/callee` as undefined.
+`caller`, or `var/callee`), the declaration check still refuses writes to the eight `/callee`
+variables declared const (`name`, `line`, `file`, `desc`, `category`, `invisibility`, `caller`, and
+`type`) on BYOND build 516.1689 while allowing `args`, `src`, `proc`, and `usr`. BYOND build
+515.1637 has no `/callee` type and refuses `callee`, `caller`, and `var/callee` as undefined.
 
 Because `?:` always resolves its field by the untyped search even on a typed receiver, a name
 declared writable on another type remains writable through `?:` and untyped `:` (for example
