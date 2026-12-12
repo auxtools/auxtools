@@ -81,6 +81,28 @@ impl World {
 	}
 
 	#[track_caller]
+	pub fn connect_watcher_before_start(&self) -> Client {
+		let start = Instant::now();
+		loop {
+			assert!(start.elapsed() < START_TIMEOUT, "timed out connecting to debug server");
+			let Ok(stream) = local::connect(self.game.pid()) else {
+				std::thread::sleep(Duration::from_millis(100));
+				continue;
+			};
+			let mut client = Client::new(Shared::new(stream), true);
+			if client.try_send(&Request::Watcher).is_err() {
+				std::thread::sleep(Duration::from_millis(100));
+				continue;
+			}
+			match client.answer_unless_hung_up() {
+				Some(Response::Ack) => return client,
+				None => std::thread::sleep(Duration::from_millis(100)),
+				Some(other) => panic!("expected Ack for Watcher, got {:?}", other)
+			}
+		}
+	}
+
+	#[track_caller]
 	pub fn connect_silent(&self) -> Client {
 		let start = Instant::now();
 		loop {
