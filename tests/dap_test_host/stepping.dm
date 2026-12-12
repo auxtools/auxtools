@@ -284,3 +284,35 @@ var/notify_ready = FALSE
 	// A comment above a statement
 	n += 1 // @noted_add
 	return n
+
+/proc/dup_reload_target(step_flag)
+	var/keep = 0
+	if (step_flag)
+		var/reordered = "old_first"
+		keep += 1 // @dup_reload_old
+	if (step_flag)
+		var/reordered = "old_second"
+		keep += 1 // @dup_reload_second
+	return keep
+
+/proc/sc_duplicate_reload()
+	return dup_reload_target(1)
+
+/proc/dup_removed_target()
+	var/cond = 1
+	if (cond)
+		var/slot = "first"
+		world.log << "dap: dup removed first [slot]"
+	if (cond)
+		var/slot
+		world.log << "dap: dup removed ready"
+		sleep(100)
+		world.log << "dap: dup removed woke"
+
+/proc/sc_duplicate_removed_start()
+	spawn (0)
+		dup_removed_target()
+
+/proc/sc_duplicate_removed_observe()
+	var/seen = 1 // @dup_removed_observe
+	return seen
