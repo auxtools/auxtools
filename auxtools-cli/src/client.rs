@@ -205,7 +205,7 @@ fn read_all(mut reader: Shared, greeted: bool, read: &Sender<Read>, mut listener
 
 fn read_on(reader: &mut Shared, greeted: bool, read: &Sender<Read>, mut listener: Option<&mut (dyn Listener + 'static)>) -> io::Result<()> {
 	if !greeted {
-		let hello = auxtools_protocol::read(reader)?;
+		let hello = auxtools_protocol::read_hello(reader)?;
 		if read.send(Read::Hello(hello)).is_err() {
 			return Ok(());
 		}
@@ -304,7 +304,7 @@ mod tests {
 		assert!(!client.greeted);
 		client.leave().unwrap();
 
-		auxtools_protocol::write(&mut world, &Hello::new("4.0.0")).unwrap();
+		auxtools_protocol::write_hello(&mut world, &Hello::new("4.0.0")).unwrap();
 		let id = client.ask(&Request::Status, soon()).unwrap().unwrap();
 		let asked = read_request(&mut world);
 		assert!(matches!(asked.request, Request::Status));
@@ -324,7 +324,8 @@ mod tests {
 		let mut client = Client::on(client).unwrap();
 		let mut hello = Hello::new("9.0.0");
 		hello.protocol = PROTOCOL_VERSION + 1;
-		auxtools_protocol::write(&mut world, &hello).unwrap();
+		auxtools_protocol::write_hello(&mut world, &hello).unwrap();
+		let _ = io::Write::write_all(&mut world, &[4, 0, 0, 0, 0xFF, 0xFF, 0xFF, 0xFF]);
 		assert!(matches!(client.ask(&Request::Status, soon()), Err(Lost::Incompatible(theirs)) if theirs == PROTOCOL_VERSION + 1));
 		assert!(!client.greeted);
 		client.leave().unwrap();
@@ -339,7 +340,7 @@ mod tests {
 	fn an_answer_nobody_waits_for_isnt_taken_for_the_next() {
 		let (client, mut world) = connection("late");
 		let mut client = Client::on(client).unwrap();
-		auxtools_protocol::write(&mut world, &Hello::new("4.0.0")).unwrap();
+		auxtools_protocol::write_hello(&mut world, &Hello::new("4.0.0")).unwrap();
 
 		assert!(client.tell(&Request::Configured, soon()).unwrap());
 		let given_up = client.ask(&Request::Uptime, soon()).unwrap().unwrap();

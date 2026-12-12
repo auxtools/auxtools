@@ -4,21 +4,28 @@ use serde::{de::DeserializeOwned, Serialize};
 
 pub const MAX_MESSAGE_LEN: u32 = 256 * 1024 * 1024;
 
-pub fn frame(message: &impl Serialize) -> io::Result<Vec<u8>> {
-	let data = bincode::serialize(message).map_err(io::Error::other)?;
+pub(crate) fn encode_payload(message: &impl Serialize) -> io::Result<Vec<u8>> {
+	bincode::serialize(message).map_err(io::Error::other)
+}
+
+pub(crate) fn decode_payload<T: DeserializeOwned>(data: &[u8]) -> io::Result<T> {
+	bincode::deserialize(data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+pub(crate) fn frame_payload(data: &[u8]) -> io::Result<Vec<u8>> {
 	let len = framed_length(data.len())?;
 	let mut bytes = Vec::with_capacity(data.len() + 4);
 	bytes.extend_from_slice(&len.to_le_bytes());
-	bytes.extend_from_slice(&data);
+	bytes.extend_from_slice(data);
 	Ok(bytes)
 }
 
-pub fn write(stream: &mut impl Write, message: &impl Serialize) -> io::Result<()> {
-	stream.write_all(&frame(message)?)?;
+pub(crate) fn write_payload(stream: &mut impl Write, data: &[u8]) -> io::Result<()> {
+	stream.write_all(&frame_payload(data)?)?;
 	stream.flush()
 }
 
-pub fn read<T: DeserializeOwned>(stream: &mut impl Read) -> io::Result<T> {
+pub(crate) fn read_payload(stream: &mut impl Read) -> io::Result<Vec<u8>> {
 	let mut len = [0u8; 4];
 	stream.read_exact(&mut len)?;
 	let len = u32::from_le_bytes(len);
@@ -30,7 +37,19 @@ pub fn read<T: DeserializeOwned>(stream: &mut impl Read) -> io::Result<T> {
 	if data.len() < len as usize {
 		return Err(io::ErrorKind::UnexpectedEof.into());
 	}
-	bincode::deserialize(&data).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+	Ok(data)
+}
+
+pub fn frame(message: &impl Serialize) -> io::Result<Vec<u8>> {
+	frame_payload(&encode_payload(message)?)
+}
+
+pub fn write(stream: &mut impl Write, message: &impl Serialize) -> io::Result<()> {
+	write_payload(stream, &encode_payload(message)?)
+}
+
+pub fn read<T: DeserializeOwned>(stream: &mut impl Read) -> io::Result<T> {
+	decode_payload(&read_payload(stream)?)
 }
 
 fn framed_length(len: usize) -> io::Result<u32> {

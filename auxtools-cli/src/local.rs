@@ -16,7 +16,7 @@ use interprocess::{
 	ConnectWaitMode
 };
 
-use auxtools_protocol::{old_socket_name, read, world_socket_name, Hello, Request, Response, LAST_NAMED_PROTOCOL, PROTOCOL_VERSION};
+use auxtools_protocol::{old_socket_name, world_socket_name, Hello, Request, Response, LAST_NAMED_PROTOCOL, PROTOCOL_VERSION};
 
 use crate::client::{Client, Heard, Lost};
 
@@ -62,7 +62,7 @@ fn read_hello(stream: Stream) -> io::Result<(Stream, Hello)> {
 	let (sender, receiver) = std::sync::mpsc::channel();
 	let mut reader = connection.clone();
 	std::thread::Builder::new().name("world hello".to_owned()).spawn(move || {
-		let hello = read::<Hello>(&mut reader);
+		let hello = auxtools_protocol::read_hello(&mut reader);
 		drop(reader);
 		let _ = sender.send(hello);
 	})?;
@@ -489,7 +489,7 @@ mod tests {
 	}
 
 	fn chatty(stream: &mut Stream, connections: &Connections) {
-		if auxtools_protocol::write(stream, &Hello::new("4.0.0")).is_err() {
+		if auxtools_protocol::write_hello(stream, &Hello::new("4.0.0")).is_err() {
 			return;
 		}
 		loop {
@@ -515,7 +515,7 @@ mod tests {
 	}
 
 	fn answering(stream: &mut Stream, connections: &Connections) {
-		if auxtools_protocol::write(stream, &Hello::new(env!("CARGO_PKG_VERSION"))).is_err() {
+		if auxtools_protocol::write_hello(stream, &Hello::new(env!("CARGO_PKG_VERSION"))).is_err() {
 			return;
 		}
 		while let Ok(asked) = auxtools_protocol::read::<ClientMessage>(stream) {

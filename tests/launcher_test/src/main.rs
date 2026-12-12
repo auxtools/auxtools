@@ -641,7 +641,7 @@ fn another_version() {
 			auxtools: "99.0.0".to_owned(),
 			pid: std::process::id()
 		};
-		let _ = auxtools_protocol::write(&mut client, &hello);
+		let _ = auxtools_protocol::write_hello(&mut client, &hello);
 		let mut sent = vec![];
 		let _ = std::io::Read::read_to_end(&mut client, &mut sent);
 		SENT_TO_NEWER.fetch_add(sent.len(), Ordering::SeqCst);
@@ -809,7 +809,7 @@ fn no_debugger() {
 	let pid = plain.id();
 	let (hung_up, launcher_left) = std::sync::mpsc::channel();
 	let stand_in = StandIn::listen(local::world_name(pid), move |mut client| {
-		let _ = auxtools_protocol::write(&mut client, &Hello::new(env!("CARGO_PKG_VERSION")));
+		let _ = auxtools_protocol::write_hello(&mut client, &Hello::new(env!("CARGO_PKG_VERSION")));
 		let _ = auxtools_protocol::write(&mut client, &ServerMessage::event(Response::Unavailable { reason: WHY.to_owned() }));
 		let _ = auxtools_protocol::write(&mut client, &ServerMessage::event(Response::Disconnect));
 		let _ = std::io::copy(&mut client, &mut std::io::sink());
@@ -896,7 +896,7 @@ fn no_debugger_launched(server: &str) {
 	);
 	let pid = launcher.event("process")["body"]["systemProcessId"].as_u64().unwrap() as u32;
 	let stand_in = StandIn::listen(local::world_name(pid), |mut client| {
-		let _ = auxtools_protocol::write(&mut client, &Hello::new(env!("CARGO_PKG_VERSION")));
+		let _ = auxtools_protocol::write_hello(&mut client, &Hello::new(env!("CARGO_PKG_VERSION")));
 		let _ = auxtools_protocol::write(&mut client, &ServerMessage::event(Response::Unavailable { reason: WHY.to_owned() }));
 		let _ = auxtools_protocol::write(&mut client, &ServerMessage::event(Response::Disconnect));
 		let _ = std::io::copy(&mut client, &mut std::io::sink());

@@ -105,7 +105,7 @@ impl Sessions {
 	}
 
 	fn serve(id: ClientId, mut connection: Connection) {
-		if auxtools_protocol::write(&mut connection, &Hello::new(env!("CARGO_PKG_VERSION"))).is_err() {
+		if auxtools_protocol::write_hello(&mut connection, &Hello::new(env!("CARGO_PKG_VERSION"))).is_err() {
 			return;
 		}
 

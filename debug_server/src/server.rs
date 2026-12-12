@@ -382,7 +382,7 @@ mod tests {
 			.recv_timeout(Duration::from_secs(5))
 			.expect("server drop blocked on client connections");
 		for client in [&mut first, &mut second] {
-			let hello: Hello = auxtools_protocol::read(client).expect("no hello");
+			let hello = auxtools_protocol::read_hello(client).expect("no hello");
 			assert_eq!(hello, Hello::new(env!("CARGO_PKG_VERSION")));
 			let told: ServerMessage = auxtools_protocol::read(client).expect("no Disconnect");
 			assert!(
