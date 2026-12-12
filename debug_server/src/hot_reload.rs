@@ -3550,7 +3550,7 @@ fn same_place(
 			.map(|ins| ins.offset)
 	};
 	let (old_end, new_end) = (final_end(&old_scan), final_end(&new_scan));
-	let mut old_words = named_words(old, old_locals, &old_scan.local_operands);
+	let mut old_words = named_words(old, old_locals, &old_scan.local_slot_offsets);
 	for label in &old_scan.label_operands {
 		if !(old_start..old_start + length as u32).contains(&label.word_offset) {
 			continue;
@@ -3562,7 +3562,7 @@ fn same_place(
 		};
 		old_words[label.word_offset as usize] = Word::Same(target);
 	}
-	let new_words = named_words(new, new_locals, &new_scan.local_operands);
+	let new_words = named_words(new, new_locals, &new_scan.local_slot_offsets);
 	let (old_span, new_span) = (
 		old_start as usize..old_start as usize + length,
 		new_start as usize..new_start as usize + length
@@ -3990,9 +3990,9 @@ enum Word<'a> {
 	Jump
 }
 
-fn named_words<'a>(bytecode: &[u32], locals: &'a [String], local_operands: &[u32]) -> Vec<Word<'a>> {
+fn named_words<'a>(bytecode: &[u32], locals: &'a [String], local_slot_offsets: &[u32]) -> Vec<Word<'a>> {
 	let mut words: Vec<Word> = bytecode.iter().map(|&word| Word::Same(word)).collect();
-	for &at in local_operands {
+	for &at in local_slot_offsets {
 		words[at as usize] = Word::Local(locals.get(bytecode[at as usize] as usize).map(String::as_str));
 	}
 	words
@@ -4002,7 +4002,7 @@ fn line_code<'a>(bytecode: &[u32], locals: &'a [String]) -> Vec<(Option<u32>, Ve
 	let Ok(mut scanned) = dmasm::scan(bytecode) else {
 		return vec![];
 	};
-	let mut words = named_words(bytecode, locals, &scanned.local_operands);
+	let mut words = named_words(bytecode, locals, &scanned.local_slot_offsets);
 	let mut targets = HashMap::new();
 	for label in &scanned.label_operands {
 		words[label.word_offset as usize] = Word::Jump;

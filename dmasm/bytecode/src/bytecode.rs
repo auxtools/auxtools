@@ -17,7 +17,7 @@ pub struct InstructionSpan<'a> {
 pub struct ScannedBytecode<'a> {
     pub instructions: Vec<InstructionSpan<'a>>,
     pub label_operands: Vec<LabelOperand>,
-    pub local_operands: Vec<u32>,
+    pub local_slot_offsets: Vec<u32>,
     pub reads_caller: bool,
 }
 
@@ -61,7 +61,7 @@ pub fn scan_for(
     Ok(ScannedBytecode {
         instructions,
         label_operands,
-        local_operands: cursor.local_operands,
+        local_slot_offsets: cursor.local_slot_offsets,
         reads_caller: cursor.reads_caller,
     })
 }
@@ -78,7 +78,7 @@ pub(crate) struct Cursor<'a> {
     offset: usize,
     has_caller_and_callee: bool,
     reads_caller: bool,
-    local_operands: Vec<u32>,
+    local_slot_offsets: Vec<u32>,
 }
 
 impl<'a> Cursor<'a> {
@@ -88,7 +88,7 @@ impl<'a> Cursor<'a> {
             offset: 0,
             has_caller_and_callee,
             reads_caller: false,
-            local_operands: Vec::new(),
+            local_slot_offsets: Vec::new(),
         }
     }
 
@@ -282,7 +282,7 @@ pub(crate) fn scan_variable(cursor: &mut Cursor<'_>) -> Result<(), BytecodeError
         access_modifiers::Caller | access_modifiers::Callee => cursor.reads_caller = true,
 
         access_modifiers::Local => {
-            cursor.local_operands.push(cursor.offset());
+            cursor.local_slot_offsets.push(cursor.offset());
             cursor.skip(1)?;
         }
 
@@ -356,7 +356,7 @@ mod tests {
             access_modifiers::Arg,
             1,
         ];
-        assert_eq!(scan(&bytecode).unwrap().local_operands, [3, 5]);
+        assert_eq!(scan(&bytecode).unwrap().local_slot_offsets, [3, 5]);
     }
 
     #[test]
