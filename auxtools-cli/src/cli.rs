@@ -1049,6 +1049,13 @@ impl World {
 		}
 	}
 
+	fn ack(&mut self, request: Request) -> Result<()> {
+		match self.request(request)? {
+			Response::Ack => Ok(()),
+			other => Err(unexpected(&other))
+		}
+	}
+
 	fn await_pause(&mut self, until: Option<Instant>, hold: bool) -> Result<Option<BreakpointReason>> {
 		self.await_pause_for(until, hold, |_| true)
 	}
@@ -1071,17 +1078,17 @@ impl World {
 			}
 		};
 		if hold {
-			self.request(Request::HoldPause)?;
+			self.ack(Request::HoldPause)?;
 		}
 		Ok(Some(reason))
 	}
 
 	fn pause(&mut self) -> Result<()> {
 		if let Some(reason) = self.paused()? {
-			self.request(Request::HoldPause)?;
+			self.ack(Request::HoldPause)?;
 			return self.report(Some(&reason));
 		}
-		self.request(Request::Pause)?;
+		self.ack(Request::Pause)?;
 		let until = Instant::now() + self.patience;
 		match self.await_pause(Some(until), true)? {
 			Some(reason) => self.report(Some(&reason)),
@@ -1093,7 +1100,7 @@ impl World {
 		if self.paused()?.is_none() {
 			return Err("the world is not paused".into());
 		}
-		self.request(Request::Continue {
+		self.ack(Request::Continue {
 			kind: ContinueKind::Continue
 		})?;
 		let document = json!({ "pid": self.pid, "resumed": true });
@@ -1147,7 +1154,7 @@ impl World {
 			other => return Err(unexpected(&other))
 		};
 		self.events.clear();
-		self.request(Request::Continue { kind })?;
+		self.ack(Request::Continue { kind })?;
 		let until = timeout.map(|timeout| Instant::now() + timeout);
 		let stepped = loop {
 			if let Some(i) = self
@@ -1173,7 +1180,7 @@ impl World {
 		}
 		match stepped {
 			Stepped::Paused(reason) => {
-				self.request(Request::HoldPause)?;
+				self.ack(Request::HoldPause)?;
 				self.report(Some(&reason))
 			}
 			Stepped::Ended => {
@@ -1221,7 +1228,7 @@ impl World {
 		}
 		if let (Some(reason), true) = (&paused, wait.changes.is_empty()) {
 			if wait.hold {
-				self.request(Request::HoldPause)?;
+				self.ack(Request::HoldPause)?;
 			}
 			self.say_waited("already", Value::Bool(true), Some("already paused"));
 			return self.report(Some(reason));
@@ -1250,7 +1257,7 @@ impl World {
 		}
 		if paused.is_some() {
 			self.events.clear();
-			self.request(Request::Continue {
+			self.ack(Request::Continue {
 				kind: ContinueKind::Continue
 			})?;
 		}
@@ -1439,7 +1446,10 @@ fn hung_up() -> Failure {
 }
 
 fn unexpected(response: &Response) -> Failure {
-	Failure(1, format!("unexpected response from the world: {:?}", response))
+	match response {
+		Response::EvalBusy { message } => Failure(1, message.clone()),
+		_ => Failure(1, format!("unexpected response from the world: {:?}", response))
+	}
 }
 
 const SHORT_VALUE: usize = 200;
@@ -1558,5 +1568,14 @@ mod tests {
 		assert_eq!(seconds_text(Duration::from_secs(1)), "1 second");
 		assert_eq!(seconds_text(Duration::from_millis(500)), "0.5 seconds");
 		assert_eq!(seconds_text(Duration::ZERO), "0 seconds");
+	}
+
+	#[test]
+	fn eval_busy_translates_to_a_plain_cli_error() {
+		let failure = super::unexpected(&auxtools_protocol::Response::EvalBusy {
+			message: "another client is inspecting an evaluation runtime error".to_owned()
+		});
+		assert_eq!(failure.0, 1);
+		assert_eq!(failure.1, "another client is inspecting an evaluation runtime error");
 	}
 }

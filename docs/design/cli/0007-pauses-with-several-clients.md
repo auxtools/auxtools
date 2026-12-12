@@ -37,14 +37,22 @@ client's filter can pause on a runtime error, a CLI wait checks the error agains
 before treating the pause as its own. A session launched without debugging gets no stop events, so
 it could neither see nor resume a pause it caused, and the adapter refuses `pause` in that mode.
 
+An evaluation runtime stop belongs only to the client that sent `Request::EvalInteractive` (see
+[holding and lending the debug server](../debug-server/0053-holding-and-lending-the-debug-server.md)).
+Other clients keep seeing the outer pause status from `Request::Status`, receive
+`Response::EvalBusy` for conflicting requests, and never inherit the inner pause when the owning
+client disconnects.
+
 ## Applies to
 
 - `auxtools-protocol/src/messages.rs`: `Request::HoldPause`, `Request::HoldMax`,
-  `Request::Watcher`, `Stop::paused_by`
-- `debug_server/src/server/pause.rs`: `handle_breakpoint`, `let_hold_go`
-- `debug_server/src/server/sessions.rs`: `recv_request`, `remove_client`, `has_debuggers`
+  `Request::Watcher`, `Request::EvalInteractive`, `Request::FinishEval`, `Response::EvalBusy`,
+  `Stop::paused_by`
+- `debug_server/src/server/pause.rs`: `handle_breakpoint`, `let_hold_go`, `inspect_eval_runtime`
+- `debug_server/src/server/sessions.rs`: `recv_request`, `remove_client`, `has_debuggers`,
+  `Wait::Owner`
 - `debug_server/src/server.rs`: `HoldPause`, `HoldMax`, and `Watcher` arms
-- `auxtools-cli/src/cli.rs`: `only_looks`, `watch_only`, runtime arm of the pause wait
+- `auxtools-cli/src/cli.rs`: `only_looks`, `watch_only`, `unexpected`, runtime arm of the pause wait
 - `auxtools-cli/src/cli/hold.rs`: `hold_max`
 - `auxtools-cli/src/adapter/lifecycle.rs`: `Lifecycle`
 - `auxtools-cli/src/adapter.rs`: `Adapter::pause`

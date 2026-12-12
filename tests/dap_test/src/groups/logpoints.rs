@@ -167,5 +167,14 @@ pub fn run() {
 	assert_eq!(logged(&mut world, from, 4), ["depth 3\n", "depth 2\n", "depth 1\n", "depth 0\n"]);
 	ok("single log message at a step stop");
 
+	world.exception_filters(&["runtimes", "evalRuntimes"], &[]);
+	log_on(&mut world, "leaf_1", json!({ "logMessage": "{x} has {x.len}" }));
+	let from = world.outputs.len();
+	world.run_through("middle");
+	assert_eq!(logged(&mut world, from, 2)[0], "3 has {x.len: runtime error: Cannot read 3.len}\n");
+	assert!(!world.has_event("stopped"), "logpoint runtime error paused on evalRuntimes");
+	world.exception_filters(&["runtimes"], &[]);
+	ok("logpoint errors do not pause on evalRuntimes");
+
 	world.end();
 }

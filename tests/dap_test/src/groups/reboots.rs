@@ -250,4 +250,80 @@ pub fn run() {
 
 	told_after_reboot();
 	ended_by_the_debuggers_dm();
+	eval_stop_reboot_and_terminate();
+}
+
+fn eval_stop_reboot_and_terminate() {
+	let mut world = World::start();
+	world.exception_filters(&["runtimes", "evalRuntimes"], &[]);
+	let pid = cli::listed_world("dap_test_host.dmb");
+
+	world.eval_global("decline_reboot = 1");
+	world.run_to("middle", "/leaf", "leaf_1");
+	let frame = world.frame_id();
+	let eval_seq = world.send("evaluate", json!({ "expression": "fail_null()", "frameId": frame, "context": "repl" }));
+	world.stopped("exception");
+	world.request("auxtoolsReboot", json!({}));
+	let canceled = world.response_for(eval_seq);
+	assert_eq!(canceled["success"], false, "{}", canceled);
+	assert!(canceled["message"].as_str().unwrap_or_default().contains("rebooting"), "{}", canceled);
+	world.stopped("breakpoint");
+	assert_eq!(world.top_frame()["name"], "/leaf");
+
+	let frame = world.frame_id();
+	let eval_seq = world.send("evaluate", json!({ "expression": "fail_null()", "frameId": frame, "context": "repl" }));
+	world.stopped("exception");
+	let mut other = World::attach(pid);
+	other.stopped("breakpoint");
+	other.exception_filters(&["runtimes", "evalRuntimes"], &[]);
+	other.request("auxtoolsReboot", json!({}));
+	let canceled = world.response_for(eval_seq);
+	assert_eq!(canceled["success"], false, "{}", canceled);
+	assert_eq!(canceled["message"], "evaluation canceled");
+	world.stopped("breakpoint");
+	assert_eq!(world.top_frame()["name"], "/leaf");
+
+	let other_frame = other.frame_id();
+	let other_eval = other.send(
+		"evaluate",
+		json!({ "expression": "fail_null()", "frameId": other_frame, "context": "repl" })
+	);
+	other.stopped("exception");
+	other.resume();
+	let other_reply = other.response_for(other_eval);
+	assert_eq!(other_reply["success"], true, "{}", other_reply);
+	other.stopped("breakpoint");
+	assert_eq!(other.top_frame()["name"], "/leaf");
+	other.end();
+
+	world.eval_global("decline_reboot = 0");
+	world.break_on(&[]);
+	world.resume_through("middle");
+	ok("declined reboot restores pause and keeps interactive evaluation enabled");
+
+	world.run_to("middle", "/leaf", "leaf_1");
+	let frame = world.frame_id();
+	let eval_seq = world.send("evaluate", json!({ "expression": "fail_null()", "frameId": frame, "context": "repl" }));
+	world.stopped("exception");
+	world.request("auxtoolsReboot", json!({}));
+	let canceled = world.response_for(eval_seq);
+	assert_eq!(canceled["success"], false, "{}", canceled);
+	assert!(canceled["message"].as_str().unwrap_or_default().contains("rebooting"), "{}", canceled);
+	rebooted(&mut world, 2);
+	world.run_through("plain");
+	ok("reboot leaves evaluation stop and reconnects");
+
+	world.run_to("middle", "/leaf", "leaf_1");
+	let frame = world.frame_id();
+	let eval_seq = world.send("evaluate", json!({ "expression": "fail_null()", "frameId": frame, "context": "repl" }));
+	world.stopped("exception");
+	world.request("terminate", json!({}));
+	let canceled = world.response_for(eval_seq);
+	assert_eq!(canceled["success"], false, "{}", canceled);
+	assert!(canceled["message"].as_str().unwrap_or_default().contains("stopping"), "{}", canceled);
+	world.event("terminated");
+	let exited = world.event("exited");
+	assert!(exited["body"]["exitCode"].is_number(), "{}", exited);
+	ok("terminate leaves evaluation stop and exits cleanly");
+	world.end();
 }

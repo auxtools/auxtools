@@ -110,6 +110,7 @@ impl Adapter {
 	pub(super) fn set_data_breakpoints(&mut self, args: SetDataBreakpointsArguments) -> Handled {
 		let mut had = std::mem::take(&mut self.data.set);
 		let mut set = vec![];
+		let mut busy = None;
 		for wanted in args.breakpoints {
 			let same = |b: &DataBreakpoint| b.data_id == wanted.data_id && b.condition == wanted.condition && b.hit == wanted.hit_condition;
 			if let Some(at) = had.iter().position(same) {
@@ -124,9 +125,15 @@ impl Adapter {
 			if let Some((at, watch)) = had.iter().enumerate().find_map(|(at, b)| live(b).map(|watch| (at, watch))) {
 				let mut breakpoint = had.remove(at);
 				let condition = wanted.condition.clone().filter(|condition| !condition.trim().is_empty());
+				let mut edit_busy = false;
 				let changed = hit_condition(wanted.hit_condition.as_deref()).and_then(|hit| {
 					match self.request(&AuxRequest::WatchTrigger { id: watch, condition, hit })? {
 						AuxResponse::WatchSet(result) => result.map(drop),
+						AuxResponse::EvalBusy { message } => {
+							edit_busy = true;
+							busy.get_or_insert(message.clone());
+							Err(message)
+						}
 						other => Err(unexpected(other))
 					}
 				});
@@ -136,6 +143,7 @@ impl Adapter {
 						breakpoint.hit = wanted.hit_condition;
 						breakpoint.message = None;
 					}
+					Err(_) if edit_busy => {}
 					Err(why) => breakpoint.message = Some(why)
 				}
 				set.push(breakpoint);
@@ -148,6 +156,7 @@ impl Adapter {
 			let stop = self.debuggee.as_ref().map(Debuggee::stop_number);
 			const OVER: &str = "This data breakpoint target has expired. Set it again using Break on Value Change.";
 			let refused = self.data.refused.get(&wanted.data_id).cloned();
+			let mut watch_busy = false;
 			let watched: Result<aux::Watch, String> = match (&known, &refused) {
 				(_, Some((name, why))) => {
 					self.out.console(format!("Cannot break when {} changes: {}", name, why));
@@ -161,9 +170,25 @@ impl Adapter {
 				}
 				(Some((place, ..)), None) => hit_condition(wanted.hit_condition.as_deref()).and_then(|hit| {
 					let condition = wanted.condition.clone().filter(|condition| !condition.trim().is_empty());
-					self.watch(place.clone(), &Trigger { condition, hit })?
+					let request = AuxRequest::WatchSet {
+						place: place.clone(),
+						condition,
+						hit
+					};
+					match self.request(&request)? {
+						AuxResponse::WatchSet(result) => result,
+						AuxResponse::EvalBusy { message } => {
+							watch_busy = true;
+							busy.get_or_insert(message.clone());
+							Err(message)
+						}
+						other => Err(unexpected(other))
+					}
 				})
 			};
+			if watch_busy {
+				continue;
+			}
 			let name = match (known, refused) {
 				(Some((_, name, _)), _) | (None, Some((name, _))) => name,
 				(None, None) => wanted.data_id.clone()
@@ -191,12 +216,18 @@ impl Adapter {
 		}
 		for gone in had {
 			if let Some(id) = gone.watch {
-				let _ = self.request(&AuxRequest::WatchUnset { id });
+				if let Ok(AuxResponse::EvalBusy { message }) = self.request(&AuxRequest::WatchUnset { id }) {
+					busy.get_or_insert(message);
+					set.push(gone);
+				}
 			}
 		}
 		let breakpoints: Vec<Breakpoint> = set.iter().map(DataBreakpoint::shown).collect();
 		self.data.set = set;
 		self.record_data_breakpoints();
+		if let Some(message) = busy {
+			return Err(message);
+		}
 		json(SetDataBreakpointsResponse { breakpoints })
 	}
 
