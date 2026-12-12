@@ -13,6 +13,11 @@ use winapi::{
 
 use auxtools_protocol::BreakpointReason;
 
+const EXCEPTION_ACCESS_VIOLATION: u32 = 0xC000_0005;
+const EXCEPTION_READ_FAULT: usize = 0;
+const EXCEPTION_WRITE_FAULT: usize = 1;
+const EXCEPTION_EXECUTE_FAULT: usize = 8;
+
 extern "system" fn exception_filter(info: *mut EXCEPTION_POINTERS) -> LONG {
 	let _ = auxtools::catch_panic(|| unsafe { report(info) });
 	crate::on_server(|dbg| {
@@ -44,11 +49,11 @@ unsafe fn report(info: *mut EXCEPTION_POINTERS) {
 		format!("{:#x}", address)
 	};
 	let access = match (record.ExceptionCode, record.NumberParameters >= 2) {
-		(0xC000_0005, true) => {
+		(EXCEPTION_ACCESS_VIOLATION, true) => {
 			let what = match record.ExceptionInformation[0] {
-				0 => "reading",
-				1 => "writing",
-				8 => "executing",
+				EXCEPTION_READ_FAULT => "reading",
+				EXCEPTION_WRITE_FAULT => "writing",
+				EXCEPTION_EXECUTE_FAULT => "executing",
 				_ => "accessing"
 			};
 			format!(" {} {:#x}", what, record.ExceptionInformation[1])

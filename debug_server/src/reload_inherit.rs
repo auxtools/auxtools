@@ -24,7 +24,7 @@ pub(super) fn listed_entries(list: &[u32]) -> Vec<Vec<u32>> {
 	let mut out = vec![];
 	let mut at = 0;
 	while at < list.len() {
-		let len = if list.get(at + 1).is_some_and(|tag| tag & 0xFF == 0x2A) { 4 } else { 3 };
+		let len = listed_entry_len(list, at);
 		out.push(list[at..(at + len).min(list.len())].to_vec());
 		at += len;
 	}
@@ -81,26 +81,28 @@ pub(super) fn copy_builtin(type_id: u32, from: u32, var: &str) -> Result<(), Str
 	}
 	for place in places(var)? {
 		match place {
-			Word(offset, _) => unsafe { set_type_field(type_id, offset, type_field(from, offset)?) }?,
-			Text(TextPlace::MobKey, _) => {
+			Word { offset, .. } => unsafe { set_type_field(type_id, offset, type_field(from, offset)?) }?,
+			Text {
+				place: TextPlace::MobKey, ..
+			} => {
 				if let Ok(key) = type_string(from, TextPlace::MobKey) {
 					set_type_string(type_id, TextPlace::MobKey, key)?
 				}
 			}
-			Text(place, _) => set_type_string(type_id, place, type_string(from, place)?)?,
-			Half(offset, _) => {
+			Text { place, .. } => set_type_string(type_id, place, type_string(from, place)?)?,
+			Half { offset, .. } => {
 				let half = (unsafe { type_field(from, offset & !3) }? >> ((offset & 2) * 8)) as u16;
 				unsafe { runtime_tables::set_type_half(type_id, offset, half) }?
 			}
-			Byte(offset, _) => {
+			Byte { offset, .. } => {
 				let byte = (unsafe { type_field(from, offset & !3) }? >> ((offset & 3) * 8)) as u8;
 				unsafe { runtime_tables::set_type_byte(type_id, offset, byte) }?
 			}
-			Bits(offset, mask, _) => {
+			Bits { offset, mask, .. } => {
 				let word = unsafe { type_field(type_id, offset) }?;
 				unsafe { set_type_field(type_id, offset, (word & !mask) | (type_field(from, offset)? & mask)) }?
 			}
-			Listed(name, ..) => {
+			Listed { name, .. } => {
 				let name = name.id().index();
 				let mut entries: Vec<Vec<u32>> = listed(type_id)?.into_iter().filter(|e| e[0] != name).collect();
 				entries.extend(listed(from)?.into_iter().filter(|e| e[0] == name));
@@ -111,7 +113,7 @@ pub(super) fn copy_builtin(type_id: u32, from: u32, var: &str) -> Result<(), Str
 					unsafe { set_type_field(type_id, offset, (word & !mask) | (type_field(from, offset)? & mask)) }?;
 				}
 			}
-			Mob(var, _) => {
+			Mob { var, .. } => {
 				let mut parent = None;
 				if unsafe { runtime_tables::set_mob_type(from, |mob| parent = Some(*mob)) }.is_err() {
 					continue;

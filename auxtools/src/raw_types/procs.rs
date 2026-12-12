@@ -120,7 +120,7 @@ struct ProcInstanceInner {
 #[repr(C)]
 pub struct ExecutionContext {
 	pub proc_instance: *mut ProcInstance,
-	pub parent_context: *mut ExecutionContext,
+	pub next_context: *mut ExecutionContext,
 	pub filename: strings::StringId,
 	pub line: u32,
 	pub bytecode: *mut u32,

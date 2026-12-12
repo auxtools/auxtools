@@ -190,16 +190,16 @@ fn declaration(path: &str) -> Option<Proc> {
 }
 
 fn declares(proc: &Proc) -> bool {
-	let path = own_path(proc);
+	let path = entry_path(proc);
 	path.contains("/proc/") || path.contains("/verb/")
 }
 
-pub fn own_path(proc: &Proc) -> String {
+pub fn entry_path(proc: &Proc) -> String {
 	String::from(unsafe { StringRef::from_id((*proc.entry()).path) })
 }
 
 pub fn first_override(path: &str) -> Option<Proc> {
-	crate::byond().proc_overrides(path).into_iter().find(|proc| own_path(proc) == path)
+	crate::byond().proc_overrides(path).into_iter().find(|proc| entry_path(proc) == path)
 }
 
 fn added_type(path: &str) -> Option<(u8, u32)> {

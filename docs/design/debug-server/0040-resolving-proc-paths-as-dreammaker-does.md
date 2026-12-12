@@ -18,6 +18,6 @@ and the first-entry and first-override rules below depend on that order.
 
 ## Applies to
 
-- `debug_server/src/assemble_env.rs`: `declaration`, `declares`, `own_path`, `first_override`,
+- `debug_server/src/assemble_env.rs`: `declaration`, `declares`, `entry_path`, `first_override`,
   `get_proc_index`, `get_type`, `type_of`
 - `debug_server/src/hot_reload.rs`: the relinking step of the new-proc code
