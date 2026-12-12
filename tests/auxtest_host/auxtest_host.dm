@@ -19,6 +19,9 @@
 /proc/auxtest_jump_table()
 	CRASH()
 
+/proc/auxtest_push_eval()
+	CRASH()
+
 /proc/auxtest_init_off_thread()
 	CRASH()
 
@@ -552,6 +555,7 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	ASSERT(auxtest_turfs(locate(1, 1, 1), locate(world.maxx, world.maxy, world.maxz)) == TRUE)
 	auxtest_typed()
 	ASSERT(auxtest_header(new /datum/auxtest_header) == TRUE)
+	ASSERT(auxtest_push_eval() == TRUE)
 	ASSERT(auxtest_code_before_shutdown() == TRUE)
 	ASSERT(auxtest_shared_code() == TRUE)
 	ASSERT(auxtest_entry_users() == TRUE)
@@ -611,6 +615,33 @@ BIG_TWINS(auxtest_big_a, auxtest_big_b)
 	var/shut_down_again = call_ext(auxtest_dll, "auxtools_shutdown")()
 	if (shut_down_again != "SUCCESS")
 		auxtest_out("FAILED: auxtools_shutdown after init_auxtools gave [shut_down_again ? shut_down_again : "an empty string"], expected SUCCESS")
+
+/datum/auxtest_push_eval_box
+	var/val = 12
+	proc/bump()
+		val = 99
+		return 41
+
+/proc/auxtest_push_eval_new_box()
+	return new /datum/auxtest_push_eval_box
+
+/proc/auxtest_push_eval_new_icon()
+	var/icon/I = new()
+	return I.icon
+
+/proc/auxtest_push_eval_probe(x, sentinel, rhs, datum/auxtest_push_eval_box/box)
+	if (x)
+		var/local_x = x
+		return list(x, sentinel, rhs, box, local_x)
+
+/proc/auxtest_push_eval_field_sample(datum/auxtest_push_eval_box/box)
+	return box.val
+
+/proc/auxtest_push_eval_call_sample(datum/auxtest_push_eval_box/box)
+	return box.bump()
+
+/proc/auxtest_push_eval_call_stmt_sample(datum/auxtest_push_eval_box/box)
+	box.bump()
 
 /world/New()
 	do_tests()

@@ -643,7 +643,7 @@ fn emit_statement_inner(
                     .filter(|i| !i.is_empty())
             });
             let (mut filter, mut check) = match input {
-                Some(input) => (crate::TypeFilter::from_bits_truncate(input.bits()), None),
+                Some(input) => (loop_input_filter(input), None),
                 _ => loop_filter(compiler, &declared.path),
             };
             if for_list.in_list.is_none()
@@ -1107,7 +1107,7 @@ fn emit_statement_inner(
                 (_, ForListVar::Place(place)) => loop_type(compiler, &unparenthesised(place)),
             };
             let (filter, check) = match input {
-                Some(input) => (crate::TypeFilter::from_bits_truncate(input.bits()), None),
+                Some(input) => (loop_input_filter(input), None),
                 _ => loop_filter(compiler, &declared.path),
             };
             compiler.emit_ins(Instruction::IterLoad(20, filter));
@@ -1522,6 +1522,10 @@ fn iterator_kind(list: &Expression) -> Option<(u32, &[Expression])> {
         return None;
     }
     Some((kind, args))
+}
+
+fn loop_input_filter(input: dreammaker::ast::InputType) -> crate::TypeFilter {
+    crate::TypeFilter::from_bits_truncate(input.bits() & u32::from(u16::MAX))
 }
 
 fn loop_filter(compiler: &Compiler, ty: &str) -> (crate::TypeFilter, Option<String>) {
