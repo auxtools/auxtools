@@ -2,8 +2,14 @@ use super::*;
 
 pub(super) type ClientId = u32;
 
+pub(super) struct Writer {
+	pub(super) outbox: mpsc::SyncSender<Vec<u8>>,
+	pub(super) written: Arc<AtomicU64>,
+	pub(super) handle: Option<thread::JoinHandle<()>>
+}
+
 pub(super) enum Event {
-	Connected(ClientId, Connection),
+	Connected(ClientId, Writer),
 	Request(ClientId, RequestId, Request),
 	Disconnected(ClientId)
 }
@@ -109,12 +115,15 @@ impl Sessions {
 			return;
 		}
 
+		let writer = Self::writer(connection.clone());
 		let events = {
 			let acceptor = ACCEPTOR.lock().unwrap();
 			let Some(acceptor) = acceptor.as_ref() else {
 				return;
 			};
-			let _ = acceptor.events.send(Event::Connected(id, connection.clone()));
+			if acceptor.events.send(Event::Connected(id, writer)).is_err() {
+				return;
+			}
 			waker::event_sent();
 			acceptor.events.clone()
 		};
@@ -138,11 +147,9 @@ impl Sessions {
 	fn refuse_on(events: mpsc::Receiver<Event>, reason: String) {
 		thread::spawn(move || {
 			while let Ok(event) = events.recv() {
-				if let Event::Connected(_, mut connection) = event {
-					for response in [Response::Unavailable { reason: reason.clone() }, Response::Disconnect] {
-						if Self::say(&mut connection, &response).is_err() {
-							break;
-						}
+				if let Event::Connected(_, writer) = event {
+					if let Ok(bytes) = auxtools_protocol::frame(&ServerMessage::event(&Response::Unavailable { reason: reason.clone() })) {
+						let _ = writer.outbox.send(bytes);
 					}
 				}
 			}
@@ -193,11 +200,11 @@ impl Sessions {
 		auxtools_protocol::write(connection, &ServerMessage::event(response))
 	}
 
-	pub(super) fn writer(mut connection: Connection) -> (mpsc::SyncSender<Vec<u8>>, Arc<AtomicU64>, thread::JoinHandle<()>) {
+	pub(super) fn writer(mut connection: Connection) -> Writer {
 		let (outbox, sent) = mpsc::sync_channel::<Vec<u8>>(OUTBOX);
 		let written = Arc::new(AtomicU64::new(0));
 		let wrote = written.clone();
-		let writer = thread::spawn(move || {
+		let handle = thread::spawn(move || {
 			while let Ok(bytes) = sent.recv() {
 				if connection.write_all(&bytes).and_then(|()| connection.flush()).is_err() {
 					return;
@@ -206,7 +213,11 @@ impl Sessions {
 			}
 			let _ = Self::say(&mut connection, &Response::Disconnect);
 		});
-		(outbox, written, writer)
+		Writer {
+			outbox,
+			written,
+			handle: Some(handle)
+		}
 	}
 }
 
@@ -220,17 +231,16 @@ impl Server {
 			};
 
 			match event {
-				Event::Connected(id, connection) => {
-					let (outbox, written, writer) = Sessions::writer(connection.clone());
+				Event::Connected(id, writer) => {
 					self.sessions.clients.insert(id, Client {
 						uncaught: None,
 						caught: None,
 						debugs: true,
 						follow: None,
-						outbox,
+						outbox: writer.outbox,
 						queued: 0,
-						written,
-						writer: Some(writer),
+						written: writer.written,
+						writer: writer.handle,
 						hold_max: None
 					});
 					if let Wait::Until(_) = wait {
@@ -390,11 +400,7 @@ impl Server {
 	}
 
 	fn turn_away_connecting(&mut self) {
-		while let Ok(event) = self.sessions.events.try_recv() {
-			if let Event::Connected(_, mut connection) = event {
-				thread::spawn(move || Sessions::say(&mut connection, &Response::Disconnect).is_ok());
-			}
-		}
+		while self.sessions.events.try_recv().is_ok() {}
 	}
 
 	pub(crate) fn abandon(mut self: Box<Self>) {
