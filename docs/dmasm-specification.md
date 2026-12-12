@@ -81,6 +81,7 @@ printed format follows four rules:
 | `Value` | 2, or 3 for a Number | See [Value](#value) | See [Value](#value) |
 | `Variable` | 1 or more | See [Variable](#variable) | See [Variable](#variable) |
 | `TypeFilter` | 1 | `(mob \| obj \| )` | Bit flags (see [Type filter](#type-filter)) |
+| `IteratorKind` | 1 | Decimal | Iterator kind word (`5` list, `6` block, `7` view, `8` oview, `13` range, `14` orange, `15` viewers, `16` oviewers, `17` hearers, `18` ohearers, `19` block coordinates, `20` key-value). Unknown numeric values are preserved as-is |
 | `IsInParams` | 1 | `Range`, `Value`, `BlockCorners`, `BlockCoords` | `0x0B`, `0x05`, `0x06`, `0x13` |
 | `SwitchParams` | Varies | `default => L, v => L, ` | Count, then `(Value, Label)` pairs, then the default `Label` |
 | `PickSwitchParams` | Varies | Same | Count, then `(u32 threshold, Label)` pairs, then the default `Label`. Each threshold is the cumulative weight so far, scaled so all weights sum to 65535 |
@@ -294,7 +295,7 @@ Table conventions:
 | `0x4E` | `AugRShift(var: Variable)` | 1 -> 0 | `var >>= x` | jit |
 | `0x50` | `PushInt(value: i32)` | 0 -> 1 | Pushes the integer as a Number | jit |
 | `0x51` | `Pop` | 1 -> 0 | Discards the top of the stack | jit |
-| `0x52` | `IterLoad(unk0: u32, types: TypeFilter)` | 1, 2, or 6 -> 0 | Starts a `for ... in` loop. The first operand is the iterator kind: 5 for a list or list-like value (takes 1), 20 for `for(k, v in L)` (takes 1), 6 for `block(a, b)` (takes 2), 7 for `view`, 8 for `oview`, 13 for `range`, 14 for `orange`, and 15–18 for the rest of that family (each takes 2), and 19 for six-argument `block()` (takes 6). Lists are copied here so later mutations do not affect the iteration. `null`, numbers, and strings iterate zero times | read |
+| `0x52` | `IterLoad(kind: IteratorKind, types: TypeFilter)` | 1, 2, or 6 -> 0 | Starts a `for ... in` loop. The first operand is the iterator kind: 5 for a list or list-like value (takes 1), 20 for `for(k, v in L)` (takes 1), 6 for `block(a, b)` (takes 2), 7 for `view`, 8 for `oview`, 13 for `range`, 14 for `orange`, and 15–18 for the rest of that family (each takes 2), and 19 for six-argument `block()` (takes 6). Lists are copied here so later mutations do not affect the iteration. `null`, numbers, and strings iterate zero times | read |
 | `0x53` | `IterNext` | 0 -> 1, flag | Sets the test flag to whether an element remained and pushes that element (or `null` when exhausted), skipping elements rejected by the type filter. Kind 20 pushes two Values: key, then value | read |
 | `0x54` | `IterPush` | 0 -> 0 | Saves the active iterator before entering a nested loop | read |
 | `0x55` | `IterPop` | 0 -> 0 | Frees the active iterator and restores the saved one. Emitted only to close a nested loop, as a top-level loop gets neither this nor `IterPush` | read |

@@ -167,7 +167,7 @@ mod tests {
 
 	#[test]
 	fn floats_raw_strings_and_type_filters_round_trip_with_exact_bits() {
-		use dmasm::{DMString, Instruction, TypeFilter, Value};
+		use dmasm::{DMString, Instruction, IteratorKind, TypeFilter, Value};
 
 		for number in [-0.0_f32, f32::INFINITY, f32::NEG_INFINITY, f32::from_bits(0x7FC0_1234)] {
 			let mut wire = vec![];
@@ -188,12 +188,15 @@ mod tests {
 		}
 
 		let raw = Instruction::PushVal(Value::DMString(DMString(vec![0xFF, 0x00, 0xFE, b'a'])));
-		let filter = Instruction::IterLoad(0, TypeFilter::MOB | TypeFilter::TEXT);
+		let filter = Instruction::IterLoad(IteratorKind::Unknown(0), TypeFilter::MOB | TypeFilter::TEXT);
+		let kind = Instruction::IterLoad(IteratorKind::KeyValue, TypeFilter::empty());
 		let mut wire = vec![];
 		write(&mut wire, &raw).unwrap();
 		write(&mut wire, &filter).unwrap();
+		write(&mut wire, &kind).unwrap();
 		let mut cursor = Cursor::new(wire);
 		assert_eq!(read::<Instruction>(&mut cursor).unwrap(), raw);
 		assert_eq!(read::<Instruction>(&mut cursor).unwrap(), filter);
+		assert_eq!(read::<Instruction>(&mut cursor).unwrap(), kind);
 	}
 }

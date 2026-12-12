@@ -13,7 +13,7 @@ pub use bytecode::{
 };
 pub use disassembler::DebugData;
 pub use instructions::{Instruction, Opcode};
-pub use list_operands::TypeFilter;
+pub use list_operands::{IteratorKind, TypeFilter};
 pub use operands::{
     DMString, GlobalVar, IsInParams, Label, PickProbParams, PickSwitchParams, Proc, StaticScope,
     SwitchParams, SwitchRangeParams, Value, Variable,

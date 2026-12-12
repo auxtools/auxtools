@@ -172,6 +172,9 @@ macro_rules! scan_operand {
     ($cursor:expr, $labels:expr, Proc) => {
         $cursor.skip(1)?
     };
+    ($cursor:expr, $labels:expr, IteratorKind) => {
+        $cursor.skip(1)?
+    };
     ($cursor:expr, $labels:expr, TypeFilter) => {
         $cursor.skip(1)?
     };
