@@ -189,6 +189,7 @@ fn capabilities() {
 		"exceptionBreakpointFilters",
 		"supportTerminateDebuggee",
 		"supportsBreakpointLocationsRequest",
+		"supportsCancelRequest",
 		"supportsCompletionsRequest",
 		"supportsConditionalBreakpoints",
 		"supportsConfigurationDoneRequest",
@@ -215,17 +216,17 @@ fn capabilities() {
 		.iter()
 		.filter_map(|f| f["filter"].as_str())
 		.collect();
-	assert_eq!(filters, ["runtimes", "caught"]);
-	let defaults: Vec<bool> = capabilities["exceptionBreakpointFilters"]
+	assert_eq!(filters, ["runtimes", "caught", "evalRuntimes"]);
+	let defaults: Vec<(bool, bool)> = capabilities["exceptionBreakpointFilters"]
 		.as_array()
 		.unwrap()
 		.iter()
-		.map(|f| f["default"] == true && f["supportsCondition"] == true)
+		.map(|f| (f["default"] == true, f["supportsCondition"] == true))
 		.collect();
 	assert_eq!(
 		defaults,
-		[true, false],
-		"runtime errors nothing catches pause by default, caught ones don't"
+		[(true, true), (false, true), (false, true)],
+		"only uncaught runtimes pause by default, and all three filters support conditions"
 	);
 	ok("advertised DAP capabilities");
 

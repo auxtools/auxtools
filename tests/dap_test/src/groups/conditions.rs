@@ -154,6 +154,14 @@ pub fn run() {
 	ok("removing a condition");
 
 	hit_counts(&mut world);
+
+	world.exception_filters(&["runtimes", "evalRuntimes"], &[]);
+	world.break_if(&[("leaf_1", "x.len > 3")]);
+	world.run_through("middle");
+	assert!(!world.has_event("stopped"), "condition runtime error paused on evalRuntimes");
+	world.exception_filters(&["runtimes"], &[]);
+	world.break_on(&[]);
+	ok("condition errors do not pause on evalRuntimes");
 	world.end();
 }
 

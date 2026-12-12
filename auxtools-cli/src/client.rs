@@ -28,6 +28,8 @@ pub enum Heard {
 pub trait Listener: Send + 'static {
 	fn event(&mut self, number: u64, event: Response) -> ControlFlow<()>;
 
+	fn reply(&mut self, _to: RequestId, _response: &Response) {}
+
 	fn heartbeat(&mut self) {}
 
 	fn closed(self: Box<Self>, error: Option<io::Error>);
@@ -137,10 +139,15 @@ impl Client {
 	}
 
 	pub fn tell(&mut self, request: &Request, until: Option<Instant>) -> Result<bool, Lost> {
+		self.tell_with(request, until, |_| {})
+	}
+
+	pub fn tell_with(&mut self, request: &Request, until: Option<Instant>, before_send: impl FnOnce(RequestId)) -> Result<bool, Lost> {
 		if !self.greeted_by(until)? {
 			return Ok(false);
 		}
 		let id = self.requests.tell();
+		before_send(id);
 		self.write(id, request).map_err(Lost::Unsent)?;
 		Ok(true)
 	}
@@ -215,7 +222,11 @@ fn read_on(reader: &mut Shared, greeted: bool, read: &Sender<Read>, mut listener
 	let mut events_read = 0;
 	loop {
 		let message: ServerMessage = auxtools_protocol::read(reader)?;
-		if message.reply_to.is_none() {
+		if let Some(to) = message.reply_to {
+			if let Some(listener) = &mut listener {
+				listener.reply(to, &message.response);
+			}
+		} else {
 			if matches!(message.response, Response::Heartbeat) {
 				if let Some(listener) = &mut listener {
 					listener.heartbeat();

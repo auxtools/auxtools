@@ -3,7 +3,7 @@ use std::{
 	io,
 	ops::ControlFlow,
 	sync::{
-		atomic::{AtomicBool, AtomicU32, Ordering},
+		atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
 		mpsc, Arc, Mutex
 	},
 	time::{Duration, Instant}
@@ -16,7 +16,7 @@ use auxtools_cli::{
 	},
 	local::{self, Stream}
 };
-use auxtools_protocol::{BreakpointReason, DataChange, InstructionRef, Request, Response, Stop};
+use auxtools_protocol::{BreakpointReason, DataChange, InstructionRef, Request, RequestId, Response, Stop};
 use dap_types::{ContinuedEvent, StoppedEvent as Reasons};
 
 use crate::{
@@ -136,6 +136,8 @@ struct ToAdapter {
 	out: Arc<Output>,
 	inputs: mpsc::Sender<Input>,
 	last_heartbeat: Arc<Mutex<Option<Instant>>>,
+	reboot_request: Arc<AtomicU64>,
+	reboot_declined: Arc<AtomicBool>,
 	ended: Option<&'static str>
 }
 
@@ -178,7 +180,14 @@ impl ToAdapter {
 				return ControlFlow::Continue(None);
 			}
 
-			Response::Resumed => Input::Resumed { generation },
+			Response::Resumed => Input::Resumed { generation, number },
+
+			Response::EvalFinished { result, outer } if self.debugging => Input::EvalFinished {
+				generation,
+				result,
+				outer,
+				number
+			},
 
 			Response::CoverageEnded(recorded) => {
 				self.out.coverage(recorded);
@@ -201,6 +210,14 @@ impl Listener for ToAdapter {
 			}
 		}
 		ControlFlow::Continue(())
+	}
+
+	fn reply(&mut self, to: RequestId, response: &Response) {
+		if to != 0 && self.reboot_request.load(Ordering::Acquire) == to && !matches!(response, Response::Eval(Err(error)) if error.still_running) {
+			self.reboot_request.store(0, Ordering::Release);
+			self.reboot_declined.store(true, Ordering::Release);
+			let _ = self.inputs.send(Input::RebootDeclined { generation: self.generation });
+		}
 	}
 
 	fn heartbeat(&mut self) {
@@ -244,11 +261,15 @@ pub struct Debuggee {
 	set: SetBreakpoints,
 	thread: Arc<AtomicU32>,
 	last_heartbeat: Arc<Mutex<Option<Instant>>>,
+	reboot_request: Arc<AtomicU64>,
+	reboot_declined: Arc<AtomicBool>,
 	response_timeout: Duration,
 	leaving_timeout: Duration,
 	caught_up: bool,
 	stops: u32,
 	resumed_after: u64,
+	ignore_events_until: u64,
+	eval_outer: Option<(LastError, u32)>,
 	lost: bool,
 	pub generation: u64
 }
@@ -289,12 +310,16 @@ impl Debuggee {
 		leaving_timeout: Duration
 	) -> Result<Self, String> {
 		let last_heartbeat = Arc::new(Mutex::new(None));
+		let reboot_request = Arc::new(AtomicU64::new(0));
+		let reboot_declined = Arc::new(AtomicBool::new(false));
 		let listener = ToAdapter {
 			generation,
 			debugging,
 			out: out.clone(),
 			inputs,
 			last_heartbeat: last_heartbeat.clone(),
+			reboot_request: reboot_request.clone(),
+			reboot_declined: reboot_declined.clone(),
 			ended: None
 		};
 		Ok(Self {
@@ -305,18 +330,22 @@ impl Debuggee {
 			set,
 			thread: Arc::new(AtomicU32::new(0)),
 			last_heartbeat,
+			reboot_request,
+			reboot_declined,
 			response_timeout,
 			leaving_timeout,
 			caught_up: false,
 			stops: 0,
 			resumed_after: 0,
+			ignore_events_until: 0,
+			eval_outer: None,
 			lost: false,
 			generation
 		})
 	}
 
 	pub fn stopped_at(&mut self, stop: Stop, number: u64) {
-		if self.caught_up || number <= self.resumed_after {
+		if self.in_eval_stop() || self.caught_up || number <= self.resumed_after || number <= self.ignore_events_until {
 			return;
 		}
 		self.stopped.store(true, Ordering::Relaxed);
@@ -325,10 +354,14 @@ impl Debuggee {
 		announce_stop(&self.out, &self.last_error, &self.set, stop);
 	}
 
-	pub fn resumed(&mut self) {
+	pub fn resumed(&mut self, number: u64) {
+		if self.in_eval_stop() || number <= self.ignore_events_until {
+			return;
+		}
 		self.caught_up = false;
-		self.stopped.store(false, Ordering::Relaxed);
-		self.continued();
+		if self.stopped.swap(false, Ordering::Relaxed) {
+			self.continued();
+		}
 	}
 
 	pub fn gone(&mut self) {
@@ -355,6 +388,53 @@ impl Debuggee {
 			announce_stop(&self.out, &self.last_error, &self.set, stop);
 		}
 		Ok(())
+	}
+
+	pub const fn in_eval_stop(&self) -> bool {
+		self.eval_outer.is_some()
+	}
+
+	pub fn enter_eval_stop(&mut self, stop: Stop, after: u64) {
+		let outer_error = self.last_error.lock().unwrap().clone();
+		let outer_thread = self.thread.load(Ordering::Relaxed);
+		self.eval_outer = Some((outer_error, outer_thread));
+		self.ignore_events_until = self.ignore_events_until.max(after);
+		self.caught_up = false;
+		self.stopped.store(true, Ordering::Relaxed);
+		self.stops += 1;
+		self.thread.store(stop.thread, Ordering::Relaxed);
+		announce_stop(&self.out, &self.last_error, &self.set, stop);
+	}
+
+	pub fn leave_eval_stop(&mut self, outer: Option<Stop>, emit_continued: bool, after: u64) {
+		let (outer_error, outer_thread) = self.eval_outer.take().unwrap_or_default();
+		self.ignore_events_until = self.ignore_events_until.max(after);
+		self.caught_up = false;
+		self.stops += 1;
+		*self.last_error.lock().unwrap() = outer_error;
+		match outer {
+			Some(stop) => {
+				self.stopped.store(true, Ordering::Relaxed);
+				self.thread.store(stop.thread, Ordering::Relaxed);
+				announce_stop(&self.out, &self.last_error, &self.set, stop);
+			}
+			None => {
+				self.stopped.store(false, Ordering::Relaxed);
+				self.thread.store(outer_thread, Ordering::Relaxed);
+				if emit_continued {
+					self.continued();
+				}
+			}
+		}
+	}
+
+	pub fn request_interactive(&mut self, request: &Request, leaving: Option<&AtomicBool>) -> Result<(Response, u64), String> {
+		let result = self.request_with_after(request, leaving);
+		if result.is_err() && !self.lost {
+			self.lost = true;
+			self.client.hang_up();
+		}
+		result
 	}
 
 	pub const fn stop_number(&self) -> u32 {
@@ -385,15 +465,28 @@ impl Debuggee {
 	}
 
 	pub fn end(&mut self, ending: Ending) -> Result<(), String> {
-		self.send(&ending.request())
+		if ending == Ending::Reboot {
+			let reboot_request = self.reboot_request.clone();
+			self.reboot_declined.store(false, Ordering::Release);
+			self.client
+				.tell_with(&ending.request(), None, |id| reboot_request.store(id, Ordering::Release))
+				.map(|_| ())
+				.map_err(|why| self.lose(why))
+		} else {
+			self.send(&ending.request())
+		}
+	}
+
+	pub fn take_reboot_declined(&self) -> bool {
+		self.reboot_declined.swap(false, Ordering::AcqRel)
 	}
 
 	pub fn request(&mut self, request: &Request, leaving: Option<&AtomicBool>) -> Result<Response, String> {
+		self.request_with_after(request, leaving).map(|(response, _)| response)
+	}
+
+	fn request_with_after(&mut self, request: &Request, leaving: Option<&AtomicBool>) -> Result<(Response, u64), String> {
 		let resumes = matches!(request, Request::Continue { .. });
-		if resumes {
-			self.caught_up = false;
-			self.stopped.store(false, Ordering::Relaxed);
-		}
 		let sent = Instant::now();
 		let initial_deadline = sent + self.response_timeout;
 		let Some(id) = self.client.ask(request, Some(initial_deadline)).map_err(|why| self.lose(why))? else {
@@ -411,9 +504,11 @@ impl Debuggee {
 			match self.client.hear(Some(until)).map_err(|why| self.lose(why))? {
 				Some(Heard::Answer { to, response, after }) if to == id => {
 					if resumes && matches!(response, Response::Ack) {
+						self.caught_up = false;
+						self.stopped.store(false, Ordering::Relaxed);
 						self.resumed_after = after;
 					}
-					return Ok(response);
+					return Ok((response, after));
 				}
 				Some(_) => {}
 				None => {
@@ -447,10 +542,10 @@ mod tests {
 	};
 
 	use auxtools_cli::{client::ops::Ending, local::Stream};
-	use auxtools_protocol::{ClientMessage, EvalError, Request, Response, ServerMessage};
+	use auxtools_protocol::{BreakpointReason, ClientMessage, EvalError, InstructionRef, ProcRef, Request, Response, ServerMessage, Stop};
 	use interprocess::local_socket::{prelude::*, GenericNamespaced, ListenerOptions};
 
-	use super::{Debuggee, LEAVING_TIMEOUT, RESPONSE_TIMEOUT};
+	use super::{Debuggee, Input, LEAVING_TIMEOUT, RESPONSE_TIMEOUT};
 	use crate::dap::Output;
 
 	fn read_request(stream: &mut Stream) -> ClientMessage {
@@ -713,5 +808,167 @@ mod tests {
 		let error = debuggee.request(&Request::Status, None).unwrap_err();
 		assert_eq!(error, "debug server response timed out");
 		assert!(started.elapsed() < timeout * 3, "{:?}", started.elapsed());
+	}
+
+	#[test]
+	fn interactive_request_timeout_closes_the_connection() {
+		let (client, mut world) = pair("interactive-timeout");
+		let (inputs, _heard) = mpsc::channel();
+		let mut debuggee = Debuggee::with_timeouts(
+			client,
+			4,
+			true,
+			Arc::new(Output::new()),
+			inputs,
+			Default::default(),
+			Default::default(),
+			Duration::from_millis(80),
+			Duration::from_millis(80)
+		)
+		.unwrap();
+
+		let server = std::thread::spawn(move || {
+			let _ = read_request(&mut world);
+			auxtools_protocol::read::<ClientMessage>(&mut world).is_err()
+		});
+		let error = debuggee
+			.request_interactive(&Request::FinishEval { token: 1, abandon: false }, None)
+			.unwrap_err();
+		assert_eq!(error, "debug server response timed out");
+		assert!(debuggee.lost());
+		assert!(server.join().unwrap(), "server did not see the connection close after timeout");
+	}
+
+	fn sample_stop(reason: BreakpointReason, thread: u32) -> Stop {
+		Stop {
+			reason,
+			thread,
+			at: InstructionRef {
+				proc: ProcRef {
+					path: "/proc/test".to_owned(),
+					override_id: 0
+				},
+				offset_words: 0
+			},
+			paused_by: vec![]
+		}
+	}
+
+	#[test]
+	fn rejected_continue_keeps_stopped_state() {
+		let (client, mut world) = pair("continue-busy");
+		let (inputs, _heard) = mpsc::channel();
+		let mut debuggee = Debuggee::with_timeouts(
+			client,
+			5,
+			true,
+			Arc::new(Output::new()),
+			inputs,
+			Default::default(),
+			Default::default(),
+			Duration::from_secs(2),
+			Duration::from_secs(2)
+		)
+		.unwrap();
+		debuggee.stopped_at(sample_stop(BreakpointReason::Breakpoint, 0), 1);
+		assert!(debuggee.stopped());
+
+		let server = std::thread::spawn(move || {
+			let msg = read_request(&mut world);
+			auxtools_protocol::write(
+				&mut world,
+				&ServerMessage::answer(msg.id, &Response::EvalBusy {
+					message: "another client is inspecting an evaluation runtime error".to_owned()
+				})
+			)
+			.unwrap();
+		});
+		let response = debuggee
+			.request(
+				&Request::Continue {
+					kind: auxtools_protocol::ContinueKind::Continue
+				},
+				None
+			)
+			.unwrap();
+		assert!(matches!(response, Response::EvalBusy { .. }));
+		assert!(debuggee.stopped(), "EvalBusy on Continue cleared stopped state");
+		server.join().unwrap();
+	}
+
+	#[test]
+	fn queued_outer_events_before_eval_paused_are_suppressed() {
+		let (client, mut world) = pair("eval-watermark");
+		let (inputs, heard) = mpsc::channel();
+		let mut debuggee = Debuggee::with_timeouts(
+			client,
+			6,
+			true,
+			Arc::new(Output::new()),
+			inputs,
+			Default::default(),
+			Default::default(),
+			Duration::from_secs(2),
+			Duration::from_secs(2)
+		)
+		.unwrap();
+
+		let server = std::thread::spawn(move || {
+			let msg = read_request(&mut world);
+			auxtools_protocol::write(
+				&mut world,
+				&ServerMessage::event(&Response::BreakpointHit(sample_stop(BreakpointReason::Pause, 7)))
+			)
+			.unwrap();
+			auxtools_protocol::write(&mut world, &ServerMessage::event(&Response::Resumed)).unwrap();
+			auxtools_protocol::write(
+				&mut world,
+				&ServerMessage::answer(msg.id, &Response::EvalPaused {
+					token: 3,
+					stop: sample_stop(
+						BreakpointReason::Runtime {
+							message: "boom".to_owned(),
+							caught: false
+						},
+						0
+					)
+				})
+			)
+			.unwrap();
+		});
+
+		let (response, after) = debuggee
+			.request_interactive(
+				&Request::EvalInteractive {
+					frame_id: None,
+					command: "fail()".to_owned(),
+					filter: auxtools_protocol::RuntimeFilter::default()
+				},
+				None
+			)
+			.unwrap();
+		let Response::EvalPaused { stop, .. } = response else {
+			panic!("expected EvalPaused");
+		};
+		assert!(after >= 2, "watermark did not count queued events: {}", after);
+		debuggee.enter_eval_stop(stop, after);
+		let stops_before = debuggee.stop_number();
+		for _ in 0..2 {
+			match heard.recv_timeout(Duration::from_secs(1)).unwrap() {
+				Input::Stopped { stop, number, .. } => debuggee.stopped_at(stop, number),
+				Input::Resumed { number, .. } => debuggee.resumed(number),
+				_ => {}
+			}
+		}
+		assert!(debuggee.stopped());
+		assert_eq!(debuggee.stop_number(), stops_before);
+
+		debuggee.leave_eval_stop(None, false, after);
+		assert!(!debuggee.stopped());
+		debuggee.stopped_at(sample_stop(BreakpointReason::Pause, 7), after);
+		assert!(!debuggee.stopped(), "stale pre-eval stop applied after leaving eval stop");
+		debuggee.stopped_at(sample_stop(BreakpointReason::Pause, 7), after + 1);
+		assert!(debuggee.stopped(), "fresh stop after eval was ignored");
+		server.join().unwrap();
 	}
 }
