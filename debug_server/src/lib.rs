@@ -9,6 +9,7 @@ mod hot_reload;
 mod instruction_hooking;
 mod journal;
 mod launched;
+mod local_scopes;
 mod macros;
 mod profiler;
 mod resource_reload;

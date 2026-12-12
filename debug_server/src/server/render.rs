@@ -15,8 +15,9 @@ impl Pausing {
 				Ok(arguments.map(|(name, _, value)| (name, value.clone())).collect())
 			}
 			Variables::Locals { frame } => {
+				let asleep = self.frame_asleep(frame);
 				let frame = self.get_stack_frame(frame).ok_or_else(gone)?;
-				let locals = values::frame_locals(frame).into_iter();
+				let locals = values::frame_locals(frame, asleep).into_iter();
 				Ok(locals.map(|(name, value)| (name, value.clone())).collect())
 			}
 			Variables::Globals { .. } | Variables::Builtins => {

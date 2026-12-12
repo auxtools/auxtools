@@ -85,11 +85,11 @@ impl Watches {
 		self.watched.retain(|watch| watch.client != client);
 	}
 
-	fn slot_of(frame: &debug::StackFrame, name: &str) -> Result<Option<Slot>, String> {
+	fn slot_of(frame: &debug::StackFrame, asleep: bool, name: &str) -> Result<Option<Slot>, String> {
 		if name == "." {
 			return Ok(Some(Slot::Dot));
 		}
-		let visible = values::visible_locals(frame);
+		let visible = values::visible_locals(frame, asleep);
 		let mut locals = visible.iter().enumerate().filter(|(_, local)| local.as_deref() == Some(name));
 		match (locals.next(), locals.next()) {
 			(Some((index, _)), None) => return Ok(Some(Slot::Local(index))),
@@ -366,8 +366,9 @@ impl Server {
 					if expression == "src" || expression == "usr" {
 						return Err(ITS_VARS.to_owned());
 					}
+					let asleep = self.pause.frame_asleep(*frame_id);
 					let frame = self.pause.get_stack_frame(*frame_id).ok_or("frame no longer exists")?;
-					if let Some(slot) = Watches::slot_of(frame, expression)? {
+					if let Some(slot) = Watches::slot_of(frame, asleep, expression)? {
 						let (place, now) = Watches::slot_place(frame, slot)?;
 						return Ok((place, expression.to_owned(), now));
 					}
@@ -394,8 +395,9 @@ impl Server {
 						if name == "src" || name == "usr" {
 							return Err(ITS_VARS.to_owned());
 						}
+						let asleep = self.pause.frame_asleep(frame);
 						let frame = self.pause.get_stack_frame(frame).ok_or("frame no longer exists")?;
-						let slot = Watches::slot_of(frame, name)?.ok_or_else(|| format!("frame has no local or argument named {}", name))?;
+						let slot = Watches::slot_of(frame, asleep, name)?.ok_or_else(|| format!("frame has no local or argument named {}", name))?;
 						let (place, now) = Watches::slot_place(frame, slot)?;
 						Ok((place, name.clone(), now))
 					}
