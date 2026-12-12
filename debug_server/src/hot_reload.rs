@@ -2603,10 +2603,10 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 				_ => None
 			};
 			let (tag, data) = match &text {
-				Some(text) => (0x06, text.id().index()),
+				Some(text) => (u32::from(raw_types::values::ValueTag::String.0), text.id().index()),
 				None => const_value(value, &Pending::default())?
 			};
-			let words = if tag == 0x2A {
+			let words = if tag == raw_types::values::ValueTag::Number {
 				vec![tag, data >> 16, data & 0xFFFF]
 			} else {
 				vec![tag | ((data & 0xFF_0000) >> 8), data & 0xFFFF]
@@ -2634,6 +2634,14 @@ fn builtin_writes(var: &str, value: &ConstValue) -> Result<Vec<BuiltinWrite>, St
 	})
 }
 
+fn listed_entry_len(list: &[u32], at: usize) -> usize {
+	if list.get(at + 1).is_some_and(|tag| tag & 0xFF == raw_types::values::ValueTag::Number) {
+		4
+	} else {
+		3
+	}
+}
+
 fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String> {
 	use runtime_tables::{set_type_byte, set_type_field, set_type_half, type_field};
 	for write in writes {
@@ -2652,7 +2660,7 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 				let mut words = vec![];
 				let mut at = 0;
 				while at < list.len() {
-					let len = if list.get(at + 1).is_some_and(|tag| tag & 0xFF == 0x2A) { 4 } else { 3 };
+					let len = listed_entry_len(&list, at);
 					let entry = &list[at..(at + len).min(list.len())];
 					if entry[0] != name_id {
 						words.extend_from_slice(entry);
@@ -2680,23 +2688,24 @@ fn write_builtins(type_id: u32, writes: Vec<BuiltinWrite>) -> Result<(), String>
 }
 
 fn const_value(value: &ConstValue, pending: &Pending) -> Result<(u32, u32), String> {
+	use raw_types::values::ValueTag;
 	Ok(match value {
 		ConstValue::Null => (0, 0),
-		ConstValue::Number(n) => (0x2A, n.to_bits()),
-		ConstValue::String(text) => (0x06, leaked_string(text)?),
+		ConstValue::Number(n) => (u32::from(ValueTag::Number.0), n.to_bits()),
+		ConstValue::String(text) => (u32::from(ValueTag::String.0), leaked_string(text)?),
 		ConstValue::Path(path) => match pending.proc_named(path) {
-			Named::Proc(id) => (raw_types::values::ValueTag::ProcRef.0 as u32, id),
+			Named::Proc(id) => (u32::from(ValueTag::ProcRef.0), id),
 			Named::Unchanged => {
 				let (tag, data) = AssembleEnv::type_of(path).ok_or_else(|| format!("type {} not found in the running world", path))?;
-				(tag as u32, data)
+				(u32::from(tag), data)
 			}
 			Named::Removed => {
 				let (tag, data) = removed_path_type(path).ok_or_else(|| removed_proc(path))?;
-				(tag as u32, data)
+				(u32::from(tag), data)
 			}
 		},
 		ConstValue::Resource(file) => (
-			0x0C,
+			u32::from(ValueTag::Resource.0),
 			AssembleEnv::resource_index(file).ok_or_else(|| format!("could not find file {}", file))?
 		)
 	})

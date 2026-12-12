@@ -24,7 +24,7 @@ pub(super) fn listed_entries(list: &[u32]) -> Vec<Vec<u32>> {
 	let mut out = vec![];
 	let mut at = 0;
 	while at < list.len() {
-		let len = if list.get(at + 1).is_some_and(|tag| tag & 0xFF == 0x2A) { 4 } else { 3 };
+		let len = listed_entry_len(list, at);
 		out.push(list[at..(at + len).min(list.len())].to_vec());
 		at += len;
 	}
