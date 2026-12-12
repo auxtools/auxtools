@@ -19,8 +19,8 @@ either width (the comparison tool's reader in `compare_dreammaker/dmb.rs` also a
 
 ## `.dmb` table layout
 
-`resource_crcs` skips every field without naming it in code, so this table is the record of what
-each field represents. Rows marked `unnamed` are fields whose meaning is not recorded anywhere.
+`resource_crcs` skips each earlier table through named helpers in DreamMaker's order. Rows marked
+`unnamed` are fields whose meaning is not recorded anywhere.
 
 | Part | Field | Size | Present when |
 | --- | --- | --- | --- |
