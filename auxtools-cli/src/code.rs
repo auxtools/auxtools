@@ -8,7 +8,7 @@ use std::{
 };
 
 use auxtools_cli::reload::{self, merge, refuse_hidden, refuse_other_maps, refuse_other_scripts};
-use auxtools_protocol::{HotReloadRequest, HotReloadResource, Macro, ReloadedResource, ScriptRequest, SkinRequest, SourceGlobals};
+use auxtools_protocol::{BuiltStatics, HotReloadRequest, HotReloadResource, Macro, ReloadedResource, ScriptRequest, SkinRequest, SourceGlobals};
 use dmasm::{
 	diagnostic::{Diagnostic, Id},
 	reload::{diff, Changes, ParseOptions, Refusal, Snapshot, Until}
@@ -80,6 +80,7 @@ pub enum Event {
 	Macros(Vec<Macro>),
 	MacrosFailed,
 	SourceGlobals(SourceGlobals),
+	BuiltStatics(BuiltStatics),
 	Skin {
 		request: SkinRequest,
 		file: PathBuf,
@@ -171,6 +172,7 @@ struct Code {
 
 struct Watching {
 	built: Snapshot,
+	built_statics: BuiltStatics,
 	edited_since_built: HashSet<PathBuf>,
 	edited_since_applied: HashSet<PathBuf>,
 	dmb_modified: Option<SystemTime>,
@@ -241,7 +243,8 @@ impl Code {
 				return;
 			}
 		};
-		if !self.give_globals(&built) || !self.give_macros(Some(&built)) {
+		let built_statics = reload::built_statics(&built);
+		if !self.give_globals(&built, &built_statics) || !self.give_macros(Some(&built)) {
 			return;
 		}
 		if !self.send(Event::Changed(None)) || !self.send(Event::Ready) || !self.options.hot_reload {
@@ -268,6 +271,7 @@ impl Code {
 			applied: None,
 			applied_as: None,
 			built,
+			built_statics,
 			built_resources: Resources {
 				files: resources.files.clone(),
 				dirs: resources.dirs.clone()
@@ -467,7 +471,6 @@ impl Code {
 				return false;
 			}
 			self.log("using the rebuilt .dmb");
-			watching.dmb_modified = dmb_modified;
 			if let Some(defines) = self.wanted_defines.take() {
 				self.parse_options.borrow_mut().defines = defines;
 			}
@@ -494,9 +497,11 @@ impl Code {
 						dirs: resources.dirs.clone()
 					};
 					watching.resources = resources;
+					watching.built_statics = reload::built_statics(&built);
 					watching.built = built;
+					watching.dmb_modified = dmb_modified;
 					self.refresh_standing(watching);
-					if !self.rebuilt() || !self.give_globals(&watching.built) {
+					if !self.rebuilt() || !self.give_globals(&watching.built, &watching.built_statics) {
 						return false;
 					}
 				}
@@ -516,7 +521,7 @@ impl Code {
 		let selected = self.selected_defines();
 		let other_defines = selected != *self.running_defines.borrow();
 		watching.built.clear_patches();
-		if !self.give_globals(&watching.built) {
+		if !self.give_globals(&watching.built, &watching.built_statics) {
 			return false;
 		}
 		watching.skin.rebooted();
@@ -749,10 +754,10 @@ impl Code {
 		self.send(Event::Macros(macros))
 	}
 
-	fn give_globals(&self, source: &Snapshot) -> AdapterConnected {
+	fn give_globals(&self, source: &Snapshot, statics: &BuiltStatics) -> AdapterConnected {
 		let globals = reload::source_globals(source);
 		*self.running_globals.borrow_mut() = globals.clone();
-		self.send(Event::SourceGlobals(globals))
+		self.send(Event::BuiltStatics(statics.clone())) && self.send(Event::SourceGlobals(globals))
 	}
 
 	fn not_reloaded(&self, error: String, built: Vec<PathBuf>) -> AdapterConnected {
@@ -2387,5 +2392,92 @@ mod tests {
 		assert!(names.contains(&"FROM_EXTRA"), "missing FROM_EXTRA: {:?}", names);
 		assert!(!names.contains(&"REMOVED"), "unexpected REMOVED: {:?}", names);
 		assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
+	}
+
+	#[test]
+	fn reboot_reuses_cached_built_statics_until_rebuild() {
+		let project = Project::new("cached_built_statics", &[
+			("world.dme", "#include \"code/one.dm\"\n#include \"code/two.dm\"\n"),
+			("code/one.dm", "var/s = 1\n/proc/p_one()\n\tvar/static/s = 10\n\treturn s\n"),
+			(
+				"code/two.dm",
+				"/datum/d\n\tvar/static/s = 2\n/proc/p_two()\n\tvar/static/s = 20\n\treturn s\n"
+			),
+			("world.dmb", "v1")
+		]);
+		let before = SystemTime::now() - Duration::from_secs(60);
+		for file in ["world.dme", "code/one.dm", "code/two.dm", "world.dmb"] {
+			let f = std::fs::File::options().write(true).open(project.root.join(file)).unwrap();
+			f.set_modified(before).unwrap();
+		}
+		let (inputs, events) = mpsc::channel();
+		let options = Options {
+			dme: project.dme(),
+			dmb: project.root.join("world.dmb"),
+			defines: vec![],
+			hot_reload: true
+		};
+		let commands = start(options, Arc::new(Output::plain(|_| {})), inputs, 1);
+		let next_manifest = || loop {
+			match events.recv_timeout(Duration::from_secs(30)) {
+				Ok(Input::Code {
+					event: Event::BuiltStatics(manifest),
+					..
+				}) => return manifest,
+				Ok(Input::Code {
+					event: Event::Failed(why), ..
+				}) => panic!("worker failed: {why}"),
+				Ok(_) => {}
+				Err(_) => panic!("timed out waiting for BuiltStatics")
+			}
+		};
+		let wait_watching = || loop {
+			match events.recv_timeout(Duration::from_secs(30)) {
+				Ok(Input::Code { event: Event::Watching, .. }) => return,
+				Ok(Input::Code {
+					event: Event::Failed(why), ..
+				}) => panic!("worker failed: {why}"),
+				Ok(_) => {}
+				Err(_) => panic!("timed out waiting for Watching")
+			}
+		};
+
+		commands.send(Command::Connected { byond: BYOND, world: 0 }).unwrap();
+		let initial = next_manifest();
+		wait_watching();
+
+		project.write("world.dme", "#include \"code/two.dm\"\n#include \"code/one.dm\"\n");
+		commands.send(Command::Connected { byond: BYOND, world: 1 }).unwrap();
+		let on_reboot = next_manifest();
+		assert_eq!(on_reboot, initial, "reboot without rebuild must reuse cached BuiltStatics");
+
+		std::fs::write(project.root.join("world.dmb"), "v2").unwrap();
+		let rebuilt_time = SystemTime::now() + Duration::from_secs(2);
+		std::fs::File::options()
+			.write(true)
+			.open(project.root.join("world.dmb"))
+			.unwrap()
+			.set_modified(rebuilt_time)
+			.unwrap();
+		std::fs::remove_file(project.dme()).unwrap();
+		commands.send(Command::Connected { byond: BYOND, world: 2 }).unwrap();
+		loop {
+			match events.recv_timeout(Duration::from_secs(30)) {
+				Ok(Input::Code {
+					event: Event::Changed(None), ..
+				}) => break,
+				Ok(Input::Code {
+					event: Event::BuiltStatics(_),
+					..
+				}) => panic!("failed rebuild parse must not resend old BuiltStatics"),
+				Ok(_) => {}
+				Err(_) => panic!("timed out waiting for Changed(None) after failed rebuild parse")
+			}
+		}
+
+		project.write("world.dme", "#include \"code/two.dm\"\n#include \"code/one.dm\"\n");
+		commands.send(Command::Connected { byond: BYOND, world: 3 }).unwrap();
+		let on_rebuild = next_manifest();
+		assert_ne!(on_rebuild, initial, "rebuilt dmb must refresh BuiltStatics once parse succeeds");
 	}
 }

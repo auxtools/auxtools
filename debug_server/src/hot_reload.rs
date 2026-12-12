@@ -1028,7 +1028,7 @@ pub fn early_global_init(init: &dmasm::reload::GlobalInit, rest: &HotReloadReque
 	let (mut left, mut set) = (0, 0);
 	let init = init.without(|var| {
 		let key = (var.scope.clone().unwrap_or_default(), var.name.0.clone());
-		let owned = init.owners.get(set).is_some_and(Option::is_some);
+		let owned = init.owners.get(set).is_some_and(|owner| owner.as_ref().is_some_and(|owner| !owner.new));
 		let leave = waits[set] || !owned && var.id.is_none() && later.contains(&key) && !known.contains_key(&key);
 		set += 1;
 		left += usize::from(leave);
@@ -1050,7 +1050,10 @@ fn global_slots(
 		let global = match node {
 			Node::Instruction(dmasm::Instruction::SetVar(dmasm::Variable::Global(global)), _) => {
 				set += 1;
-				let owned = init.owners.get(set - 1).is_some_and(Option::is_some);
+				let owned = init
+					.owners
+					.get(set - 1)
+					.is_some_and(|owner| owner.as_ref().is_some_and(|owner| !owner.new));
 				if owned || global.id.is_some() {
 					continue;
 				}
@@ -1105,26 +1108,28 @@ fn owned_slots(
 			_ => None
 		};
 		if let Some(Some(owner)) = owners.get(set) {
-			for var in ins.variables_mut() {
-				for global in var.globals_mut() {
-					let (None, Some(StaticScope::Proc { nth, .. })) = (global.id, &global.scope) else {
-						continue;
-					};
-					let name = &global.name.0;
-					global.id = match new.get(&(owner.proc.clone(), name.clone(), *nth)) {
-						Some(Some(id)) => Some(*id),
-						Some(None) => {
-							later.push(name.clone());
+			if !owner.new {
+				for var in ins.variables_mut() {
+					for global in var.globals_mut() {
+						let (None, Some(StaticScope::Proc { nth, .. })) = (global.id, &global.scope) else {
 							continue;
-						}
-						None => Some(owned_slot(owner, *nth, name, world_globals).ok_or_else(|| {
-							format!(
-								"static local {} of {}: cannot find its storage in the running world",
-								String::from_utf8_lossy(name),
-								describe(&owner.proc)
-							)
-						})?)
-					};
+						};
+						let name = &global.name.0;
+						global.id = match new.get(&(owner.proc.clone(), name.clone(), *nth)) {
+							Some(Some(id)) => Some(*id),
+							Some(None) => {
+								later.push(name.clone());
+								continue;
+							}
+							None => Some(owned_slot(owner, *nth, name, world_globals).ok_or_else(|| {
+								format!(
+									"static local {} of {}: cannot find its storage in the running world",
+									String::from_utf8_lossy(name),
+									describe(&owner.proc)
+								)
+							})?)
+						};
+					}
 				}
 			}
 		}

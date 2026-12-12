@@ -1,9 +1,12 @@
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
-use auxtools_protocol::{HotReloadRequest, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals};
+use auxtools_protocol::{
+	BuiltLocalReads, BuiltProcStatics, BuiltStaticInit, BuiltStaticKind, BuiltStaticLocal, BuiltStaticName, BuiltStaticSlot, BuiltStatics,
+	HotReloadRequest, LocalReads, ParsedRead, ReadOf, ShadowingProc, SourceGlobals
+};
 use dmasm::{
 	diagnostic::Id,
-	reload::{locals, Changes, GlobalInit, Plan, ProcKey, ProcReload, Refusal, Snapshot, StaticVar},
+	reload::{locals, BuiltStaticKind as ReloadStaticKind, Changes, GlobalInit, Plan, ProcKey, ProcReload, Refusal, Snapshot, StaticVar},
 	Node, StaticScope
 };
 
@@ -77,6 +80,68 @@ pub fn source_globals(source: &Snapshot) -> SourceGlobals {
 			.map(|(name, _)| name.to_string())
 			.collect(),
 		shadowing_procs: shadowing_procs(source)
+	}
+}
+
+pub fn built_statics(source: &Snapshot) -> BuiltStatics {
+	let mut procs = vec![];
+	for key in source.procs() {
+		let old = OldLocals::of(source, key);
+		if old.declared.is_empty() {
+			continue;
+		}
+		let locals = old
+			.declared
+			.iter()
+			.map(|local| BuiltStaticLocal {
+				name: local.name.to_owned(),
+				nth: local.nth,
+				constant: local.constant
+			})
+			.collect();
+		let reads = old
+			.reads
+			.into_iter()
+			.map(|entry| BuiltLocalReads {
+				name: entry.name,
+				reads: entry.reads,
+				parsed: entry.parsed
+			})
+			.collect();
+		procs.push(BuiltProcStatics {
+			proc: key.clone(),
+			locals,
+			reads
+		});
+	}
+	let mut by_name: BTreeMap<String, BuiltStaticName> = BTreeMap::new();
+	for entry in source.built_statics() {
+		let kind = match entry.kind {
+			ReloadStaticKind::Global => BuiltStaticKind::Global,
+			ReloadStaticKind::Type(path) => BuiltStaticKind::Type(path),
+			ReloadStaticKind::Proc { proc, nth } => BuiltStaticKind::Proc { proc, nth }
+		};
+		let group = by_name.entry(entry.name.clone()).or_insert_with(|| BuiltStaticName {
+			name: entry.name,
+			slots: vec![],
+			inits: vec![]
+		});
+		group.slots.push(BuiltStaticSlot {
+			kind: kind.clone(),
+			constant: entry.constant,
+			computed: entry.computed
+		});
+		if entry.computed {
+			group.inits.push(BuiltStaticInit {
+				kind,
+				code_hash: entry.init_hash,
+				reads: entry.init_reads
+			});
+		}
+	}
+	BuiltStatics {
+		procs,
+		names: by_name.into_values().collect()
 	}
 }
 
@@ -190,6 +255,9 @@ fn owners_locals(init: &GlobalInit, plan: &Plan, before: &Snapshot) -> Vec<Local
 	let mut found = vec![];
 	let mut seen: Vec<&ProcKey> = vec![];
 	for owner in init.owners.iter().flatten() {
+		if owner.new {
+			continue;
+		}
 		let proc = &owner.proc;
 		if seen.contains(&proc) || plan.reloads.iter().any(|code| code.proc == *proc) {
 			continue;
@@ -497,7 +565,7 @@ mod tests {
 
 	use auxtools_protocol::{HotReloadRequest, ReadOf, SourceGlobals};
 
-	use super::{merge, request, shadowing_procs, source_globals, unmatched_locals};
+	use super::{built_statics, merge, request, shadowing_procs, source_globals, unmatched_locals};
 
 	fn edited(name: &str, before: &str, after: &str) -> (Snapshot, Changes) {
 		let dir = std::env::temp_dir().join(format!("auxtools-reload-{}-{}", name, std::process::id()));
@@ -813,5 +881,80 @@ mod tests {
 		let mut procs: Vec<&str> = changes.plan.reloads.iter().map(|reload| reload.proc.path.as_str()).collect();
 		procs.sort_unstable();
 		assert_eq!(procs, ["/f", "/g"]);
+	}
+
+	#[test]
+	fn built_statics_describes_unread_consts_and_initializer_order() {
+		let source = [
+			"#define PAIR if (1) { var/static/x = mk(1); } if (1) { var/static/x = mk(2); }",
+			"/proc/mk(n)",
+			"\treturn n",
+			"var/x = mk(10)",
+			"/proc/p_mac()",
+			"\tPAIR",
+			"\tvar/const/c = 5",
+			"\treturn 0",
+			"/datum/a",
+			"\tvar/static/x = 20",
+			"\tproc/f()",
+			"\t\tvar/static/x = mk(30)",
+			"\t\treturn 0",
+			"/datum/a/f()",
+			"\tvar/static/x = mk(30)",
+			"\treturn 0",
+			""
+		]
+		.join("\n");
+		let (old, _) = edited("built-statics", &source, &source);
+		let manifest = built_statics(&old);
+
+		let p_mac = manifest.procs.iter().find(|entry| entry.proc.path == "/p_mac").expect("p_mac listed");
+		assert_eq!(
+			p_mac
+				.locals
+				.iter()
+				.map(|local| (local.name.as_str(), local.nth, local.constant))
+				.collect::<Vec<_>>(),
+			[("x", 0, false), ("x", 1, false), ("c", 0, true)]
+		);
+		assert!(p_mac.reads.is_empty(), "unread statics have no proc reads: {:?}", p_mac.reads);
+
+		let x = manifest.names.iter().find(|entry| entry.name == "x").expect("x listed");
+		assert_eq!(x.slots.len(), 6, "{:?}", x.slots);
+		assert_eq!(x.inits.len(), 5, "{:?}", x.inits);
+		assert_eq!(x.inits.iter().map(|init| &init.kind).collect::<Vec<_>>(), [
+			&auxtools_protocol::BuiltStaticKind::Proc {
+				proc: dmasm::reload::ProcKey {
+					path: "/p_mac".to_owned(),
+					override_id: 0
+				},
+				nth: 0
+			},
+			&auxtools_protocol::BuiltStaticKind::Proc {
+				proc: dmasm::reload::ProcKey {
+					path: "/p_mac".to_owned(),
+					override_id: 0
+				},
+				nth: 1
+			},
+			&auxtools_protocol::BuiltStaticKind::Global,
+			&auxtools_protocol::BuiltStaticKind::Proc {
+				proc: dmasm::reload::ProcKey {
+					path: "/datum/a/f".to_owned(),
+					override_id: 0
+				},
+				nth: 0
+			},
+			&auxtools_protocol::BuiltStaticKind::Proc {
+				proc: dmasm::reload::ProcKey {
+					path: "/datum/a/f".to_owned(),
+					override_id: 1
+				},
+				nth: 0
+			}
+		]);
+		assert!(x.inits.iter().all(|init| init.code_hash.is_some()), "{:?}", x.inits);
+		assert_ne!(x.inits[0].code_hash, x.inits[1].code_hash);
+		assert_eq!(x.inits[3].code_hash, x.inits[4].code_hash);
 	}
 }
