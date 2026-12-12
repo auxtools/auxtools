@@ -25,7 +25,7 @@ fn erased_check(byond: Byond) {
 			}
 			break "SUCCESS".to_owned();
 		}
-		at = unsafe { *(*at).parent_context() };
+		at = unsafe { *(*at).next_context() };
 	};
 	*VERDICT.lock().unwrap() = Some(verdict);
 	byond.value(true)

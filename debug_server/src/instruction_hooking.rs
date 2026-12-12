@@ -55,12 +55,12 @@ impl ProcInstanceRef {
 
 	unsafe fn is_copy(&self, ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 		unsafe {
-			let mut at = *(*ctx).parent_context();
+			let mut at = *(*ctx).next_context();
 			while !at.is_null() {
 				if self.is(*(*at).proc_instance()) {
 					return true;
 				}
-				at = *(*at).parent_context();
+				at = *(*at).next_context();
 			}
 			false
 		}
@@ -234,7 +234,8 @@ fn is_generated_proc(ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 fn get_proc_ctx(stack_id: u32) -> (*mut raw_types::procs::ExecutionContext, *mut raw_types::procs::ExecutionContext) {
 	unsafe {
 		let running = *raw_types::funcs::CURRENT_EXECUTION_CONTEXT;
-		let running = (running, *(*running).parent_context());
+		let caller = *(*running).next_context();
+		let running = (running, caller);
 		if stack_id == 0 {
 			return running;
 		}
@@ -250,12 +251,12 @@ fn get_proc_ctx(stack_id: u32) -> (*mut raw_types::procs::ExecutionContext, *mut
 		let mut caller = std::ptr::null_mut();
 		let mut ctx = (*instance).context;
 		loop {
-			let called = *(*ctx).parent_context();
-			if called.is_null() {
+			let callee = *(*ctx).next_context();
+			if callee.is_null() {
 				return (ctx, caller);
 			}
 			caller = ctx;
-			ctx = called;
+			ctx = callee;
 		}
 	}
 }
@@ -322,7 +323,7 @@ fn proc_instance_is_in_stack(mut ctx: *mut raw_types::procs::ExecutionContext, p
 				found = true;
 				break;
 			}
-			ctx = *(*ctx).parent_context();
+			ctx = *(*ctx).next_context();
 		}
 
 		found
@@ -377,7 +378,7 @@ unsafe fn in_try(mut ctx: *mut raw_types::procs::ExecutionContext) -> bool {
 			if *(*ctx).throw_handler() != 0 {
 				return true;
 			}
-			ctx = *(*ctx).parent_context();
+			ctx = *(*ctx).next_context();
 		}
 	}
 	false
@@ -392,7 +393,7 @@ unsafe fn in_try_above_expression(byond: Byond, mut ctx: *mut raw_types::procs::
 			if crate::server::is_expression_frame(byond, ctx) {
 				return false;
 			}
-			ctx = *(*ctx).parent_context();
+			ctx = *(*ctx).next_context();
 		}
 	}
 	false

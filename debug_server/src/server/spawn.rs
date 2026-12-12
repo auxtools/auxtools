@@ -71,7 +71,7 @@ impl Spawns {
 			} else if !in_stub && unsafe { *(*at).throw_handler() } != 0 {
 				return;
 			}
-			at = unsafe { *(*at).parent_context() };
+			at = unsafe { *(*at).next_context() };
 		}
 	}
 
@@ -85,7 +85,7 @@ impl Spawns {
 		);
 		let mut at = ctx;
 		while !at.is_null() {
-			let parent = unsafe { *(*at).parent_context() };
+			let parent = unsafe { *(*at).next_context() };
 			if proc_of(at) == stub.id() {
 				let run_by_spawned = !parent.is_null() && proc_of(parent) == spawned.id();
 				return if run_by_spawned { spawn_number(parent) } else { None };
