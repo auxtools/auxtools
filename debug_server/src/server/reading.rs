@@ -77,12 +77,44 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>) -> Result<Va
 					return Err(RUNS_CODE.to_owned());
 				}
 				let key = read(key, frame)?;
-				List::from_value(&value).and_then(|list| crate::entry(&list, &key)).map_err(runtime)?
+				if let Some(image) = values::image_listed_by_name(&value) {
+					if let Some(name) = read_image_vars(&image, &key)? {
+						value = name;
+						continue;
+					}
+				}
+				let list = List::from_value(&value).map_err(runtime)?;
+				if key.raw().tag == ValueTag::Number && !list.is_alist() {
+					let len = list.len();
+					if list_position(&key).is_none_or(|position| position > len) {
+						return Err(format!("runtime error: could not read entry {} of the list", key));
+					}
+				}
+				crate::entry(&list, &key).map_err(runtime)?
 			}
 			_ => return Err(RUNS_CODE.to_owned())
 		};
 	}
 	Ok(value)
+}
+
+fn list_position(key: &Value) -> Option<u32> {
+	let index = unsafe { key.raw().data.number };
+	(index.is_finite() && index >= 1.0 && f64::from(index) <= f64::from(u32::MAX)).then_some(index as u32)
+}
+
+fn read_image_vars(image: &Value, key: &Value) -> Result<Option<Value>, String> {
+	if key.raw().tag != ValueTag::Number {
+		return Ok(None);
+	}
+	let names = values::image_var_names(image);
+	let name = list_position(key)
+		.and_then(|position| names.get(position as usize - 1))
+		.ok_or_else(|| format!("runtime error: could not read entry {} of the list", key))?;
+	crate::byond()
+		.string(name.as_str())
+		.map(Some)
+		.map_err(|e| format!("runtime error: {}", e.message()))
 }
 
 fn named(name: &str, frame: Option<&debug::StackFrame>) -> Result<Value, String> {

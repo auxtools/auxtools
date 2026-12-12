@@ -120,5 +120,11 @@ var/amount = 3
 	return "global"
 var/list/slots = list("slot (left)" = counted)
 
+var/tasted_dels = 0
+
 /image/tasted
 	var/flavour = "sweet"
+
+/image/tasted/Del()
+	tasted_dels++
+	..()

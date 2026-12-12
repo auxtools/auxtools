@@ -802,6 +802,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr`, `read`, `RUNS_CODE`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `global`, `named`
+- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `read`, `read_image_vars`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr`
 
 ### `debug_server/src/server/reload.rs`
@@ -1314,6 +1315,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `tests/debug_test/src/main.rs`
 
+- [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md): `BUILDS_WITH_UNREADABLE_IMAGE_VARS`
 - [Polling until a paused world resumes after debugging clients leave](tests/0004-tests-wait-for-a-paused-world-to-carry-on.md): `expect_carries_on`
 - [Testing worlds built without `DEBUG` for loops jumping to offset 0](tests/0032-a-world-without-debug-jumps-back-to-offset-0.md): plain-world checks
 - [Linux BYOND overruns its stack and clobbers saved registers](tests/0052-byond-fact-linux-byond-clobbers-saved-registers.md): `overrun()` check

@@ -5,7 +5,7 @@ use std::{
 
 use auxtools_protocol::{
 	BreakpointReason, BreakpointSetResult, ContinueKind, DataChange, InstructionRef, JournalEvent, JournalKind, LogPart, ProcRef, ProfileReply,
-	ProfileRequest, ProfileTotals, ProfiledCode, Request, Response, RuntimeFilter, VariablesRef, WatchPlace
+	ProfileRequest, ProfileTotals, ProfiledCode, Rendered, Request, Response, RuntimeFilter, VariablesRef, WatchPlace
 };
 use test_support::{
 	debug::{breakpoint_id, Client, World},
@@ -21,6 +21,8 @@ return turns";
 const BREAKPOINT_TARGET: &str = "/breakpoint_target";
 const TICK_MARKER: &str = "/tick_marker";
 const RELEASED_BREAKPOINT: &str = "/released_breakpoint";
+const BUILDS_WITH_UNREADABLE_IMAGE_VARS: std::ops::RangeInclusive<u32> = 1665..=1668;
+const IMAGE_VAR_UNREADABLE: &str = "BYOND 516.1665 to 516.1668 cannot read this variable";
 
 fn host_file(name: &str) -> PathBuf {
 	let mut path = std::env::current_dir().unwrap();
@@ -172,6 +174,121 @@ fn values_516(client: &mut Client) {
 	assert_eq!(fields[3..6], ["src = null", "usr = null", "args = /list {len = 0}"]);
 	assert!(fields[6].starts_with("caller = "), "unexpected caller: {}", fields[6]);
 	println!("ok: a callee shows its proc");
+}
+
+fn image_inspection(world: &World, client: &mut Client, build: u32) {
+	let first_ref = eval(client, Some(0), "make_tracked_image()");
+	let (text, fields) = eval_fields(client, 0, "tracked_image");
+	assert_eq!(text, "/image/tracked");
+	assert!(fields.contains(&"type = /image/tracked".to_owned()), "{:?}", fields);
+	assert!(fields.contains(&"alpha = 255".to_owned()), "{:?}", fields);
+	assert!(fields.contains(&"label = \"hi\"".to_owned()), "{:?}", fields);
+	let unreadable = BUILDS_WITH_UNREADABLE_IMAGE_VARS.contains(&build);
+	if unreadable {
+		assert!(fields.contains(&format!("pixloc = {}", IMAGE_VAR_UNREADABLE)), "{:?}", fields);
+	}
+
+	let (vars_text, vars_fields) = eval_fields(client, 0, "tracked_image.vars");
+	assert_eq!(vars_fields[0], "[1] = \"label\" = \"hi\"", "{:?}", vars_fields);
+	assert!(vars_fields.iter().any(|entry| entry.ends_with("\"alpha\" = 255")), "{:?}", vars_fields);
+	if unreadable {
+		assert_eq!(vars_text, "/list {len = 61}");
+		assert!(vars_fields.iter().any(|entry| entry.ends_with(IMAGE_VAR_UNREADABLE)), "{:?}", vars_fields);
+	}
+
+	assert_eq!(eval(client, Some(0), "tracked_image.alpha"), "255");
+	assert_eq!(eval(client, Some(0), "tracked_image.label"), "\"hi\"");
+	assert_eq!(eval(client, Some(0), "tracked_image.vars[\"alpha\"]"), "255");
+
+	for (expression, expected) in [
+		("tracked_image.vars[1]", "\"label\""),
+		("tracked_image.vars[tracked_image.vars[1]]", "\"hi\""),
+		("tracked_image.vars[\"alpha\"]", "255")
+	] {
+		let response = client.request(Request::Read {
+			frame_id: Some(0),
+			expression: expression.to_owned()
+		});
+		assert!(
+			matches!(&response, Response::Eval(Ok(read)) if read.value == expected),
+			"reading {} got {:?}",
+			expression,
+			response
+		);
+	}
+	let response = client.request(Request::Read {
+		frame_id: Some(0),
+		expression: "tracked_image.vars[999]".to_owned()
+	});
+	assert!(
+		matches!(&response, Response::Eval(Err(error)) if error.message == "runtime error: could not read entry 999 of the list"),
+		"reading out-of-bounds image vars got {:?}",
+		response
+	);
+
+	let rendered = client.request(Request::Render {
+		frame_id: Some(0),
+		expression: "tracked_image".to_owned(),
+		depth: 2
+	});
+	let Response::Render(Ok(Rendered::Object { kind, vars: Some(vars), .. })) = rendered else {
+		panic!("expected rendered image object, got {:?}", rendered);
+	};
+	assert_eq!(kind, "/image/tracked");
+	assert!(
+		vars.iter().any(|(name, value)| name == "alpha" && *value == Rendered::Number(255.0)),
+		"{:?}",
+		vars
+	);
+	if unreadable {
+		assert!(
+			vars.iter()
+				.any(|(name, value)| name == "pixloc" && *value == Rendered::Text(IMAGE_VAR_UNREADABLE.to_owned())),
+			"{:?}",
+			vars
+		);
+	}
+
+	let rendered_vars = client.request(Request::Render {
+		frame_id: Some(0),
+		expression: "tracked_image.vars".to_owned(),
+		depth: 1
+	});
+	let Response::Render(Ok(Rendered::List { len, entries: Some(entries) })) = rendered_vars else {
+		panic!("expected rendered image vars list, got {:?}", rendered_vars);
+	};
+	assert!(entries.len() as u32 == len && len >= 58, "len={} entries={}", len, entries.len());
+	if unreadable {
+		assert_eq!(len, 61);
+		assert!(
+			entries.iter().any(|(key, value)| {
+				*key == Rendered::Text("pixloc".to_owned()) && *value == Some(Rendered::Text(IMAGE_VAR_UNREADABLE.to_owned()))
+			}),
+			"{:?}",
+			entries
+		);
+	}
+
+	assert_eq!(eval(client, Some(0), "tracked_image = null"), "null");
+	client.resume();
+	expect_breakpoint_in(client, BREAKPOINT_TARGET);
+	assert_eq!(eval(client, Some(0), "tracked_image_dels"), "1");
+	assert_eq!(eval(client, Some(0), "next_tracked_image_ref()"), first_ref);
+	assert_eq!(eval(client, Some(0), "tracked_image_dels"), "2");
+	if build != 1665 {
+		assert_eq!(eval(client, Some(0), "log_marker(\"image_inspection_done\")"), "1");
+		let start = Instant::now();
+		let output = loop {
+			let output = world.output();
+			if output.contains("image_inspection_done") {
+				break output;
+			}
+			assert!(start.elapsed() < Duration::from_secs(5), "world log marker never arrived:\n{}", output);
+			std::thread::sleep(Duration::from_millis(10));
+		};
+		assert!(!output.contains("BUG:"), "BYOND complained:\n{}", output);
+	}
+	println!("ok: image inspection and evaluation do not leak images");
 }
 
 fn host_line(text: &str) -> u32 {
@@ -1590,6 +1707,7 @@ fn main() {
 	} else {
 		println!("(BYOND {}.{} has no alists, vectors, pixlocs or callees to show)", byond.0, byond.1);
 	}
+	image_inspection(&world, &mut client, byond.1);
 
 	assert_eq!(eval(&mut client, None, &dis_command), clean_disassembly);
 	println!("ok: disassembly doesn't show the breakpoint");
@@ -1655,7 +1773,9 @@ fn main() {
 	let mut client = world.connect();
 	pause(&mut client);
 	println!("ok: the world connects again after a reboot");
-	drop(world);
+	let output = world.stop();
+	assert!(!output.contains("BUG:"), "BYOND complained:\n{}", output);
+	println!("ok: world output contains no BUG lines");
 
 	loop_back_to_the_start();
 	watches_at_the_end();
