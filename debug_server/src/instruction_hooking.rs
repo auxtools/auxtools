@@ -350,6 +350,7 @@ fn proc_instance_is_suspended(proc_ref: ProcInstanceRef) -> bool {
 #[runtime_handler]
 fn handle_runtime(byond: Byond, error: &str) {
 	let ctx = unsafe { *raw_types::funcs::CURRENT_EXECUTION_CONTEXT };
+	crate::coverage::runtime_error(byond, ctx);
 	if crate::server_held() {
 		if !unsafe { in_try_above_expression(byond, ctx) } {
 			let _ = crate::guard(|| Evaluation::runtime(byond, error, ctx));
@@ -458,11 +459,9 @@ pub(crate) fn rest(byond: Byond, server: &mut Server) {
 	if !auxtools::internals::instruction_hook::hears_all() {
 		return;
 	}
-	let heard: &[u32] = match crate::coverage::running(byond) {
-		true => &[OPCODE_THROW, crate::coverage::DBG_LINE],
-		false => &[OPCODE_THROW]
-	};
-	if !auxtools::internals::instruction_hook::hear_only(heard) {
+	let rested = crate::coverage::with_heard(byond, auxtools::internals::instruction_hook::hear_only)
+		.unwrap_or_else(|| auxtools::internals::instruction_hook::hear_only(&[OPCODE_THROW]));
+	if !rested {
 		return;
 	}
 	server.stepping.last_frame = std::ptr::null_mut();
@@ -747,6 +746,47 @@ pub(crate) fn original_opcode(opcode_ptr: *mut u32) -> u32 {
 		.get(&PtrKey::new(opcode_ptr))
 		.and_then(|original| original.first().copied());
 	original.unwrap_or(opcode)
+}
+
+pub(crate) fn original_dbg_line(opcode_ptr: *mut u32) -> Option<u32> {
+	let opcode = unsafe { *opcode_ptr };
+	if opcode == OPCODE_DBGLINE {
+		return Some(unsafe { *opcode_ptr.add(1) });
+	}
+	if opcode != OPCODE_DEBUG_BREAK {
+		return None;
+	}
+	ORIGINAL_BYTECODE
+		.lock()
+		.unwrap()
+		.get(&PtrKey::new(opcode_ptr))
+		.and_then(|original| (original.first() == Some(&OPCODE_DBGLINE)).then(|| original.get(1).copied()).flatten())
+}
+
+#[cfg(test)]
+pub(crate) fn with_patched<R>(patches: &[(*mut u32, &[u32])], work: impl FnOnce() -> R) -> R {
+	struct Guard(Vec<(*mut u32, Vec<u32>)>);
+	impl Drop for Guard {
+		fn drop(&mut self) {
+			let mut map = ORIGINAL_BYTECODE.lock().unwrap_or_else(PoisonError::into_inner);
+			for (ptr, original) in self.0.drain(..) {
+				unsafe { unarm(ptr, &original) };
+				map.remove(&PtrKey::new(ptr));
+			}
+		}
+	}
+	let mut saved = Vec::with_capacity(patches.len());
+	{
+		let mut map = ORIGINAL_BYTECODE.lock().unwrap_or_else(PoisonError::into_inner);
+		for &(ptr, original) in patches {
+			let original = original.to_vec();
+			map.insert(PtrKey::new(ptr), original.clone());
+			unsafe { arm(ptr, original.len()) };
+			saved.push((ptr, original));
+		}
+	}
+	let _guard = Guard(saved);
+	work()
 }
 
 pub fn hooked_offsets(proc: &Proc) -> Vec<u32> {

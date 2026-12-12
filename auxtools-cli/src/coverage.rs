@@ -176,7 +176,8 @@ mod tests {
 				.iter()
 				.map(|(file, lines)| CoveredFile {
 					file: (*file).to_owned(),
-					lines: lines.iter().map(|&(line, hits)| CoveredLine { line, hits }).collect()
+					lines: lines.iter().map(|&(line, hits)| CoveredLine { line, hits }).collect(),
+					branches: vec![]
 				})
 				.collect()
 		}
