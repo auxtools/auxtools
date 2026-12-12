@@ -404,11 +404,11 @@ impl Server {
 						pointed(pointer, name.clone())
 					}
 					Variables::Builtins => Err("BYOND built-in constants do not change".to_owned()),
-					Variables::ObjectVars(object, holder, _) => {
+					Variables::ObjectVars { object, expr: holder, .. } => {
 						let pointer = self.pointer_to(None, &format!("{}.{}", HOLDER, name), vec![(HOLDER.to_owned(), object)])?;
 						pointed(pointer, within(&holder, format!(".{}", name)))
 					}
-					Variables::ListContents(list, holder, _) => {
+					Variables::ListContents { list, expr: holder, .. } => {
 						if values::image_listed_by_name(&list).is_some() {
 							return Err(values::IMAGE_VARS_BY_POSITION.to_owned());
 						}
@@ -448,7 +448,9 @@ impl Server {
 						])?;
 						pointed(pointer, entry.unwrap_or_else(|| name.clone()))
 					}
-					Variables::Pointee(pointer, holder, _) => pointed(pointer, within(&holder, String::new()).trim_start_matches('*').to_owned())
+					Variables::Pointee { pointer, expr: holder, .. } => {
+						pointed(pointer, within(&holder, String::new()).trim_start_matches('*').to_owned())
+					}
 				}
 			}
 		}
