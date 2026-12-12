@@ -251,7 +251,7 @@ impl Evaluation {
 		if crate::macros::given() {
 			return error;
 		}
-		format!("{error}. If {name} is a #define macro, it is available only after auxtools has parsed the project for hot reload")
+		format!("{error}. If {name} is a #define macro, it is available only after auxtools has read the project source")
 	}
 
 	pub(super) fn assemble_error(error: dmasm::assembler::AssembleError) -> String {

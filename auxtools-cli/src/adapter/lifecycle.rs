@@ -329,6 +329,7 @@ impl Adapter {
 		self.world.rebooting = false;
 		self.record_coverage();
 		self.send_output();
+		let passive_refreshed = self.refresh_passive_macros(byond);
 		self.give_macros();
 		self.follow_reloads();
 		if !self.debugging {
@@ -366,7 +367,7 @@ impl Adapter {
 				let world = self.world.generation;
 				code.send(code::Command::Connected { byond, world }).is_ok() && self.code_read
 			}
-			None => false
+			None => passive_refreshed
 		};
 		if !self.world.waiting_for_code {
 			self.ready();
@@ -448,7 +449,7 @@ impl Adapter {
 	}
 
 	pub(super) fn say_ready(&mut self) {
-		if self.world.startup == Startup::Configured && (self.code.is_none() || self.watching) {
+		if self.world.startup == Startup::Configured && ((self.code.is_none() && !self.reading_macros) || self.watching) {
 			self.world.startup = Startup::Ready;
 			self.out.ready();
 		}

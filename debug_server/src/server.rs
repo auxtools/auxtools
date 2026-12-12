@@ -288,12 +288,16 @@ impl Server {
 			Request::RenderVariables { vars, depth } => self.handle_render_variables(vars, depth),
 			Request::EvalOn { object, expression, depth } => self.handle_eval_on(&object, &expression, depth),
 			Request::Defines(macros) => {
-				crate::macros::set(macros);
-				hot_reload::code_changed();
+				if self.sessions.reloads_refused().is_none() {
+					crate::macros::set(macros);
+					hot_reload::code_changed();
+				}
 			}
 			Request::SourceGlobals(source) => {
-				hot_reload::source_globals_given(source);
-				hot_reload::code_changed();
+				if self.sessions.reloads_refused().is_none() {
+					hot_reload::source_globals_given(source);
+					hot_reload::code_changed();
+				}
 			}
 			Request::Spawn { expression, object } => self.handle_spawn(&expression, object.as_deref()),
 

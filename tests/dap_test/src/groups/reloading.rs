@@ -391,6 +391,16 @@ fn saved_without_reloading() {
 	world.set_breakpoints(&file, json!([]));
 	world.resume_through("middle");
 	ok("changed-source warning without hot reload");
+	assert_eq!(world.eval_global("TWICE(21)"), "42");
+	let said = world.refused("evaluate", json!({ "expression": "twice_or_not", "context": "repl" }));
+	assert_eq!(said, "undefined variable: twice_or_not");
+	ok("project macros without hot reload");
+	world.end();
+
+	let dir = TempDir::new("dap_test_no_dme");
+	std::fs::copy(host_file("dap_test_host.dmb"), dir.join("dap_test_host.dmb")).unwrap();
+	let mut world = World::launch_in(dir.to_path_buf(), json!({ "dmb": dir.join("dap_test_host.dmb"), "hotReload": false }));
+	world.configure();
 	for (expression, error) in [
 		("TWICE(21)", "proc not found: /proc/TWICE"),
 		("twice_or_not", "undefined variable: twice_or_not")
@@ -399,7 +409,7 @@ fn saved_without_reloading() {
 		let name = expression.trim_end_matches("(21)");
 		assert_eq!(said, crate::without_macros(error, name));
 	}
-	ok("missing-macro diagnostic without hot reload");
+	ok("missing-macro diagnostic without project .dme");
 	world.end();
 }
 

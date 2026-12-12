@@ -299,6 +299,14 @@ struct CodeSettings {
 	hot_reload: bool
 }
 
+struct PassiveProject {
+	dme: PathBuf,
+	dmb: PathBuf,
+	defines: Vec<String>,
+	byond: (u32, u32),
+	dmb_modified: Option<std::time::SystemTime>
+}
+
 pub struct Adapter {
 	out: Arc<Output>,
 	inputs: mpsc::Sender<Input>,
@@ -312,6 +320,9 @@ pub struct Adapter {
 	code_settings: Option<CodeSettings>,
 	code: Option<mpsc::Sender<code::Command>>,
 	code_worker: u64,
+	passive_project: Option<PassiveProject>,
+	reading_macros: bool,
+	pending_configuration_done: Option<i64>,
 	hot_reload: bool,
 	code_read: bool,
 	watching: bool,
@@ -401,6 +412,9 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		code_settings: None,
 		code: None,
 		code_worker: 0,
+		passive_project: None,
+		reading_macros: false,
+		pending_configuration_done: None,
 		hot_reload: false,
 		code_read: false,
 		watching: false,
@@ -567,7 +581,13 @@ impl Adapter {
 			}
 			"launch" => arguments(args).and_then(|args| self.launch(args)),
 			"attach" => arguments(args).and_then(|args| self.attach(args)),
-			"configurationDone" => self.configuration_done(),
+			"configurationDone" => {
+				if self.reading_macros {
+					self.pending_configuration_done = Some(request.protocol_message.seq);
+					return true;
+				}
+				self.configuration_done()
+			}
 			"setBreakpoints" => arguments(args).and_then(|args| self.set_breakpoints(args)),
 			"auxtoolsUnsaved" => arguments(args).and_then(|args| self.unsaved_changed(args)),
 			"auxtoolsReconnect" => self.reconnect_clients(),
@@ -626,9 +646,13 @@ impl Adapter {
 			"source" => arguments(args).and_then(|args| self.source(args)),
 			"breakpointLocations" => arguments(args).and_then(|args| self.breakpoint_locations(args)),
 			"loadedSources" => self.loaded_sources(),
-			"terminate" => self.terminate(),
+			"terminate" => {
+				self.cancel_pending_configuration();
+				self.terminate()
+			}
 			"disassemble" => arguments(args).and_then(|args| self.disassemble(args)),
 			"disconnect" => {
+				self.cancel_pending_configuration();
 				let args: Option<DisconnectArguments> = arguments(args).ok();
 				self.disconnect(args.and_then(|args| args.terminateDebuggee));
 				self.out.response(request.protocol_message.seq, command, Ok(Value::Null));
@@ -708,10 +732,68 @@ impl Adapter {
 
 	fn drop_code(&mut self) {
 		self.code = None;
+		self.passive_project = None;
+		self.reading_macros = false;
 		self.code_worker += 1;
 		self.progress_end(READING);
 		self.progress_end(RELOADING);
 		self.forget_refusals();
+	}
+
+	pub(super) fn start_passive_macros(&mut self, dme: PathBuf, dmb: PathBuf, defines: Vec<String>, byond: (u32, u32)) {
+		let dmb_modified = std::fs::metadata(&dmb).and_then(|m| m.modified()).ok();
+		let options = code::Options {
+			dmb: dmb.clone(),
+			dme: dme.clone(),
+			defines: defines.iter().map(|define| code::parse_define(define)).collect(),
+			hot_reload: false
+		};
+		self.passive_project = Some(PassiveProject {
+			dme,
+			dmb,
+			defines,
+			byond,
+			dmb_modified
+		});
+		self.reading_macros = true;
+		self.code_worker += 1;
+		code::look_for_later_edits(options, byond, self.inputs.clone(), self.code_worker);
+	}
+
+	pub(super) fn refresh_passive_macros(&mut self, byond: (u32, u32)) -> bool {
+		if self.code_settings.is_some() || self.code.is_some() {
+			return false;
+		}
+		let Some(project) = &self.passive_project else {
+			return false;
+		};
+		let dmb_modified = std::fs::metadata(&project.dmb).and_then(|m| m.modified()).ok();
+		if dmb_modified == project.dmb_modified && byond == project.byond {
+			return false;
+		}
+		let (dme, dmb) = (project.dme.clone(), project.dmb.clone());
+		let defines = self.wanted_defines.clone().unwrap_or_else(|| project.defines.clone());
+		self.macros = None;
+		self.start_passive_macros(dme, dmb, defines, byond);
+		true
+	}
+
+	fn finish_passive_macros(&mut self) {
+		if self.world.waiting_for_code && self.code.is_none() {
+			self.world.waiting_for_code = false;
+			self.ready();
+		}
+		if let Some(seq) = self.pending_configuration_done.take() {
+			let result = self.configuration_done();
+			self.out.response(seq, "configurationDone", result);
+		}
+		self.say_ready();
+	}
+
+	fn cancel_pending_configuration(&mut self) {
+		if let Some(seq) = self.pending_configuration_done.take() {
+			self.out.response(seq, "configurationDone", Ok(Value::Null));
+		}
 	}
 
 	fn start_code(&mut self, settings: CodeSettings, byond: (u32, u32)) {
@@ -722,20 +804,23 @@ impl Adapter {
 		let dme = settings.dme.or_else(|| Some(dmb.as_ref()?.with_extension("dme")));
 		*self.files.lock().unwrap() = files::WorldFiles::new(dme.as_ref().and_then(|dme| std::path::absolute(dme).ok()));
 		self.hot_reload = settings.hot_reload;
+		if !settings.hot_reload {
+			self.code_read = true;
+			self.passive_project = None;
+			self.reading_macros = false;
+			if let Some(dme) = dme.filter(|dme| dme.is_file()) {
+				let dmb = dmb.filter(|dmb| dmb.exists()).unwrap_or_else(|| dme.with_extension("dmb"));
+				let defines = self.wanted_defines.clone().unwrap_or(settings.defines);
+				self.start_passive_macros(dme, dmb, defines, byond);
+			}
+			return;
+		}
 		let options = |dme: PathBuf| code::Options {
 			dmb: dmb.filter(|dmb| dmb.exists()).unwrap_or_else(|| dme.with_extension("dmb")),
 			dme,
 			defines: settings.defines.iter().map(|define| code::parse_define(define)).collect(),
 			hot_reload: settings.hot_reload
 		};
-		if !settings.hot_reload {
-			self.code_read = true;
-			if let Some(dme) = dme.filter(|dme| dme.is_file()) {
-				self.code_worker += 1;
-				code::look_for_later_edits(options(dme), byond, self.inputs.clone(), self.code_worker);
-			}
-			return;
-		}
 		let Some(dme) = dme.filter(|dme| dme.is_file()) else {
 			self.out.console("Hot reload disabled: project .dme not found");
 			self.reload_state("off", Some("project .dme not found".to_owned()));
@@ -858,7 +943,15 @@ impl Adapter {
 				self.reload_state("reloaded", Some("no changes to the running code".to_owned()));
 				self.journal_reload(true, "no runtime changes".to_owned(), vec![], texts(&warnings));
 			}
-			code::Event::Macros(macros) => self.take_macros(Some(macros)),
+			code::Event::Macros(macros) => {
+				self.reading_macros = false;
+				self.take_macros(Some(macros));
+				self.finish_passive_macros();
+			}
+			code::Event::MacrosFailed => {
+				self.reading_macros = false;
+				self.finish_passive_macros();
+			}
 			code::Event::SourceGlobals(globals) => {
 				if let Some(debuggee) = &mut self.debuggee {
 					let _ = debuggee.send(&AuxRequest::SourceGlobals(globals));

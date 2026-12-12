@@ -2367,16 +2367,9 @@ fn stops(server: &str) {
 	std::fs::write(dir.join("refuse_del"), "yes").unwrap();
 	let pid_text = pid.to_string();
 	let cli = Cli::new(&pid_text);
-	let printed = cli.run(&["eval", "DOUBLE_IT(1)"], 1);
-	assert!(
-		printed.starts_with(
-			"error: proc not found: /proc/DOUBLE_IT. If DOUBLE_IT is a #define macro, it is available only after auxtools has parsed the project \
-			 for hot reload"
-		),
-		"unexpected eval output: {}",
-		printed
-	);
-	println!("ok: missing source-macro diagnostic");
+	let printed = cli.run(&["eval", "DOUBLE_IT(1)"], 0);
+	assert_eq!(printed.trim(), "2", "unexpected eval output: {}", printed);
+	println!("ok: project macros with --no-hot-reload");
 	std::fs::remove_file(dir.join("refuse_del")).unwrap();
 	std::fs::write(dir.join("fail_del"), "yes").unwrap();
 	let printed = cli.run(&["stop", "--timeout", "10"], 1);
