@@ -9,6 +9,9 @@ after every DM run and read again when next needed.
   remove the breakpoint.
 - Before writing results back into a selected frame, an evaluation checks with `frame_is_live` that
   the frame is still live.
+- Post-evaluation stack invalidation checks whether `pause.state` is still present rather than
+  unwrapping it, because panic recovery during a lent evaluation inspection clears the pause state
+  before the evaluation returns.
 - If paused callers have active `try` handlers, BYOND delivers errors from an evaluation to their
   `catch` once execution resumes. `hide_tries` clears every throw handler on the running stack
   before each evaluation and each reload initializer, and `show_tries` restores them afterward only

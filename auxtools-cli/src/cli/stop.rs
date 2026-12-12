@@ -181,7 +181,7 @@ pub fn reconnect(world: &mut World, args: &args::Reconnect) -> Result<()> {
 			})
 		}
 		Response::Reconnect(Err(e)) => Err(format!("cannot reconnect clients: {}", e).into()),
-		other => Err(format!("unexpected response from the world: {:?}", other).into())
+		other => Err(super::unexpected(&other))
 	}
 }
 

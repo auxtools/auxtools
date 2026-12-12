@@ -240,6 +240,54 @@ pub fn run() {
 	);
 	ok("watch condition errors reported once");
 
+	world.exception_filters(&["runtimes", "evalRuntimes"], &[]);
+	world.eval_global("watched_number = 1");
+	watch(&mut world, &[(&anywhere["dataId"], "value.len > 0", "")]);
+	world.run_through("watch");
+	assert!(!world.has_event("stopped"), "data breakpoint condition error paused on evalRuntimes");
+
+	world.eval_global("watched_number = 1");
+	let watched = id(&watch(&mut world, &[(&anywhere["dataId"], "", "")])[0]);
+	let eval_seq = world.send("evaluate", json!({ "expression": "list()[1]", "context": "repl" }));
+	world.stopped("exception");
+	let edit_watch = world.try_request(
+		"setDataBreakpoints",
+		json!({ "breakpoints": [{ "dataId": anywhere["dataId"], "condition": "value > 100" }] })
+	);
+	assert_eq!(edit_watch["success"], false, "editing watch during eval stop succeeded: {}", edit_watch);
+	let clear_watch = world.try_request("setDataBreakpoints", json!({ "breakpoints": [] }));
+	assert_eq!(
+		clear_watch["success"], false,
+		"clearing watch during eval stop succeeded: {}",
+		clear_watch
+	);
+	world.resume();
+	let eval_reply = world.response_for(eval_seq);
+	assert_eq!(eval_reply["success"], false, "{}", eval_reply);
+	world.run("watch");
+	let stop_now = world.stop();
+	assert_eq!((stop_now.reason.as_str(), &stop_now.hit), ("data breakpoint", &vec![watched]));
+	let unchanged = watch(&mut world, &[(&anywhere["dataId"], "", "")]);
+	assert_eq!(
+		(id(&unchanged[0]), &unchanged[0]["verified"], &unchanged[0]["message"]),
+		(watched, &json!(true), &Value::Null)
+	);
+	watch(&mut world, &[]);
+	world.resume_through("watch");
+
+	let eval_seq = world.send("evaluate", json!({ "expression": "list()[1]", "context": "repl" }));
+	world.stopped("exception");
+	let new_watch = world.try_request("setDataBreakpoints", json!({ "breakpoints": [{ "dataId": anywhere["dataId"] }] }));
+	assert_eq!(new_watch["success"], false, "adding watch during eval stop succeeded: {}", new_watch);
+	world.resume();
+	let eval_reply = world.response_for(eval_seq);
+	assert_eq!(eval_reply["success"], false, "{}", eval_reply);
+	let retried = watch(&mut world, &[(&anywhere["dataId"], "", "")]);
+	assert_eq!((&retried[0]["verified"], &retried[0]["message"]), (&json!(true), &Value::Null));
+	watch(&mut world, &[]);
+	world.exception_filters(&["runtimes"], &[]);
+	ok("watch condition errors do not pause on evalRuntimes and refused watch changes stay clean");
+
 	world.eval_global("watched_number = 1");
 	watch(&mut world, &[(&anywhere["dataId"], "", "")]);
 	world.run_to("watch", "/sc_watch", "watch_call");

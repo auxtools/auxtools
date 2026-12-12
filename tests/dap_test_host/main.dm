@@ -3,6 +3,7 @@ var/ticks = 0
 var/idle_ticks = 0
 var/idle_from = 0
 var/global_number = 5
+var/decline_reboot = FALSE
 var/list/global_list = list(1, "two", 3)
 var/early_global = early_value()
 
@@ -26,6 +27,11 @@ var/early_global = early_value()
 
 /world/Del()
 	world.log << "dap: world/Del"
+	..()
+
+/world/Reboot()
+	if (decline_reboot)
+		return
 	..()
 
 /proc/main_loop()

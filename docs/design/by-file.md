@@ -52,10 +52,10 @@ file after adding a note or changing an `## Applies to` list.
 - [Restoring hot reloads, skins, and resources across a reboot](cli/0003-reloads-across-a-reboot.md): `code::Event::Reload` arm of `Adapter::code_event` (generation check)
 - [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Adapter::pause`
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `apply_breakpoints`
-- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `hover_refuses`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Adapter::evaluate`, `Adapter::continue_evaluation`, `Adapter::cancel_request`, `hover_refuses`
 - [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `live_address`, `set_instruction_breakpoints`, `apply_instruction_breakpoints`, `address_text`, `parse_address`, `instruction_window`
 - [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `serve`, stdin reader thread before `serve`, `asks_to_leave`
-- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop
+- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Input::Stopped` arm of the adapter loop, `Adapter::finish_evaluation`, `Adapter::unsolicited_eval_finished`
 - [DAP and VS Code display rules](cli/0023-dap-and-vs-code-display-rules.md): `stack_trace`, `variables`, `disassemble`
 - [Resolving breakpoint lines under hot reload](cli/0024-breakpoint-lines-under-hot-reload.md): `UnsavedArguments`, `unsaved_changed`, `set_breakpoints`, `code_changed`, and the `code::Event::Reload` arm of `code_event`
 - [Dedicated source worker thread for hot reload parsing](cli/0029-the-source-worker.md): `Adapter::take_macros`, `PassiveProject`, `start_passive_macros`, `refresh_passive_macros`, `finish_macros_pending`
@@ -101,7 +101,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools-cli/src/cli.rs`
 
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `World::wait`, `World::answered_until_now`
-- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `only_looks`, `watch_only`, runtime arm of the pause wait
+- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `only_looks`, `watch_only`, `unexpected`, runtime arm of the pause wait
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `spawn`
 - [Exiting quietly when an output pipe closes](cli/0027-closed-output-pipes-end-the-cli-quietly.md): `say!`, `say_part!`, `say`, `run`
 - [DreamMaker debug file names and local path mapping](cli/0031-mapping-debug-file-names.md): `Place`, `World::name_in_world`, `nowhere`
@@ -167,7 +167,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Debuggee::end`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `RESPONSE_TIMEOUT`, `inactivity_deadline`
 - [Adapter main-thread loop, prompt disconnects, and launched-world termination](cli/0021-the-adapter-disconnects-promptly-and-ends-its-own-world.md): `Debuggee::request`, `Debuggee::catch_up_on_pause`, `RESPONSE_TIMEOUT`, `LEAVING_TIMEOUT`
-- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`, `Debuggee::stopped_at`
+- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `ToAdapter::input`, `Debuggee`, `Debuggee::stopped_at`, `Debuggee::resumed`, `Debuggee::enter_eval_stop`, `Debuggee::leave_eval_stop`, `Debuggee::request_interactive`
 
 ### `auxtools-cli/src/entry_stub.rs`
 
@@ -282,15 +282,15 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `Request`
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `Request::Defines`, `Request::SourceGlobals`, `Request::JournalAdd`, `Request::CatchRuntimes`
-- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Request::HoldPause`, `Request::HoldMax`, `Request::Watcher`, `Stop::paused_by`
+- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `Request::HoldPause`, `Request::HoldMax`, `Request::Watcher`, `Request::EvalInteractive`, `Request::FinishEval`, `Response::EvalBusy`, `Stop::paused_by`
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `Request::BreakpointSet`, `Request::BreakpointTrigger`, `Request::BreakpointUnset`, `HitCondition::parse`, `HitCondition::takes`, `Response::ConditionFailed`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `Request::Eval` (`ending` field), `Response::ShuttingDown`
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `Request::Journal`, `Request::JournalAdd`, `Request::Spawn`, `Response::Spawned`, `JournalEntry`, `JournalEvent`, `JournalKind`
-- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `EvalError`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `Request::Read`, `Request::Eval`, `Request::EvalInteractive`, `Request::FinishEval`, `Response::EvalPaused`, `Response::EvalFinished`, `Response::EvalBusy`, `EvalError`
 - [Instruction addresses and instruction breakpoints](cli/0014-instruction-addresses-frames-and-instruction-breakpoints.md): `InstructionAddress`, `CURRENT_CODE`, `UNNUMBERED`, `MAX_OLD_CODE`, `MAX_INSTRUCTION_ADDRESS`, `CodeRef`, `address`, `from_address`, `address_with_offset`, `shift_address`
 - [Matching static and const local variables across a reload](cli/0016-static-and-const-locals-across-a-reload.md): `LocalReads`, `ParsedRead`, `ReadOf`, `ShadowingProc`, `HotReloadRequest`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Response::Unavailable`, `Response::Heartbeat`
-- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`
+- [Ordering stop events after resume responses](cli/0022-report-stops-after-the-response-that-resumed.md): `Response::StepEnded`, `Response::EvalPaused`, `Response::EvalFinished`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Request::Coverage`, `Response::CoverageEnded`
 - [Definition order and retained procs and variables in the running world](reload/0012-the-running-world-keeps-its-definitions-and-vars.md): `PlacedBreakpoint::unlinked`
 
@@ -774,12 +774,12 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `ExprReturn`, `GLOBALS`, `compile_and_run_expr`
 - [Data breakpoint lifetimes and detecting DM throws](debug-server/0008-when-data-breakpoints-end.md): `Evaluation::runtime`, `Evaluation::forget_error`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `call_with_locals`, `hide_tries`, `show_tries`, `frame_is_live`, `compile_and_run_expr`
-- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`, `handle_eval`, `handle_eval_interactive`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md): `call_with_locals`, `Evaluation::run_stub`, `compile_and_run_expr`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Evaluation::run_stub`, `eval_code`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `Server::evaluating`, `Server::lend`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `INTERACTIVE_POLICY`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::take_interactive_stop`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `handle_eval_interactive`, `Server::evaluating`, `Server::lend`
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): `handle_eval`
 
 ### `debug_server/src/server/journaling.rs`
@@ -791,18 +791,20 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/server/pause.rs`
 
-- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `handle_breakpoint`, `let_hold_go`
+- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `handle_breakpoint`, `let_hold_go`, `inspect_eval_runtime`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): ending path of `handle_breakpoint`
-- [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `SLEEPING_FRAMES`, `SleepingFrame`, `State::sleeping_frame_id`, `thread_of`, `shown`
+- [Identifying frames by BYOND proc instance ID](debug-server/0001-identify-frames-by-proc-instance-id.md): `EVAL_FRAMES`, `SLEEPING_FRAMES`, `EVAL_VARS_BASE`, `SleepingFrame`, `State::active_frame_id`, `State::active_frame_depth`, `State::get_ref`, `State::get_variables`, `State::sleeping_frame_id`, `thread_of`, `shown`
 - [Stops on a breakpoint instruction always count as hits](debug-server/0004-a-stop-on-a-breakpoint-instruction-counts-as-its-hit.md): `Server::handle_breakpoint`
 - [DM run during a pause can change the paused stacks](debug-server/0011-dm-run-during-a-pause-can-change-the-paused-stacks.md): `invalidate_stacks` callers
+- [What an evaluation caches and returns](debug-server/0012-what-an-evaluation-caches-and-returns.md): `capture_eval_stack`, `Server::inspect_eval_runtime`
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): `Pausing::only_runs_spawns`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `EvalInspection`, `Server::inspect_eval_runtime`, `inspection_action`
 
 ### `debug_server/src/server/reading.rs`
 
-- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr`, `read`, `RUNS_CODE`
+- [Read-only evaluation and frame parameter order](cli/0013-evaluation-reads-renders-and-names.md): `read_expr_in`, `read`, `RUNS_CODE`
 - [Compiling debugger expressions as procs](compiler/0020-debugger-expressions.md): `global`, `named`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `read_expr_in`, `handle_read_in`
 
 ### `debug_server/src/server/reload.rs`
 
@@ -821,14 +823,14 @@ file after adding a note or changing an `## Applies to` list.
 ### `debug_server/src/server/sessions.rs`
 
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `ServerThread::run`
-- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `recv_request`, `remove_client`, `has_debuggers`
+- [Pause lifetime with multiple clients, watchers, and holds](cli/0007-pauses-with-several-clients.md): `recv_request`, `remove_client`, `has_debuggers`, `Wait::Owner`
 - [Breakpoint claims, hit conditions, and failing conditions](cli/0008-breakpoints-are-separate-claims-owned-by-a-client.md): `remove_client`
 - [Stopping and rebooting a world through DM evaluation](cli/0010-ending-and-rebooting-a-world.md): `world_shutting_down`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `Acceptor`, `refuse_on`, `take_events`, `serve`, `HEARTBEAT_INTERVAL`, `Sessions::writer`
 - [A breakpoint opcode never reaches BYOND](debug-server/0003-a-breakpoint-opcode-never-reaches-byond.md): `remove_client`
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md): `Acceptor`, `ACCEPTOR`, `OUTBOX`, `serve`, `post`, `writer`
 - [Recording and reporting line coverage](debug-server/0049-recording-line-coverage.md): `Sessions::covering`, `remove_client`, `world_shutting_down`, `wait_until_sent`, `COVERAGE_PATIENCE`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::abandon`, `Server::stop_accepting`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Server::abandon`, `Server::stop_accepting`, `Wait::Owner`, `Server::answer_to`, `Server::send_event_to`
 
 ### `debug_server/src/server/spawn.rs`
 

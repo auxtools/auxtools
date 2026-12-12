@@ -12,7 +12,7 @@ use std::{
 use auxtools_cli::{
 	byond::{self, Server},
 	client::{
-		ops::{Asks, Ending, Operations, Placed, Trigger, Unplaced},
+		ops::{Asks, Ending, Operations, Trigger, Unplaced},
 		when_listening
 	},
 	game::{Game, Launch},
@@ -48,6 +48,7 @@ pub use lifecycle::{default_args, Ask, CommandLine};
 
 const RUNTIMES: &str = "runtimes";
 const CAUGHT: &str = "caught";
+const EVAL_RUNTIMES: &str = "evalRuntimes";
 const STDDEF_REFERENCE: i64 = 1;
 
 pub const NO_LINES: &str = "the world has no line numbers because it was compiled without debug information. Add #define DEBUG to the .dme and \
@@ -87,6 +88,9 @@ pub enum Input {
 	RebootOverdue {
 		generation: u64
 	},
+	RebootDeclined {
+		generation: u64
+	},
 	CodeChanged {
 		generation: u64
 	},
@@ -101,7 +105,14 @@ pub enum Input {
 		number: u64
 	},
 	Resumed {
-		generation: u64
+		generation: u64,
+		number: u64
+	},
+	EvalFinished {
+		generation: u64,
+		result: Result<aux::EvalResponse, aux::EvalError>,
+		outer: Option<aux::Stop>,
+		number: u64
 	},
 	Logged {
 		message: String,
@@ -221,6 +232,35 @@ struct ExceptionBreakpointsArguments {
 struct ExceptionFilterOption {
 	filter_id: String,
 	condition: Option<String>
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CancelArguments {
+	request_id: Option<i64>,
+	#[allow(dead_code)]
+	progress_id: Option<String>
+}
+
+struct PendingEvaluation {
+	generation: u64,
+	seq: i64,
+	token: u64,
+	hex: bool
+}
+
+enum KeepResult {
+	Kept(SetBreakpoint),
+	Gone,
+	Refused(String),
+	Busy(SetBreakpoint, String)
+}
+
+enum ClaimResult {
+	Claimed(SetBreakpoint),
+	Nowhere,
+	Refused(String),
+	Busy(String)
 }
 
 #[derive(Deserialize)]
@@ -373,6 +413,9 @@ pub struct Adapter {
 	told: HashMap<i64, (bool, Option<i64>, Option<String>)>,
 	uncaught: Option<aux::RuntimeFilter>,
 	caught: Option<aux::RuntimeFilter>,
+	eval_runtimes: Option<aux::RuntimeFilter>,
+	pending_evaluation: Option<PendingEvaluation>,
+	deferred_code_events: Vec<code::Event>,
 	set: SetBreakpoints,
 	sleeping_threads: u32,
 	said_more_sleep: bool,
@@ -463,6 +506,9 @@ pub fn serve(out: Output, inputs: mpsc::Sender<Input>, receiver: &mpsc::Receiver
 		told: HashMap::new(),
 		uncaught: Some(aux::RuntimeFilter::default()),
 		caught: None,
+		eval_runtimes: None,
+		pending_evaluation: None,
+		deferred_code_events: vec![],
 		set: SetBreakpoints::default(),
 		sleeping_threads: aux::DEFAULT_SLEEPING_STACKS,
 		said_more_sleep: false,
@@ -535,6 +581,7 @@ impl Adapter {
 				}
 			}
 			Input::RebootOverdue { generation } => self.reboot_overdue(generation),
+			Input::RebootDeclined { generation } => self.reboot_declined(generation),
 			Input::WorldOutput(lines) => self.journal_output(lines),
 			Input::Logged { message, file, line } => {
 				let source = file.map(|file| self.file_source(&file));
@@ -551,11 +598,17 @@ impl Adapter {
 					debuggee.stopped_at(stop, number);
 				}
 			}
-			Input::Resumed { generation } => {
+			Input::Resumed { generation, number } => {
 				if let Some(debuggee) = self.debuggee.as_mut().filter(|d| d.generation == generation) {
-					debuggee.resumed();
+					debuggee.resumed(number);
 				}
 			}
+			Input::EvalFinished {
+				generation,
+				result,
+				outer,
+				number
+			} => self.unsolicited_eval_finished(generation, result, outer, number),
 			Input::CodeChanged { generation } => {
 				if self.debuggee.as_ref().is_some_and(|d| d.generation == generation) {
 					self.follow_reloaded_breakpoints();
@@ -617,11 +670,24 @@ impl Adapter {
 			"stackTrace" => arguments(args).and_then(|args| self.stack_trace(args)),
 			"scopes" => arguments(args).and_then(|args| self.scopes(args)),
 			"variables" => arguments(args).and_then(|args| self.variables(args)),
-			"continue" => self.resume(ContinueKind::Continue).and_then(|()| {
-				json(ContinueResponse {
-					allThreadsContinued: Some(true)
+			"continue" => {
+				if self.pending_evaluation.is_some() {
+					self.continue_evaluation(request.protocol_message.seq);
+					return true;
+				}
+				self.resume(ContinueKind::Continue).and_then(|()| {
+					json(ContinueResponse {
+						allThreadsContinued: Some(true)
+					})
 				})
-			}),
+			}
+			"cancel" => match arguments::<CancelArguments>(args) {
+				Ok(args) => {
+					self.cancel_request(request.protocol_message.seq, args);
+					return true;
+				}
+				Err(error) => Err(error)
+			},
 			"next" => arguments::<StepArguments>(args).and_then(|args| {
 				let by_instruction = args.by_instruction();
 				self.step(
@@ -650,7 +716,11 @@ impl Adapter {
 			}),
 			"stepOut" => arguments::<StepOutArguments>(args).and_then(|args| self.step(|stack_id| ContinueKind::StepOut { stack_id }, args.threadId)),
 			"pause" => self.pause(),
-			"evaluate" => arguments(args).and_then(|args| self.evaluate(args)),
+			"evaluate" => match arguments(args).and_then(|args| self.evaluate(request.protocol_message.seq, args)) {
+				Ok(Some(body)) => Ok(body),
+				Ok(None) => return true,
+				Err(error) => Err(error)
+			},
 			"completions" => arguments(args).and_then(|args| self.completions(args)),
 			"setVariable" => arguments(args).and_then(|args| self.set_variable(args)),
 			"setExpression" => arguments(args).and_then(|args| self.set_expression(args)),
@@ -660,11 +730,13 @@ impl Adapter {
 			"loadedSources" => self.loaded_sources(),
 			"terminate" => {
 				self.cancel_pending_configuration();
+				self.cancel_pending_evaluation("evaluation canceled: the world is stopping");
 				self.terminate()
 			}
 			"disassemble" => arguments(args).and_then(|args| self.disassemble(args)),
 			"disconnect" => {
 				self.cancel_pending_configuration();
+				self.cancel_pending_evaluation("evaluation canceled: debugger disconnected");
 				let args: Option<DisconnectArguments> = arguments(args).ok();
 				self.disconnect(args.and_then(|args| args.terminateDebuggee));
 				self.out.response(request.protocol_message.seq, command, Ok(Value::Null));
@@ -700,6 +772,7 @@ impl Adapter {
 		})?;
 		capabilities["supportsInstructionBreakpoints"] = true.into();
 		capabilities["supportsSteppingGranularity"] = true.into();
+		capabilities["supportsCancelRequest"] = true.into();
 		let condition = "Comma-separated message filters, e.g. \"bounds, null\". Prefix exclusions with !, e.g. \"!libdreamluau\".";
 		capabilities["supportsExceptionFilterOptions"] = true.into();
 		capabilities["supportsCompletionsRequest"] = true.into();
@@ -717,6 +790,14 @@ impl Adapter {
 				"filter": CAUGHT,
 				"label": "Caught runtime errors",
 				"description": "Also pause on runtime errors and throws inside try blocks",
+				"default": false,
+				"supportsCondition": true,
+				"conditionDescription": condition
+			},
+			{
+				"filter": EVAL_RUNTIMES,
+				"label": "Evaluation runtime errors",
+				"description": "Pause on uncaught runtime errors in Debug Console evaluations",
 				"default": false,
 				"supportsCondition": true,
 				"conditionDescription": condition
@@ -746,6 +827,7 @@ impl Adapter {
 		self.code = None;
 		self.passive_project = None;
 		self.macros_pending = false;
+		self.deferred_code_events.clear();
 		self.code_worker += 1;
 		self.progress_end(READING);
 		self.progress_end(RELOADING);
@@ -830,7 +912,7 @@ impl Adapter {
 			.map(|(file, _)| file.clone())
 			.collect();
 		for file in files {
-			let breakpoints = self.apply_breakpoints(&file);
+			let (breakpoints, _) = self.apply_breakpoints(&file);
 			self.tell(breakpoints, false);
 		}
 		if self
@@ -838,7 +920,7 @@ impl Adapter {
 			.iter()
 			.any(|b| Self::has_expression(b.condition.as_deref(), None))
 		{
-			let breakpoints = self.apply_function_breakpoints();
+			let (breakpoints, _) = self.apply_function_breakpoints();
 			self.tell(breakpoints, false);
 		}
 		if self
@@ -846,7 +928,8 @@ impl Adapter {
 			.iter()
 			.any(|(_, b)| Self::has_expression(b.condition.as_deref(), None))
 		{
-			for breakpoint in self.apply_instruction_breakpoints() {
+			let (breakpoints, _) = self.apply_instruction_breakpoints();
+			for breakpoint in breakpoints {
 				self.out.event(InstructionBreakpointEvent {
 					reason: "changed",
 					breakpoint
@@ -939,6 +1022,10 @@ impl Adapter {
 	}
 
 	fn code_event(&mut self, event: code::Event) {
+		if self.pending_evaluation.is_some() && matches!(event, code::Event::Reload { .. } | code::Event::Skin { .. } | code::Event::Script { .. }) {
+			self.deferred_code_events.push(event);
+			return;
+		}
 		if !matches!(event, code::Event::Reload { .. }) {
 			self.progress_end(READING);
 		}
@@ -1308,7 +1395,7 @@ impl Adapter {
 			self.waiting.remove(&file);
 			self.breakpoint_texts.insert(file.clone(), now);
 
-			let breakpoints = self.apply_breakpoints(&file);
+			let (breakpoints, _) = self.apply_breakpoints(&file);
 			self.tell(breakpoints, changed);
 		}
 		self.retry_function_breakpoints();
@@ -1342,6 +1429,78 @@ impl Adapter {
 		self.debuggee()?.request(request, Some(&leaving))
 	}
 
+	fn interactive_request(&mut self, request: &AuxRequest) -> Result<(AuxResponse, u64), String> {
+		if self.leaving.load(Ordering::Relaxed) {
+			return Err("stopped waiting for the debug server: the client asked to disconnect".to_owned());
+		}
+		let leaving = self.leaving.clone();
+		self.debuggee()?.request_interactive(request, Some(&leaving))
+	}
+
+	fn reboot_declined(&mut self, generation: u64) {
+		if self.world.rebooting && self.debuggee.as_ref().is_some_and(|d| d.generation == generation) {
+			self.world.rebooting = false;
+			self.progress_end(RESTARTING);
+		}
+	}
+
+	fn unsolicited_eval_finished(
+		&mut self,
+		generation: u64,
+		result: Result<aux::EvalResponse, aux::EvalError>,
+		outer: Option<aux::Stop>,
+		number: u64
+	) {
+		if !self.debuggee.as_ref().is_some_and(|d| d.generation == generation) {
+			return;
+		}
+		if self.pending_evaluation.as_ref().is_some_and(|p| p.generation == generation) {
+			if let Some(pending) = self.pending_evaluation.take() {
+				self.out.response(pending.seq, "evaluate", Self::eval_result(result, pending.hex));
+			}
+		}
+		if self.debuggee.as_ref().is_some_and(Debuggee::in_eval_stop) {
+			let had_outer = outer.is_some();
+			if self.world.rebooting {
+				self.world.rebooting = false;
+				self.progress_end(RESTARTING);
+			}
+			if let Some(debuggee) = self.debuggee.as_mut() {
+				debuggee.leave_eval_stop(outer, true, number);
+			}
+			if had_outer && self.client.supports_invalidated_event {
+				self.out.event(dap::InvalidatedEvent {
+					areas: vec!["stacks".to_owned(), "variables".to_owned()]
+				});
+			}
+			self.replay_deferred_code_events();
+		}
+	}
+
+	pub(super) fn cancel_pending_evaluation(&mut self, reason: &str) {
+		if let Some(pending) = self.pending_evaluation.take() {
+			self.out.response(pending.seq, "evaluate", Err(reason.to_owned()));
+			self.replay_deferred_code_events();
+		}
+	}
+
+	pub(super) fn cancel_stale_evaluation(&mut self, reason: &str) {
+		if self
+			.pending_evaluation
+			.as_ref()
+			.is_some_and(|pending| pending.generation != self.world.generation)
+		{
+			self.cancel_pending_evaluation(reason);
+		}
+	}
+
+	fn replay_deferred_code_events(&mut self) {
+		let events = std::mem::take(&mut self.deferred_code_events);
+		for event in events {
+			self.code_event(event);
+		}
+	}
+
 	fn ack(&mut self, request: &AuxRequest) -> Result<(), String> {
 		match self.request(request)? {
 			AuxResponse::Ack => Ok(()),
@@ -1356,12 +1515,14 @@ impl Adapter {
 		let unsaved = !saved_since && reloading && self.unsaved.contains(&path);
 		let text = crate::lines::read(&path);
 		let same_lines = !unsaved && text.is_some() && self.breakpoint_texts.get(&path) == Some(&text);
+		let previous_text = self.breakpoint_texts.get(&path).cloned();
+		let previous_waiting = self.waiting.contains(&path);
+		let previous_deferred = self.deferred.contains(&path);
 		let mut had: Vec<(i64, i64)> = (self.breakpoints.get(&path).into_iter().flatten())
 			.map(|(id, breakpoint)| (*id, breakpoint.line))
 			.collect();
-		for (id, _) in &had {
-			self.told.remove(id);
-		}
+		let previous_told: Vec<(i64, (bool, Option<i64>, Option<String>))> =
+			had.iter().filter_map(|(id, _)| self.told.remove(id).map(|entry| (*id, entry))).collect();
 		let mut wanted = vec![];
 		for breakpoint in args.breakpoints.unwrap_or_default() {
 			let id = match had.iter().position(|(_, line)| same_lines && *line == breakpoint.line) {
@@ -1372,6 +1533,12 @@ impl Adapter {
 		}
 
 		if unsaved {
+			if wanted.is_empty() {
+				if let Some(message) = self.unset(&path) {
+					self.told.extend(previous_told);
+					return Err(message);
+				}
+			}
 			let breakpoints = wanted
 				.iter()
 				.map(|(number, breakpoint)| Breakpoint {
@@ -1383,9 +1550,6 @@ impl Adapter {
 				})
 				.collect::<Vec<_>>();
 			self.told(&breakpoints);
-			if wanted.is_empty() {
-				self.unset(&path);
-			}
 			self.world_texts.entry(path.clone()).or_insert_with(|| crate::lines::read(&path));
 			self.breakpoints.insert(path.clone(), wanted);
 			self.breakpoint_texts.insert(path.clone(), None);
@@ -1401,11 +1565,17 @@ impl Adapter {
 		}
 		self.deferred.remove(&path);
 		if self.world_is_behind(&path, &text) {
+			if wanted.is_empty() {
+				if let Some(message) = self.unset(&path) {
+					if previous_deferred {
+						self.deferred.insert(path);
+					}
+					self.told.extend(previous_told);
+					return Err(message);
+				}
+			}
 			let breakpoints = Self::waiting_for_the_world(&wanted);
 			self.told(&breakpoints);
-			if wanted.is_empty() {
-				self.unset(&path);
-			}
 			self.breakpoints.insert(path.clone(), wanted);
 			self.breakpoint_texts.insert(path.clone(), text);
 			self.waiting.insert(path);
@@ -1413,9 +1583,39 @@ impl Adapter {
 		}
 		self.waiting.remove(&path);
 		self.world_texts.entry(path.clone()).or_insert_with(|| text.clone());
-		self.breakpoints.insert(path.clone(), wanted);
+		let previous_breakpoints = self.breakpoints.insert(path.clone(), wanted);
 		self.breakpoint_texts.insert(path.clone(), text);
-		let breakpoints = self.apply_breakpoints(&path);
+		let (breakpoints, busy) = self.apply_breakpoints(&path);
+		if let Some(message) = busy {
+			match previous_breakpoints {
+				Some(previous) => {
+					self.breakpoints.insert(path.clone(), previous);
+				}
+				None => {
+					self.breakpoints.remove(&path);
+				}
+			}
+			match previous_text {
+				Some(previous) => {
+					self.breakpoint_texts.insert(path.clone(), previous);
+				}
+				None => {
+					self.breakpoint_texts.remove(&path);
+				}
+			}
+			if previous_waiting {
+				self.waiting.insert(path.clone());
+			} else {
+				self.waiting.remove(&path);
+			}
+			if previous_deferred {
+				self.deferred.insert(path);
+			} else {
+				self.deferred.remove(&path);
+			}
+			self.told.extend(previous_told);
+			return Err(message);
+		}
 		self.told(&breakpoints);
 		json(SetBreakpointsResponse { breakpoints })
 	}
@@ -1494,7 +1694,7 @@ impl Adapter {
 				self.tell(breakpoints, false);
 				return Ok(Value::Null);
 			}
-			let breakpoints = self.apply_breakpoints(&path);
+			let (breakpoints, _) = self.apply_breakpoints(&path);
 			self.tell(breakpoints, true);
 		}
 		Ok(Value::Null)
@@ -1513,7 +1713,7 @@ impl Adapter {
 		self.next_breakpoint_id - 1
 	}
 
-	fn apply_breakpoints(&mut self, path: &str) -> Vec<Breakpoint> {
+	fn apply_breakpoints(&mut self, path: &str) -> (Vec<Breakpoint>, Option<String>) {
 		self.relocated.remove(path);
 		let mut live = self.set.lock().unwrap().remove(path).unwrap_or_default();
 		let wanted: Vec<(i64, i64, Option<String>, Option<String>, Option<String>)> = self.breakpoints[path]
@@ -1523,23 +1723,30 @@ impl Adapter {
 		let world_name = match self.world_file_name(path) {
 			Ok(name) => name,
 			Err(shared) => {
-				self.release(live);
+				let (kept, busy) = self.release(live);
+				if !kept.is_empty() {
+					self.set.lock().unwrap().insert(path.to_owned(), kept);
+				}
 				let message = shared.to_string();
-				return wanted
-					.iter()
-					.map(|(number, line, ..)| Breakpoint {
-						id: Some(*number),
-						verified: false,
-						message: Some(message.clone()),
-						line: Some(*line),
-						..Default::default()
-					})
-					.collect();
+				return (
+					wanted
+						.iter()
+						.map(|(number, line, ..)| Breakpoint {
+							id: Some(*number),
+							verified: false,
+							message: Some(message.clone()),
+							line: Some(*line),
+							..Default::default()
+						})
+						.collect(),
+					busy
+				);
 			}
 		};
 
 		let mut breakpoints = vec![];
 		let mut set = vec![];
+		let mut busy = None;
 		for (number, line, condition, hit, log) in wanted {
 			let log = log.filter(|message| !message.is_empty());
 			let unverified = |message: &str| Breakpoint {
@@ -1580,11 +1787,19 @@ impl Adapter {
 				.collect();
 			for kept in moved {
 				match self.keep(kept, &trigger, log.clone()) {
-					Ok(Some(claimed)) => {
+					Ok(KeepResult::Kept(claimed)) => {
 						result.get_or_insert(Ok((claimed.line, claimed.file.clone())));
 						claims.push(claimed);
 					}
-					Ok(None) => {}
+					Ok(KeepResult::Gone) => {}
+					Ok(KeepResult::Refused(e)) => {
+						result.get_or_insert(Err(e));
+					}
+					Ok(KeepResult::Busy(kept, e)) => {
+						busy.get_or_insert(e.clone());
+						claims.push(kept);
+						result.get_or_insert(Err(e));
+					}
 					Err(e) => {
 						result.get_or_insert(Err(e));
 					}
@@ -1611,16 +1826,32 @@ impl Adapter {
 					let kept = (live.iter())
 						.position(|b| b.client_id == number && b.at.as_ref() == Some(&instruction))
 						.map(|at| live.remove(at));
-					let claimed = match kept.map(|kept| self.keep(kept, &trigger, log.clone())) {
-						Some(Ok(None)) | None => self.claim(number, &instruction, &trigger, log.clone(), false),
-						Some(kept) => kept
+					let claimed = match kept {
+						Some(kept) => match self.keep(kept, &trigger, log.clone()) {
+							Ok(KeepResult::Kept(claimed)) => Ok(ClaimResult::Claimed(claimed)),
+							Ok(KeepResult::Gone) => self.claim(number, &instruction, &trigger, log.clone(), false),
+							Ok(KeepResult::Refused(e)) => Ok(ClaimResult::Refused(e)),
+							Ok(KeepResult::Busy(kept, e)) => {
+								claims.push(kept);
+								Ok(ClaimResult::Busy(e))
+							}
+							Err(e) => Err(e)
+						},
+						None => self.claim(number, &instruction, &trigger, log.clone(), false)
 					};
 					match claimed {
-						Ok(Some(claimed)) => {
+						Ok(ClaimResult::Claimed(claimed)) => {
 							result.get_or_insert(Ok((claimed.line, claimed.file.clone())));
 							claims.push(claimed);
 						}
-						Ok(None) => {}
+						Ok(ClaimResult::Nowhere) => {}
+						Ok(ClaimResult::Refused(e)) => {
+							result.get_or_insert(Err(e));
+						}
+						Ok(ClaimResult::Busy(e)) => {
+							busy.get_or_insert(e.clone());
+							result.get_or_insert(Err(e));
+						}
 						Err(e) => {
 							result.get_or_insert(Err(e));
 						}
@@ -1645,27 +1876,36 @@ impl Adapter {
 				None => unverified("could not set breakpoint")
 			});
 		}
-		self.release(live);
+		let (kept, release_busy) = self.release(live);
+		if let Some(message) = release_busy {
+			busy.get_or_insert(message);
+		}
+		set.extend(kept);
 		self.set.lock().unwrap().insert(path.to_owned(), set);
-		breakpoints
+		(breakpoints, busy)
 	}
 
-	fn claim(
-		&mut self,
-		id: i64,
-		instruction: &InstructionRef,
-		trigger: &Trigger,
-		log: Option<String>,
-		exact: bool
-	) -> Result<Option<SetBreakpoint>, String> {
+	fn claim(&mut self, id: i64, instruction: &InstructionRef, trigger: &Trigger, log: Option<String>, exact: bool) -> Result<ClaimResult, String> {
 		self.claims += 1;
 		let claim = self.claims;
-		let (at, file, line) = match self.place_breakpoint(claim, instruction, trigger, log.as_deref().map(aux::LogPart::parse), exact)? {
-			Placed::Set { at, file, line } => (at, file, line),
-			Placed::Nowhere => return Ok(None),
-			Placed::Refused(reason) => return Err(reason)
+		let request = AuxRequest::BreakpointSet {
+			instruction: instruction.clone(),
+			condition: trigger.condition.clone(),
+			hit: trigger.hit,
+			log: log.as_deref().map(aux::LogPart::parse),
+			exact,
+			id: claim
 		};
-		Ok(Some(SetBreakpoint {
+		let (at, file, line) = match self.request(&request)? {
+			AuxResponse::BreakpointSet { result } => match result {
+				aux::BreakpointSetResult::Success { at, file, line } => (at, file, line),
+				aux::BreakpointSetResult::Failed => return Ok(ClaimResult::Nowhere),
+				aux::BreakpointSetResult::Refused { reason } => return Ok(ClaimResult::Refused(reason))
+			},
+			AuxResponse::EvalBusy { message } => return Ok(ClaimResult::Busy(message)),
+			other => return Err(unexpected(other))
+		};
+		Ok(ClaimResult::Claimed(SetBreakpoint {
 			client_id: id,
 			world_id: claim,
 			at: Some(at),
@@ -1677,59 +1917,85 @@ impl Adapter {
 		}))
 	}
 
-	fn keep(&mut self, mut kept: SetBreakpoint, trigger: &Trigger, log: Option<String>) -> Result<Option<SetBreakpoint>, String> {
+	fn keep(&mut self, mut kept: SetBreakpoint, trigger: &Trigger, log: Option<String>) -> Result<KeepResult, String> {
 		if kept.trigger == *trigger && kept.log == log {
-			return Ok(Some(kept));
+			return Ok(KeepResult::Kept(kept));
 		}
-		match self.edit_breakpoint(kept.world_id, trigger, log.as_deref().map(aux::LogPart::parse))? {
-			Placed::Set { at, file, line } => {
-				kept.at = Some(at);
-				kept.file = file;
-				kept.line = line;
-				kept.trigger = trigger.clone();
-				kept.log = log;
-				Ok(Some(kept))
-			}
-			Placed::Nowhere => Ok(None),
-			Placed::Refused(reason) => {
-				let _ = self.remove_breakpoint(kept.world_id);
-				Err(reason)
-			}
+		let request = AuxRequest::BreakpointTrigger {
+			id: kept.world_id,
+			condition: trigger.condition.clone(),
+			hit: trigger.hit,
+			log: log.as_deref().map(aux::LogPart::parse)
+		};
+		match self.request(&request)? {
+			AuxResponse::BreakpointSet { result } => match result {
+				aux::BreakpointSetResult::Success { at, file, line } => {
+					kept.at = Some(at);
+					kept.file = file;
+					kept.line = line;
+					kept.trigger = trigger.clone();
+					kept.log = log;
+					Ok(KeepResult::Kept(kept))
+				}
+				aux::BreakpointSetResult::Failed => Ok(KeepResult::Gone),
+				aux::BreakpointSetResult::Refused { reason } => match self.request(&AuxRequest::BreakpointUnset { id: kept.world_id }) {
+					Ok(AuxResponse::EvalBusy { message }) => Ok(KeepResult::Busy(kept, message)),
+					_ => Ok(KeepResult::Refused(reason))
+				}
+			},
+			AuxResponse::EvalBusy { message } => Ok(KeepResult::Busy(kept, message)),
+			other => Err(unexpected(other))
 		}
 	}
 
-	fn release(&mut self, breakpoints: Vec<SetBreakpoint>) {
+	fn release(&mut self, breakpoints: Vec<SetBreakpoint>) -> (Vec<SetBreakpoint>, Option<String>) {
+		let mut kept = vec![];
+		let mut busy = None;
 		for breakpoint in breakpoints {
-			let _ = self.remove_breakpoint(breakpoint.world_id);
+			if let Ok(AuxResponse::EvalBusy { message }) = self.request(&AuxRequest::BreakpointUnset { id: breakpoint.world_id }) {
+				busy.get_or_insert(message);
+				kept.push(breakpoint);
+			}
 		}
+		(kept, busy)
 	}
 
-	fn unset(&mut self, key: &str) {
+	fn unset(&mut self, key: &str) -> Option<String> {
 		let set = self.set.lock().unwrap().remove(key).unwrap_or_default();
-		self.release(set);
+		let (kept, busy) = self.release(set);
+		if !kept.is_empty() {
+			self.set.lock().unwrap().insert(key.to_owned(), kept);
+		}
+		busy
 	}
 
 	fn set_function_breakpoints(&mut self, args: SetFunctionBreakpointsArguments) -> Handled {
+		let previous_ids = self.function_breakpoint_ids.clone();
 		let mut had: Vec<(i64, String)> = (self.function_breakpoint_ids.iter())
 			.zip(&self.function_breakpoints)
 			.map(|(id, b)| (*id, b.name.clone()))
 			.collect();
-		for (id, _) in &had {
-			self.told.remove(id);
-		}
+		let previous_told: Vec<(i64, (bool, Option<i64>, Option<String>))> =
+			had.iter().filter_map(|(id, _)| self.told.remove(id).map(|entry| (*id, entry))).collect();
 		self.function_breakpoint_ids = (args.breakpoints.iter())
 			.map(|wanted| match had.iter().position(|(_, name)| *name == wanted.name) {
 				Some(at) => had.remove(at).0,
 				None => self.new_breakpoint_id()
 			})
 			.collect();
-		self.function_breakpoints = args.breakpoints;
-		let breakpoints = self.apply_function_breakpoints();
+		let previous_breakpoints = std::mem::replace(&mut self.function_breakpoints, args.breakpoints);
+		let (breakpoints, busy) = self.apply_function_breakpoints();
+		if let Some(message) = busy {
+			self.function_breakpoints = previous_breakpoints;
+			self.function_breakpoint_ids = previous_ids;
+			self.told.extend(previous_told);
+			return Err(message);
+		}
 		self.told(&breakpoints);
 		json(SetFunctionBreakpointsResponse { breakpoints })
 	}
 
-	fn apply_function_breakpoints(&mut self) -> Vec<Breakpoint> {
+	fn apply_function_breakpoints(&mut self) -> (Vec<Breakpoint>, Option<String>) {
 		let mut live = self.set.lock().unwrap().remove(FUNCTION_BREAKPOINTS).unwrap_or_default();
 		let wanted: Vec<(i64, String, Option<String>, Option<String>)> = self
 			.function_breakpoints
@@ -1740,6 +2006,7 @@ impl Adapter {
 
 		let mut breakpoints = vec![];
 		let mut set = vec![];
+		let mut busy = None;
 		for (id, name, condition, hit) in wanted {
 			if !self.debugging || self.debuggee.is_none() {
 				breakpoints.push(Breakpoint {
@@ -1759,13 +2026,20 @@ impl Adapter {
 				});
 				continue;
 			}
-			let (breakpoint, in_world) = self.function_breakpoint(id, &name, condition, hit.as_deref(), &mut live);
+			let (breakpoint, in_world, edit_busy) = self.function_breakpoint(id, &name, condition, hit.as_deref(), &mut live);
+			if let Some(message) = edit_busy {
+				busy.get_or_insert(message);
+			}
 			breakpoints.push(breakpoint);
 			set.extend(in_world);
 		}
-		self.release(live);
+		let (kept, release_busy) = self.release(live);
+		if let Some(message) = release_busy {
+			busy.get_or_insert(message);
+		}
+		set.extend(kept);
 		self.set.lock().unwrap().insert(FUNCTION_BREAKPOINTS.to_owned(), set);
-		breakpoints
+		(breakpoints, busy)
 	}
 
 	fn function_breakpoint(
@@ -1775,17 +2049,27 @@ impl Adapter {
 		condition: Option<String>,
 		hit: Option<&str>,
 		live: &mut Vec<SetBreakpoint>
-	) -> (Breakpoint, Option<SetBreakpoint>) {
+	) -> (Breakpoint, Option<SetBreakpoint>, Option<String>) {
 		let instruction = InstructionRef {
 			proc: named_proc(name),
 			offset_words: 0
 		};
+		let mut kept_busy = None;
 		let claimed = hit_condition(hit).and_then(|hit| {
 			let trigger = Trigger { condition, hit };
 			let kept = live.iter().position(|b| b.client_id == id).map(|at| live.remove(at));
-			match kept.map(|kept| self.keep(kept, &trigger, None)) {
-				Some(Ok(None)) | None => self.claim(id, &instruction, &trigger, None, false),
-				Some(kept) => kept
+			match kept {
+				Some(kept) => match self.keep(kept, &trigger, None) {
+					Ok(KeepResult::Kept(claimed)) => Ok(ClaimResult::Claimed(claimed)),
+					Ok(KeepResult::Gone) => self.claim(id, &instruction, &trigger, None, false),
+					Ok(KeepResult::Refused(e)) => Ok(ClaimResult::Refused(e)),
+					Ok(KeepResult::Busy(kept, e)) => {
+						kept_busy = Some(kept);
+						Ok(ClaimResult::Busy(e))
+					}
+					Err(e) => Err(e)
+				},
+				None => self.claim(id, &instruction, &trigger, None, false)
 			}
 		});
 		let unverified = |message: String| Breakpoint {
@@ -1795,17 +2079,19 @@ impl Adapter {
 			..Default::default()
 		};
 		match claimed {
-			Ok(Some(claimed)) => {
+			Ok(ClaimResult::Claimed(claimed)) => {
 				let breakpoint = Breakpoint {
 					id: Some(id),
 					verified: true,
 					line: claimed.line.map(i64::from),
 					..Default::default()
 				};
-				(breakpoint, Some(claimed))
+				(breakpoint, Some(claimed), None)
 			}
-			Ok(None) => (unverified(format!("proc not found: {}", name)), None),
-			Err(e) => (unverified(e), None)
+			Ok(ClaimResult::Nowhere) => (unverified(format!("proc not found: {}", name)), None, None),
+			Ok(ClaimResult::Refused(e)) => (unverified(e), None, None),
+			Ok(ClaimResult::Busy(message)) => (unverified(message.clone()), kept_busy, Some(message)),
+			Err(e) => (unverified(e), None, None)
 		}
 	}
 
@@ -1825,7 +2111,7 @@ impl Adapter {
 		};
 		let mut told = vec![];
 		for (id, name, condition, hit) in unset {
-			let (breakpoint, in_world) = self.function_breakpoint(id, &name, condition, hit.as_deref(), &mut vec![]);
+			let (breakpoint, in_world, _) = self.function_breakpoint(id, &name, condition, hit.as_deref(), &mut vec![]);
 			if self.debuggee.as_ref().is_some_and(Debuggee::lost) {
 				break;
 			}
@@ -1887,8 +2173,17 @@ impl Adapter {
 			};
 			wanted.push((id, breakpoint));
 		}
+		let previous_instruction_breakpoints = self.instruction_breakpoints.clone();
+		let previous_removed = self.removed_by_reload.clone();
+		let previous_refused = self.refused_breakpoint_places.clone();
 		self.instruction_breakpoints = wanted;
-		let breakpoints = self.apply_instruction_breakpoints();
+		let (breakpoints, busy) = self.apply_instruction_breakpoints();
+		if let Some(message) = busy {
+			self.instruction_breakpoints = previous_instruction_breakpoints;
+			self.removed_by_reload = previous_removed;
+			self.refused_breakpoint_places = previous_refused;
+			return Err(message);
+		}
 		Ok(serde_json::json!({ "breakpoints": breakpoints }))
 	}
 
@@ -1912,7 +2207,7 @@ impl Adapter {
 		}
 	}
 
-	fn apply_instruction_breakpoints(&mut self) -> Vec<InstructionShown> {
+	fn apply_instruction_breakpoints(&mut self) -> (Vec<InstructionShown>, Option<String>) {
 		let wanted = self.instruction_breakpoints.clone();
 		self.removed_by_reload.retain(|id| wanted.iter().any(|(wanted, _)| wanted == id));
 		self.refused_breakpoint_places
@@ -1920,6 +2215,7 @@ impl Adapter {
 		let mut live = self.set.lock().unwrap().remove(INSTRUCTION_BREAKPOINTS).unwrap_or_default();
 		let mut breakpoints = vec![];
 		let mut set = vec![];
+		let mut busy = None;
 		let mut code: HashMap<aux::CodeRef, Option<aux::Disassembly>> = HashMap::new();
 		for (id, breakpoint) in wanted {
 			let reference = breakpoint.instruction_reference.clone();
@@ -1945,8 +2241,12 @@ impl Adapter {
 				Ok(hit) => hit,
 				Err(e) => {
 					if let Some(kept) = kept {
-						self.refused_breakpoint_places.extend(kept.at.map(|at| (id, at)));
-						let _ = self.remove_breakpoint(kept.world_id);
+						if let Ok(AuxResponse::EvalBusy { message }) = self.request(&AuxRequest::BreakpointUnset { id: kept.world_id }) {
+							busy.get_or_insert(message);
+							set.push(kept);
+						} else {
+							self.refused_breakpoint_places.extend(kept.at.map(|at| (id, at)));
+						}
 					}
 					breakpoints.push(unverified(e));
 					continue;
@@ -1970,14 +2270,23 @@ impl Adapter {
 			if let Some(kept) = kept {
 				let at = kept.at.clone();
 				breakpoints.push(match self.keep(kept, &trigger, None) {
-					Ok(Some(claimed)) => {
+					Ok(KeepResult::Kept(claimed)) => {
 						let reply = shown(&claimed);
 						set.push(claimed);
 						reply
 					}
-					Ok(None) => {
+					Ok(KeepResult::Gone) => {
 						self.removed_by_reload.insert(id);
 						unverified(REMOVED_BY_RELOAD.to_owned())
+					}
+					Ok(KeepResult::Refused(e)) => {
+						self.refused_breakpoint_places.extend(at.map(|at| (id, at)));
+						unverified(e)
+					}
+					Ok(KeepResult::Busy(kept, e)) => {
+						busy.get_or_insert(e.clone());
+						set.push(kept);
+						unverified(e)
 					}
 					Err(e) => {
 						self.refused_breakpoint_places.extend(at.map(|at| (id, at)));
@@ -1988,13 +2297,18 @@ impl Adapter {
 			}
 			if let Some(at) = self.refused_breakpoint_places.get(&id).cloned() {
 				breakpoints.push(match self.claim(id, &at, &trigger, None, true) {
-					Ok(Some(claimed)) => {
+					Ok(ClaimResult::Claimed(claimed)) => {
 						self.refused_breakpoint_places.remove(&id);
 						let reply = shown(&claimed);
 						set.push(claimed);
 						reply
 					}
-					Ok(None) => unverified("could not set breakpoint".to_owned()),
+					Ok(ClaimResult::Nowhere) => unverified("could not set breakpoint".to_owned()),
+					Ok(ClaimResult::Refused(e)) => unverified(e),
+					Ok(ClaimResult::Busy(e)) => {
+						busy.get_or_insert(e.clone());
+						unverified(e)
+					}
 					Err(e) => unverified(e)
 				});
 				continue;
@@ -2047,18 +2361,27 @@ impl Adapter {
 				offset_words: offset.into()
 			};
 			breakpoints.push(match self.claim(id, &instruction, &trigger, None, true) {
-				Ok(Some(claimed)) => {
+				Ok(ClaimResult::Claimed(claimed)) => {
 					let reply = shown(&claimed);
 					set.push(claimed);
 					reply
 				}
-				Ok(None) => unverified("could not set breakpoint".to_owned()),
+				Ok(ClaimResult::Nowhere) => unverified("could not set breakpoint".to_owned()),
+				Ok(ClaimResult::Refused(e)) => unverified(e),
+				Ok(ClaimResult::Busy(e)) => {
+					busy.get_or_insert(e.clone());
+					unverified(e)
+				}
 				Err(e) => unverified(e)
 			});
 		}
-		self.release(live);
+		let (kept, release_busy) = self.release(live);
+		if let Some(message) = release_busy {
+			busy.get_or_insert(message);
+		}
+		set.extend(kept);
 		self.set.lock().unwrap().insert(INSTRUCTION_BREAKPOINTS.to_owned(), set);
-		breakpoints
+		(breakpoints, busy)
 	}
 
 	fn set_exception_breakpoints(&mut self, args: ExceptionBreakpointsArguments) -> Handled {
@@ -2070,6 +2393,7 @@ impl Adapter {
 		};
 		self.uncaught = filter(RUNTIMES);
 		self.caught = filter(CAUGHT);
+		self.eval_runtimes = filter(EVAL_RUNTIMES);
 		if self.debugging && self.debuggee.is_some() {
 			self.catch_runtimes()?;
 		}
@@ -2283,10 +2607,96 @@ impl Adapter {
 	}
 
 	fn step(&mut self, kind: impl Fn(u32) -> ContinueKind, thread: i64) -> Handled {
+		if self.pending_evaluation.is_some() {
+			return Err(
+				"stepping is not supported while inspecting an evaluation runtime error. Continue or abandon the evaluation instead".to_owned()
+			);
+		}
 		self.resume(kind(thread as u32)).map(|()| Value::Null)
 	}
 
-	fn evaluate(&mut self, args: EvaluateArguments) -> Handled {
+	fn eval_result(result: Result<aux::EvalResponse, aux::EvalError>, hex: bool) -> Handled {
+		match result {
+			Ok(result) => json(EvaluateResponse {
+				result: shown(result.value, hex),
+				type_: result.kind,
+				variablesReference: result.variables.map_or(0, |vars| vars.0.into()),
+				indexedVariables: result.entries.map(|entries| entries as usize),
+				..Default::default()
+			}),
+			Err(why) => Err(why.message)
+		}
+	}
+
+	fn finish_evaluation(&mut self, trigger_seq: i64, trigger_command: &str, trigger_body: Handled, abandon: bool, emit_continued: bool) {
+		let Some(pending) = self.pending_evaluation.take() else {
+			self.out.response(trigger_seq, trigger_command, trigger_body);
+			return;
+		};
+		let reply = self.interactive_request(&AuxRequest::FinishEval {
+			token: pending.token,
+			abandon
+		});
+		match reply {
+			Ok((AuxResponse::EvalFinished { result, outer }, after)) => {
+				self.out.response(trigger_seq, trigger_command, trigger_body);
+				self.out.response(pending.seq, "evaluate", Self::eval_result(result, pending.hex));
+				let had_outer = outer.is_some();
+				if let Some(debuggee) = self.debuggee.as_mut() {
+					debuggee.leave_eval_stop(outer, emit_continued, after);
+				}
+				if had_outer && self.client.supports_invalidated_event {
+					self.out.event(dap::InvalidatedEvent {
+						areas: vec!["stacks".to_owned(), "variables".to_owned()]
+					});
+				}
+				self.replay_deferred_code_events();
+			}
+			Ok((other, _)) => {
+				let why = unexpected(other);
+				self.out.response(trigger_seq, trigger_command, Err(why.clone()));
+				self.out.response(pending.seq, "evaluate", Err(format!("evaluation canceled: {}", why)));
+				self.replay_deferred_code_events();
+			}
+			Err(why) => {
+				self.out.response(trigger_seq, trigger_command, Err(why.clone()));
+				self.out.response(pending.seq, "evaluate", Err(format!("evaluation canceled: {}", why)));
+				self.replay_deferred_code_events();
+			}
+		}
+	}
+
+	fn continue_evaluation(&mut self, seq: i64) {
+		let body = json(ContinueResponse {
+			allThreadsContinued: Some(true)
+		});
+		self.finish_evaluation(seq, "continue", body, false, false);
+	}
+
+	fn cancel_request(&mut self, seq: i64, args: CancelArguments) {
+		if self
+			.pending_evaluation
+			.as_ref()
+			.is_some_and(|pending| args.request_id == Some(pending.seq))
+		{
+			self.finish_evaluation(seq, "cancel", Ok(Value::Null), true, true);
+			return;
+		}
+		self.out.response(seq, "cancel", Ok(Value::Null));
+	}
+
+	fn evaluate(&mut self, seq: i64, args: EvaluateArguments) -> Result<Option<Value>, String> {
+		if args.context.as_deref() == Some("repl") && args.expression.trim() == "#abandon" {
+			if self.pending_evaluation.is_none() {
+				return Err("no evaluation runtime stop is active".to_owned());
+			}
+			let body = json(EvaluateResponse {
+				result: "Evaluation abandoned".to_owned(),
+				..Default::default()
+			});
+			self.finish_evaluation(seq, "evaluate", body, true, true);
+			return Ok(None);
+		}
 		if args.context.as_deref() == Some("hover") {
 			if let Some(why) = hover_refuses(&args.expression) {
 				return Err(why.to_owned());
@@ -2294,26 +2704,54 @@ impl Adapter {
 		}
 		let hex = args.format.is_some_and(|format| format.hex == Some(true));
 		let frame_id = args.frameId.map(|id| id as u32);
-		let request = match args.context.as_deref() {
-			Some("hover") => AuxRequest::Read {
+		if args.context.as_deref() == Some("hover") {
+			let request = AuxRequest::Read {
 				frame_id,
 				expression: args.expression
-			},
-			_ => AuxRequest::Eval {
+			};
+			return match self.request(&request)? {
+				AuxResponse::Eval(result) => Self::eval_result(result, hex).map(Some),
+				other => Err(unexpected(other))
+			};
+		}
+		if self.world.rebooting && self.debuggee.as_ref().is_some_and(Debuggee::take_reboot_declined) {
+			self.world.rebooting = false;
+			self.progress_end(RESTARTING);
+		}
+		let interactive = args.context.as_deref() == Some("repl")
+			&& self.debugging
+			&& self.world.configured
+			&& !self.world.ending
+			&& !self.world.rebooting
+			&& !self.world.shutting_down
+			&& self.pending_evaluation.is_none()
+			&& !args.expression.trim_start().starts_with('#');
+		if let Some(filter) = interactive.then(|| self.eval_runtimes.clone()).flatten() {
+			let generation = self.debuggee()?.generation;
+			let request = AuxRequest::EvalInteractive {
 				frame_id,
 				command: args.expression,
-				ending: false
-			}
+				filter
+			};
+			return match self.interactive_request(&request)? {
+				(AuxResponse::Eval(result), _) => Self::eval_result(result, hex).map(Some),
+				(AuxResponse::EvalPaused { token, stop }, after) => {
+					self.pending_evaluation = Some(PendingEvaluation { generation, seq, token, hex });
+					if let Some(debuggee) = self.debuggee.as_mut() {
+						debuggee.enter_eval_stop(stop, after);
+					}
+					Ok(None)
+				}
+				(other, _) => Err(unexpected(other))
+			};
+		}
+		let request = AuxRequest::Eval {
+			frame_id,
+			command: args.expression,
+			ending: false
 		};
 		match self.request(&request)? {
-			AuxResponse::Eval(Ok(result)) => json(EvaluateResponse {
-				result: shown(result.value, hex),
-				type_: result.kind,
-				variablesReference: result.variables.map_or(0, |vars| vars.0.into()),
-				indexedVariables: result.entries.map(|entries| entries as usize),
-				..Default::default()
-			}),
-			AuxResponse::Eval(Err(why)) => Err(why.message),
+			AuxResponse::Eval(result) => Self::eval_result(result, hex).map(Some),
 			other => Err(unexpected(other))
 		}
 	}
@@ -2343,8 +2781,13 @@ impl Adapter {
 		let target = |label: &str, kind: &str| serde_json::json!({ "label": label, "type": kind, "start": start, "length": length });
 
 		if place.command {
-			let targets: Vec<Value> = ["dis", "disassemble", "help"]
-				.into_iter()
+			let commands: &[&str] = if self.pending_evaluation.is_some() {
+				&["abandon", "dis", "disassemble", "help"]
+			} else {
+				&["dis", "disassemble", "help"]
+			};
+			let targets: Vec<Value> = commands
+				.iter()
 				.filter(|command| command.starts_with(prefix))
 				.map(|command| target(command, "keyword"))
 				.collect();
@@ -2787,7 +3230,10 @@ impl Asks for Adapter {
 	}
 
 	fn unexpected(response: &AuxResponse) -> String {
-		format!("unexpected debug server response: {:?}", response)
+		match response {
+			AuxResponse::EvalBusy { message } => message.clone(),
+			_ => format!("unexpected debug server response: {:?}", response)
+		}
 	}
 }
 

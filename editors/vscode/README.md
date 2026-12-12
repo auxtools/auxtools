@@ -183,7 +183,18 @@ execution while active, remove them when you are done.
 ### Runtime errors
 
 In the Breakpoints view, **Runtime errors** pauses on uncaught runtime errors and thrown values (on
-by default), and **Caught runtime errors** also pauses on errors inside `try` blocks.
+by default), **Caught runtime errors** also pauses on errors inside `try` blocks, and **Evaluation
+runtime errors** (off by default) pauses on uncaught runtime errors triggered by Debug Console
+evaluations.
+
+While stopped on an evaluation runtime error, the Call Stack and Variables views show only the
+evaluation's active call stack (with `(evaluation)` at the bottom) in read-only mode. Choose
+**Continue** to let the evaluation finish and return to the previous pause (or to the running world),
+or run `#abandon` in the Debug Console (or cancel the evaluation) to discard the result and skip
+writing changes back to the selected frame. Abandoning cannot undo side effects or stop enclosing DM
+code from running after BYOND handles the error. Stepping, variable edits, reloads, and nested
+evaluations are disabled until you continue or abandon. Watch expressions, hovers, breakpoint
+conditions, logpoints, and CLI `auxtools eval` never pause on this filter.
 
 Click a filter's pencil icon to match messages case-insensitively with comma-separated substrings.
 Prefix a term with `!` to exclude matching messages. For example, `bounds, null` pauses on messages
