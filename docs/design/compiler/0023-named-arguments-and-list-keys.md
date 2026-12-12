@@ -14,4 +14,4 @@ interpreted.
 
 ## Applies to
 
-- `dmasm/compiler/src/compiler/args.rs`: `has_assoc_argument`, `do_assoc`, `can_short_circuit`
+- `dmasm/compiler/src/compiler/args.rs`: `has_assoc_argument`, `do_assoc`, `argument_lhs_uses_safe_access`

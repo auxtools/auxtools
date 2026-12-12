@@ -1,7 +1,7 @@
 use crate::{
     assembler::{AssembleEnv, AssembleError, Assembler},
     disassembler::{DebugData, DisassembleEnv, DisassembleError, Disassembler},
-    list_operands::TypeFilter,
+    list_operands::{IteratorKind, TypeFilter},
     operands::{
         DMString, IsInParams, Label, Operand, PickProbParams, PickSwitchParams, Proc, SwitchParams,
         SwitchRangeParams, Value, Variable,
@@ -259,7 +259,7 @@ instructions! {
     0x4E = AugRShift(var: Variable),
     0x50 = PushInt(value: i32),
     0x51 = Pop,
-    0x52 = IterLoad(unk0: u32, types: TypeFilter),
+    0x52 = IterLoad(kind: IteratorKind, types: TypeFilter),
     0x53 = IterNext,
     0x54 = IterPush,
     0x55 = IterPop,

@@ -827,6 +827,7 @@ struct Compiler<'a> {
     params: Vec<String>,
     nodes: Vec<Node>,
     label_count: u32,
+    expression_depth: usize,
     short_circuit_labels: Vec<(String, bool)>,
     proc: procs::ProcCtx<'a>,
     expr_scope: Option<&'a ExprScope<'a>>,
@@ -868,6 +869,7 @@ impl<'a> Compiler<'a> {
             params,
             nodes: vec![],
             label_count: 0,
+            expression_depth: 0,
             short_circuit_labels: vec![],
             proc,
             expr_scope: None,
@@ -1025,7 +1027,7 @@ impl<'a> Compiler<'a> {
             if follow.iter().any(|f| statements::is_safe_follow(&f.elem)));
         if matches!(op, AssignOp::OrAssign | AssignOp::AndAssign)
             && safe
-            && !self.byond.keeps_safe_logical_null_tests()
+            && !self.byond.types_safe_logical_assignment()
         {
             return Implied::Untyped("?.".to_owned());
         }
@@ -1619,7 +1621,7 @@ impl<'a> Compiler<'a> {
     }
 
     fn expression_depth(&self) -> usize {
-        self.short_circuit_labels.len()
+        self.expression_depth
     }
 
     fn speculate<T>(&mut self, look: impl FnOnce(&mut Self, usize) -> T) -> T {
@@ -1714,11 +1716,14 @@ impl<'a> Compiler<'a> {
     fn emit_expr_or_flag(&mut self, expr: Expression) -> Result<EvalKind, CompileError> {
         let label = format!("LAB_{:0>4X}", self.label_count);
         self.label_count += 1;
+        self.expression_depth += 1;
         self.short_circuit_labels.push((label, false));
 
-        let kind = self.emit_inner_expr(expr)?;
+        let result = self.emit_inner_expr(expr);
 
+        self.expression_depth -= 1;
         let (label, used) = self.short_circuit_labels.pop().unwrap();
+        let kind = result?;
 
         if used {
             self.emit_move_to_stack(kind)?;

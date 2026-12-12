@@ -13,8 +13,7 @@ DreamMaker's typing rules, except that debugger expressions do not reject an unt
 - A call after the place's last safe access leaves the place untyped: `make().child = new` is an
   error, whereas `make()?.child = new` creates `child`'s declared type.
 - Before BYOND build 516.1673, DreamMaker rejects these terms as the value of `||=` or `&&=`
-  through `?.`, and from 516.1673 onward it types them as usual. This check reuses
-  `keeps_safe_logical_null_tests`, a predicate named for another change at the same build.
+  through `?.`, and from 516.1673 onward it types them as usual.
 - Two-argument `istype(x, y)` and `astype(x, y)` set the implicit type for `y` to `x`'s declared
   type (or mark it untyped when `x` has no static type), overriding any enclosing assignment. This
   covers `__IMPLIED_TYPE__`, `new`, `new __IMPLIED_TYPE__`, and `locate()` inside the second
@@ -31,4 +30,4 @@ DreamMaker's typing rules, except that debugger expressions do not reject an unt
 - `dmasm/compiler/src/compiler/builtin_procs.rs`: `emit_code` (`istype` and `astype` arms)
 - `dmasm/compiler/src/compiler/term.rs`: `Term::NewMiniExpr` (`__IMPLIED_TYPE__` arm)
 - `dmasm/compiler/src/compiler/procs.rs`: `expr_type`, `place_typed`
-- `dmasm/compiler/src/target.rs`: `keeps_safe_logical_null_tests`
+- `dmasm/compiler/src/target.rs`: `types_safe_logical_assignment`

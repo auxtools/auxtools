@@ -115,6 +115,10 @@ impl ByondVersion {
         self.at_least(1673)
     }
 
+    pub(crate) const fn types_safe_logical_assignment(self) -> bool {
+        self.at_least(1673)
+    }
+
     pub(crate) const fn restores_cache_for_safe_element(self) -> bool {
         self.at_least(1685)
     }
