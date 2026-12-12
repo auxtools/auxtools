@@ -2129,31 +2129,56 @@ pub(crate) fn colon_calls<'a>(
     colon_names_of(term, follow).filter_map(|(name, call)| call.then_some(name))
 }
 
+fn unparenthesised(mut term: &dreammaker::ast::Term) -> &dreammaker::ast::Term {
+    use dreammaker::ast::{Expression, Term};
+    while let Term::Expr(inner) = term {
+        match &**inner {
+            Expression::Base {
+                term: inner,
+                follow,
+            } if follow.is_empty() => term = &inner.elem,
+            _ => break,
+        }
+    }
+    term
+}
+
 pub(crate) fn colon_names_of<'a>(
     term: &dreammaker::ast::Term,
     follow: &'a [dreammaker::ast::Spanned<dreammaker::ast::Follow>],
 ) -> impl Iterator<Item = (&'a str, bool)> {
     use dreammaker::ast::{Follow, PropertyAccessKind, Term};
-    let after_index = std::iter::once(matches!(term, Term::Call(..) | Term::GlobalCall(..))).chain(
-        follow
-            .iter()
-            .map(|f| matches!(f.elem, Follow::Index(..) | Follow::Call(..))),
-    );
+    let loose = match unparenthesised(term) {
+        Term::Ident(name) if name.as_str() == "." => true,
+        Term::Ident(_)
+        | Term::GlobalIdent(_)
+        | Term::List(_)
+        | Term::SizedList(_)
+        | Term::Alist(_) => false,
+        _ => true,
+    };
     follow
         .iter()
-        .zip(after_index)
-        .filter_map(|(f, after_index)| {
-            let (kind, name, call) = match &f.elem {
-                Follow::Field(kind, name) => (*kind, name.as_str(), false),
-                Follow::Call(kind, name, _) => (*kind, name.as_str(), true),
-                _ => return None,
+        .scan(loose, |loose, f| {
+            let was_loose = *loose;
+            *loose = match &f.elem {
+                Follow::Index(..) | Follow::Call(..) => true,
+                Follow::Field(..) => was_loose,
+                Follow::StaticField(_) | Follow::Unary(_) | Follow::ProcReference(_) => false,
             };
-            match kind {
+            let entry = match &f.elem {
+                Follow::Field(kind, name) => Some((*kind, name.as_str(), false)),
+                Follow::Call(kind, name, _) => Some((*kind, name.as_str(), true)),
+                _ => None,
+            }
+            .and_then(|(kind, name, call)| match kind {
                 PropertyAccessKind::Colon | PropertyAccessKind::SafeColon => Some((name, call)),
                 PropertyAccessKind::Scope => None,
-                _ => after_index.then_some((name, call)),
-            }
+                _ => was_loose.then_some((name, call)),
+            });
+            Some(entry)
         })
+        .flatten()
 }
 
 fn colon_reads_any(value: &ProcValue, names: &HashSet<&str>) -> bool {

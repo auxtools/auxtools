@@ -6005,6 +6005,66 @@ fn colon_readers_reload_when_the_type_order_changes() {
 }
 
 #[test]
+fn loose_field_chain_readers_and_initializers_reload_when_type_order_changes() {
+    let support = "/datum/w\n\tvar/p\n\tproc/g()\n\t\treturn src\n";
+    let procs = concat!(
+        "/proc/p_index(list/l)\n\treturn l[1].v\n",
+        "/proc/p_index_chain(list/l)\n\treturn l[1].p.v\n",
+        "/proc/p_computed(a, b)\n\treturn (a || b).v\n",
+        "/proc/p_computed_chain(a, b)\n\treturn (a || b).p.v\n",
+        "/proc/p_call_chain(datum/w/a)\n\treturn a.g().p.v\n",
+        "/proc/p_new_chain()\n\treturn new /datum/w().p.v\n",
+    );
+    let before = format!("{support}/za/var/static/v = 1\n/zb/var/v = 2\n{procs}");
+    let swapped = format!("{support}/zb/var/v = 2\n/za/var/static/v = 1\n{procs}");
+    let changes = changes_of("loose-chain-procs", &before, &swapped);
+    let mut got = reloaded(&changes);
+    got.sort();
+    let mut expected = vec![
+        key("/p_call_chain", 0),
+        key("/p_computed", 0),
+        key("/p_computed_chain", 0),
+        key("/p_index", 0),
+        key("/p_index_chain", 0),
+        key("/p_new_chain", 0),
+    ];
+    expected.sort();
+    assert_eq!(got, expected);
+    for reload in &changes.plan.reloads {
+        let code = dmasm_bytecode::format(&reload.nodes);
+        assert!(
+            code.contains("cache[\"v\"]"),
+            "{}:\n{}",
+            reload.proc.path,
+            code
+        );
+    }
+
+    let global_init_body = "var/ga\nvar/gb\nvar/g = (ga || gb).p.v\n";
+    let before = format!("{support}/za/var/static/v = 1\n/zb/var/v = 2\n{global_init_body}");
+    let swapped = format!("{support}/zb/var/v = 2\n/za/var/static/v = 1\n{global_init_body}");
+    let changes = changes_of("loose-chain-global-init", &before, &swapped);
+    let init = changes
+        .global_init
+        .as_ref()
+        .expect("global_init should rebuild for loose computed receiver");
+    let code = dmasm_bytecode::format(&init.code.nodes);
+    assert!(code.contains("cache[\"v\"]"), "{}", code);
+
+    let proc_static_body =
+        "var/list/gl = list()\n/proc/holder()\n\tvar/static/s = gl[1].p.v\n\treturn s\n";
+    let before = format!("{support}/za/var/static/v = 1\n/zb/var/v = 2\n{proc_static_body}");
+    let swapped = format!("{support}/zb/var/v = 2\n/za/var/static/v = 1\n{proc_static_body}");
+    let changes = changes_of("loose-chain-proc-static-init", &before, &swapped);
+    let init = changes
+        .global_init
+        .as_ref()
+        .expect("global_init should rebuild for loose proc-static initializer");
+    let code = dmasm_bytecode::format(&init.code.nodes);
+    assert!(code.contains("cache[\"v\"]"), "{}", code);
+}
+
+#[test]
 fn colon_readers_reload_when_a_type_is_reparented() {
     let types = "/datum/a1\n/datum/a2\n/datum/a3\n/datum/a2/c/var/v = 2\n";
     let reader = "/proc/p(datum/a2/x)\n\treturn x:v\n";
