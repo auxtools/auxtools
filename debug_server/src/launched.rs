@@ -8,12 +8,10 @@ use std::{
 };
 
 use auxtools::{byond_string, internals::procs::ProcInternals, Byond, ByondCell, DMResult, HookCall, Proc, ProcHook, ProcId, Starting, WorldLoad};
-use auxtools_protocol::{HotReloadRequest, HELPER_FILE};
+use auxtools_protocol::{HotReloadRequest, DEBUG_VAR, HELPER_FILE, WAIT_FOR_DEBUGGER};
 use dmasm::reload::{NewProc, ProcKey, Snapshot};
 
 use crate::{connection, hot_reload, server::Server, waker};
-
-pub const DEBUG_VAR: &str = "AUXTOOLS_DEBUG";
 
 const HELPER_PROCS: &str = r#"
 /proc/auxtools_expr_stub()
@@ -329,7 +327,7 @@ fn start(byond: Byond) {
 			return;
 		}
 	};
-	if std::env::var(DEBUG_VAR).is_ok_and(|value| value == "wait") {
+	if std::env::var(DEBUG_VAR).is_ok_and(|value| value == WAIT_FOR_DEBUGGER) {
 		let world = crate::WorldWatch::start();
 		let _ = crate::guard_server(&mut server, Server::process_until_configured);
 		if world.ended() {
