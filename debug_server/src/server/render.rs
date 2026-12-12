@@ -32,7 +32,7 @@ impl Pausing {
 				values.sort_by_key(|(name, _)| name.to_lowercase());
 				Ok(values)
 			}
-			Variables::ObjectVars(object, ..) => Ok(object_values(&object)),
+			Variables::ObjectVars { object, .. } => Ok(object_values(&object)),
 			_ => Err("rendering supports frame variables, globals, and object variables".to_owned())
 		}
 	}
