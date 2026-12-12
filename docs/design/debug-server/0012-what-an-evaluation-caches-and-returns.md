@@ -45,6 +45,12 @@ change between runs.
   project's macros have been sent, no macro hint is added because any project macro would already
   have been expanded. Hover reads (`read_expr`) bypass `Evaluation::unknown_name` by design and do
   not get the macro hint.
+- **Interactive evaluation stops:** Only `Request::EvalInteractive` may pause on a runtime error. It
+  truncates the inspection call stack at `/proc/auxtools_expr_stub` (shown as `(evaluation)` with no
+  source file or line), labels the stub's parameter slots from the compiled `arg_names` because the
+  stub proc itself declares no parameters, and restores the outer pause on `Request::FinishEval`.
+  See [holding and lending the debug server](0053-holding-and-lending-the-debug-server.md) for the
+  lent inspection loop and the abandonment limitation.
 - **Breakpoint expression validation:** When setting or editing a conditional breakpoint or
   logpoint, `Breakpoints::trigger_error` compiles each expression with the same `ExprScope` rules
   as runtime evaluation (`with_expr_scope`) and checks emitted `CallGlob` and `CallGlobalArgList`
@@ -59,8 +65,9 @@ change between runs.
 ## Applies to
 
 - `debug_server/src/server/eval.rs`: `EvalCodeKey`, `CodeError::assembly`, `compile_and_run_expr`,
-  `handle_eval`, `eval_code`, `Evaluation::run_stub`, `asleep_in`, `Evaluation::unknown_name`,
-  `frame_place`, `with_expr_scope`
+  `handle_eval`, `handle_eval_interactive`, `eval_code`, `Evaluation::run_stub`, `asleep_in`,
+  `Evaluation::unknown_name`, `frame_place`, `with_expr_scope`
+- `debug_server/src/server/pause.rs`: `capture_eval_stack`, `Server::inspect_eval_runtime`
 - `debug_server/src/server/breakpoints.rs`: `Breakpoints::expression_error`,
   `Breakpoints::trigger_error`, `Breakpoints::unresolved_global_call`, `Server::log_message`
 - `debug_server/src/hot_reload.rs`: `code_changed`, `add_types`, `receiver_members`

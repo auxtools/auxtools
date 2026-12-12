@@ -4,8 +4,10 @@ use super::*;
 
 const RUNS_CODE: &str = "expression may run code, so it must be evaluated explicitly";
 
+const TYPE_PATH_WHILE_INSPECTING: &str = "cannot resolve type paths while inspecting an evaluation runtime error";
+
 impl Server {
-	pub(super) fn read_expr(&mut self, frame_id: Option<u32>, expression: &str) -> Result<Value, String> {
+	pub(super) fn read_expr_in(&mut self, frame_id: Option<u32>, expression: &str, allow_type_paths: bool) -> Result<Value, String> {
 		let (file, line) = self.frame_place(frame_id);
 		let expanded = crate::macros::expand(expression, crate::macros::Place { file: file.as_deref(), line })?;
 		let parsed = dmasm::compiler::parse_expr(&expanded, crate::world_byond()).map_err(|e| e.to_string())?;
@@ -15,12 +17,16 @@ impl Server {
 			None => None
 		};
 		auxtools::internals::instruction_hook::hear_all();
-		read(&parsed, frame, asleep)
+		read(&parsed, frame, asleep, allow_type_paths)
 	}
 
 	pub(super) fn handle_read(&mut self, frame_id: Option<u32>, expression: &str) {
+		self.handle_read_in(frame_id, expression, true);
+	}
+
+	pub(super) fn handle_read_in(&mut self, frame_id: Option<u32>, expression: &str, allow_type_paths: bool) {
 		let response = self
-			.read_expr(frame_id, expression)
+			.read_expr_in(frame_id, expression, allow_type_paths)
 			.map(|result| EvalResponse {
 				value: values::stringify(&result),
 				variables: self.pause.value_to_variables_ref(&result, Some(format!("({})", expression)), frame_id),
@@ -35,7 +41,7 @@ impl Server {
 	}
 }
 
-fn read(expression: &Expression, frame: Option<&debug::StackFrame>, asleep: bool) -> Result<Value, String> {
+fn read(expression: &Expression, frame: Option<&debug::StackFrame>, asleep: bool, allow_type_paths: bool) -> Result<Value, String> {
 	let runtime = |e: Error| format!("runtime error: {}", e.message());
 	let Expression::Base { term, follow } = expression else {
 		return Err(RUNS_CODE.to_owned());
@@ -49,11 +55,14 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>, asleep: bool
 			crate::byond().string_bytes(&bytes).map_err(runtime)?
 		}
 		Term::Prefab(prefab) if prefab.vars.is_empty() && prefab.path.iter().all(|(op, _)| *op == PathOp::Slash) => {
+			if !allow_type_paths {
+				return Err(TYPE_PATH_WHILE_INSPECTING.to_owned());
+			}
 			let path = prefab.path.to_string();
 			let (tag, id) = crate::assemble_env::AssembleEnv::type_value(&path).ok_or_else(|| format!("undefined type path: {}", path))?;
 			unsafe { Value::new(ValueTag(tag), ValueData { id }) }
 		}
-		Term::Expr(inner) => read(inner, frame, asleep)?,
+		Term::Expr(inner) => read(inner, frame, asleep, allow_type_paths)?,
 		Term::Ident(name) => named(name, frame, asleep)?,
 		Term::GlobalIdent(name) => global(name)?,
 		_ => return Err(RUNS_CODE.to_owned())
@@ -77,7 +86,7 @@ fn read(expression: &Expression, frame: Option<&debug::StackFrame>, asleep: bool
 				if !List::is_list(&value) {
 					return Err(RUNS_CODE.to_owned());
 				}
-				let key = read(key, frame, asleep)?;
+				let key = read(key, frame, asleep, allow_type_paths)?;
 				if let Some(image) = values::image_listed_by_name(&value) {
 					if let Some(name) = read_image_vars(&image, &key)? {
 						value = name;
@@ -125,6 +134,13 @@ fn named(name: &str, frame: Option<&debug::StackFrame>, asleep: bool) -> Result<
 			"usr" => return Ok(frame.usr.clone()),
 			"." => return Ok(frame.dot.clone()),
 			"args" => {
+				if let Some((_, value)) = frame
+					.args
+					.iter()
+					.find(|(arg, _)| arg.as_ref().is_some_and(|arg| String::from(arg) == "args"))
+				{
+					return Ok(value.clone());
+				}
 				let args = crate::byond().new_list().map_err(|e| e.to_string())?;
 				for (_, value) in &frame.args {
 					args.append(value).map_err(|e| e.to_string())?;

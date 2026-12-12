@@ -233,20 +233,40 @@ impl Server {
 	}
 
 	pub(super) fn refresh_watches(&mut self) {
+		if let Some(state) = self.pause.state.as_mut() {
+			state.invalidate_stacks();
+		}
 		if self.watches.watched.is_empty() {
 			return;
 		}
-		let frames: Vec<(u32, *mut raw_types::procs::ExecutionContext)> = match &self.pause.state {
-			Some(state) => {
-				let asleep = state.suspended.get().map(|stacks| stacks.iter().flatten());
-				state
+		let need_slots = self.watches.watched.iter().any(|watch| matches!(watch.place, Place::Slot { .. }));
+		let frames: Vec<(u32, *mut raw_types::procs::ExecutionContext)> = match (&self.pause.state, need_slots) {
+			(Some(state), true) => {
+				let active: Vec<_> = state
 					.active()
 					.iter()
-					.chain(asleep.into_iter().flatten())
 					.map(|frame| (unsafe { instance_id(frame.instance) }, frame.context))
-					.collect()
+					.collect();
+				let missing_slot = self.watches.watched.iter().any(|watch| match watch.place {
+					Place::Slot { instance, .. } => !active.iter().any(|(id, _)| *id == instance),
+					Place::Pointer(_) => false
+				});
+				if missing_slot {
+					active
+						.into_iter()
+						.chain(
+							state
+								.suspended()
+								.iter()
+								.flatten()
+								.map(|frame| (unsafe { instance_id(frame.instance) }, frame.context))
+						)
+						.collect()
+				} else {
+					active
+				}
 			}
-			None => vec![]
+			_ => vec![]
 		};
 		auxtools::internals::instruction_hook::hear_all();
 		for watch in &mut self.watches.watched {
