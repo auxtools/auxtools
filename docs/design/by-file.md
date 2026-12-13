@@ -804,7 +804,7 @@ file after adding a note or changing an `## Applies to` list.
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Evaluation::run_stub`, `eval_code`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `INTERACTIVE_POLICY`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::take_interactive_stop`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `handle_eval_interactive`, `Server::evaluating`, `Server::lend`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `INTERACTIVE_POLICY`, `InteractiveEvalGuard`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::take_interactive_stop`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `handle_eval_interactive`, `Server::evaluating`, `Server::lend`
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): `handle_eval`
 
 ### `debug_server/src/server/journaling.rs`

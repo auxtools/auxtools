@@ -1717,6 +1717,53 @@ fn panics() {
 	println!("ok: a request that panics while the world runs or is paused drops the client, and the world carries on");
 }
 
+fn interactive_panic_recovery() {
+	let interactive_panic = || Request::EvalInteractive {
+		frame_id: None,
+		command: "\"__auxtools_interactive_panic__\"".to_owned(),
+		filter: RuntimeFilter::default()
+	};
+	let world = World::start(&host_file("debug_test_host.dmb"), &[]);
+	let mut client = world.connect();
+
+	client.send(interactive_panic());
+	client.wait_closed();
+	let mut client = world.connect();
+	assert_eq!(status(&mut client), None);
+	assert_eq!(eval(&mut client, None, "1 + 1"), "2");
+	let resumed = client.request(Request::EvalInteractive {
+		frame_id: None,
+		command: "2 + 2".to_owned(),
+		filter: RuntimeFilter::default()
+	});
+	assert!(
+		matches!(&resumed, Response::Eval(Ok(res)) if res.value == "4"),
+		"interactive eval after running panic got {:?}",
+		resumed
+	);
+
+	pause(&mut client);
+	client.send(interactive_panic());
+	client.wait_closed();
+	let mut client = world.connect();
+	assert_eq!(status(&mut client), None);
+	assert_eq!(eval(&mut client, None, "1 + 1"), "2");
+	let resumed = client.request(Request::EvalInteractive {
+		frame_id: None,
+		command: "3 + 3".to_owned(),
+		filter: RuntimeFilter::default()
+	});
+	assert!(
+		matches!(&resumed, Response::Eval(Ok(res)) if res.value == "6"),
+		"interactive eval after paused panic got {:?}",
+		resumed
+	);
+
+	let output = world.output();
+	assert_eq!(output.matches("asked for with interactive panic").count(), 2, "{}", output);
+	println!("ok: interactive evaluation panic recovery resets EvalInspection to Idle");
+}
+
 fn interactive_eval_stops() {
 	let world = World::start(&host_file("debug_test_host.dmb"), &[]);
 	let mut owner = world.connect_silent();
@@ -2090,6 +2137,7 @@ fn main() {
 	released_after_a_panic();
 	interactive_eval_stops();
 	panics();
+	interactive_panic_recovery();
 
 	println!("Debug server tests succeeded");
 }

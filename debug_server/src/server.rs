@@ -380,16 +380,20 @@ impl Server {
 }
 
 #[cfg(test)]
+pub(super) static TEST_SERVER_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
 mod tests {
 	use std::{sync::mpsc, thread, time::Duration};
 
 	use auxtools_protocol::{Hello, Response, ServerMessage};
 
-	use super::{Connection, Server};
+	use super::{Connection, Server, TEST_SERVER_LOCK};
 	use crate::connection;
 
 	#[test]
 	fn drop_hangs_up_on_clients_and_the_next_server_takes_new_ones() {
+		let _lock = TEST_SERVER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
 		let (done, dropped) = mpsc::channel();
 
 		thread::spawn(move || {

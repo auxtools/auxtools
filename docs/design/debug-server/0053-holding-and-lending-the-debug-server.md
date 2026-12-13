@@ -134,6 +134,10 @@ restricted receive loop (`Wait::Owner`). While inspecting:
   suppresses further stops, discards the return value, skips frame parameter writeback, and returns
   a cancellation error, but it cannot reverse earlier side effects or forcibly stop enclosing DM
   code from executing later instructions.
+- **Panic unwind cleanup:** `handle_eval_interactive` holds an `InteractiveEvalGuard` across
+  `eval_expr` so a direct unwind through `handle_eval_interactive` resets `eval_inspection` to
+  `Idle` before `guard_server` runs `recover_from_panic`, while a panic caught inside a nested lent
+  call still marks the state `Abandoned` for the surviving outer evaluation to observe.
 
 ## World end while held
 
@@ -191,10 +195,10 @@ using the ended server.
 - `debug_server/src/server/pause.rs`: `EvalInspection`, `Server::inspect_eval_runtime`,
   `inspection_action`
 - `debug_server/src/server/eval.rs`: `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `INTERACTIVE_POLICY`,
-  `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`,
-  `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::take_interactive_stop`,
-  `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `handle_eval_interactive`,
-  `Server::evaluating`, `Server::lend`
+  `InteractiveEvalGuard`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`,
+  `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`,
+  `Evaluation::take_interactive_stop`, `Evaluation::callee_notes`, `compile_and_run_expr`,
+  `eval_expr`, `handle_eval_interactive`, `Server::evaluating`, `Server::lend`
 - `debug_server/src/server/reading.rs`: `read_expr_in`, `handle_read_in`
 - `debug_server/src/server/reload.rs`: `apply_hot_reload`
 - `debug_server/src/launched.rs`: `start`, `world_new`, `world_del`, `world_reboot_declined`,
