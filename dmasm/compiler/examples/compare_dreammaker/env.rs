@@ -157,8 +157,11 @@ impl<'a> Assemble<'a> {
     pub fn learn_globals<'n>(&mut self, procs: impl Iterator<Item = (&'n [Node], &'n [u32])>) {
         let mut found: HashMap<Vec<u8>, Option<u32>> = HashMap::new();
         for (ours, theirs) in procs {
-            let (theirs, _) =
+            let (theirs, error) =
                 dmasm_bytecode::disassembler::disassemble(theirs, &mut Disassemble(self.dmb));
+            if error.is_some() {
+                continue;
+            }
             for (name, id) in globals_read_alike(&global_reads(ours), &global_reads(&theirs)) {
                 found
                     .entry(name)
@@ -199,8 +202,11 @@ impl<'a> Assemble<'a> {
             }
         }
         self.proc_globals.clear();
-        let (nodes, _) =
+        let (nodes, error) =
             dmasm_bytecode::disassembler::disassemble(bytecode, &mut Disassemble(self.dmb));
+        if error.is_some() {
+            return;
+        }
         for node in nodes {
             if let Node::Instruction(mut ins, _) = node {
                 if let Some(v) = crate::compare::var_operand(&mut ins) {
@@ -369,4 +375,44 @@ fn globals_read_alike(
         }
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dmasm_bytecode::{DMString, GlobalVar, Instruction};
+
+    #[test]
+    fn incomplete_code_neither_supplies_nor_contradicts_global_slots() {
+        let mut dmb = Dmb::with_strings(vec![b"x".to_vec()]);
+        dmb.variable_names = vec![0, 0];
+        let mut asm = Assemble::new(&dmb);
+        let read = |id| {
+            Node::Instruction(
+                Instruction::GetVar(Variable::Global(GlobalVar {
+                    name: DMString(b"x".to_vec()),
+                    id,
+                    scope: Some(StaticScope::Global),
+                })),
+                (),
+            )
+        };
+        let ours = [read(None)];
+        let complete = dmasm_bytecode::assembler::assemble(&[read(Some(1))], &mut asm).unwrap();
+        let mut incomplete =
+            dmasm_bytecode::assembler::assemble(&[read(Some(0))], &mut asm).unwrap();
+        incomplete.push(u32::MAX);
+        asm.learn_globals(std::iter::once((&ours[..], &incomplete[..])));
+        assert!(asm.globals.is_empty());
+        asm.learn_globals(
+            [&incomplete, &complete]
+                .iter()
+                .map(|code| (&ours[..], &code[..])),
+        );
+        assert_eq!(asm.globals.get(&b"x"[..]), Some(&1));
+        asm.set_proc_globals(&complete);
+        assert_eq!(asm.proc_globals[&b"x"[..]], [1]);
+        asm.set_proc_globals(&incomplete);
+        assert!(asm.proc_globals.is_empty());
+    }
 }

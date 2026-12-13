@@ -435,8 +435,12 @@ fn rgb2num_of_a_constant_colour() {
             "PushInt 16\nPushInt 32\nPushInt 48\nNewList 3"
         );
         assert_eq!(
-            v("rgb2num(\"#102030\", COLORSPACE_HSV)"),
-            "PushVal \"#102030\"\nPushInt 1\nRgb2Num"
+            compile_for(
+                byond,
+                "var/colour_literal = \"#102030\"\n/proc/f(a)\n\treturn rgb2num(\"#102030\", COLORSPACE_HSV)\n",
+            )
+            .unwrap(),
+            "PushVal \"#102030\"\nPushInt 1\nRgb2Num\nRet\nEnd"
         );
         assert_eq!(
             v("rgb2num(\"#GGGGGG\")"),
