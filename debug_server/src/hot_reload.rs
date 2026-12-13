@@ -3064,6 +3064,16 @@ pub fn proc_entry_words(path: &str) -> Result<String, String> {
 }
 
 #[cfg(feature = "test-commands")]
+pub fn bounds_block_words(path: &str) -> Result<[u32; 5], String> {
+	let type_id = find_type(path)?;
+	let mut words = [0u32; 5];
+	for (i, word) in words.iter_mut().enumerate() {
+		*word = unsafe { runtime_tables::type_field(type_id, 0x40 + i * 4) }?;
+	}
+	Ok(words)
+}
+
+#[cfg(feature = "test-commands")]
 pub fn in_list_values(path: &str, param: &str) -> Result<Vec<String>, String> {
 	let proc = crate::byond().proc(path).ok_or_else(|| format!("proc not found: {}", path))?;
 	let entry = unsafe { runtime_tables::proc_entry(proc.id()) }.ok_or_else(|| format!("could not read proc table entry for {}", path))?;

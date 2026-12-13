@@ -577,6 +577,11 @@ impl Server {
 			#[cfg(feature = "test-commands")]
 			Ok(console::Command::ProcEntry(proc)) => hot_reload::proc_entry_words(proc).unwrap_or_else(|e| format!("Failed: {}", e)),
 			#[cfg(feature = "test-commands")]
+			Ok(console::Command::BoundsBlock(path)) => match hot_reload::bounds_block_words(path) {
+				Ok([w0, w1, w2, w3, w4]) => format!("{:08x} {:08x} {:08x} {:08x} {:08x}", w0, w1, w2, w3, w4),
+				Err(e) => format!("Failed: {}", e)
+			},
+			#[cfg(feature = "test-commands")]
 			Ok(console::Command::InList { proc, param }) => match self.evaluating(|| hot_reload::in_list_values(proc, param)) {
 				Ok(values) => values.join(","),
 				Err(e) => format!("Failed: {}", e)
