@@ -827,16 +827,22 @@ mod tests {
 		)
 		.unwrap();
 
+		let (closed_tx, closed_rx) = mpsc::channel();
 		let server = std::thread::spawn(move || {
 			let _ = read_request(&mut world);
-			auxtools_protocol::read::<ClientMessage>(&mut world).is_err()
+			let _ = closed_tx.send(auxtools_protocol::read::<ClientMessage>(&mut world).is_err());
 		});
 		let error = debuggee
 			.request_interactive(&Request::FinishEval { token: 1, abandon: false }, None)
 			.unwrap_err();
 		assert_eq!(error, "debug server response timed out");
 		assert!(debuggee.lost());
-		assert!(server.join().unwrap(), "server did not see the connection close after timeout");
+		let closed = closed_rx
+			.recv_timeout(Duration::from_secs(2))
+			.expect("server did not see the connection close after timeout");
+		assert!(closed, "server read an unexpected message after timeout");
+		drop(debuggee);
+		server.join().unwrap();
 	}
 
 	fn sample_stop(reason: BreakpointReason, thread: u32) -> Stop {
