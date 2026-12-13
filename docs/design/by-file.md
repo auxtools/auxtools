@@ -190,7 +190,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Protocol versioning and wire compatibility](cli/0005-protocol-compatibility.md): `open`, `auxtools3_protocol`
 - [Connecting to worlds over local sockets](cli/0018-connecting-to-worlds.md): `connect_to`, `connect`, `open`, `read_hello`, `HELLO_PATIENCE`, `PROBE_PATIENCE`, `probe`, `alive`
-- [Reading and canceling Windows named pipe I/O](cli/0019-reading-named-pipes-on-windows.md): `read_hello`, `Shared`, `Connection`, `cancel_reads`
+- [Reading and canceling Windows named pipe I/O](cli/0019-reading-named-pipes-on-windows.md): `read_hello`, `Shared`, `Shared::hang_up`, `Connection`
 - [Joining threads and skipping the pipe linger thread under Wine](cli/0020-avoid-threads-ending-as-the-process-exits-under-wine.md): `skip_linger`, `Shared::hang_up`, `Probe::finished_by`, and test helpers `threads_named` and `released`
 - [Handling Windows named pipe behavior in test helpers](tests/0008-windows-pipe-behaviour-in-test-helpers.md): `chatty` and the other fake servers in the `tests` module
 - [The stand-in world entry point and Linux process rename](tests/0013-the-stand-in-world-renames-its-process-on-linux.md): `server_processes`
