@@ -890,7 +890,6 @@ pub enum ReadOf {
 pub struct SourceGlobals {
 	pub names: Vec<String>,
 	pub shadowing_procs: Vec<ShadowingProc>,
-	#[serde(default)]
 	pub local_scopes: Vec<ProcLocalScopes>
 }
 

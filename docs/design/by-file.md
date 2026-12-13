@@ -633,7 +633,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `of`, `running`, `proc_changed`, `by_file`, `world_ended`, `world_loaded`, `Code::read`
 - [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `index`
 - [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
-- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `LocalOp`, `Code::read`, `Code::is_complete`, `Code::instruction_places`, `Code::scope_offset`, `exact_running`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `LocalOp`, `Code::read`, `Code::is_complete`, `Code::instruction_places`, `Code::scope_offset`, `select_running_code`, `exact_running`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `Code::offset_of`
 
 ### `debug_server/src/connection.rs`

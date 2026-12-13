@@ -141,7 +141,7 @@ pub fn for_frame(frame: &debug::StackFrame) -> Option<Arc<BoundScopes>> {
 		}
 	};
 
-	let code = code_index::exact_running(&frame.proc, running_ptr).unwrap_or_else(|| code_index::of(&frame.proc));
+	let code = code_index::exact_running(&frame.proc, running_ptr)?;
 	let bound = bind(&scopes, &locals, &code).map(Arc::new);
 	let mut store = SCOPES.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
 	if store.by_version.get(&key).is_some_and(|had| had.matches(&scopes, &locals)) {
@@ -1064,5 +1064,48 @@ mod tests {
 		assert!(!code.is_complete());
 		let locals = vec!["twin".to_owned(), "twin".to_owned()];
 		assert!(bind(&scopes, &locals, &code).is_none());
+	}
+
+	#[test]
+	fn unreadable_old_frame_declines_to_bind_without_consulting_current_code() {
+		let scopes = sibling_scopes("code.dm", 0);
+		let mut nodes = vec![file("code.dm"), line(10)];
+		nodes.extend(set_local(0, 1));
+		nodes.push(line(14));
+		nodes.extend(set_local(1, 2));
+		nodes.push(ins(Instruction::End));
+		let current_code = Arc::new(assemble_code(&nodes));
+		let old_code = Arc::new(assemble_code(&nodes));
+		let locals = vec!["twin".to_owned(), "twin".to_owned()];
+		assert!(bind(&scopes, &locals, &current_code).is_some());
+
+		let current_ptr = 0x1000usize as *const u32;
+		let old_ptr = 0x2000usize as *const u32;
+
+		let selected_current = crate::code_index::select_running_code(
+			current_ptr,
+			current_ptr,
+			|| current_code.clone(),
+			|| panic!("current pointer must not read old code")
+		)
+		.expect("current pointer should select current code");
+		assert!(bind(&scopes, &locals, &selected_current).is_some());
+
+		let selected_old = crate::code_index::select_running_code(
+			old_ptr,
+			current_ptr,
+			|| panic!("old pointer must not read current code"),
+			|| Some(old_code.clone())
+		)
+		.expect("readable old pointer should select old code");
+		assert!(bind(&scopes, &locals, &selected_old).is_some());
+
+		let unreadable_old = crate::code_index::select_running_code(
+			old_ptr,
+			current_ptr,
+			|| panic!("unreadable old pointer must not fall back to current code"),
+			|| None::<Arc<Code>>
+		);
+		assert!(unreadable_old.is_none());
 	}
 }
