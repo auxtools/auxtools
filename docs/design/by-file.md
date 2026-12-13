@@ -756,7 +756,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/reload_statics.rs`
 
-- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `ProcStatics`, `SlotLookup`, `SlotState`, `RuntimeLiteral`, `StagedDeferred`, `resolve_world`, `resolve_manifest`, `extract_init_assigns`
+- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `ProcStatics`, `SlotLookup`, `SlotState`, `RuntimeLiteral`, `StagedDeferred`, `unresolved_needs_refusal`, `resolve_world`, `resolve_manifest`, `extract_init_assigns`
 
 ### `debug_server/src/resource_reload.rs`
 
