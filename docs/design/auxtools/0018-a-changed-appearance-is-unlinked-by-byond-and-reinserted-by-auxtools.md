@@ -26,22 +26,27 @@ Both unlink and rebalance take `(tree, node)` and return a node, using `cdecl` o
 - **Manager global:** `appearance_manager` anchors directly on the ID-table lookup accessor
   (`GetAppearanceById`) with no call hops, rather than hopping out of `appearance_send`.
 - **Layout offsets:** Every node link (`left`, `right`, `parent`, `larger`, `smaller`), node
-  metadata (`id`, `color`, `refcount`), manager field (`tree`, `table`, `capacity`), and payload
-  field (`icon`, `overlays`, `underlays`, all three 8-byte mouse pointers, and the three extra
-  appearance-ID slots following the mouse pointers) is read from BYOND's machine code into
-  `AppearanceLayout` through `RegMemDisp` or verified retain-call recipes. `smaller` and `larger`
-  come from the threaded-list tail targeted by unlink's first `je`. On Linux, comparator and
-  pointer recipes read through `EBX` rather than `ESI`, and `APPEARANCE_INSTALL_TABLE` and early
-  `appearance_node_refcount` anchor after the alignment gap, because GCC emits `lea esi, [esi+0x0]`
-  as a multi-byte NOP that `RegMemDisp` on `ESI` would count as displacement `0`.
+  metadata (`id`, `color`), manager field (`tree`, `table`, `capacity`), and payload field (`icon`,
+  `overlays`, `underlays`, and all three 8-byte mouse pointers) is read from BYOND's machine code
+  into `AppearanceLayout`, while `refcount` and the three extra appearance-ID slots following the
+  mouse pointers live in `HolderLayout`, all resolved through `RegMemDisp` or verified retain-call
+  recipes. `smaller` and `larger` come from the threaded-list tail targeted by unlink's first `je`.
+  On Linux, comparator and pointer recipes read through `EBX` rather than `ESI`, and
+  `APPEARANCE_INSTALL_TABLE` and early `appearance_node_refcount` anchor after the alignment gap,
+  because GCC emits `lea esi, [esi+0x0]` as a multi-byte NOP that `RegMemDisp` on `ESI` would count
+  as displacement `0`.
 - **Ownership, setters, and refcount wrappers:** On Linux `515.1644+`, separate-code linking places
   `appearance_set`'s `.rodata` switch table outside the executable segment, so holder cases are
   matched by identity against `inc_ref_count`'s tag checks inside `.text` rather than reading the
   jump table. Linux wrapper and thunk resolvers step on instruction boundaries rather than scanning
-  raw bytes for `0xE8`/`0xE9`, because ASLR-relocated immediates can contain those bytes.
-  `appearance_set` takes `(tag, id, appearance)` via `regparm(3)` (`eax`, `edx`, `ecx`) on Linux
-  and `cdecl` on Windows; `appearance_retain`, `appearance_release`, `appearance_misc_release`, and
-  `appearance_turf_gc` take one stack argument on both platforms.
+  raw bytes for `0xE8`/`0xE9`, because ASLR-relocated immediates can contain those bytes. For the
+  same reason, `turf_pinned_check` in `resolve_turf_record_offsets` requires the platform's
+  following conditional branch (`75` on Linux before `515.1644`, `74` on Linux `515.1644+`, and
+  `0F 85` on Windows) and keeps scanning on mismatch so the observed relocated call displacement
+  sequence does not trigger a false match. `appearance_set` takes `(tag, id, appearance)` via
+  `regparm(3)` (`eax`, `edx`, `ecx`) on Linux and `cdecl` on Windows. `appearance_retain`,
+  `appearance_release`, `appearance_misc_release`, and `appearance_turf_gc` take one stack argument
+  on both platforms.
 
 ## Invariants and limits
 
@@ -108,7 +113,8 @@ Both unlink and rebalance take `(tree, node)` and return a node, using `cdecl` o
   `intern_misc_unretained`, `misc_intern_available`
 - `debug_server/src/hot_reload.rs`: `apply` (propagates `forget_type_appearance` failures)
 - `auxtools/src/registry.rs`: `resolve_with_trace`, `resolve_traced`,
-  `resolve_appearance_unlink_tail`, `resolve_appearance_set_member`
+  `resolve_appearance_unlink_tail`, `resolve_appearance_set_member`, `resolve_turf_record_offsets`,
+  `turf_pinned_check`
 - `auxtools/src/registry/linux.rs`: `resolve_custom`, `appearance_manager`,
   `appearance_tree_unlink`, `appearance_tree_rebalance`, `appearance_retain`, `appearance_release`,
   `appearance_set`, `appearance_turf_gc`, `appearance_misc_release`, and appearance layout and

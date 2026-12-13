@@ -490,7 +490,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/registry.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_with_trace`, `resolve_traced`, `resolve_appearance_unlink_tail`, `resolve_appearance_set_member`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_with_trace`, `resolve_traced`, `resolve_appearance_unlink_tail`, `resolve_appearance_set_member`, `resolve_turf_record_offsets`, `turf_pinned_check`
 
 ### `auxtools/src/registry/builds.rs`
 
