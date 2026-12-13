@@ -801,7 +801,8 @@ pub(super) fn rgb_text(
             hex_byte(c as f64)
         ),
         1..=3 => {
-            let extreme_hue = byond.rounds_colours_through_single() && !(-1e7..=1e7).contains(&a);
+            let extreme_hue =
+                byond.rounds_colours_through_single() && (a.is_nan() || a.abs() >= 1e6);
             boundary = extreme_hue || rounded(1e-3) != rounded(-1e-3);
             rounded(0.0)
         }

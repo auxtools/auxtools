@@ -3308,6 +3308,42 @@ fn a_fold_that_differs_by_platform_is_warned_about() {
         "rgb(1e20, 100, 100, space = COLORSPACE_HSV)",
         "Windows or Linux x87 extended precision may round a channel differently",
     );
+    let transition = dmasm_compiler::ByondVersion::new(515, 1644);
+    for space in ["COLORSPACE_HSV", "COLORSPACE_HSL", "COLORSPACE_HCY"] {
+        for byond in [transition, latest] {
+            for hue in ["999999", "-999999"] {
+                quiet(&format!("rgb({hue}, 0, 26, space = {space})"), byond);
+            }
+            for hue in [
+                "1000000",
+                "-1000000",
+                "1000001",
+                "-1000001",
+                "5000000",
+                "-5000000",
+                "10000000",
+                "-10000000",
+            ] {
+                warned_on(
+                    byond,
+                    &format!("rgb({hue}, 0, 26, space = {space})"),
+                    "Windows or Linux x87 extended precision may round a channel differently",
+                );
+            }
+        }
+        for hue in [
+            "999999", "-999999", "1000000", "-1000000", "5000000", "-5000000",
+        ] {
+            quiet(&format!("rgb({hue}, 0, 26, space = {space})"), old);
+        }
+    }
+    for hue in ["1000000", "-1000000", "10000000"] {
+        quiet(&format!("rgb({hue}, 0, 26)"), latest);
+        quiet(
+            &format!("rgb({hue}, 0, 26, space = COLORSPACE_RGB)"),
+            latest,
+        );
+    }
     quiet("rgb(0, 0, 71, space = COLORSPACE_HSV)", old);
 }
 
