@@ -13,14 +13,14 @@ changes, while a release tests every build in `ci/supported-builds.txt` (where f
   with DreamMaker's. The comparison runs as its own job so a dmasm failure does not stop the test
   suites.
 - The service authenticates jobs by their GitHub OIDC token, which fork pull requests do not
-  receive, so `test-linux-wine` does not run on fork pull requests. Their world tests run after
-  merge or when the author starts CI manually in a repository the service allows.
+  receive, so `test-linux-wine` does not run on fork pull requests. Their Linux and Wine world tests
+  run after merge or when the author starts CI manually in a repository the service allows.
 - Outside a release, `test-windows` runs the Windows integration suites and unit tests natively on
   the latest BYOND build, while Wine stands in for native Windows across the older builds in
-  `BUILDS` (releases run `test-windows` on all ten builds). `test-windows` enables full page heap
-  for `dd.exe` through Image File Execution Options (in both registry views) so reads or writes of
-  freed or out-of-bounds heap memory fault immediately, catching heap bugs that pass under Wine and
-  only fault intermittently under the normal Windows heap.
+  `BUILDS` (releases run `test-windows` on the representative builds). `test-windows` enables full
+  page heap for `dd.exe` through Image File Execution Options (in both registry views) so reads or
+  writes of freed or out-of-bounds heap memory fault immediately, catching heap bugs that pass under
+  Wine and only fault intermittently under the normal Windows heap.
 - A DreamMaker comparison case in `dmasm/compiler/tests/dreammaker` can restrict itself to a build
   range with a `Builds: A-B` comment and is skipped elsewhere. The PR matrix must include a build
   inside every range used, or those cases never run there.

@@ -762,8 +762,16 @@ mod tests {
 		});
 
 		std::thread::sleep(Duration::from_millis(20));
-		shared.hang_up();
-		shared.hang_up();
+		let hangup_shared = shared.clone();
+		let (hung_up_tx, hung_up_rx) = mpsc::channel();
+		let hanging_up = std::thread::spawn(move || {
+			hangup_shared.hang_up();
+			hangup_shared.hang_up();
+			let _ = hung_up_tx.send(());
+		});
+		hung_up_rx
+			.recv_timeout(Duration::from_secs(2))
+			.expect("hang_up did not complete promptly");
 
 		let read_result = read_done_rx
 			.recv_timeout(Duration::from_secs(2))
@@ -778,8 +786,15 @@ mod tests {
 			.recv_timeout(Duration::from_secs(2))
 			.expect("peer did not see EOF while Shared remained alive");
 		assert!(
-			matches!(peer_result, Ok(0) | Err(_)),
-			"peer read unexpected bytes after hang_up: {:?}",
+			matches!(peer_result, Ok(0))
+				|| matches!(
+					&peer_result,
+					Err(e) if matches!(
+						e.kind(),
+						io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::UnexpectedEof
+					)
+				),
+			"unexpected peer result after hang_up: {:?}",
 			peer_result
 		);
 
@@ -788,6 +803,7 @@ mod tests {
 		assert_eq!(shared.write(&[1]).unwrap_err().kind(), io::ErrorKind::NotConnected);
 
 		drop(shared);
+		hanging_up.join().unwrap();
 		reading.join().unwrap();
 		peer_reading.join().unwrap();
 	}
