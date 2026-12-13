@@ -960,7 +960,7 @@ file after adding a note or changing an `## Applies to` list.
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `DbgFile` check in `compare`
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `take_rounded_angles`
 - [Compiling `null` literals as variable reads](compiler/0029-null-is-a-var.md): `first_difference`
-- [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md): `judge`, `normalize`, `canonical`, `compare`
+- [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md): `judge`, `record_verdict`, `normalize`, `canonical`, `compare`
 
 ### `dmasm/compiler/examples/compare_dreammaker/dmb.rs`
 
@@ -969,7 +969,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/examples/compare_dreammaker/env.rs`
 
-- [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md): `value_to_string_data`, `Assemble::learn_globals`, `Assemble::get_global_index`, `globals_read_alike`
+- [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md): `value_to_string_data`, `Assemble::learn_globals`, `Assemble::set_proc_globals`, `Assemble::get_global_index`, `globals_read_alike`
 
 ### `dmasm/compiler/examples/compare_dreammaker/main.rs`
 
@@ -1139,9 +1139,17 @@ file after adding a note or changing an `## Applies to` list.
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`, `derefs_computed_place_value`, `keeps_operators_under_deref`, `loads_deref_update_receiver`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 
+### `dmasm/compiler/tests/byond_versions.rs`
+
+- [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md): `rgb2num_of_a_constant_colour`
+
 ### `dmasm/compiler/tests/dreammaker/fuzz-harness.dm`
 
 - [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md): `fz_show`
+
+### `dmasm/compiler/tests/dreammaker/snippets-byond_versions.dm`
+
+- [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md): `colour_literal`
 
 ### `dmasm/reload/src/debug_files.rs`
 

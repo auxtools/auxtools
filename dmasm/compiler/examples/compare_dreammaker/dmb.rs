@@ -71,6 +71,7 @@ pub struct Instance {
     pub init: Option<u32>,
 }
 
+#[cfg_attr(test, derive(Default))]
 pub struct Dmb {
     pub major: u32,
     strings: Vec<Vec<u8>>,
@@ -282,6 +283,17 @@ impl Dmb {
             .iter()
             .find(|(_, i)| *i == id)
             .map(|(n, _)| n.as_str())
+    }
+}
+
+#[cfg(test)]
+impl Dmb {
+    pub fn with_strings(strings: Vec<Vec<u8>>) -> Self {
+        Self {
+            major: 516,
+            strings,
+            ..Self::default()
+        }
     }
 }
 

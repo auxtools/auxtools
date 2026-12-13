@@ -471,6 +471,7 @@
 	return text2ascii_char("é")
 // Guards: rgb2num_of_a_constant_colour (byond_versions.rs)
 // Known: /proc/f  dmasm leaves rgb2num() in another colour space to run: DreamMaker folds it in its own precision
+var/colour_literal = "#102030"
 /proc/f(a)
 	return rgb2num("#102030", COLORSPACE_HSV)
 // Guards: tan_folds_as_each_build_does (byond_versions.rs)

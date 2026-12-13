@@ -74,7 +74,8 @@ next `// Guards:` line. Optional directives can follow:
 
 - `// Builds: A-B` gives the build range whose DreamMaker accepts the case.
 - `// Known [A-B]: PATH  WHY` marks a proc that differs intentionally, with `WHY` stating the reason.
-  It can also mark an unfixed bug, in which case `WHY` notes that.
+  It can also mark an unfixed bug, in which case `WHY` notes that. The proc must still compile and
+  assemble. If the bytecode differs, both versions must disassemble completely.
 - `// Known [A-B] on glibc 2.41: PATH  WHY` marks a proc that differs only when DreamMaker rounds
   inverse trigonometric radians to `f32`, which Linux DreamMaker does on glibc 2.41 and later. The
   comparison detects this by compiling `arctan(2)` first. dmasm must still compile and assemble the

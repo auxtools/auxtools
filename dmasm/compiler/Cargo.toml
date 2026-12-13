@@ -18,3 +18,8 @@ sha1 = "0.10.7"
 
 [features]
 serde = ["dep:serde", "dmasm-bytecode/serde"]
+
+[[example]]
+name = "compare_dreammaker"
+path = "examples/compare_dreammaker/main.rs"
+test = true
