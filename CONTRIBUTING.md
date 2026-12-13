@@ -292,11 +292,12 @@ checks, unit and extension tests, BYOND integration tests, and `.vsix` packaging
   fixed list of Windows 10 system DLL imports.
 - **BYOND test coverage:** Pushes to `master` and pull requests from this repository run a
   representative set of BYOND builds on Linux and Wine, listed in `BUILDS` in
-  `.github/workflows/ci.yml`. Pull requests from forks run builds, unit and extension tests, and
-  packaging without the BYOND integration tests. Release runs test every build in
-  [ci/supported-builds.txt](ci/supported-builds.txt) on Linux and Wine (with the expected failures
-  listed in [ci/known-broken-builds.txt](ci/known-broken-builds.txt)) and the representative set on
-  native Windows.
+  `.github/workflows/ci.yml`, plus native Windows integration and unit tests on the latest BYOND
+  build. Pull requests from forks run builds, unit and extension tests, packaging, and the native
+  Windows test job on the latest BYOND build without the Linux and Wine cloud matrix. Release runs
+  test every build in [ci/supported-builds.txt](ci/supported-builds.txt) on Linux and Wine (with the
+  expected failures listed in [ci/known-broken-builds.txt](ci/known-broken-builds.txt)) and the
+  representative set on native Windows.
 
 | Artifact | Contents |
 | --- | --- |
