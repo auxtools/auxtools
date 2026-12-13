@@ -19,6 +19,20 @@ pub(super) enum SlotLookup {
 	Absent
 }
 
+impl SlotLookup {
+	pub(super) const fn allocated_by_reload(self, local: &dmasm::reload::StaticVar) -> bool {
+		match self {
+			Self::Absent => true,
+			Self::Unresolved { replaceable } => !unresolved_needs_refusal(replaceable, local),
+			Self::Resolved(_) => false
+		}
+	}
+}
+
+pub(super) const fn unresolved_needs_refusal(replaceable: bool, local: &dmasm::reload::StaticVar) -> bool {
+	!replaceable || (!local.constant && local.value.is_none())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum SlotState {
 	Resolved(u32),
@@ -256,7 +270,7 @@ impl StagedDeferred {
 				}
 				if let StaticScope::Proc { nth, .. } = local.scope {
 					let name = local.name.as_bytes();
-					if matches!(self.statics.slot(proc_id, name, nth), SlotLookup::Absent) {
+					if self.statics.slot(proc_id, name, nth).allocated_by_reload(local) {
 						self.allocated_later.insert((proc_id, name.to_vec(), nth));
 					}
 				}
@@ -1715,6 +1729,10 @@ mod tests {
 			..ProcStatics::new()
 		};
 		base.record_owned(100, b"x".to_vec(), 0, 500);
+		base.slots.insert((100, b"rep".to_vec(), 0), SlotState::Unresolved { replaceable: true });
+		base.slots
+			.insert((100, b"fixed".to_vec(), 0), SlotState::Unresolved { replaceable: false });
+		base.slots.insert((100, b"comp".to_vec(), 0), SlotState::Unresolved { replaceable: true });
 		let mut staged = StagedDeferred::from_live(&base);
 
 		let live = |path: &str| if path == "/datum/a/f" { vec![100] } else { vec![] };
@@ -1743,42 +1761,110 @@ mod tests {
 					locals: vec![],
 					params: vec![],
 					settings: None,
-					statics: vec![dmasm::reload::StaticVar {
-						name: "x".to_owned(),
-						scope: StaticScope::Proc {
-							path: "/datum/a/f".to_owned(),
-							nth: 0
+					statics: vec![
+						dmasm::reload::StaticVar {
+							name: "x".to_owned(),
+							scope: StaticScope::Proc {
+								path: "/datum/a/f".to_owned(),
+								nth: 0
+							},
+							value: None,
+							init: None,
+							constant: false
 						},
-						value: None,
-						init: None,
-						constant: false
-					}],
+						dmasm::reload::StaticVar {
+							name: "rep".to_owned(),
+							scope: StaticScope::Proc {
+								path: "/datum/a/f".to_owned(),
+								nth: 0
+							},
+							value: Some(dmasm::reload::ConstValue::Number(11.0)),
+							init: None,
+							constant: false
+						},
+						dmasm::reload::StaticVar {
+							name: "fixed".to_owned(),
+							scope: StaticScope::Proc {
+								path: "/datum/a/f".to_owned(),
+								nth: 0
+							},
+							value: Some(dmasm::reload::ConstValue::Number(12.0)),
+							init: None,
+							constant: false
+						},
+						dmasm::reload::StaticVar {
+							name: "comp".to_owned(),
+							scope: StaticScope::Proc {
+								path: "/datum/a/f".to_owned(),
+								nth: 0
+							},
+							value: None,
+							init: None,
+							constant: false
+						},
+					],
 					warnings: vec![]
 				}],
 				..Default::default()
 			},
-			local_reads: vec![LocalReads {
-				proc: key("/datum/a/f", 0),
-				name: "x".to_owned(),
-				reads: vec![],
-				parsed: vec![],
-				kept: vec![(1, 0)]
-			}],
+			local_reads: vec![
+				LocalReads {
+					proc: key("/datum/a/f", 0),
+					name: "x".to_owned(),
+					reads: vec![],
+					parsed: vec![],
+					kept: vec![(1, 0)]
+				},
+				LocalReads {
+					proc: key("/datum/a/f", 0),
+					name: "rep".to_owned(),
+					reads: vec![],
+					parsed: vec![],
+					kept: vec![(0, 0)]
+				},
+				LocalReads {
+					proc: key("/datum/a/f", 0),
+					name: "fixed".to_owned(),
+					reads: vec![],
+					parsed: vec![],
+					kept: vec![(0, 0)]
+				},
+				LocalReads {
+					proc: key("/datum/a/f", 0),
+					name: "comp".to_owned(),
+					reads: vec![],
+					parsed: vec![],
+					kept: vec![(0, 0)]
+				},
+			],
 			..Default::default()
 		};
 		let pre1 = staged.stage_request(&first, live, no_fallback);
 		assert_eq!(StagedDeferred::resolve_in(&pre1, &key("/datum/a/f", 0)), Some(100));
 		assert_eq!(staged.statics.slot(100, b"x", 1), SlotLookup::Resolved(500));
 		assert!(staged.allocated_later.contains(&(100, b"x".to_vec(), 0)));
+		assert!(staged.allocated_later.contains(&(100, b"rep".to_vec(), 0)));
+		assert!(!staged.allocated_later.contains(&(100, b"fixed".to_vec(), 0)));
+		assert!(!staged.allocated_later.contains(&(100, b"comp".to_vec(), 0)));
+		assert_eq!(base.slot(100, b"rep", 0), SlotLookup::Unresolved { replaceable: true });
 
 		let second = HotReloadRequest {
-			local_reads: vec![LocalReads {
-				proc: key("/datum/a/f", 1),
-				name: "x".to_owned(),
-				reads: vec![],
-				parsed: vec![],
-				kept: vec![(0, 0), (1, 1)]
-			}],
+			local_reads: vec![
+				LocalReads {
+					proc: key("/datum/a/f", 1),
+					name: "x".to_owned(),
+					reads: vec![],
+					parsed: vec![],
+					kept: vec![(0, 0), (1, 1)]
+				},
+				LocalReads {
+					proc: key("/datum/a/f", 1),
+					name: "rep".to_owned(),
+					reads: vec![],
+					parsed: vec![],
+					kept: vec![(2, 0)]
+				},
+			],
 			..Default::default()
 		};
 		let pre2 = staged.stage_request(&second, live, no_fallback);
@@ -1786,5 +1872,281 @@ mod tests {
 		assert_eq!(StagedDeferred::resolve_in(&pre2, &key("/datum/a/f", 1)), Some(100));
 		assert_eq!(staged.statics.slot(100, b"x", 1), SlotLookup::Resolved(500));
 		assert!(staged.allocated_later.contains(&(100, b"x".to_vec(), 0)));
+		assert!(!staged.allocated_later.contains(&(100, b"rep".to_vec(), 0)));
+		assert!(staged.allocated_later.contains(&(100, b"rep".to_vec(), 2)));
+
+		let removed = HotReloadRequest {
+			plan: dmasm::reload::Plan {
+				removed_procs: vec![dmasm::reload::RemovedProc {
+					type_path: "/datum/a".to_owned(),
+					name: "f".to_owned(),
+					proc: key("/datum/a/f", 1),
+					verb: false
+				}],
+				..Default::default()
+			},
+			..Default::default()
+		};
+		let _ = staged.stage_request(&removed, live, no_fallback);
+		assert!(!staged.allocated_later.iter().any(|(p, ..)| *p == 100));
+	}
+
+	#[test]
+	fn table_only_literal_verification_covers_strings_null_paths_procs_and_world_started_gate() {
+		let p1 = key("/p1", 0);
+		let p2 = key("/p2", 0);
+		let p_pair = |name: &str, l1: BuiltStaticValue, l2: BuiltStaticValue| BuiltStatics {
+			procs: vec![
+				BuiltProcStatics {
+					proc: p1.clone(),
+					locals: vec![BuiltStaticLocal {
+						name: name.to_owned(),
+						nth: 0,
+						constant: false
+					}],
+					reads: vec![]
+				},
+				BuiltProcStatics {
+					proc: p2.clone(),
+					locals: vec![BuiltStaticLocal {
+						name: name.to_owned(),
+						nth: 0,
+						constant: false
+					}],
+					reads: vec![]
+				},
+			],
+			names: vec![BuiltStaticName {
+				name: name.to_owned(),
+				slots: vec![
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p1.clone(), nth: 0 },
+						constant: false,
+						computed: false,
+						literal: Some(l1)
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p2.clone(), nth: 0 },
+						constant: false,
+						computed: false,
+						literal: Some(l2)
+					},
+				],
+				inits: vec![]
+			}]
+		};
+		let world_for = |name: &[u8], v1: RuntimeLiteral, v2: RuntimeLiteral| WorldSnapshot {
+			proc_ids: HashMap::from([(p1.clone(), 1), (p2.clone(), 2)]),
+			proc_uses: HashMap::from([(1, GlobalUses::default()), (2, GlobalUses::default())]),
+			global_vars: HashMap::from([(name.to_vec(), vec![(10, Some(0)), (11, Some(0))])]),
+			slot_values: HashMap::from([(10, v1), (11, v2)]),
+			init_complete: true,
+			..WorldSnapshot::default()
+		};
+
+		let str_manifest = p_pair(
+			"s",
+			BuiltStaticValue::String("alpha".to_owned()),
+			BuiltStaticValue::String("beta".to_owned())
+		);
+		let matched = resolve_manifest(
+			&str_manifest,
+			&world_for(
+				b"s",
+				RuntimeLiteral::String("alpha".to_owned()),
+				RuntimeLiteral::String("beta".to_owned())
+			)
+		);
+		assert_eq!(
+			(matched.slot(1, b"s", 0), matched.slot(2, b"s", 0)),
+			(SlotLookup::Resolved(10), SlotLookup::Resolved(11))
+		);
+		let mismatched = resolve_manifest(
+			&str_manifest,
+			&world_for(
+				b"s",
+				RuntimeLiteral::String("beta".to_owned()),
+				RuntimeLiteral::String("alpha".to_owned())
+			)
+		);
+		assert_eq!(
+			(mismatched.slot(1, b"s", 0), mismatched.slot(2, b"s", 0)),
+			(SlotLookup::Unresolved { replaceable: true }, SlotLookup::Unresolved { replaceable: true })
+		);
+
+		let null_manifest = p_pair("n", BuiltStaticValue::Null, BuiltStaticValue::String("x".to_owned()));
+		let matched = resolve_manifest(
+			&null_manifest,
+			&world_for(b"n", RuntimeLiteral::Null, RuntimeLiteral::String("x".to_owned()))
+		);
+		assert_eq!(
+			(matched.slot(1, b"n", 0), matched.slot(2, b"n", 0)),
+			(SlotLookup::Resolved(10), SlotLookup::Resolved(11))
+		);
+		let mismatched = resolve_manifest(
+			&null_manifest,
+			&world_for(b"n", RuntimeLiteral::Number(0), RuntimeLiteral::String("x".to_owned()))
+		);
+		assert_eq!(mismatched.slot(1, b"n", 0), SlotLookup::Unresolved { replaceable: true });
+
+		let path_manifest = p_pair(
+			"t",
+			BuiltStaticValue::Path("/datum/a".to_owned()),
+			BuiltStaticValue::Path("/datum/a/proc/f".to_owned())
+		);
+		let matched = resolve_manifest(
+			&path_manifest,
+			&world_for(
+				b"t",
+				RuntimeLiteral::Path("/datum/a".to_owned()),
+				RuntimeLiteral::Path("/datum/a/f".to_owned())
+			)
+		);
+		assert_eq!(
+			(matched.slot(1, b"t", 0), matched.slot(2, b"t", 0)),
+			(SlotLookup::Resolved(10), SlotLookup::Resolved(11))
+		);
+		let wrong_proc = resolve_manifest(
+			&path_manifest,
+			&world_for(
+				b"t",
+				RuntimeLiteral::Path("/datum/a".to_owned()),
+				RuntimeLiteral::Path("/datum/a/g".to_owned())
+			)
+		);
+		assert_eq!(
+			(wrong_proc.slot(1, b"t", 0), wrong_proc.slot(2, b"t", 0)),
+			(SlotLookup::Unresolved { replaceable: true }, SlotLookup::Unresolved { replaceable: true })
+		);
+
+		let equal_siblings = p_pair(
+			"eq",
+			BuiltStaticValue::Number(10.0f32.to_bits()),
+			BuiltStaticValue::Number(10.0f32.to_bits())
+		);
+		let equal_resolved = resolve_manifest(
+			&equal_siblings,
+			&world_for(
+				b"eq",
+				RuntimeLiteral::Number(10.0f32.to_bits()),
+				RuntimeLiteral::Number(10.0f32.to_bits())
+			)
+		);
+		assert_eq!(
+			(equal_resolved.slot(1, b"eq", 0), equal_resolved.slot(2, b"eq", 0)),
+			(SlotLookup::Resolved(10), SlotLookup::Resolved(11))
+		);
+
+		let root_and_proc = BuiltStatics {
+			procs: vec![BuiltProcStatics {
+				proc: p1.clone(),
+				locals: vec![BuiltStaticLocal {
+					name: "g".to_owned(),
+					nth: 0,
+					constant: false
+				}],
+				reads: vec![]
+			}],
+			names: vec![BuiltStaticName {
+				name: "g".to_owned(),
+				slots: vec![
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Global,
+						constant: false,
+						computed: false,
+						literal: Some(BuiltStaticValue::Number(1.0f32.to_bits()))
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p1.clone(), nth: 0 },
+						constant: false,
+						computed: false,
+						literal: Some(BuiltStaticValue::Number(2.0f32.to_bits()))
+					},
+				],
+				inits: vec![]
+			}]
+		};
+		let mutated_root_before_start = WorldSnapshot {
+			proc_ids: HashMap::from([(p1.clone(), 1)]),
+			proc_uses: HashMap::from([(1, GlobalUses::default())]),
+			global_vars: HashMap::from([(b"g".to_vec(), vec![(20, Some(0)), (21, Some(0))])]),
+			slot_values: HashMap::from([
+				(20, RuntimeLiteral::Number(99.0f32.to_bits())),
+				(21, RuntimeLiteral::Number(2.0f32.to_bits()))
+			]),
+			init_complete: true,
+			world_started: false,
+			..WorldSnapshot::default()
+		};
+		assert_eq!(
+			resolve_manifest(&root_and_proc, &mutated_root_before_start).slot(1, b"g", 0),
+			SlotLookup::Unresolved { replaceable: true }
+		);
+		let mutated_root_after_start = WorldSnapshot {
+			world_started: true,
+			..mutated_root_before_start
+		};
+		assert_eq!(
+			resolve_manifest(&root_and_proc, &mutated_root_after_start).slot(1, b"g", 0),
+			SlotLookup::Resolved(21)
+		);
+
+		let mutated_proc_after_start = WorldSnapshot {
+			slot_values: HashMap::from([
+				(20, RuntimeLiteral::Number(99.0f32.to_bits())),
+				(21, RuntimeLiteral::Number(77.0f32.to_bits()))
+			]),
+			..mutated_root_after_start
+		};
+		assert_eq!(
+			resolve_manifest(&root_and_proc, &mutated_proc_after_start).slot(1, b"g", 0),
+			SlotLookup::Unresolved { replaceable: true }
+		);
+
+		let root_const_and_proc = BuiltStatics {
+			procs: vec![BuiltProcStatics {
+				proc: p1.clone(),
+				locals: vec![BuiltStaticLocal {
+					name: "c".to_owned(),
+					nth: 0,
+					constant: true
+				}],
+				reads: vec![]
+			}],
+			names: vec![BuiltStaticName {
+				name: "c".to_owned(),
+				slots: vec![
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Global,
+						constant: true,
+						computed: false,
+						literal: Some(BuiltStaticValue::Number(1.0f32.to_bits()))
+					},
+					BuiltStaticSlot {
+						kind: BuiltStaticKind::Proc { proc: p1.clone(), nth: 0 },
+						constant: true,
+						computed: false,
+						literal: Some(BuiltStaticValue::Number(2.0f32.to_bits()))
+					},
+				],
+				inits: vec![]
+			}]
+		};
+		let mutated_root_const_after_start = WorldSnapshot {
+			proc_ids: HashMap::from([(p1, 1)]),
+			proc_uses: HashMap::from([(1, GlobalUses::default())]),
+			global_vars: HashMap::from([(b"c".to_vec(), vec![(30, Some(var_flags::CONST)), (31, Some(var_flags::CONST))])]),
+			slot_values: HashMap::from([
+				(30, RuntimeLiteral::Number(99.0f32.to_bits())),
+				(31, RuntimeLiteral::Number(2.0f32.to_bits()))
+			]),
+			init_complete: true,
+			world_started: true,
+			..WorldSnapshot::default()
+		};
+		assert_eq!(
+			resolve_manifest(&root_const_and_proc, &mutated_root_const_after_start).slot(1, b"c", 0),
+			SlotLookup::Unresolved { replaceable: true }
+		);
 	}
 }

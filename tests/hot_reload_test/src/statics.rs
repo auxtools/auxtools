@@ -755,9 +755,18 @@ pub fn statics(built: Built) {
 	watcher.wait_closed();
 	source.restore();
 	let mut watcher = _world.connect_watcher_before_start();
-	watcher.send(Request::BuiltStatics(auxtools_cli::reload::built_statics(
-		source.snapshot.as_ref().unwrap()
-	)));
+	let mut built_statics = auxtools_cli::reload::built_statics(source.snapshot.as_ref().unwrap());
+	let mut forced_unresolved = false;
+	for entry in &mut built_statics.names {
+		if entry.name == "st_def_lit" {
+			for slot in &mut entry.slots {
+				slot.literal = Some(BuiltStaticValue::Number(999.0f32.to_bits()));
+				forced_unresolved = true;
+			}
+		}
+	}
+	assert!(forced_unresolved, "expected st_def_lit in BuiltStatics manifest");
+	watcher.send(Request::BuiltStatics(built_statics));
 	watcher.send(Request::SourceGlobals(auxtools_cli::reload::source_globals(
 		source.snapshot.as_ref().unwrap()
 	)));
@@ -768,15 +777,35 @@ pub fn statics(built: Built) {
 			"/proc/st_def_target(which)\n\tif (which == 1)\n\t\tvar/static/st_def_val = st_def_seed()\n\t\treturn 0",
 			"/proc/st_def_target(which)\n\tif (which == 2)\n\t\tvar/static/st_def_val = st_def_seed() + 100\n\t\treturn st_def_val\n\tif (which == \
 			 1)\n\t\tvar/static/st_def_val = st_def_seed() + 10\n\t\treturn 0"
+		),
+		(
+			"/proc/st_def_rep()\n\tvar/static/st_def_lit = 40\n\treturn 0",
+			"/proc/st_def_rep()\n\tvar/static/st_def_lit = 40\n\tvar/static/st_def_dep = st_def_lit + st_def_seed()\n\treturn \"[st_def_lit] \
+			 [st_def_dep]\""
 		)
 	]);
-	let req1 = Request::HotReload(Box::new(auxtools_cli::reload::request(
+	let raw_req1 = auxtools_cli::reload::request(
 		&deferred1.changes,
 		&deferred1.before,
 		auxtools_cli::reload::shadowing_procs(&deferred1.before),
 		deferred1.after.clone(),
 		true
-	)));
+	);
+	assert!(
+		raw_req1.plan.reloads.iter().any(|r| {
+			r.proc.path == "/st_def_rep" && r.statics.iter().any(|s| s.name == "st_def_lit") && r.statics.iter().any(|s| s.name == "st_def_dep")
+		}),
+		"expected st_def_rep reload to carry both st_def_lit and st_def_dep: {:?}",
+		raw_req1.plan.reloads
+	);
+	assert!(
+		raw_req1
+			.global_init
+			.as_ref()
+			.is_some_and(|init| init.owners.iter().flatten().any(|o| o.proc.path == "/st_def_rep")),
+		"expected global_init to include st_def_rep's dependent initializer"
+	);
+	let req1 = Request::HotReload(Box::new(raw_req1));
 	let res1 = expect_reload_result(watcher.request(req1));
 	assert!(res1.applied, "first deferred reload failed: {:?}", res1);
 	assert!(
@@ -818,9 +847,12 @@ pub fn statics(built: Built) {
 	let mut client = _world.connect();
 	wait_for_world_new(&mut client);
 	assert_eq!(
-		eval(&mut client, "\"[st_def_target(1)] [st_def_target(2)] [st_def_runs] [st_five]\""),
-		"\"27 107 2 100\"",
-		"two deferred reloads before world/New kept staged static ownership and globals"
+		eval(
+			&mut client,
+			"\"[st_def_target(1)] [st_def_target(2)] [st_def_rep()] [st_def_runs] [st_five]\""
+		),
+		"\"27 107 40 47 3 100\"",
+		"two deferred reloads before world/New kept staged static ownership, replaceable literals, and globals"
 	);
 	println!("ok: two deferred reloads before world/New resolve early initializers and preserve globals");
 

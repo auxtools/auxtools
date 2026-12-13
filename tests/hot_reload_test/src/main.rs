@@ -381,6 +381,20 @@ struct Built {
 
 fn build(section: &str) -> Built {
 	let source = Source::copy_host(section);
+	if section == "declarations" {
+		let reload_dm = source.text("reload.dm");
+		assert_eq!(reload_dm.matches("/proc/first_def()\n").count(), 1);
+		std::fs::write(
+			source.dir.join("reload.dm"),
+			reload_dm.replace(
+				"/proc/first_def()\n",
+				"/obj/hr_ba\n\tbound_x = 1\n\tbound_y = 2\n\tbound_width = 12\n\tbound_height = 14\n\tstep_x = 3\n\tstep_y = 4\n\tstep_size = \
+				 11\n\n/obj/hr_bb\n\tbound_x = 5\n\tbound_y = 6\n\tbound_width = 20\n\tbound_height = 22\n\tstep_x = 7\n\tstep_y = 8\n\tstep_size = \
+				 15\n\n/proc/first_def()\n"
+			)
+		)
+		.unwrap();
+	}
 	if section == "bounds" {
 		let main = source.text("main.dm");
 		assert_eq!(main.matches("\tfps = 100\n").count(), 1);
@@ -395,9 +409,9 @@ fn build(section: &str) -> Built {
 			source.dir.join("reload.dm"),
 			reload_dm.replace(
 				"/proc/first_def()\n",
-				"/obj/ns_a\n\tbound_x = 2\n\tbound_y = 3\n\tbound_width = 10\n\tbound_height = 12\n\tstep_x = 1\n\tstep_y = \
-				 2\n\n/obj/ns_b\n\tbound_x = 4\n\tbound_y = 5\n\tbound_width = 20\n\tbound_height = 24\n\tstep_x = 6\n\tstep_y = \
-				 7\n\n/obj/ns_pair\n\tparent_type = /obj/ns_a\n\tbounds = \"64,48\"\n\n/obj/ns_colon\n\tparent_type = /obj/ns_a\n\tbounds = \
+				"/obj/ns_a\n\tbound_x = 2\n\tbound_y = 3\n\tbound_width = 10\n\tbound_height = 12\n\tstep_x = 1\n\tstep_y = 2\n\tstep_size = \
+				 9\n\n/obj/ns_b\n\tbound_x = 4\n\tbound_y = 5\n\tbound_width = 20\n\tbound_height = 24\n\tstep_x = 6\n\tstep_y = 7\n\tstep_size = \
+				 13\n\n/obj/ns_pair\n\tparent_type = /obj/ns_a\n\tbounds = \"64,48\"\n\n/obj/ns_colon\n\tparent_type = /obj/ns_a\n\tbounds = \
 				 \"2:5,3:9 to 4:20,5:24\"\n\n/obj/ns_wxh\n\tparent_type = /obj/ns_a\n\tbounds = \"64x48\"\n\n/obj/ns_null\n\tparent_type = \
 				 /obj/ns_a\n\tbounds = null\n\n/obj/ns_num\n\tparent_type = /obj/ns_a\n\tbounds = 18\n\n/obj/ns_inherit\n\tparent_type = \
 				 /obj/ns_a\n\n/proc/first_def()\n"
@@ -3526,20 +3540,20 @@ fn declarations(built: Built) {
 	assert_eq!(eval(&mut client, "(new /datum/hr_t).hr_own"), "1");
 	println!("ok: parent type change");
 
+	assert_bounds_block(&mut client, "/obj/hr_ba", [1, 2, 12, 14], [3.0, 4.0, 11.0]);
+	assert_bounds_block(&mut client, "/obj/hr_bb", [5, 6, 20, 22], [7.0, 8.0, 15.0]);
 	let changes = source.edit(
 		"reload.dm",
 		"/proc/first_def()\n",
-		"/obj/hr_ba\n\tbound_x = 1\n\tbound_y = 2\n\tbound_width = 12\n\tbound_height = 14\n\tstep_x = 3\n\tstep_y = 4\n\n/obj/hr_bb\n\tbound_x = \
-		 5\n\tbound_y = 6\n\tbound_width = 20\n\tbound_height = 22\n\tstep_x = 7\n\tstep_y = 8\n\n/obj/hr_b_pair\n\tparent_type = \
-		 /obj/hr_ba\n\tbounds = \"64,48\"\n\n/obj/hr_b_pair/sub\n\n/obj/hr_b_pair/override\n\tbound_height = 10\n\n/obj/hr_b_range\n\tparent_type = \
-		 /obj/hr_ba\n\tbounds = \"20,24 to 5,9\"\n\n/obj/hr_b_colon\n\tparent_type = /obj/hr_ba\n\tbounds = \"1:1,1:1 to \
-		 2:32,2:32\"\n\n/obj/hr_b_num\n\tparent_type = /obj/hr_ba\n\tbounds = 24\n\n/obj/hr_b_invalid\n\tparent_type = /obj/hr_ba\n\tbounds = \
-		 \"64x48\"\n\n/obj/hr_b_null\n\tparent_type = /obj/hr_ba\n\tbounds = null\n\n/obj/hr_b_order\n\tparent_type = /obj/hr_ba\n\tbounds = \"5,9 \
-		 to 20,24\"\n\tbound_x = 11\n\tbound_height = 99\n\n/obj/hr_b_order_before\n\tparent_type = /obj/hr_ba\n\tbound_x = 11\n\tbound_height = \
-		 99\n\tbounds = \"5,9 to 20,24\"\n\n/obj/hr_b_unsupported\n\tparent_type = /obj/hr_ba\n\tbounds = \
-		 \"NORTH,WEST\"\n\nvar/obj/hr_b_pair/hr_b_kept\n\n/proc/hr_b_keep()\n\thr_b_kept = new\n\n/proc/hr_b_fields(obj/o)\n\treturn \"[o.bound_x] \
-		 [o.bound_y] [o.bound_width] [o.bound_height] [o.step_x] [o.step_y]\"\n\n/proc/hr_b_state(path)\n\treturn hr_b_fields(new \
-		 path)\n\n/proc/first_def()\n"
+		"/obj/hr_b_pair\n\tparent_type = /obj/hr_ba\n\tbounds = \"64,48\"\n\n/obj/hr_b_pair/sub\n\n/obj/hr_b_pair/override\n\tbound_height = \
+		 10\n\n/obj/hr_b_range\n\tparent_type = /obj/hr_ba\n\tbounds = \"20,24 to 5,9\"\n\n/obj/hr_b_colon\n\tparent_type = /obj/hr_ba\n\tbounds = \
+		 \"1:1,1:1 to 2:32,2:32\"\n\n/obj/hr_b_num\n\tparent_type = /obj/hr_ba\n\tbounds = 24\n\n/obj/hr_b_invalid\n\tparent_type = \
+		 /obj/hr_ba\n\tbounds = \"64x48\"\n\n/obj/hr_b_null\n\tparent_type = /obj/hr_ba\n\tbounds = null\n\n/obj/hr_b_order\n\tparent_type = \
+		 /obj/hr_ba\n\tbounds = \"5,9 to 20,24\"\n\tbound_x = 11\n\tbound_height = 99\n\n/obj/hr_b_order_before\n\tparent_type = \
+		 /obj/hr_ba\n\tbound_x = 11\n\tbound_height = 99\n\tbounds = \"5,9 to 20,24\"\n\n/obj/hr_b_unsupported\n\tparent_type = \
+		 /obj/hr_ba\n\tbounds = \"NORTH,WEST\"\n\nvar/obj/hr_b_pair/hr_b_kept\n\n/proc/hr_b_keep()\n\thr_b_kept = \
+		 new\n\n/proc/hr_b_fields(obj/o)\n\treturn \"[o.bound_x] [o.bound_y] [o.bound_width] [o.bound_height] [o.step_x] \
+		 [o.step_y]\"\n\n/proc/hr_b_state(path)\n\treturn hr_b_fields(new path)\n\n/proc/first_def()\n"
 	);
 	reload(&mut watcher, &changes);
 	eval(&mut client, "hr_b_keep()");
@@ -3601,6 +3615,17 @@ fn declarations(built: Built) {
 	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_null)"), "\"0 0 32 32 7 8\"");
 	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_order)"), "\"11 8 16 99 7 8\"");
 	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_order_before)"), "\"4 8 16 16 7 8\"");
+	let bb_steps = [7.0, 8.0, 15.0];
+	assert_bounds_block(&mut client, "/obj/hr_b_pair", [0, 0, 64, 48], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_pair/sub", [0, 0, 64, 48], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_pair/override", [0, 0, 64, 10], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_range", [4, 8, 16, 16], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_colon", [0, 0, 2, 2], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_num", [0, 0, 24, 24], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_invalid", [0, 0, 32, 32], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_null", [0, 0, 32, 32], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_order", [11, 8, 16, 99], bb_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_order_before", [4, 8, 16, 16], bb_steps);
 	let changes = source.edit(
 		"reload.dm",
 		"/obj/hr_b_pair\n\tparent_type = /obj/hr_bb\n",
@@ -3618,6 +3643,10 @@ fn declarations(built: Built) {
 	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair)"), "\"0 0 64 48 3 4\"");
 	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair/sub)"), "\"0 0 64 48 3 4\"");
 	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_pair/override)"), "\"0 0 64 10 3 4\"");
+	let ba_steps = [3.0, 4.0, 11.0];
+	assert_bounds_block(&mut client, "/obj/hr_b_pair", [0, 0, 64, 48], ba_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_pair/sub", [0, 0, 64, 48], ba_steps);
+	assert_bounds_block(&mut client, "/obj/hr_b_pair/override", [0, 0, 64, 10], ba_steps);
 	let changes = source.edit(
 		"reload.dm",
 		"/obj/hr_b_unsupported\n\tparent_type = /obj/hr_ba\n",
@@ -3632,6 +3661,7 @@ fn declarations(built: Built) {
 		"{:?}",
 		result.warnings
 	);
+	assert_bounds_block(&mut client, "/obj/hr_b_unsupported", [5, 6, 20, 22], bb_steps);
 	assert_eq!(eval(&mut client, "hr_b_state(/obj/hr_b_unsupported)"), "\"-1 -1 2 2 7 8\"");
 	println!("ok: bounds on parent type change");
 
@@ -4263,9 +4293,45 @@ fn resources(built: Built) {
 	println!("ok: reload without a debugger");
 }
 
+fn read_bounds_block(client: &mut Client, path: &str) -> ([i16; 4], [f32; 3], [u32; 5]) {
+	let raw_text = eval(client, &format!("#bounds-block {}", path));
+	let words: Vec<u32> = raw_text
+		.split_whitespace()
+		.map(|part| u32::from_str_radix(part, 16).unwrap_or_else(|_| panic!("{}: invalid bounds_block word in {:?}", path, raw_text)))
+		.collect();
+	let words: [u32; 5] = words
+		.try_into()
+		.unwrap_or_else(|_| panic!("{}: expected 5 bounds_block words, got {:?}", path, raw_text));
+	let bounds = [
+		(words[0] & 0xFFFF) as u16 as i16,
+		(words[0] >> 16) as u16 as i16,
+		(words[1] & 0xFFFF) as u16 as i16,
+		(words[1] >> 16) as u16 as i16
+	];
+	let steps = [f32::from_bits(words[2]), f32::from_bits(words[3]), f32::from_bits(words[4])];
+	(bounds, steps, words)
+}
+
+#[track_caller]
+fn assert_bounds_block(client: &mut Client, path: &str, expected_bounds: [i16; 4], expected_steps: [f32; 3]) {
+	let (bounds, steps, raw) = read_bounds_block(client, path);
+	assert_eq!(bounds, expected_bounds, "{}: bounds_block bounds mismatch (raw {:08x?})", path, raw);
+	assert_eq!(
+		steps.map(f32::to_bits),
+		expected_steps.map(f32::to_bits),
+		"{}: bounds_block steps mismatch: got {:?}, expected {:?} (raw {:08x?})",
+		path,
+		steps,
+		expected_steps,
+		raw
+	);
+}
+
 fn bounds(built: Built) {
 	let (mut source, _world, mut client, mut watcher) = start(built);
 	assert_eq!(eval(&mut client, "world.icon_size"), "\"48x16\"");
+	assert_bounds_block(&mut client, "/obj/ns_a", [2, 3, 10, 12], [1.0, 2.0, 9.0]);
+	assert_bounds_block(&mut client, "/obj/ns_b", [4, 5, 20, 24], [6.0, 7.0, 13.0]);
 	let state = |client: &mut Client, path: &str| {
 		eval(
 			client,
@@ -4308,5 +4374,12 @@ fn bounds(built: Built) {
 	assert_eq!(state(&mut client, "/obj/ns_null"), "\"0 0 48 16 6 7\"");
 	assert_eq!(state(&mut client, "/obj/ns_num"), "\"0 0 18 18 6 7\"");
 	assert_eq!(state(&mut client, "/obj/ns_inherit"), "\"4 5 20 24 6 7\"");
+	let ns_b_steps = [6.0, 7.0, 13.0];
+	assert_bounds_block(&mut client, "/obj/ns_pair", [0, 0, 64, 48], ns_b_steps);
+	assert_bounds_block(&mut client, "/obj/ns_colon", [1, 2, 3, 3], ns_b_steps);
+	assert_bounds_block(&mut client, "/obj/ns_wxh", [0, 0, 48, 16], ns_b_steps);
+	assert_bounds_block(&mut client, "/obj/ns_null", [0, 0, 48, 16], ns_b_steps);
+	assert_bounds_block(&mut client, "/obj/ns_num", [0, 0, 18, 18], ns_b_steps);
+	assert_bounds_block(&mut client, "/obj/ns_inherit", [4, 5, 20, 24], ns_b_steps);
 	println!("ok: bounds with non-square world.icon_size");
 }

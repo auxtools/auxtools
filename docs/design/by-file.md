@@ -490,7 +490,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `auxtools/src/registry.rs`
 
-- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_with_trace`, `resolve_traced`, `resolve_appearance_unlink_tail`, `resolve_appearance_set_member`
+- [Unlinking and reinserting changed appearances](auxtools/0018-a-changed-appearance-is-unlinked-by-byond-and-reinserted-by-auxtools.md): `resolve_with_trace`, `resolve_traced`, `resolve_appearance_unlink_tail`, `resolve_appearance_set_member`, `resolve_turf_record_offsets`, `turf_pinned_check`
 
 ### `auxtools/src/registry/builds.rs`
 
@@ -633,7 +633,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `of`, `running`, `proc_changed`, `by_file`, `world_ended`, `world_loaded`, `Code::read`
 - [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `index`
 - [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
-- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `LocalOp`, `Code::read`, `Code::is_complete`, `Code::instruction_places`, `Code::scope_offset`, `exact_running`
+- [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `LocalOp`, `Code::read`, `Code::is_complete`, `Code::instruction_places`, `Code::scope_offset`, `select_running_code`, `exact_running`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `Code::offset_of`
 
 ### `debug_server/src/connection.rs`
@@ -756,7 +756,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `debug_server/src/reload_statics.rs`
 
-- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `ProcStatics`, `SlotLookup`, `SlotState`, `RuntimeLiteral`, `StagedDeferred`, `resolve_world`, `resolve_manifest`, `extract_init_assigns`
+- [Finding the slots of statics and consts](debug-server/0042-finding-the-slots-of-statics-and-consts.md): `ProcStatics`, `SlotLookup`, `SlotState`, `RuntimeLiteral`, `StagedDeferred`, `unresolved_needs_refusal`, `resolve_world`, `resolve_manifest`, `extract_init_assigns`
 
 ### `debug_server/src/resource_reload.rs`
 
@@ -804,7 +804,7 @@ file after adding a note or changing an `## Applies to` list.
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md): queueing of a spawn
 - [Choosing variable IDs for new locals and parameters](debug-server/0032-choosing-var-ids-for-new-locals-and-parameters.md): `call_with_locals`
 - [String reference ownership in world tables](debug-server/0034-who-holds-references-to-strings.md): `Evaluation::run_stub`, `eval_code`
-- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `INTERACTIVE_POLICY`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::take_interactive_stop`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `handle_eval_interactive`, `Server::evaluating`, `Server::lend`
+- [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `Evaluation`, `EVAL_RAN`, `EVAL_ERRORS`, `INTERACTIVE_POLICY`, `InteractiveEvalGuard`, `Evaluation::runs`, `Evaluation::ran`, `Evaluation::begin`, `Evaluation::forget_error`, `Evaluation::take_error`, `Evaluation::runtime`, `Evaluation::take_interactive_stop`, `Evaluation::callee_notes`, `compile_and_run_expr`, `eval_expr`, `handle_eval_interactive`, `Server::evaluating`, `Server::lend`
 - [How CI builds and runs the tests](reload/0025-build-and-release-how-ci-runs-the-tests.md): `handle_eval`
 
 ### `debug_server/src/server/journaling.rs`

@@ -482,6 +482,10 @@ var/st_five = 100
 		return 0
 	return 0
 
+/proc/st_def_rep()
+	var/static/st_def_lit = 40
+	return 0
+
 var/st_def_runs = 0
 
 /proc/st_def_seed()

@@ -257,8 +257,9 @@ luminance to `f32` across `floorf` and `fabsf` calls, and truncates each channel
 directly from x87 without storing to `f32`. Windows uses scalar `f32` SSE arithmetic on every
 build, so channels near a half-integer can differ by one between Linux and Windows (276 of 31,752
 sampled colors differed on 516.1688). The compiler approximates Linux DreamMaker's x87 calculation
-in `f64` across all supported builds and warns near rounding boundaries or extreme hues where
-Windows or Linux x87 extended precision can produce a different channel value.
+in `f64` across all supported builds and warns near rounding boundaries or, from 515.1644 onward,
+at hues with magnitude `1e6` or larger where Windows `f32` or Linux x87 extended precision can
+produce a different channel value.
 
 `rgb2num()` folds RGB results into lists of integers. It accepts short or long hex colors (with or
 without alpha), named colors in any case, or `null` (which means white). Any color space other than

@@ -577,6 +577,11 @@ impl Server {
 			#[cfg(feature = "test-commands")]
 			Ok(console::Command::ProcEntry(proc)) => hot_reload::proc_entry_words(proc).unwrap_or_else(|e| format!("Failed: {}", e)),
 			#[cfg(feature = "test-commands")]
+			Ok(console::Command::BoundsBlock(path)) => match hot_reload::bounds_block_words(path) {
+				Ok([w0, w1, w2, w3, w4]) => format!("{:08x} {:08x} {:08x} {:08x} {:08x}", w0, w1, w2, w3, w4),
+				Err(e) => format!("Failed: {}", e)
+			},
+			#[cfg(feature = "test-commands")]
 			Ok(console::Command::InList { proc, param }) => match self.evaluating(|| hot_reload::in_list_values(proc, param)) {
 				Ok(values) => values.join(","),
 				Err(e) => format!("Failed: {}", e)
@@ -779,7 +784,7 @@ impl Server {
 			.proc("/proc/auxtools_expr_stub")
 			.ok_or("this world has no /proc/auxtools_expr_stub for evaluating expressions")?;
 
-		let _interactive_guard = interactive.map(|interactive| {
+		let interactive_guard = interactive.map(|interactive| {
 			self.eval_inspection = EvalInspection::Running {
 				owner: interactive.owner,
 				asking: interactive.asking,
@@ -789,8 +794,13 @@ impl Server {
 			InteractivePolicyGuard::install(interactive.filter)
 		});
 
+		#[cfg(feature = "test-commands")]
+		if interactive_guard.is_some() && command == "\"__auxtools_interactive_panic__\"" {
+			panic!("asked for with interactive panic");
+		}
+
 		let run = Evaluation::run_stub(&proc, assembly, &locals, &arg_values, |call| self.lend(call))?;
-		drop(_interactive_guard);
+		drop(interactive_guard);
 		match run {
 			StubRun::WorldEnded => {
 				std::mem::forget(args);
@@ -925,9 +935,10 @@ impl Server {
 		self.next_eval_token = self.next_eval_token.wrapping_add(1).max(1);
 		let token = self.next_eval_token;
 		let reached = (!dmasm::compiler::is_body(command)).then(|| format!("({})", command));
+		let mut guard = InteractiveEvalGuard::new(self);
 		let EvalOutcome {
 			value, still_running, notes, ..
-		} = self.eval_expr(EvalRequest {
+		} = guard.server().eval_expr(EvalRequest {
 			interactive: Some(InteractiveEval {
 				owner: asking.client,
 				asking,
@@ -936,7 +947,7 @@ impl Server {
 			}),
 			..EvalRequest::new(frame_id, command)
 		});
-		match std::mem::replace(&mut self.eval_inspection, EvalInspection::Idle) {
+		match guard.take_state() {
 			EvalInspection::Idle => {
 				let response = self.eval_response(value, still_running, reached, frame_id);
 				self.send_callee_errors(notes);
@@ -1073,6 +1084,87 @@ pub(super) fn expr_stub_in_chain(byond: Byond, mut ctx: *mut raw_types::procs::E
 	None
 }
 
+struct InteractiveEvalGuard<'a>(&'a mut Server);
+
+impl<'a> InteractiveEvalGuard<'a> {
+	const fn new(server: &'a mut Server) -> Self {
+		Self(server)
+	}
+
+	const fn server(&mut self) -> &mut Server {
+		self.0
+	}
+
+	const fn take_state(self) -> EvalInspection {
+		let state = std::mem::replace(&mut self.0.eval_inspection, EvalInspection::Idle);
+		std::mem::forget(self);
+		state
+	}
+}
+
+impl Drop for InteractiveEvalGuard<'_> {
+	fn drop(&mut self) {
+		self.0.eval_inspection = EvalInspection::Idle;
+	}
+}
+
 fn texts(diagnostics: &[dmasm::diagnostic::Diagnostic]) -> Vec<String> {
 	diagnostics.iter().map(ToString::to_string).collect()
+}
+
+#[cfg(test)]
+mod tests {
+	use std::panic::{catch_unwind, AssertUnwindSafe};
+
+	use super::InteractiveEvalGuard;
+	use crate::server::{pause::EvalInspection, sessions::Asking, Server, TEST_SERVER_LOCK};
+
+	fn running_state() -> EvalInspection {
+		EvalInspection::Running {
+			owner: 1,
+			asking: Asking { client: 1, id: Some(1) },
+			token: 1,
+			arg_names: vec![]
+		}
+	}
+
+	#[test]
+	fn interactive_eval_guard_extracts_and_clears_state_on_unwind() {
+		let _lock = TEST_SERVER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+		let mut server = Server::listen().unwrap();
+
+		let extracted = {
+			let mut guard = InteractiveEvalGuard::new(&mut server);
+			guard.server().eval_inspection = running_state();
+			guard.take_state()
+		};
+		assert!(matches!(extracted, EvalInspection::Running { token: 1, .. }));
+		assert!(matches!(server.eval_inspection, EvalInspection::Idle));
+
+		let panicked = catch_unwind(AssertUnwindSafe(|| {
+			let mut guard = InteractiveEvalGuard::new(&mut server);
+			guard.server().eval_inspection = running_state();
+			panic!("direct interactive unwind");
+		}));
+		assert!(panicked.is_err());
+		assert!(matches!(server.eval_inspection, EvalInspection::Idle));
+
+		let extracted_abandoned = {
+			let mut guard = InteractiveEvalGuard::new(&mut server);
+			guard.server().eval_inspection = EvalInspection::Abandoned;
+			assert!(guard.server().eval_inspection.is_abandoned());
+			guard.take_state()
+		};
+		assert!(matches!(extracted_abandoned, EvalInspection::Abandoned));
+		assert!(matches!(server.eval_inspection, EvalInspection::Idle));
+
+		let panicked_abandoned = catch_unwind(AssertUnwindSafe(|| {
+			let mut guard = InteractiveEvalGuard::new(&mut server);
+			guard.server().eval_inspection = EvalInspection::Abandoned;
+			assert!(guard.server().eval_inspection.is_abandoned());
+			panic!("unwind after abandonment");
+		}));
+		assert!(panicked_abandoned.is_err());
+		assert!(matches!(server.eval_inspection, EvalInspection::Idle));
+	}
 }

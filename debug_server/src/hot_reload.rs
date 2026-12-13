@@ -2363,10 +2363,6 @@ fn world_keys(entry: &ProcEntryWords) -> Vec<u32> {
 	keys
 }
 
-const fn unresolved_needs_refusal(replaceable: bool, local: &dmasm::reload::StaticVar) -> bool {
-	!replaceable || (!local.constant && local.value.is_none())
-}
-
 fn new_statics(
 	code: &ProcReload,
 	target_proc: Option<u32>,
@@ -2383,7 +2379,7 @@ fn new_statics(
 		};
 		let existing = target_proc.map_or(statics::SlotLookup::Absent, |proc_id| proc_statics.slot(proc_id, &name, nth));
 		match existing {
-			statics::SlotLookup::Unresolved { replaceable } if unresolved_needs_refusal(replaceable, local) => {
+			statics::SlotLookup::Unresolved { replaceable } if statics::unresolved_needs_refusal(replaceable, local) => {
 				return Err(format!("static local {}: cannot find its storage in the running world", local.name));
 			}
 			statics::SlotLookup::Unresolved { .. } => {}
@@ -3065,6 +3061,16 @@ pub fn proc_entry_words(path: &str) -> Result<String, String> {
 		text(ProcEntryWords::CATEGORY),
 		text(ProcEntryWords::PATH_BASENAME)
 	))
+}
+
+#[cfg(feature = "test-commands")]
+pub fn bounds_block_words(path: &str) -> Result<[u32; 5], String> {
+	let type_id = find_type(path)?;
+	let mut words = [0u32; 5];
+	for (i, word) in words.iter_mut().enumerate() {
+		*word = unsafe { runtime_tables::type_field(type_id, 0x40 + i * 4) }?;
+	}
+	Ok(words)
 }
 
 #[cfg(feature = "test-commands")]
@@ -5640,8 +5646,9 @@ mod tests {
 	#[test]
 	fn new_statics_refuses_non_replaceable_unresolved_kept_slot_and_allows_replaceable_literals() {
 		use super::{
-			new_statics, statics, unresolved_needs_refusal, AddedVars, CodeStrings, ConstValue, HashMap, Pending, ProcKey, ProcReload,
-			StagedInstances, StaticScope
+			new_statics,
+			statics::{self, unresolved_needs_refusal},
+			AddedVars, CodeStrings, ConstValue, HashMap, Pending, ProcKey, ProcReload, StagedInstances, StaticScope
 		};
 		let mut proc_statics = statics::ProcStatics {
 			initialized: true,
@@ -5793,5 +5800,103 @@ mod tests {
 			})
 			.collect();
 		assert_eq!(ids, vec![Some(501), Some(502)]);
+	}
+
+	#[test]
+	fn early_owned_slots_defers_new_sibling_reading_replaceable_static_and_rejects_invalid_reads() {
+		use dmasm::{
+			reload::{GlobalInit, ProcReload, StaticOwner},
+			GlobalVar, Instruction, Node, Variable
+		};
+
+		use super::{early_owned_slots, statics, HashMap, ProcKey, StaticScope, WorldGlobals};
+
+		let proc_key = ProcKey {
+			path: "/p".to_owned(),
+			override_id: 0
+		};
+		let pre_overrides = HashMap::from([("/p".to_owned(), vec![Some(10)])]);
+		let mut base = statics::ProcStatics {
+			initialized: true,
+			..statics::ProcStatics::new()
+		};
+		base.record_owned(10, b"early".to_vec(), 0, 50);
+		base.slots
+			.insert((10, b"rep".to_vec(), 0), statics::SlotState::Unresolved { replaceable: true });
+		base.slots
+			.insert((10, b"fixed".to_vec(), 0), statics::SlotState::Unresolved { replaceable: false });
+
+		let mut staged = statics::StagedDeferred::from_live(&base);
+		staged.allocated_later.insert((10, b"rep".to_vec(), 0));
+		staged.allocated_later.insert((10, b"dep".to_vec(), 0));
+
+		let proc_var = |name: &[u8]| {
+			Variable::Global(GlobalVar::named(
+				name,
+				Some(StaticScope::Proc {
+					path: "/p".to_owned(),
+					nth: 0
+				})
+			))
+		};
+		let make_init = |nodes: Vec<Node>, owners: Vec<Option<StaticOwner>>| GlobalInit {
+			code: ProcReload {
+				proc: ProcKey {
+					path: "(global init)".to_owned(),
+					override_id: 0
+				},
+				nodes,
+				locals: vec![],
+				params: vec![],
+				settings: None,
+				statics: vec![],
+				warnings: vec![]
+			},
+			table: 0,
+			owners
+		};
+		let owner = Some(StaticOwner {
+			proc: proc_key.clone(),
+			new: false
+		});
+
+		let ok_init = make_init(
+			vec![
+				Node::Instruction(Instruction::PushInt(1), ()),
+				Node::Instruction(Instruction::SetVar(proc_var(b"early")), ()),
+				Node::Instruction(Instruction::GetVar(proc_var(b"rep")), ()),
+				Node::Instruction(Instruction::SetVar(proc_var(b"dep")), ()),
+			],
+			vec![owner.clone(), owner.clone()]
+		);
+		let mut world_globals = WorldGlobals::default();
+		let (resolved, waits) =
+			early_owned_slots(&ok_init, &pre_overrides, &staged, &mut world_globals).expect("replaceable sibling should defer dependent new static");
+		assert_eq!(waits, vec![false, true]);
+		let early_set_id = match &resolved.code.nodes[1] {
+			Node::Instruction(Instruction::SetVar(Variable::Global(global)), _) => global.id,
+			other => panic!("expected SetVar, got {:?}", other)
+		};
+		assert_eq!(early_set_id, Some(50));
+
+		let existing_reads_replaceable = make_init(
+			vec![
+				Node::Instruction(Instruction::GetVar(proc_var(b"rep")), ()),
+				Node::Instruction(Instruction::SetVar(proc_var(b"early")), ()),
+			],
+			vec![owner.clone()]
+		);
+		let dep_err = early_owned_slots(&existing_reads_replaceable, &pre_overrides, &staged, &mut world_globals).unwrap_err();
+		assert!(dep_err.contains("initializer reads new static rep"), "{}", dep_err);
+
+		let reads_non_replaceable = make_init(
+			vec![
+				Node::Instruction(Instruction::GetVar(proc_var(b"fixed")), ()),
+				Node::Instruction(Instruction::SetVar(proc_var(b"dep")), ()),
+			],
+			vec![owner]
+		);
+		let missing_err = early_owned_slots(&reads_non_replaceable, &pre_overrides, &staged, &mut world_globals).unwrap_err();
+		assert!(missing_err.contains("cannot find its storage in the running world"), "{}", missing_err);
 	}
 }

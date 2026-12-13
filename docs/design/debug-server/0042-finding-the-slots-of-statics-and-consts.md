@@ -37,7 +37,10 @@ four layers:
    literal value (skipping mutable root globals only after `world/New`). Because
    [dmasm's initializer walk](../reload/0005-dmasm-orders-global-initializers-its-own-way.md) can
    differ from DreamMaker's order in rare edge cases, a live-literal mismatch leaves the affected
-   entries unresolved rather than silently swapping sibling slots.
+   entries unresolved rather than silently swapping sibling slots. Two table-only limits remain:
+   equal-valued siblings cannot reveal an order swap, and a mutable proc static mutated before the
+   first `BuiltStatics` manifest arrives can fail live-literal verification after startup because
+   only mutable root globals receive the post-start exemption.
 
 Incomplete or contradictory evidence leaves the affected entries unresolved rather than guessing or
 binding to a same-named global. Unresolved `const` locals and unread literal-default statics are
@@ -55,9 +58,10 @@ both maps unchanged, and retired or renamed slots stay in `owned_ids`.
 
 A reload deferred until `world/New` because of resource files installs its global init proc early
 with `early: true`, which leaves `SOURCE_GLOBALS` and `PROC_STATICS` untouched. `STAGED_DEFERRED`
-accumulates staged ownership, pending slot allocations, and override table changes across every
-queued reload before `world/New`, so a second queued reload resolves its early initializer operands
-against the first reload's renumbered locals and overrides. `world_data_loaded` clears
+accumulates staged ownership, pending slot allocations (both absent slots and replaceable
+unresolved literal statics that `new_statics` will allocate), and override table changes across
+every queued reload before `world/New`, so a second queued reload resolves its early initializer
+operands against the first reload's renumbered locals and overrides. `world_data_loaded` clears
 `STAGED_DEFERRED` before replaying the queued reloads against the live map.
 
 ## Globals, type statics, and evaluation
@@ -88,7 +92,8 @@ against the first reload's renumbered locals and overrides. `world_data_loaded` 
   `init_fingerprint`, `Snapshot::built_statics`
 - `dmasm/reload/src/reload/locals.rs`: `Declared`
 - `debug_server/src/reload_statics.rs`: `ProcStatics`, `SlotLookup`, `SlotState`, `RuntimeLiteral`,
-  `StagedDeferred`, `resolve_world`, `resolve_manifest`, `extract_init_assigns`
+  `StagedDeferred`, `unresolved_needs_refusal`, `resolve_world`, `resolve_manifest`,
+  `extract_init_assigns`
 - `debug_server/src/hot_reload.rs`: `PROC_STATICS`, `STAGED_DEFERRED`, `built_statics_given`,
   `stage_early_reload`, `commit_staged_deferred`, `deferred_reloads_starting`, `owned_slots`,
   `owned_slot`, `global_slots`, `new_statics`, `prepare_redeclared`, `WorldGlobals::global_slot`,

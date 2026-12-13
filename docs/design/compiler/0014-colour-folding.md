@@ -19,8 +19,9 @@ builds and platforms.
     each scaled channel plus `0.5` is stored to `f32` before signed 32-bit truncation
     (`cvttss2si`). For example, `0.4999999701976776 + 0.5` (`1.0 - 2^-25`) rounds to `1.0` in `f32`
     and produces `1`. Hue reduction uses `rem_euclid(360.0) / 60.0` so large hues up to `1e18` do
-    not lose precision in `f64` subtraction, and hues outside `-1e7..=1e7` emit `FoldedRgb`
-    because Windows `f32` (and at `1e19` and above, Linux x87) loses fractional turns.
+    not lose precision in `f64` subtraction, and hues with magnitude at least `1e6` (inclusive, or
+    `NaN`) emit `FoldedRgb` because Windows `f32` loses fractional turns starting at `1e6` (and at
+    `1e19` and above, Linux x87 does too).
   - Before 515.1644 (515.1637 through 515.1643), hue conversion spills `h / 60`, `h / 360`, the
     wrapped hue, its offset differences, and the three basis components to `f32` across `floorf`
     and `fabsf` calls. HSL also spills `l * 255` and `l * 255 - 127.5` to `f32` across `fabsf`.

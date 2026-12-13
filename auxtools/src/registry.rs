@@ -600,25 +600,41 @@ struct TurfRecordOffsets {
 	pinned: ResolvedRecipe
 }
 
+fn turf_pinned_check(gwin: &[u8], platform: Platform, build: u32) -> Option<(usize, usize)> {
+	let branch_len = match platform {
+		Platform::Windows => 6,
+		Platform::Linux => 2
+	};
+	for off in 0..=gwin.len().checked_sub(4 + branch_len)? {
+		if gwin[off] != 0x80 || !(0x78..=0x7F).contains(&gwin[off + 1]) || gwin[off + 1] == 0x7C || gwin[off + 3] != 0x00 {
+			continue;
+		}
+		if gwin[off + 1] == 0x7D && gwin[off + 2] == 0x08 {
+			continue;
+		}
+		let branch_matches = match platform {
+			Platform::Windows => gwin[off + 4] == 0x0F && gwin[off + 5] == 0x85,
+			Platform::Linux if build < builds::LINUX_FRAMELESS => gwin[off + 4] == 0x75,
+			Platform::Linux => gwin[off + 4] == 0x74
+		};
+		if branch_matches {
+			return Some((off, gwin[off + 2] as usize));
+		}
+	}
+	None
+}
+
 fn resolve_turf_record_offsets(module: &Module, platform: Platform, version: (u32, u32)) -> Result<TurfRecordOffsets, String> {
 	let turf_gc = resolve(module, platform, version, "appearance_turf_gc")?;
 	let release_fn = resolve(module, platform, version, "appearance_release")?;
 	let gwin = module_slice(module, turf_gc, 0x1A0).ok_or_else(|| "appearance_turf_gc is truncated".to_owned())?;
 
-	let mut pin_found = None;
-	for off in 0..gwin.len().saturating_sub(4) {
-		if gwin[off] == 0x80 && (0x78..=0x7F).contains(&gwin[off + 1]) && gwin[off + 1] != 0x7C && gwin[off + 3] == 0x00 {
-			if gwin[off + 1] == 0x7D && gwin[off + 2] == 0x08 {
-				continue;
-			}
-			pin_found = Some((off, ResolvedRecipe {
-				value: gwin[off + 2] as usize,
-				extraction_address: turf_gc + off
-			}));
-			break;
-		}
-	}
-	let (pin_off, pinned) = pin_found.ok_or_else(|| "turf record pinned flag check not found in appearance_turf_gc".to_owned())?;
+	let (pin_off, pin_disp) =
+		turf_pinned_check(gwin, platform, version.1).ok_or_else(|| "turf record pinned flag check not found in appearance_turf_gc".to_owned())?;
+	let pinned = ResolvedRecipe {
+		value: pin_disp,
+		extraction_address: turf_gc + pin_off
+	};
 
 	let (appearance, misc) = match platform {
 		Platform::Windows => {
@@ -678,9 +694,6 @@ fn resolve_turf_record_offsets(module: &Module, platform: Platform, version: (u3
 			found.ok_or_else(|| "turf record release fields not found in early deallocator".to_owned())?
 		}
 		Platform::Linux => {
-			if gwin.get(pin_off + 4) != Some(&0x74) {
-				return Err("turf_gc pinned check does not branch to deallocator block".to_owned());
-			}
 			let call_block = (turf_gc + pin_off + 6)
 				.checked_add_signed((gwin[pin_off + 5] as i8) as isize)
 				.ok_or_else(|| "turf_gc deallocator block address overflow".to_owned())?;
@@ -1132,5 +1145,40 @@ mod tests {
 		let bad_module = Module::from_parts(0, base, Box::leak(bad.into_boxed_slice()));
 		assert!(resolve_linux_late_holder_case(&bad_module, set_fn, irc, 0x02).is_err());
 		assert!(resolve_linux_late_holder_case(&bad_module, set_fn, irc, 0x04).is_err());
+	}
+
+	#[test]
+	fn turf_pinned_check_matches_expected_branch_and_skips_relocated_false_matches() {
+		let late_linux = [
+			0xE8, 0x80, 0x78, 0x9E, 0x00, 0x85, 0xC0, 0x80, 0x7D, 0x08, 0x00, 0x74, 0x05, 0x80, 0x7A, 0x10, 0x00, 0x75, 0x04, 0x80, 0x78, 0x10, 0x00,
+			0x74, 0x12
+		];
+		assert_eq!(turf_pinned_check(&late_linux, Platform::Linux, 1689), Some((19, 0x10)));
+		assert_eq!(turf_pinned_check(&late_linux, Platform::Linux, 1644), Some((19, 0x10)));
+
+		let early_linux = [
+			0xE8, 0x80, 0x78, 0x9E, 0x00, 0x85, 0xC0, 0x80, 0x7D, 0x08, 0x00, 0x75, 0x05, 0x80, 0x78, 0x10, 0x00, 0x74, 0x04, 0x80, 0x7A, 0x14, 0x00,
+			0x75, 0x08
+		];
+		assert_eq!(turf_pinned_check(&early_linux, Platform::Linux, 1637), Some((19, 0x14)));
+		assert_eq!(turf_pinned_check(&early_linux, Platform::Linux, 1643), Some((19, 0x14)));
+
+		let windows = [
+			0xE8, 0x80, 0x78, 0x9E, 0x00, 0x85, 0xC0, 0x80, 0x7D, 0x08, 0x00, 0x0F, 0x85, 0x01, 0x00, 0x00, 0x00, 0x80, 0x78, 0x10, 0x00, 0x74, 0x04,
+			0x80, 0x7B, 0x10, 0x00, 0x0F, 0x85, 0x20, 0x00, 0x00, 0x00
+		];
+		assert_eq!(turf_pinned_check(&windows, Platform::Windows, 1689), Some((23, 0x10)));
+		assert_eq!(turf_pinned_check(&windows, Platform::Windows, 1637), Some((23, 0x10)));
+
+		assert_eq!(turf_pinned_check(&[0x80, 0x78, 0x10, 0x00, 0x74], Platform::Linux, 1689), None);
+		assert_eq!(turf_pinned_check(&[0x80, 0x7A, 0x10, 0x00, 0x75], Platform::Linux, 1637), None);
+		assert_eq!(
+			turf_pinned_check(&[0x80, 0x7B, 0x10, 0x00, 0x0F, 0x85, 0x20, 0x00, 0x00], Platform::Windows, 1689),
+			None
+		);
+		assert_eq!(
+			turf_pinned_check(&[0xE8, 0x80, 0x78, 0x9E, 0x00, 0x90, 0x90], Platform::Linux, 1689),
+			None
+		);
 	}
 }

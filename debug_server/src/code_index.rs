@@ -498,22 +498,39 @@ pub fn running(proc: &Proc, running: *const u32) -> Option<Arc<Code>> {
 	code
 }
 
+pub(crate) fn select_running_code<T>(
+	running: *const u32,
+	current: *const u32,
+	current_code: impl FnOnce() -> T,
+	old_code: impl FnOnce() -> Option<T>
+) -> Option<T> {
+	if std::ptr::eq(running, current) {
+		Some(current_code())
+	} else {
+		old_code()
+	}
+}
+
 pub fn exact_running(proc: &Proc, running: *const u32) -> Option<Arc<Code>> {
 	let (current, _) = unsafe { proc.bytecode_mut_ptr() };
-	if std::ptr::eq(running, current) {
-		return None;
-	}
-	let key = running as usize;
-	if let Some(code) = index().and_then(|index| index.exact_old.get(&key).cloned()) {
-		return Some(code);
-	}
-	let old = auxtools::internals::bytecode::bytecode_at(crate::byond(), running)?;
-	let clean = crate::instruction_hooking::unpatched(running, old);
-	let code = Arc::new(Code::read(&clean, &mut crate::DisassembleEnv { byond: crate::byond() }));
-	if let Some(mut index) = index() {
-		index.exact_old.insert(key, code.clone());
-	}
-	Some(code)
+	select_running_code(
+		running,
+		current,
+		|| of(proc),
+		|| {
+			let key = running as usize;
+			if let Some(code) = index().and_then(|index| index.exact_old.get(&key).cloned()) {
+				return Some(code);
+			}
+			let old = auxtools::internals::bytecode::bytecode_at(crate::byond(), running)?;
+			let clean = crate::instruction_hooking::unpatched(running, old);
+			let code = Arc::new(Code::read(&clean, &mut crate::DisassembleEnv { byond: crate::byond() }));
+			if let Some(mut index) = index() {
+				index.exact_old.insert(key, code.clone());
+			}
+			Some(code)
+		}
+	)
 }
 
 pub fn start_file(bytecode: &[u32]) -> Option<String> {
