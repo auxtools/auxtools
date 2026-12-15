@@ -161,7 +161,7 @@ unsafe fn path_cache(build: u32, register: Option<usize>) -> Option<*const *mut 
 /// BYOND does not refresh cached misses when new procs or types are added.
 /// [`add_proc`] and [`add_type`] call this automatically. Does nothing if no
 /// miss is cached for `path`, if the cache cannot be located, or on builds
-/// outside `1641`–`1689`.
+/// outside `1641`–`1690`.
 pub unsafe fn recache_path(path: u32, value: [u32; 2]) {
 	const TEXT: u8 = 0x06;
 	const VALUE: usize = 0x08;

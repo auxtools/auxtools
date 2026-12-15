@@ -3690,23 +3690,21 @@ fn deliberate_differences_and_copied_quirks_are_warned_about() {
         assert!(w.is_empty(), "{:?} on {:?}: {:?}", code, byond, w);
     };
     let types = "/datum/t\n\tvar/n = 1\n\tvar/list/L = list(1)\n\tvar/datum/t/o\n\tproc/g(x)\n";
-    warned(
-        "/proc/f(t = world.fps/10)\n\treturn t\n",
-        latest,
-        "parses it as a path",
-    );
+    let default = "/proc/f(t = world.fps/10)\n\treturn t\n";
+    warned(default, v(1689), "parses it as a path");
+    quiet(default, latest);
     quiet("/proc/f(t = 1/10)\n\treturn t\n", latest);
     warned(
         &format!("{types}/proc/f(datum/t/a, datum/t/b)\n\ta?.g(b?.n)?.n = 1\n"),
         latest,
         "dmasm uses `a`",
     );
-    for line in [
-        "a?.g().n = b.n",
-        "a?.g(b.n).n = 1",
-        "a?.L[1].n = b.n",
-        "return a?.g(b.n).n",
-    ] {
+    for line in ["a?.g().n = b.n", "a?.L[1].n = b.n"] {
+        let src = format!("{types}/proc/f(datum/t/a, datum/t/b)\n\t{line}\n");
+        warned(&src, v(1689), "dmasm uses `a`");
+        quiet(&src, latest);
+    }
+    for line in ["a?.g(b.n).n = 1", "return a?.g(b.n).n", "a?.g().n += b.n"] {
         warned(
             &format!("{types}/proc/f(datum/t/a, datum/t/b)\n\t{line}\n"),
             latest,
@@ -4773,7 +4771,7 @@ fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
     for (body, want) in [
         (
             "\ta?.o::s.x = 1\n",
-            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;GetVar global(\"s\");SetVar cache;SetVar cache[\"x\"];PopCache;LAB_0001:;End",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;PopCache;GetVar global(\"s\");SetVar cache;SetVar cache[\"x\"];LAB_0001:;End",
         ),
         (
             "\ta?.o::s.x++\n",
@@ -4785,7 +4783,7 @@ fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
         ),
         (
             "\ta?.o::n = 1\n",
-            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;SetVar global(\"n\");PopCache;LAB_0001:;End",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;PopCache;SetVar global(\"n\");LAB_0001:;End",
         ),
         (
             "\ta?.o::n++\n",
@@ -6647,7 +6645,7 @@ fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_i
 fn safe_dereferences_handle_scoped_nested_parenthesized_and_loop_forms() {
     let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n";
     let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
-    let b1689 = dmasm_compiler::ByondVersion::LATEST;
+    let b1689 = dmasm_compiler::ByondVersion::new(516, 1689);
     for body in ["*a?.o::v++", "*(a?.o::v++)", "*(a?.o::v)", "*a?.o::v++ = 1"] {
         let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
         assert!(

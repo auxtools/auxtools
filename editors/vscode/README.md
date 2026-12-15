@@ -13,7 +13,7 @@ registers `.dm` and `.dme` files for breakpoints and hover evaluation. Install a
 extension such as the [DM language client](https://github.com/SpaceManiac/vscode-dm-langclient) for
 syntax highlighting and editing features.
 
-Supported BYOND builds are `515.1637–515.1647` and `516.1648–516.1689`. See the
+Supported BYOND builds are `515.1637–515.1647` and `516.1648–516.1690`. See the
 [auxtools repository](https://github.com/auxtools/auxtools) for supported BYOND builds, the
 command-line workflow, static bug checking, and the `auxtools` Rust library.
 

@@ -8,12 +8,12 @@ installation).
 ## Usage
 
 ```sh
-auxtools check tgstation.dme -DCIBUILDING --byond-version 516.1689
+auxtools check tgstation.dme -DCIBUILDING --byond-version 516.1690
 ```
 
 If `DME` is omitted, `auxtools check` uses the sole `.dme` in the current directory. Pass the
 project's build defines with `-D` and the target BYOND build with `--byond-version` (defaults to
-`516.1689`).
+`516.1690`).
 
 ## What it checks
 
