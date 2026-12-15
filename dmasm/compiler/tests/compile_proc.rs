@@ -2387,15 +2387,20 @@ fn a_safe_write_calls_on_the_receiver_when_the_arguments_move_the_cache() {
             "Call cache = cache[\"child\"]; dynamic_proc(\"make\") 1",
         ),
     ] {
-        let code = compile(
+        let code = compile_on(
             &format!(
                 "{types}/datum/other\n\tvar/datum/other/o\n/datum/other/proc/get(x)\n\treturn 1\n\
                  /proc/g(datum/holder/holder, list/counters, i, datum/holder/o, datum/other/other)\n\t{body}\n"
             ),
             "",
             "g",
+            dmasm_compiler::ByondVersion::new(516, 1690),
         );
-        assert_has(&code, &["PopCache", "PushCache", call]);
+        if body.contains("||=") {
+            assert_has(&code, &["PopCache", "PushCache", call]);
+        } else {
+            assert_has(&code, &["PopCache", call]);
+        }
     }
 }
 
@@ -2540,10 +2545,11 @@ fn writing_what_a_call_returns_through_safe_access() {
     let types =
         "/datum/d\n\tvar/datum/d/n\n\tvar/x\n\tvar/list/L\n/datum/d/proc/f(a)\n\treturn n\n";
     let body = |line: &str| {
-        compile(
+        compile_on(
             &format!("{types}/proc/g(datum/d/a, b)\n\t{line}\n"),
             "",
             "g",
+            dmasm_compiler::ByondVersion::new(516, 1689),
         )
     };
     assert_eq!(
@@ -6580,7 +6586,8 @@ fn dot_on_untyped_field_after_list_element_or_untyped_call_compiles() {
 fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_into() {
     let types = "/datum/w\n\tvar/v\n";
     let src = format!("{types}/proc/f(datum/w/a, datum/w/b)\n\t*a?.v++ = b.v\n");
-    let code = compile(&src, "", "f");
+    let old = dmasm_compiler::ByondVersion::new(516, 1689);
+    let code = compile_on(&src, "", "f", old);
     assert_has(
         &code,
         &[
@@ -6595,7 +6602,7 @@ fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_i
             "PopCache",
         ],
     );
-    let bugs: Vec<_> = compiled_of(&src, "", "f", dmasm_compiler::ByondVersion::LATEST)
+    let bugs: Vec<_> = compiled_of(&src, "", "f", old)
         .byond_bugs
         .into_iter()
         .map(|bug| bug.id)
@@ -6603,6 +6610,18 @@ fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_i
     assert_eq!(
         bugs,
         [dmasm_compiler::diagnostic::Id::ByondSafeChainReceiver]
+    );
+    let new = dmasm_compiler::ByondVersion::new(516, 1690);
+    assert!(compiled_of(&src, "", "f", new).byond_bugs.is_empty());
+    assert_has(
+        &compile_on(&src, "", "f", new),
+        &[
+            "PopCache",
+            "PostInc cache[\"v\"]",
+            "SetVar cache_key",
+            "SetVar *cache_key",
+            "LAB_0001:",
+        ],
     );
     let err = compile_error(&format!("{types}/proc/g(datum/w/a)\n\t*a?.v++ := 1\n"));
     assert!(

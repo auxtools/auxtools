@@ -1820,7 +1820,7 @@ var/datum/a/A
 /proc/g(datum/d/a, b)
 	a?.f(1).x = b
 // Guards: writing_what_a_call_returns_through_safe_access (compile_proc.rs)
-// Known: /proc/g  DreamMaker calls f on what the value left in the cache; dmasm restores a
+// Known -516.1689: /proc/g  DreamMaker calls f on what the value left in the cache; dmasm restores a
 /datum/d
 	var/datum/d/n
 	var/x
@@ -2074,8 +2074,8 @@ var/g = 1
 // Known -516.1672: /proc/e5_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/e5_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/e5_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/c1_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/c1_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/c1_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/c1_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/c1_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/c1_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/c1_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
@@ -2086,8 +2086,8 @@ var/g = 1
 // Known -516.1672: /proc/c1_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/c1_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/c1_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/c2_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/c2_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/c2_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/c2_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/c2_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/c2_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/c2_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
@@ -2106,8 +2106,8 @@ var/g = 1
 // Known -516.1672: /proc/c3_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/c3_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/c3_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/c4_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/c4_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/c4_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/c4_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/c4_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/c4_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/c4_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
@@ -2118,8 +2118,8 @@ var/g = 1
 // Known -516.1672: /proc/c4_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/c4_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/c4_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/c5_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/c5_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/c5_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/c5_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/c5_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/c5_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/c5_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
@@ -2218,8 +2218,8 @@ var/g = 1
 // Known: /proc/n6_and_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/n6_and_v  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/n6_and_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/n7_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/n7_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/n7_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/n7_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/n7_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/n7_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/n7_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
@@ -2230,8 +2230,8 @@ var/g = 1
 // Known -516.1672: /proc/n7_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/n7_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/n7_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/t1_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/t1_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/t1_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/t1_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/t1_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/t1_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/t1_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
@@ -2242,8 +2242,8 @@ var/g = 1
 // Known -516.1672: /proc/t1_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/t1_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/t1_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/t2_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/t2_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/t2_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/t2_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/t2_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/t2_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/t2_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
@@ -2254,8 +2254,8 @@ var/g = 1
 // Known -516.1672: /proc/t2_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/t2_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/t2_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/t3_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/t3_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/t3_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/t3_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/t3_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/t3_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/t3_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
@@ -2266,8 +2266,8 @@ var/g = 1
 // Known -516.1672: /proc/t3_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/t3_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/t3_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/t4_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
-// Known: /proc/t4_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/t4_set_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
+// Known -516.1689: /proc/t4_set_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/t4_add_sm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known: /proc/t4_add_vm  DreamMaker uses what the arguments or the value left in the cache as the receiver (a BYOND bug, which dmasm warns of); dmasm uses h
 // Known -516.1672: /proc/t4_or_s  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them

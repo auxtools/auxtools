@@ -129,6 +129,10 @@ impl ByondVersion {
         self.at_least(1685)
     }
 
+    pub(crate) const fn restores_safe_assignment_receiver(self) -> bool {
+        self.at_least(1690)
+    }
+
     pub(crate) const fn keeps_zero_pick_weight(self) -> bool {
         self.at_least(1689)
     }

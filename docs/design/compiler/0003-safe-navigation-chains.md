@@ -24,6 +24,12 @@ dmasm matches:
   to `null` when the chain stops (yielding `0`, `1`, and `16777215`), including outside `++`, `--`,
   and `*` (`-a?.v++`, `!++a?.v`, `-*a?.v`). Only `++`, `--`, and `*` run inside the `null` skip.
 
+From 516.1690, plain `=` restores the final safe receiver immediately after evaluating the
+right-hand side, before computing the target. This also applies to all the dereferenced stores
+below. Earlier builds can call `f` on `b` in `a?.f().x = b.x`. Even on 516.1690, arguments that
+change the cache (`a?.f(b.x).x = 1`) and compound assignments (`a?.f().x += b.x`) can still
+replace the receiver. dmasm preserves the receiver and warns only for affected forms.
+
 ## Dereferencing a safe chain
 
 When `*` applies to a safe chain (`*a?.v`, `*a?.o.v`, `*a?.l[1]`), DreamMaker places the dereference
@@ -44,10 +50,10 @@ Any unary operator outside the dereference (`-*a?.v`, `-*a?.g()`) runs after the
   `*a?.v++`, `*a?.o.v++`, `*a.o?.v--`, `*a?.o::sv++`, `*a?.sv++`, `*a?.l[1]++`, `*l?[1]++`,
   `*a?[1]++`, `*++a?.v`, `*--a?.v`, `*(a?.v++)`, `*++(a?.v)`, `*(a?.v)++`, `*(*a?.v)`, and
   `*(*(*a?.v))` run the inner change or dereference inside the `null` skip, restore the cache (or
-  restore after `SetVar *cache_key` for plain `=`), and dereference the result through `cache_key`
+  restore after `SetVar *cache_key` for plain `=` before 516.1690), and dereference the result through `cache_key`
   for reads, bare statements (with `Pop` inside the skip and `SetCachePopJmpIfNull`), assignments
   (`=`, `+=`, `||=`, `&&=`), and outer increments (`(*a?.v++)++`). When a plain `=` right-hand side
-  touches the cache (`*a?.v++ = b.v`), DreamMaker increments `b.v` instead of `a.v`. dmasm restores
+  touches the cache (`*a?.v++ = b.v`), DreamMaker before 516.1690 increments `b.v` instead of `a.v`. dmasm restores
   the cache before the increment and warns `ByondSafeChainReceiver`. Before 516.1668, the inner
   operator is omitted (see [compiling `&` and `*` pointers](0028-pointers.md)).
 
@@ -57,9 +63,9 @@ the target build:
 - **Plain-field last segment:** From 516.1668, the cache is restored after the dereferencing
   instruction (`PushCache; GetVar *cache["v"]; PopCache`). Before 516.1668, it is restored before
   the dereference (`PushCache; PopCache; GetVar *cache["v"]`), except for plain `=`, which restores
-  after the write on every build. A value-used `=` (`var/r = (*a?.v = 2)`) emits `PushTop` then
+  after the write before 516.1690. A value-used `=` (`var/r = (*a?.v = 2)`) emits `PushTop` then
   `SetVar *cache["v"]`.
-- **List element:** Plain `=` restores the cache after the write on every build (from 516.1668 as
+- **List element:** Plain `=` restores the cache after the write before 516.1690 (from 516.1668 as
   `GetVar cache["l"]; PushInt 1; ListGet; SetVar cache_key; SetVar *cache_key; PopCache`, and before
   516.1668 as `SetVar cache_key; SetVar cache; SetVar *cache[cache_key]; PopCache`), and a
   value-used `=` emits `PushTop` first. Reads, `+=`, `||=`, and `&&=` restore the cache before the
@@ -68,7 +74,7 @@ the target build:
   `*a?.l[1][2] += 1`).
 - **Call's field or `::` static in the last segment:** From 516.1668, the place is read, stored in
   `cache_key`, and dereferenced through `cache_key`, restoring the cache before the dereference (or
-  after the write for `=`). Before 516.1668, a `::` static in that position first evaluates the
+  after the write for `=` before 516.1690). Before 516.1668, a `::` static in that position first evaluates the
   expression before `::`.
 
 DreamMaker refuses `(*a?.l[1])++` and `++`, `+=`, or `||=` through a dereferenced call's field or

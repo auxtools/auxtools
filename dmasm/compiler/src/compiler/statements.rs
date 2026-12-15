@@ -2567,7 +2567,7 @@ impl SafeChain {
     }
 }
 
-fn call_after_cache_use(compiler: &Compiler, start: usize) -> Option<usize> {
+fn call_after_cache_use(compiler: &Compiler, start: usize) -> Option<super::CallSite> {
     let depth = compiler.expression_depth();
     let site = compiler
         .call_sites
@@ -2580,21 +2580,30 @@ fn call_after_cache_use(compiler: &Compiler, start: usize) -> Option<usize> {
     compiler.nodes[site.args..site.call]
         .iter()
         .any(|n| matches!(n, Node::Instruction(i, _) if super::procs::touches_cache(i)))
-        .then_some(site.call)
+        .then(|| site.clone())
 }
 
-fn restore_receiver(compiler: &mut Compiler, call: usize) {
+fn restore_receiver(compiler: &mut Compiler, site: super::CallSite, restored: bool) {
     compiler.warn_bug(
         Id::ByondSafeChainReceiver,
         SAFE_RECEIVER_BUG,
         SAFE_RECEIVER_OURS,
     );
-    compiler
-        .nodes
-        .insert(call, Node::Instruction(Instruction::PushCache, ()));
-    compiler
-        .nodes
-        .insert(call, Node::Instruction(Instruction::PopCache, ()));
+    if restored {
+        compiler
+            .nodes
+            .insert(site.call, Node::Instruction(Instruction::PopCache, ()));
+        compiler
+            .nodes
+            .insert(site.args, Node::Instruction(Instruction::PushCache, ()));
+    } else {
+        compiler
+            .nodes
+            .insert(site.call, Node::Instruction(Instruction::PushCache, ()));
+        compiler
+            .nodes
+            .insert(site.call, Node::Instruction(Instruction::PopCache, ()));
+    }
 }
 
 fn chain_type<'a>(
@@ -2718,7 +2727,7 @@ fn emit_safe_segments<'a>(
         let kind = super::follow::emit_from_cache(compiler, segment, at.0, at.1)?;
         compiler.emit_move_to_stack(kind)?;
         if let Some(call) = call_after_cache_use(compiler, start) {
-            restore_receiver(compiler, call);
+            restore_receiver(compiler, call, false);
         }
     }
     if untyped.next() == Some(&true) {
@@ -2809,15 +2818,20 @@ pub(super) fn emit_safe_chain_write<'a>(
     if let (Some(value), false) = (value, matches!(write, SafeWrite::Logical { .. })) {
         emit_value(compiler, value)?;
     }
+    let stores = match &write {
+        SafeWrite::Assign => true,
+        SafeWrite::Change(write) => matches!(
+            write(Variable::Cache)[..],
+            [Instruction::SetVar(_) | Instruction::SetVarExpr(_)]
+        ),
+        SafeWrite::Logical { .. } => false,
+    };
+    let assigns = stores && value.is_some();
+    let restored = assigns && compiler.byond.restores_safe_assignment_receiver();
+    if restored {
+        compiler.emit_ins(Instruction::PopCache);
+    }
     if deref_change.is_some() || deref_depth >= 2 {
-        let stores = match &write {
-            SafeWrite::Assign => true,
-            SafeWrite::Change(write) => matches!(
-                write(Variable::Cache)[..],
-                [Instruction::SetVar(_) | Instruction::SetVarExpr(_)]
-            ),
-            SafeWrite::Logical { .. } => false,
-        };
         if value_form && stores {
             compiler.emit_ins(Instruction::PushTop);
         }
@@ -2852,7 +2866,7 @@ pub(super) fn emit_safe_chain_write<'a>(
             } else {
                 static_var.is_none()
             };
-        if value_used_cache && reads_cache {
+        if !restored && value_used_cache && reads_cache {
             compiler.warn_bug(
                 Id::ByondSafeChainReceiver,
                 SAFE_RECEIVER_BUG,
@@ -2868,7 +2882,7 @@ pub(super) fn emit_safe_chain_write<'a>(
             let kind = super::follow::emit_from_cache(compiler, computed, ty, after)?;
             compiler.emit_move_to_stack(kind)?;
             if let Some(call) = call_after_cache_use(compiler, start) {
-                restore_receiver(compiler, call);
+                restore_receiver(compiler, call, restored);
             }
             if static_target || !fields.is_empty() {
                 compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -2934,7 +2948,7 @@ pub(super) fn emit_safe_chain_write<'a>(
                 ))));
             }
         }
-        let mut holder_saved = true;
+        let mut holder_saved = !restored;
         if !stores {
             compiler.emit_ins(Instruction::PopCache);
             holder_saved = false;
@@ -3007,14 +3021,6 @@ pub(super) fn emit_safe_chain_write<'a>(
         let value_used_cache = compiler.nodes[value_start..]
             .iter()
             .any(|n| matches!(n, Node::Instruction(i, _) if super::procs::touches_cache(i)));
-        let stores = match &write {
-            SafeWrite::Assign => true,
-            SafeWrite::Change(write) => matches!(
-                write(Variable::Cache)[..],
-                [Instruction::SetVar(_) | Instruction::SetVarExpr(_)]
-            ),
-            SafeWrite::Logical { .. } => false,
-        };
         let static_target = fields.is_empty()
             && chain.index.is_none()
             && matches!(computed.last(), Some(Follow::StaticField(_)));
@@ -3044,7 +3050,7 @@ pub(super) fn emit_safe_chain_write<'a>(
         let reads_cache = !skips_computed
             && super::follow::last_scoped_static_after(compiler, computed_type, &computed)
                 .is_none();
-        if value_used_cache && reads_cache {
+        if !restored && value_used_cache && reads_cache {
             compiler.warn_bug(
                 Id::ByondSafeChainReceiver,
                 SAFE_RECEIVER_BUG,
@@ -3059,7 +3065,7 @@ pub(super) fn emit_safe_chain_write<'a>(
             let kind = super::follow::emit_from_cache(compiler, computed, ty, after)?;
             compiler.emit_move_to_stack(kind)?;
             if let Some(call) = call_after_cache_use(compiler, start) {
-                restore_receiver(compiler, call);
+                restore_receiver(compiler, call, restored);
             }
             if static_target {
                 compiler.emit_ins(Instruction::SetVar(Variable::Cache));
@@ -3079,7 +3085,7 @@ pub(super) fn emit_safe_chain_write<'a>(
             }
             var = scoped_variable;
         }
-        let mut holder_saved = true;
+        let mut holder_saved = !restored;
         if deref && var.is_none() && chain.index.is_none() && !restores_after_deref {
             return Err(CompileError::ExpectedLValue);
         }
@@ -3183,14 +3189,8 @@ pub(super) fn emit_safe_chain_write<'a>(
     }
     match (write, chain.index) {
         (SafeWrite::Change(write), None) => {
-            let pop_after = restores_after_deref
-                || deref
-                    && value.is_some()
-                    && matches!(
-                        write(Variable::Cache)[..],
-                        [Instruction::SetVar(_) | Instruction::SetVarExpr(_)]
-                    );
-            if !pop_after {
+            let pop_after = !restored && (restores_after_deref || deref && assigns);
+            if !restored && !pop_after {
                 compiler.emit_ins(Instruction::PopCache);
             }
             for ins in write(place(last_var.clone())) {
@@ -3210,7 +3210,9 @@ pub(super) fn emit_safe_chain_write<'a>(
             }
         }
         (SafeWrite::Assign, Some(index)) => {
-            compiler.emit_ins(Instruction::PopCache);
+            if !restored {
+                compiler.emit_ins(Instruction::PopCache);
+            }
             if value_form {
                 compiler.emit_ins(Instruction::PushTop);
             }
@@ -3222,11 +3224,6 @@ pub(super) fn emit_safe_chain_write<'a>(
             }
         }
         (SafeWrite::Change(write), Some(index)) if deref => {
-            let assigns = value.is_some()
-                && matches!(
-                    write(Variable::Cache)[..],
-                    [Instruction::SetVar(_) | Instruction::SetVarExpr(_)]
-                );
             if assigns && value_form {
                 compiler.emit_ins(Instruction::PushTop);
             }
@@ -3252,7 +3249,7 @@ pub(super) fn emit_safe_chain_write<'a>(
                     ins => ins,
                 });
             }
-            if assigns {
+            if assigns && !restored {
                 compiler.emit_ins(Instruction::PopCache);
             }
             if let Some(end) = ends.pop() {
