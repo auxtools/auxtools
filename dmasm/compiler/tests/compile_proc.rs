@@ -3511,14 +3511,14 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         &labelled(counted, "continue inner"),
         "",
         "f",
-        latest,
+        v(1689),
         "line 8: `continue inner`",
     );
     warned(
         &labelled("for (var/j = 1 to 2)", "continue inner"),
         "",
         "f",
-        latest,
+        v(1689),
         "crashes the world",
     );
     quiet(&labelled(counted, "continue"), "", "f", latest);
@@ -3527,14 +3527,14 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         &labelled("for (var/j in list(1, 2))", "continue inner"),
         "",
         "f",
-        latest,
+        v(1689),
     );
     quiet(
         "/proc/f()\n\tfor (var/j in 1 to 2)\n\t\tvar/i = 0\n\t\tinner:\n\t\t\twhile (i < 2)\n\
          \t\t\t\ti++\n\t\t\t\tcontinue inner\n",
         "",
         "f",
-        latest,
+        v(1689),
     );
 
     let nested = |outer: &str, between: &str, inner: &str| {
@@ -3548,42 +3548,49 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         &nested(list, "if (1)", "for (var/b in list(1))"),
         "",
         "f",
-        latest,
+        v(1689),
         "line 5: nested list loops separated by `try`",
     );
     warned(
         &nested(list, "for (var/c in 1 to 2)", "for (var/k, v in list(1))"),
         "",
         "f",
-        latest,
+        v(1689),
         "can end the loop early, loop forever",
     );
     quiet(
         &nested(list, "if (1)", "for (var/b in 1 to 2)"),
         "",
         "f",
-        latest,
+        v(1689),
     );
     quiet(
         &nested("for (var/a in 1 to 2)", "if (1)", "for (var/b in list(1))"),
         "",
         "f",
-        latest,
+        v(1689),
     );
     quiet(
         "/proc/f()\n\tfor (var/a in list(1))\n\t\tfor (var/b in list(1))\n\t\t\ttry\n\
          \t\t\t\tthrow 1\n\t\t\tcatch\n\t\t\t\treturn\n",
         "",
         "f",
-        latest,
+        v(1689),
     );
     quiet(
         "/proc/f()\n\tfor (var/a in list(1))\n\t\tfor (var/b in list(1))\n\t\t\treturn\n",
         "",
         "f",
-        latest,
+        v(1689),
     );
 
+    quiet(&labelled(counted, "continue inner"), "", "f", v(1690));
+    quiet(
+        &nested(list, "if (1)", "for (var/b in list(1))"),
+        "",
+        "f",
+        v(1690),
+    );
     let pointer = "/proc/f()\n\tvar/v\n\tvar/list/L = list(&v)\n\treturn *L[1]\n";
     warned(pointer, "", "f", v(1668), "omits the index");
     quiet(pointer, "", "f", v(1667));
@@ -3597,7 +3604,12 @@ fn code_that_byond_gets_wrong_is_warned_about() {
                  /datum/u/proc/operator**(b)\n\treturn 1\n\
                  /area/x/Uncross(atom/movable/O)\n\treturn 0\n/turf/x/Uncross(atom/movable/O)\n\treturn 0\n";
     for name in ["operator<<=", "operator>>="] {
-        warned(types, "/datum/t", name, latest, "discards the result");
+        warned(types, "/datum/t", name, v(1689), "discards the result");
+        quiet(types, "/datum/t", name, v(1690));
+    }
+    for name in ["operator++", "operator--"] {
+        warned(types, "/datum/t", name, v(1689), "discard the result");
+        warned(types, "/datum/t", name, v(1690), "invalid value");
     }
     warned(types, "/datum/t", "operator++", latest, "`a++` and `++a`");
     warned(types, "/datum/t", "operator--", latest, "`a--` and `--a`");

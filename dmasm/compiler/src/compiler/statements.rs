@@ -53,7 +53,7 @@ pub(super) fn emit_proc_body(
         compiler.emit_ins(Instruction::Test);
         compiler.emit_ins(Instruction::Jz(Label::Named(skip.clone())));
         compiler.emit_ins(Instruction::DbgLine(param.location.line));
-        if path_division(default) {
+        if compiler.byond.drops_default_division() && path_division(default) {
             compiler.warn_bug(
                 crate::diagnostic::Id::ByondDefaultDivisionDropped,
                 &format!(

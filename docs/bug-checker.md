@@ -19,11 +19,11 @@ project's build defines with `-D` and the target BYOND build with `--byond-versi
 
 Examples of issues `auxtools check` catches include:
 
-- Discarded return values in `operator<<=` and `operator>>=` (and in `operator~=` and `operator~!`
-  on `516.1674–516.1688`)
+- Discarded return values in `operator<<=` and `operator>>=` before `516.1690`
+- Discarded return values in `operator~=` and `operator~!` on `516.1674–516.1688`
 - `operator**` calling `operator*`
 - Ignored return values from `area/Uncross()` starting in `516.1683`
-- `continue LABEL` and nested-loop `try` crashes
+- `continue LABEL` and nested-loop `try` crashes before `516.1690`
 - `||=` and `&&=` bugs on `?.` chains
 - `pick()` ending in a zero weight before `516.1689`
 

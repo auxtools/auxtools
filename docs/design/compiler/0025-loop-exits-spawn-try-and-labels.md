@@ -6,6 +6,9 @@ label.
 - A `spawn` block compiles inline (`Spawn` jumps over it, and the block ends with `End`). For
   compilation, the spawned code stays inside its enclosing loops, so `break` and `continue` inside
   it compile as jumps into the enclosing loop.
+- Before 516.1690, DreamMaker drops the counted loop's range on a labeled `continue` to an inner
+  `do` loop, and DreamDaemon can reuse an inner list iterator after a catch. Neither bug occurs on
+  516.1690.
 - Deliberate limit: the known-bug walk (`Walk::block`) clears its loop stack inside a `spawn` block
   because the spawned code runs after the surrounding loops have moved on. As a result, it does not
   warn about a `continue` to a labeled loop or nested list loops across `try` when the loop is

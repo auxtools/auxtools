@@ -26,6 +26,9 @@ pub(super) fn check(compiler: &Compiler, source: &ProcSource, code: &Block) {
     if let Some((id, text)) = proc_warning(compiler, source) {
         compiler.warn_at(id, line, &text);
     }
+    if !compiler.byond.has_loop_stack_bugs() {
+        return;
+    }
     let mut walk = Walk {
         compiler,
         loops: vec![],
@@ -37,11 +40,19 @@ fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)
     let byond = compiler.byond;
     let name = source.name;
     let found = match name {
-        "operator<<=" | "operator>>=" => (
+        "operator<<=" | "operator>>=" if byond.discards_shift_assignment() => (
             Id::ByondShiftAssignDiscarded,
             format!(
                 "`{name}`: BYOND discards the result and leaves the variable unchanged, so modify \
              `src` instead"
+            ),
+        ),
+        "operator++" | "operator--" if byond.corrupts_standalone_increment() => (
+            Id::ByondIncrementOperator,
+            format!(
+                "`{name}`: standalone `a{op}` and `{op}a` statements can leave an invalid value in \
+                 `a` on 516.1690. Use the result in an expression instead",
+                op = &name["operator".len()..]
             ),
         ),
         "operator++" | "operator--" => (
@@ -54,7 +65,13 @@ fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)
         ),
         "operator**" if source.ty.get_proc("operator*").is_some() => (
             Id::ByondPowerCallsMultiply,
-            "`operator**`: `a ** 2` calls `operator*(a)` when both overloads exist".to_owned(),
+            if byond.supports_power_pragma() {
+                "`operator**`: `a ** 2` calls `operator*(a)` when both overloads exist unless \
+                 `#pragma optimize ** off` precedes the expression"
+            } else {
+                "`operator**`: `a ** 2` calls `operator*(a)` when both overloads exist"
+            }
+            .to_owned(),
         ),
         "operator<=>" if byond.find_calls_compare_operator() => (
             Id::ByondCompareOperatorInFind,

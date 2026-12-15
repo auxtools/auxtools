@@ -139,6 +139,22 @@ impl ByondVersion {
 }
 
 impl ByondVersion {
+    pub(crate) const fn drops_default_division(self) -> bool {
+        !self.at_least(1690)
+    }
+
+    pub(crate) const fn has_loop_stack_bugs(self) -> bool {
+        !self.at_least(1690)
+    }
+
+    pub(crate) const fn discards_shift_assignment(self) -> bool {
+        !self.at_least(1690)
+    }
+
+    pub(crate) const fn corrupts_standalone_increment(self) -> bool {
+        self.build == 1690
+    }
+
     pub(crate) const fn find_calls_compare_operator(self) -> bool {
         self.at_least(1674)
     }
