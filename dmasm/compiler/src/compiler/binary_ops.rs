@@ -151,6 +151,10 @@ pub(super) fn emit(
     lhs: Expression,
     rhs: Expression,
 ) -> Result<EvalKind, CompileError> {
+    let op = match op {
+        BinaryOp::PowUnoptimized if !compiler.byond.supports_power_pragma() => BinaryOp::Pow,
+        op => op,
+    };
     let mul_lhs = std::mem::take(&mut compiler.mul_lhs);
     let value_discarded = std::mem::take(&mut compiler.value_discarded);
     let associative = matches!(
@@ -258,6 +262,7 @@ pub(super) fn emit(
         | BinaryOp::Mul
         | BinaryOp::Div
         | BinaryOp::Pow
+        | BinaryOp::PowUnoptimized
         | BinaryOp::Mod
         | BinaryOp::Eq
         | BinaryOp::NotEq
@@ -309,7 +314,7 @@ pub(super) fn emit(
                 BinaryOp::Sub => compiler.emit_ins(Instruction::Sub),
                 BinaryOp::Mul => compiler.emit_ins(Instruction::Mul),
                 BinaryOp::Div => compiler.emit_ins(Instruction::Div),
-                BinaryOp::Pow => compiler.emit_ins(Instruction::Pow),
+                BinaryOp::Pow | BinaryOp::PowUnoptimized => compiler.emit_ins(Instruction::Pow),
                 BinaryOp::Mod => compiler.emit_ins(Instruction::Mod),
                 BinaryOp::NotEq => compiler.emit_ins(Instruction::Tne),
                 BinaryOp::Less => compiler.emit_ins(Instruction::Tl),

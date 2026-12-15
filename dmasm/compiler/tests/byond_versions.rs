@@ -1312,10 +1312,18 @@ fn alternating_builds_do_not_contaminate_builtin_tree_cache() {
         ByondVersion::new(516, 1648),
         B515_1637,
         ByondVersion::new(515, 1643),
+        ByondVersion::new(516, 1690),
         ByondVersion::new(516, 1689),
+        ByondVersion::new(516, 1690),
     ];
     for byond in builds {
         let tree = dmasm_compiler::compiler::builtin_object_tree(byond);
+        assert_eq!(
+            tree.expect("/icon").get_proc("Size").is_some(),
+            byond.build >= 1690,
+            "{}",
+            byond
+        );
         let has_legacy = tree
             .expect("/image")
             .get_var_declaration("bounds")

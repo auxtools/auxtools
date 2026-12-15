@@ -681,14 +681,14 @@ fn numbers(op: BinaryOp, a: f32, b: f32) -> Option<f32> {
         BinaryOp::Sub => a - b,
         BinaryOp::Mul => a * b,
         BinaryOp::Div if b != 0.0 => a / b,
-        BinaryOp::Pow if a == 0.0 && (b < 0.0 || b.is_nan()) => {
+        BinaryOp::Pow | BinaryOp::PowUnoptimized if a == 0.0 && (b < 0.0 || b.is_nan()) => {
             if b == -1.0 {
                 f32::INFINITY
             } else {
                 0.0
             }
         }
-        BinaryOp::Pow => a.powf(b),
+        BinaryOp::Pow | BinaryOp::PowUnoptimized => a.powf(b),
         BinaryOp::Mod if int(b) != 0 => mod_int(a).wrapping_rem(mod_int(b)) as f32,
         BinaryOp::FloatMod if b != 0.0 => (a as f64 % b as f64) as f32,
         BinaryOp::BitAnd => (bits(a) & bits(b)) as f32,

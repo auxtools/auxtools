@@ -21,6 +21,7 @@ impl ByondVersion {
         ctx.set_pre_1682_empty_parens(self.omits_empty_parens());
         ctx.set_pre_1646_ternary_waits(self.ternary_waits_in_parentheses());
         ctx.set_expansions_at_closing_line(true);
+        ctx.set_without_icon_size(!self.declares_icon_size());
         ctx.set_pre_516_builtins(!self.declares_516_builtins());
         ctx.set_legacy_movable_image_builtins(self.legacy_movable_image_builtins());
         ctx.set_image_derived_mutable_appearance(self.image_derived_mutable_appearance());
@@ -168,7 +169,15 @@ impl ByondVersion {
         self.at_least(1648)
     }
 
-    pub(crate) const BUILTIN_CONFIG_COUNT: usize = 5;
+    pub const fn declares_icon_size(self) -> bool {
+        self.at_least(1690)
+    }
+
+    pub(crate) const fn supports_power_pragma(self) -> bool {
+        self.at_least(1690)
+    }
+
+    pub(crate) const BUILTIN_CONFIG_COUNT: usize = 6;
 
     pub(crate) const fn builtin_config_index(self) -> usize {
         if self.legacy_movable_image_builtins() {
@@ -179,8 +188,10 @@ impl ByondVersion {
             2
         } else if !self.declares_516_builtins() {
             3
-        } else {
+        } else if !self.declares_icon_size() {
             4
+        } else {
+            5
         }
     }
 

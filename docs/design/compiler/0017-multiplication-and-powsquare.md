@@ -1,8 +1,12 @@
 # Emitting `PowSquare` for `x ** 2` and `x * x`
 
 DreamMaker emits `PowSquare` for `x ** 2` and for a multiplication whose operands are the same
-plain variable (`x * x`). Because `PowSquare` and `Mul` give the same value and a plain variable
-has no side effects, these rules only affect bytecode parity.
+plain variable (`x * x`). This can call `operator*` instead of `operator**`. On 516.1690,
+`#pragma optimize ** off` disables the square and reciprocal shortcuts on subsequent `**`
+expressions, including inside the same proc and in later includes. DreamMaker accepts
+`#pragma optimize ** on` but leaves the shortcuts disabled. Constant folding and `x * x` are
+unaffected. The parser records the mode on the operator so an edit to the directive also changes
+the parsed expressions in otherwise unchanged procs.
 
 - A fraction never counts as a plain variable because DreamMaker does not treat two equal fractions
   as the same operand.
