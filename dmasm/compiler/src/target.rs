@@ -147,6 +147,10 @@ impl ByondVersion {
         !self.at_least(1690)
     }
 
+    pub(crate) const fn rejects_continue_to_for_or_while(self) -> bool {
+        self.build == 1690
+    }
+
     pub(crate) const fn discards_shift_assignment(self) -> bool {
         !self.at_least(1690)
     }

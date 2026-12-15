@@ -3585,6 +3585,25 @@ fn code_that_byond_gets_wrong_is_warned_about() {
     );
 
     quiet(&labelled(counted, "continue inner"), "", "f", v(1690));
+    for target in [
+        list,
+        counted,
+        "while (1)",
+        "for (;;)",
+        "for (var/j = 0; j < 2; j++)",
+    ] {
+        let code = format!(
+            "/proc/f()\n\touter:\n\t\t{target}\n\t\t\tfor (var/k in list(1))\n\t\t\t\tcontinue outer\n"
+        );
+        warned(&code, "", "f", v(1690), "line 5: `continue outer`");
+        quiet(&code, "", "f", v(1689));
+        quiet(
+            &code.replace("continue outer", "break outer"),
+            "",
+            "f",
+            v(1690),
+        );
+    }
     quiet(
         &nested(list, "if (1)", "for (var/b in list(1))"),
         "",

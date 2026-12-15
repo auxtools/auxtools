@@ -24,6 +24,7 @@ Examples of issues `auxtools check` catches include:
 - `operator**` calling `operator*`
 - Ignored return values from `area/Uncross()` starting in `516.1683`
 - `continue LABEL` and nested-loop `try` crashes before `516.1690`
+- `continue LABEL` rejected for `for` and `while` loops on `516.1690`
 - `||=` and `&&=` bugs on `?.` chains
 - `pick()` ending in a zero weight before `516.1689`
 

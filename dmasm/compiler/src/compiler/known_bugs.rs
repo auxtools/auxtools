@@ -26,9 +26,6 @@ pub(super) fn check(compiler: &Compiler, source: &ProcSource, code: &Block) {
     if let Some((id, text)) = proc_warning(compiler, source) {
         compiler.warn_at(id, line, &text);
     }
-    if !compiler.byond.has_loop_stack_bugs() {
-        return;
-    }
     let mut walk = Walk {
         compiler,
         loops: vec![],
@@ -182,7 +179,7 @@ impl Walk<'_, '_> {
     }
 
     fn looped(&mut self, kind: LoopKind, label: Option<String>, block: &Block, line: u32) {
-        if kind == LoopKind::List {
+        if self.compiler.byond.has_loop_stack_bugs() && kind == LoopKind::List {
             let caught_outside = self
                 .loops
                 .iter()
@@ -220,7 +217,20 @@ impl Walk<'_, '_> {
         else {
             return;
         };
-        if self.loops[at].kind == LoopKind::DoWhile
+        if self.compiler.byond.rejects_continue_to_for_or_while()
+            && self.loops[at].kind != LoopKind::DoWhile
+        {
+            self.compiler.warn_at(
+                Id::ByondLabeledContinueRejected,
+                line,
+                &format!(
+                    "`continue {name}`: DreamMaker 516.1690 rejects a labeled `continue` to a \
+                     `for` or `while` loop. Use a plain `continue` if this is the innermost loop."
+                ),
+            );
+        }
+        if self.compiler.byond.has_loop_stack_bugs()
+            && self.loops[at].kind == LoopKind::DoWhile
             && self.loops[..at].iter().any(|l| l.kind == LoopKind::Counted)
         {
             self.compiler.warn_at(
