@@ -3595,7 +3595,9 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         let code = format!(
             "/proc/f()\n\touter:\n\t\t{target}\n\t\t\tfor (var/k in list(1))\n\t\t\t\tcontinue outer\n"
         );
-        warned(&code, "", "f", v(1690), "line 5: `continue outer`");
+        for build in [1690, 1691] {
+            warned(&code, "", "f", v(build), "line 5: `continue outer`");
+        }
         quiet(&code, "", "f", v(1689));
         quiet(
             &code.replace("continue outer", "break outer"),
@@ -3628,7 +3630,9 @@ fn code_that_byond_gets_wrong_is_warned_about() {
     }
     for name in ["operator++", "operator--"] {
         warned(types, "/datum/t", name, v(1689), "discard the result");
-        warned(types, "/datum/t", name, v(1690), "invalid value");
+        for build in [1690, 1691] {
+            warned(types, "/datum/t", name, v(build), "invalid value");
+        }
     }
     warned(types, "/datum/t", "operator++", latest, "`a++` and `++a`");
     warned(types, "/datum/t", "operator--", latest, "`a--` and `--a`");

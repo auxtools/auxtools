@@ -48,7 +48,7 @@ fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)
             Id::ByondIncrementOperator,
             format!(
                 "`{name}`: standalone `a{op}` and `{op}a` statements can leave an invalid value in \
-                 `a` on 516.1690. Use the result in an expression instead",
+                 `a` from 516.1690 onward. Call a named proc instead",
                 op = &name["operator".len()..]
             ),
         ),
@@ -224,7 +224,7 @@ impl Walk<'_, '_> {
                 Id::ByondLabeledContinueRejected,
                 line,
                 &format!(
-                    "`continue {name}`: DreamMaker 516.1690 rejects a labeled `continue` to a \
+                    "`continue {name}`: DreamMaker 516.1690 and later reject a labeled `continue` to a \
                      `for` or `while` loop. Use a plain `continue` if this is the innermost loop."
                 ),
             );

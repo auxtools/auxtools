@@ -114,7 +114,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Out-of-range constants in `&`, `\|`, `^`, `<<`, `>>` | Converts to 24 bits in ways that vary across builds and cases | Uses the low 24 bits of the nearest 32-bit integer |
 | `pick()` ending in a weight-zero entry, before 516.1689 | Jumps outside the proc if no earlier entry is chosen | Selects the last entry whose weight is not a constant zero |
 | `continue LABEL` to a labeled block containing `do` ... `while`, inside a counted `for` loop before 516.1690 | Pops the `for` loop's range (`PopN`) before jumping, crashing the server | Leaves the range on the stack |
-| `continue LABEL` targeting a `for` or `while` loop on 516.1690 | Rejects the label even when it names the loop | Warns and continues the named loop |
+| `continue LABEL` targeting a `for` or `while` loop from 516.1690 | Rejects the label even when it names the loop | Warns and continues the named loop |
 
 dmasm rejects hexadecimal literals longer than eight digits and octal literals that do not fit in an
 `i32`. DreamMaker converts them in an unusual way that dmasm does not replicate (for example,
@@ -219,7 +219,8 @@ reloads:
   leave the outer loop using the inner iterator.
 - Before 516.1690, `operator<<=` and `operator>>=` discard their result.
 - Standalone overloaded `++` and `--` pass no argument. They discard their result before 516.1690
-  and can leave an invalid value in the variable on 516.1690.
+  and can leave an invalid value in the variable from 516.1690 onward. Using the result of a
+  postfix expression can also trigger `BUG: Bad ref`. Use a named proc instead.
 - `a ** 2` calls `operator*` on a type with both overloads unless power optimization is off.
 - `operator<=>` from 516.1674 is called by `list.Find()` and `list ^ x`, and from 516.1689 those
   treat `0` as a match. `operator~=` and `operator~!` in 516.1674–516.1688 discard their result.
