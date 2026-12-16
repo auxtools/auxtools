@@ -74,7 +74,7 @@ through `compiler::builtin_object_tree`.
 - `dmasm/compiler/src/target.rs`: `ByondVersion` and its predicates (including
   `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `legacy_movable_image_builtins`,
   `image_derived_mutable_appearance`, `mutable_appearance_without_builtin_procs`,
-  `ternary_waits_in_parentheses`, `declares_516_builtins`, `omits_empty_parens`, and
+  `ternary_waits_in_parentheses`, `declares_516_builtins`, `declares_icon_size`, `omits_empty_parens`, and
   `compiles_parent_defaults_first`), `ByondVersion::read_as`, `BUILTIN_CONFIG_COUNT`,
   `builtin_config_index`
 - `dmasm/compiler/src/compiler.rs`: `builtin_object_tree`, `builtins_tree`
