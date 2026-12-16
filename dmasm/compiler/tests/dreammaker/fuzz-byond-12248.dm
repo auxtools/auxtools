@@ -1,5 +1,5 @@
 // Guards: the code of a reduced fuzz case: byond mode on 516.1689, seed 12248, "516.1689: the world gave no results (1): BUG: Crashing due to an illegal operation!"
-// Known: /datum/fz/s8/s9/proc/t139  `continue` to a labelled block holding a do-while in a counted for loop: DreamMaker pops the for loop's range first and the server crashes (a BYOND bug, which dmasm warns of); dmasm leaves the range
+// Known -516.1689: /datum/fz/s8/s9/proc/t139  `continue` to a labelled block holding a do-while in a counted for loop: DreamMaker pops the for loop's range first and the server crashes (a BYOND bug, which dmasm warns of); dmasm leaves the range
 #define DEBUG
 
 #define FZD5 -3.25

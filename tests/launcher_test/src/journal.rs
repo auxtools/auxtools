@@ -118,12 +118,17 @@ pub fn reloads(pid: u64, code: &Path) {
 		"unexpected wait reload output: {}",
 		printed
 	);
-	assert!(
-		printed.contains("\n  warning: /value: line ") && printed.contains("nested list loops separated by `try`"),
-		"no warning about the loop: {}",
-		printed
-	);
-	println!("ok: reload result includes BYOND bug warning");
+	let build: u32 = run(pid, &["eval", "world.byond_build"], 0).trim().parse().unwrap();
+	if build < 1690 {
+		assert!(
+			printed.contains("\n  warning: /value: line ") && printed.contains("nested list loops separated by `try`"),
+			"no warning about the loop: {}",
+			printed
+		);
+	} else {
+		assert!(!printed.contains("warning:"), "unexpected warning: {}", printed);
+	}
+	println!("ok: reload result reports BYOND bugs for the running build");
 
 	let since = newest(pid).to_string();
 	std::fs::write(code, source.replace("\treturn 2\n", "\treturn nothing_called_this\n")).unwrap();

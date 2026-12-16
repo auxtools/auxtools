@@ -6,7 +6,7 @@ pub struct ByondVersion {
 }
 
 impl ByondVersion {
-    pub const LATEST: ByondVersion = ByondVersion::new(516, 1689);
+    pub const LATEST: ByondVersion = ByondVersion::new(516, 1690);
 
     pub const fn new(major: u32, build: u32) -> Self {
         ByondVersion { major, build }
@@ -21,6 +21,7 @@ impl ByondVersion {
         ctx.set_pre_1682_empty_parens(self.omits_empty_parens());
         ctx.set_pre_1646_ternary_waits(self.ternary_waits_in_parentheses());
         ctx.set_expansions_at_closing_line(true);
+        ctx.set_without_icon_size(!self.declares_icon_size());
         ctx.set_pre_516_builtins(!self.declares_516_builtins());
         ctx.set_legacy_movable_image_builtins(self.legacy_movable_image_builtins());
         ctx.set_image_derived_mutable_appearance(self.image_derived_mutable_appearance());
@@ -128,12 +129,36 @@ impl ByondVersion {
         self.at_least(1685)
     }
 
+    pub(crate) const fn restores_safe_assignment_receiver(self) -> bool {
+        self.at_least(1690)
+    }
+
     pub(crate) const fn keeps_zero_pick_weight(self) -> bool {
         self.at_least(1689)
     }
 }
 
 impl ByondVersion {
+    pub(crate) const fn drops_default_division(self) -> bool {
+        !self.at_least(1690)
+    }
+
+    pub(crate) const fn has_loop_stack_bugs(self) -> bool {
+        !self.at_least(1690)
+    }
+
+    pub(crate) const fn rejects_continue_to_for_or_while(self) -> bool {
+        self.at_least(1690)
+    }
+
+    pub(crate) const fn discards_shift_assignment(self) -> bool {
+        !self.at_least(1690)
+    }
+
+    pub(crate) const fn corrupts_standalone_increment(self) -> bool {
+        self.at_least(1690)
+    }
+
     pub(crate) const fn find_calls_compare_operator(self) -> bool {
         self.at_least(1674)
     }
@@ -168,7 +193,15 @@ impl ByondVersion {
         self.at_least(1648)
     }
 
-    pub(crate) const BUILTIN_CONFIG_COUNT: usize = 5;
+    pub const fn declares_icon_size(self) -> bool {
+        self.at_least(1690)
+    }
+
+    pub(crate) const fn supports_power_pragma(self) -> bool {
+        self.at_least(1690)
+    }
+
+    pub(crate) const BUILTIN_CONFIG_COUNT: usize = 6;
 
     pub(crate) const fn builtin_config_index(self) -> usize {
         if self.legacy_movable_image_builtins() {
@@ -179,8 +212,10 @@ impl ByondVersion {
             2
         } else if !self.declares_516_builtins() {
             3
-        } else {
+        } else if !self.declares_icon_size() {
             4
+        } else {
+            5
         }
     }
 

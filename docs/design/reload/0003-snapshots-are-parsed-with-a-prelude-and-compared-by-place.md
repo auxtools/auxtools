@@ -11,6 +11,10 @@ Because the prelude undefines `SPACEMAN_DMM`, built-in variable redeclarations w
 redeclaring built-in variables for SpacemanDMM tools that keep that define, so hot reload enforces
 the restriction itself and rejects any newly added redeclaration of a built-in variable.
 
+An incremental parse inherits the power optimization mode at file entry. Adding or removing
+[`#pragma optimize ** off`](../compiler/0017-multiplication-and-powsquare.md) can change code in
+later files, so it requires a full parse.
+
 ## Line moves and source locations
 
 Bytecode records each statement's source line, and a proc body's lines can shift while its header

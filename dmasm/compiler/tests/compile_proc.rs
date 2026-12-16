@@ -2387,15 +2387,20 @@ fn a_safe_write_calls_on_the_receiver_when_the_arguments_move_the_cache() {
             "Call cache = cache[\"child\"]; dynamic_proc(\"make\") 1",
         ),
     ] {
-        let code = compile(
+        let code = compile_on(
             &format!(
                 "{types}/datum/other\n\tvar/datum/other/o\n/datum/other/proc/get(x)\n\treturn 1\n\
                  /proc/g(datum/holder/holder, list/counters, i, datum/holder/o, datum/other/other)\n\t{body}\n"
             ),
             "",
             "g",
+            dmasm_compiler::ByondVersion::new(516, 1690),
         );
-        assert_has(&code, &["PopCache", "PushCache", call]);
+        if body.contains("||=") {
+            assert_has(&code, &["PopCache", "PushCache", call]);
+        } else {
+            assert_has(&code, &["PopCache", call]);
+        }
     }
 }
 
@@ -2540,10 +2545,11 @@ fn writing_what_a_call_returns_through_safe_access() {
     let types =
         "/datum/d\n\tvar/datum/d/n\n\tvar/x\n\tvar/list/L\n/datum/d/proc/f(a)\n\treturn n\n";
     let body = |line: &str| {
-        compile(
+        compile_on(
             &format!("{types}/proc/g(datum/d/a, b)\n\t{line}\n"),
             "",
             "g",
+            dmasm_compiler::ByondVersion::new(516, 1689),
         )
     };
     assert_eq!(
@@ -3505,14 +3511,14 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         &labelled(counted, "continue inner"),
         "",
         "f",
-        latest,
+        v(1689),
         "line 8: `continue inner`",
     );
     warned(
         &labelled("for (var/j = 1 to 2)", "continue inner"),
         "",
         "f",
-        latest,
+        v(1689),
         "crashes the world",
     );
     quiet(&labelled(counted, "continue"), "", "f", latest);
@@ -3521,14 +3527,14 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         &labelled("for (var/j in list(1, 2))", "continue inner"),
         "",
         "f",
-        latest,
+        v(1689),
     );
     quiet(
         "/proc/f()\n\tfor (var/j in 1 to 2)\n\t\tvar/i = 0\n\t\tinner:\n\t\t\twhile (i < 2)\n\
          \t\t\t\ti++\n\t\t\t\tcontinue inner\n",
         "",
         "f",
-        latest,
+        v(1689),
     );
 
     let nested = |outer: &str, between: &str, inner: &str| {
@@ -3542,42 +3548,70 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         &nested(list, "if (1)", "for (var/b in list(1))"),
         "",
         "f",
-        latest,
+        v(1689),
         "line 5: nested list loops separated by `try`",
     );
     warned(
         &nested(list, "for (var/c in 1 to 2)", "for (var/k, v in list(1))"),
         "",
         "f",
-        latest,
+        v(1689),
         "can end the loop early, loop forever",
     );
     quiet(
         &nested(list, "if (1)", "for (var/b in 1 to 2)"),
         "",
         "f",
-        latest,
+        v(1689),
     );
     quiet(
         &nested("for (var/a in 1 to 2)", "if (1)", "for (var/b in list(1))"),
         "",
         "f",
-        latest,
+        v(1689),
     );
     quiet(
         "/proc/f()\n\tfor (var/a in list(1))\n\t\tfor (var/b in list(1))\n\t\t\ttry\n\
          \t\t\t\tthrow 1\n\t\t\tcatch\n\t\t\t\treturn\n",
         "",
         "f",
-        latest,
+        v(1689),
     );
     quiet(
         "/proc/f()\n\tfor (var/a in list(1))\n\t\tfor (var/b in list(1))\n\t\t\treturn\n",
         "",
         "f",
-        latest,
+        v(1689),
     );
 
+    quiet(&labelled(counted, "continue inner"), "", "f", v(1690));
+    for target in [
+        list,
+        counted,
+        "while (1)",
+        "for (;;)",
+        "for (var/j = 0; j < 2; j++)",
+    ] {
+        let code = format!(
+            "/proc/f()\n\touter:\n\t\t{target}\n\t\t\tfor (var/k in list(1))\n\t\t\t\tcontinue outer\n"
+        );
+        for build in [1690, 1691] {
+            warned(&code, "", "f", v(build), "line 5: `continue outer`");
+        }
+        quiet(&code, "", "f", v(1689));
+        quiet(
+            &code.replace("continue outer", "break outer"),
+            "",
+            "f",
+            v(1690),
+        );
+    }
+    quiet(
+        &nested(list, "if (1)", "for (var/b in list(1))"),
+        "",
+        "f",
+        v(1690),
+    );
     let pointer = "/proc/f()\n\tvar/v\n\tvar/list/L = list(&v)\n\treturn *L[1]\n";
     warned(pointer, "", "f", v(1668), "omits the index");
     quiet(pointer, "", "f", v(1667));
@@ -3591,7 +3625,14 @@ fn code_that_byond_gets_wrong_is_warned_about() {
                  /datum/u/proc/operator**(b)\n\treturn 1\n\
                  /area/x/Uncross(atom/movable/O)\n\treturn 0\n/turf/x/Uncross(atom/movable/O)\n\treturn 0\n";
     for name in ["operator<<=", "operator>>="] {
-        warned(types, "/datum/t", name, latest, "discards the result");
+        warned(types, "/datum/t", name, v(1689), "discards the result");
+        quiet(types, "/datum/t", name, v(1690));
+    }
+    for name in ["operator++", "operator--"] {
+        warned(types, "/datum/t", name, v(1689), "discard the result");
+        for build in [1690, 1691] {
+            warned(types, "/datum/t", name, v(build), "invalid value");
+        }
     }
     warned(types, "/datum/t", "operator++", latest, "`a++` and `++a`");
     warned(types, "/datum/t", "operator--", latest, "`a--` and `--a`");
@@ -3672,23 +3713,21 @@ fn deliberate_differences_and_copied_quirks_are_warned_about() {
         assert!(w.is_empty(), "{:?} on {:?}: {:?}", code, byond, w);
     };
     let types = "/datum/t\n\tvar/n = 1\n\tvar/list/L = list(1)\n\tvar/datum/t/o\n\tproc/g(x)\n";
-    warned(
-        "/proc/f(t = world.fps/10)\n\treturn t\n",
-        latest,
-        "parses it as a path",
-    );
+    let default = "/proc/f(t = world.fps/10)\n\treturn t\n";
+    warned(default, v(1689), "parses it as a path");
+    quiet(default, latest);
     quiet("/proc/f(t = 1/10)\n\treturn t\n", latest);
     warned(
         &format!("{types}/proc/f(datum/t/a, datum/t/b)\n\ta?.g(b?.n)?.n = 1\n"),
         latest,
         "dmasm uses `a`",
     );
-    for line in [
-        "a?.g().n = b.n",
-        "a?.g(b.n).n = 1",
-        "a?.L[1].n = b.n",
-        "return a?.g(b.n).n",
-    ] {
+    for line in ["a?.g().n = b.n", "a?.L[1].n = b.n"] {
+        let src = format!("{types}/proc/f(datum/t/a, datum/t/b)\n\t{line}\n");
+        warned(&src, v(1689), "dmasm uses `a`");
+        quiet(&src, latest);
+    }
+    for line in ["a?.g(b.n).n = 1", "return a?.g(b.n).n", "a?.g().n += b.n"] {
         warned(
             &format!("{types}/proc/f(datum/t/a, datum/t/b)\n\t{line}\n"),
             latest,
@@ -4755,7 +4794,7 @@ fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
     for (body, want) in [
         (
             "\ta?.o::s.x = 1\n",
-            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;GetVar global(\"s\");SetVar cache;SetVar cache[\"x\"];PopCache;LAB_0001:;End",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;PopCache;GetVar global(\"s\");SetVar cache;SetVar cache[\"x\"];LAB_0001:;End",
         ),
         (
             "\ta?.o::s.x++\n",
@@ -4767,7 +4806,7 @@ fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
         ),
         (
             "\ta?.o::n = 1\n",
-            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;SetVar global(\"n\");PopCache;LAB_0001:;End",
+            "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;PushInt 1;PopCache;SetVar global(\"n\");LAB_0001:;End",
         ),
         (
             "\ta?.o::n++\n",
@@ -6580,7 +6619,8 @@ fn dot_on_untyped_field_after_list_element_or_untyped_call_compiles() {
 fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_into() {
     let types = "/datum/w\n\tvar/v\n";
     let src = format!("{types}/proc/f(datum/w/a, datum/w/b)\n\t*a?.v++ = b.v\n");
-    let code = compile(&src, "", "f");
+    let old = dmasm_compiler::ByondVersion::new(516, 1689);
+    let code = compile_on(&src, "", "f", old);
     assert_has(
         &code,
         &[
@@ -6595,7 +6635,7 @@ fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_i
             "PopCache",
         ],
     );
-    let bugs: Vec<_> = compiled_of(&src, "", "f", dmasm_compiler::ByondVersion::LATEST)
+    let bugs: Vec<_> = compiled_of(&src, "", "f", old)
         .byond_bugs
         .into_iter()
         .map(|bug| bug.id)
@@ -6603,6 +6643,18 @@ fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_i
     assert_eq!(
         bugs,
         [dmasm_compiler::diagnostic::Id::ByondSafeChainReceiver]
+    );
+    let new = dmasm_compiler::ByondVersion::new(516, 1690);
+    assert!(compiled_of(&src, "", "f", new).byond_bugs.is_empty());
+    assert_has(
+        &compile_on(&src, "", "f", new),
+        &[
+            "PopCache",
+            "PostInc cache[\"v\"]",
+            "SetVar cache_key",
+            "SetVar *cache_key",
+            "LAB_0001:",
+        ],
     );
     let err = compile_error(&format!("{types}/proc/g(datum/w/a)\n\t*a?.v++ := 1\n"));
     assert!(
@@ -6616,7 +6668,7 @@ fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_i
 fn safe_dereferences_handle_scoped_nested_parenthesized_and_loop_forms() {
     let types = "/datum/w\n\tvar/v\n\tvar/datum/w/o\n\tvar/list/l\n";
     let b1667 = dmasm_compiler::ByondVersion::new(516, 1667);
-    let b1689 = dmasm_compiler::ByondVersion::LATEST;
+    let b1689 = dmasm_compiler::ByondVersion::new(516, 1689);
     for body in ["*a?.o::v++", "*(a?.o::v++)", "*(a?.o::v)", "*a?.o::v++ = 1"] {
         let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
         assert!(

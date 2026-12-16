@@ -1883,6 +1883,46 @@ fn settings_come_from_the_declaration() {
 }
 
 #[test]
+fn power_pragma_applies_across_file_reloads() {
+    let world = World::new("power-pragma", "/proc/square(x)\n\treturn x ** 2\n");
+    std::fs::write(
+        world.dir.join("world.dme"),
+        "#include \"mode.dm\"\n#include \"code/code.dm\"\n",
+    )
+    .unwrap();
+    let mode = std::path::Path::new("mode.dm");
+    std::fs::write(world.dir.join(mode), "").unwrap();
+    let parse = || {
+        Snapshot::parse(
+            &world.dir.join("world.dme"),
+            &ParseOptions {
+                byond: Some((516, 1690)),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+    };
+    let mut old = parse();
+    std::fs::write(world.dir.join(mode), "#pragma optimize ** off\n").unwrap();
+    assert!(old.reload_file(&world.dir, mode).is_err());
+    let mut off = parse();
+    let changes = diff(&old, &off, Some(&HashSet::from([mode.to_owned()])));
+    assert_eq!(reloaded(&changes), [key("/square", 0)]);
+    assert!(changes.plan.reloads[0]
+        .nodes
+        .contains(&Node::Instruction(Instruction::Pow, ())));
+    world.write("/proc/square(x)\n\treturn x ** -1\n");
+    let reload = off
+        .reload_file(&world.dir, std::path::Path::new("code/code.dm"))
+        .unwrap();
+    assert!(reload.changes.plan.reloads[0]
+        .nodes
+        .contains(&Node::Instruction(Instruction::Pow, ())));
+    std::fs::write(world.dir.join(mode), "").unwrap();
+    assert!(off.reload_file(&world.dir, mode).is_err());
+}
+
+#[test]
 fn one_file_parsed_again_on_its_own() {
     let before = "#define TWO 2\n/datum/a\n\tvar/x = 1\n/datum/a/proc/f()\n\treturn TWO\n\n/datum/a/proc/g()\n\treturn 3\n";
     let world = World::new("one-file", before);

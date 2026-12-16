@@ -164,6 +164,19 @@ fn a_proc_not_checked_is_described_by_the_caller() {
 
 #[test]
 fn only_the_bugs_of_the_build_are_found() {
+    let (bugs, _) = found(ByondVersion::new(516, 1690));
+    assert_eq!(
+        bugs,
+        [
+            row(7, "/area/hall/Uncross", "`Uncross()` on an `/area`"),
+            row(31, "/pointers", POINTER),
+            row(32, "/pointers", POINTER),
+            row(33, "/pointers", POINTER),
+            row(35, "/pointers", POINTER),
+            row(45, "/receiver", RECEIVER),
+            row(49, "/rewritten", REWRITTEN),
+        ]
+    );
     let (bugs, _) = found(ByondVersion::new(516, 1689));
     assert_eq!(
         bugs,

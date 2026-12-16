@@ -53,10 +53,6 @@ options:
   built-in variables (`icon_w`, `icon_z`, `pixloc`, `/callee/invisibility`, and `/sound`'s `atom`
   and `transform`), or the BYOND 516 global procs such as `lerp()`, so code can define them freely
   and those four types inherit from `/datum`.
-
-The four built-in predicates define five effective built-in tree configurations
-(`BUILTIN_CONFIG_COUNT`, indexed by `builtin_config_index`), shared by the compiler, hot reload,
-and debug server through `compiler::builtin_object_tree`.
 - **Empty parentheses (`omits_empty_parens`, before 516.1682):** Before 516.1682, DreamMaker reads
   `()` as an omitted expression wherever it is the entirety of an argument (to a proc call, `new`,
   `call()()`, `.()`, `..()`, `CRASH()`, `list()`, `istype()`, or `input()`), a list index
@@ -67,13 +63,18 @@ and debug server through `compiler::builtin_object_tree`.
 - **Parent-first type defaults (`compiles_parent_defaults_first`, 516.1685 onward):** Starting in
   516.1685, DreamMaker compiles a parent type's variable defaults before a subtype's, turning a
   default that reads a subtype's variable into a cross-reference loop that earlier builds accept.
+- **Icon size (`declares_icon_size`, 516.1690 onward):** `/icon/proc/Size` comes from `stddef.dm`.
+  An older compilation keeps its original set of procs even if a newer server runs it.
+
+The compiler, hot reload, and debug server share a cached tree per combination of built-ins
+through `compiler::builtin_object_tree`.
 
 ## Applies to
 
 - `dmasm/compiler/src/target.rs`: `ByondVersion` and its predicates (including
   `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `legacy_movable_image_builtins`,
   `image_derived_mutable_appearance`, `mutable_appearance_without_builtin_procs`,
-  `ternary_waits_in_parentheses`, `declares_516_builtins`, `omits_empty_parens`, and
+  `ternary_waits_in_parentheses`, `declares_516_builtins`, `declares_icon_size`, `omits_empty_parens`, and
   `compiles_parent_defaults_first`), `ByondVersion::read_as`, `BUILTIN_CONFIG_COUNT`,
   `builtin_config_index`
 - `dmasm/compiler/src/compiler.rs`: `builtin_object_tree`, `builtins_tree`

@@ -11,13 +11,15 @@ Pass the running world's build through `ProcSource::byond`, `compile_expr_for`, 
 `dmasm/compiler/src/target.rs` holds a `ByondVersion` check for every build where dmasm's output changes,
 and `dmasm/compiler/src/compiler/versions.rs` holds the arithmetic that varies across builds.
 
-Probes covered builds 515.1637, 515.1647, 516.1659, 516.1685, 516.1688, and 516.1689, with
+Probes covered builds 515.1637, 515.1647, 516.1659, 516.1685, 516.1688, 516.1689, and 516.1690, with
 additional probes pinpointing behavior changes across 515.1637–516.1660 as well as 516.1664,
 516.1668–516.1672, 516.1676, 516.1681, and 516.1684.
 
 - **Built-ins and syntax.** BYOND 515 uses `Sin`, `Cos`, and `Tan` instead of their `*2`
   instructions. Calls to a built-in proc that the target build lacks compile as global proc calls.
   `alist()` and key/value iteration require BYOND 516, and `__PROC__` requires 515.1644.
+  From 516.1690, `icon.Size()` returns a vector and `#pragma optimize ** off` disables the
+  square and reciprocal shortcuts for subsequent powers.
 - **Integer literals.** Before 515.1644, any integer literal above 2147483647 (including hexadecimal
   and octal literals) clamps to 2147483647. Literals with a decimal point or an exponent, such as
   `3000000000.0` and `3e9`, are unaffected.
@@ -99,7 +101,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 
 | Source or case | DreamMaker | dmasm |
 | --- | --- | --- |
-| Parameter default `a.b/10` without spaces | Parses a path and drops the division. `x/-10` becomes a subtraction | Divides |
+| Parameter default `a.b/10` without spaces before 516.1690 | Parses a path and drops the division. `x/-10` becomes a subtraction | Divides |
 | `a?.f(b?.x)?.y = v` | Calls `f` on the object that evaluating the argument left in the cache | Calls `f` on its own object |
 | `a?.b \|\|= v` or `&&=` before 516.1673 | Drops the null checks. With multiple `?.` accesses, reads and writes the variable of the first object | Keeps the null checks and the final target |
 | `:=` through a safe chain (such as `a?.o?.x := 1`, `a?.l[1] := 1`, or `a?.g()?.o?.x := 1`) | Restores the cache before `AssignInto` and writes to the object held at the earliest save not restored before a call (`a.x`, `a[1]`, or `a.g().x`) | Writes the target in the source |
@@ -111,7 +113,8 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | `isnan()` or `isinf()` of a non-constant value, in 516.1670 | Does not read the test flag, crashing the server | Reads the flag |
 | Out-of-range constants in `&`, `\|`, `^`, `<<`, `>>` | Converts to 24 bits in ways that vary across builds and cases | Uses the low 24 bits of the nearest 32-bit integer |
 | `pick()` ending in a weight-zero entry, before 516.1689 | Jumps outside the proc if no earlier entry is chosen | Selects the last entry whose weight is not a constant zero |
-| `continue LABEL` to a labeled block containing `do` ... `while`, inside a counted `for` loop | Pops the `for` loop's range (`PopN`) before jumping, crashing the server | Leaves the range on the stack |
+| `continue LABEL` to a labeled block containing `do` ... `while`, inside a counted `for` loop before 516.1690 | Pops the `for` loop's range (`PopN`) before jumping, crashing the server | Leaves the range on the stack |
+| `continue LABEL` targeting a `for` or `while` loop from 516.1690 | Rejects the label even when it names the loop | Warns and continues the named loop |
 
 dmasm rejects hexadecimal literals longer than eight digits and octal literals that do not fit in an
 `i32`. DreamMaker converts them in an unusual way that dmasm does not replicate (for example,
@@ -132,7 +135,7 @@ DreamMaker quirks that dmasm replicates. Hot reload forwards these diagnostics.
 `CompiledProc::byond_bugs` filters down to bugs in DreamMaker builds, omitting dmasm workaround
 details and compatibility-only differences. It covers the bugs listed under
 [Bugs affecting both DreamMaker and reloads](#bugs-affecting-both-dreammaker-and-reloads), division
-in parameter defaults, safe-call objects, logical assignment before 516.1673, `:=` through safe
+in parameter defaults before 516.1690, safe-call objects, logical assignment before 516.1673, `:=` through safe
 chains where DreamMaker writes to the first object, indexed pointers from 516.1668, `*(&x)` and
 related `&` forms before 516.1668, in-place updates of dereferenced fields before 516.1668, the
 copied quirks below, and `pick()` ending in a zero weight before 516.1689. `Snapshot::known_bugs`
@@ -142,7 +145,7 @@ Every warning is a `diagnostic::Diagnostic` carrying a source line and an ID. Co
 differences each have a distinct ID, while each BYOND bug has a `Byond` ID shared by its warning and
 its `byond_bugs` entry.
 
-Specifically, the compiler warns on division in parameter defaults, safe-call objects, logical
+Specifically, the compiler warns on division in parameter defaults before 516.1690, safe-call objects, logical
 assignment before 516.1673, `:=` through safe chains where DreamMaker writes to the first object,
 indexed pointer assignment from 516.1668, `*(&x)` and related `&` forms before 516.1668, in-place
 updates of dereferenced fields before 516.1668, unary operators under `*` that DreamMaker omits,
@@ -211,13 +214,14 @@ dmasm stays silent. If a call can replace a field, read that field into a local 
 These bugs (tracked in `dmasm/compiler/src/compiler/known_bugs.rs`) affect both DreamMaker builds and
 reloads:
 
-- `continue LABEL` targeting a labeled `do` ... `while` inside a counted `for` loop crashes the
-  server.
-- Nested list loops separated by a `try`: catching an error in the inner loop causes the outer loop
-  to use the inner loop's iterator, which can end the outer loop early, loop forever, or crash.
-- `operator<<=` and `operator>>=` discard their result. `operator++` and `operator--` used as
-  statements are called without an argument and discard their result. `operator**` on a type with
-  `operator*` calls `operator*` for `a ** 2`.
+- Before 516.1690, `continue LABEL` targeting a labeled `do` loop inside a counted `for` loop
+  crashes the server. Catching an error from an inner list loop inside an outer list loop can
+  leave the outer loop using the inner iterator.
+- Before 516.1690, `operator<<=` and `operator>>=` discard their result.
+- Standalone overloaded `++` and `--` pass no argument. They discard their result before 516.1690
+  and can leave an invalid value in the variable from 516.1690 onward. Using the result of a
+  postfix expression can also trigger `BUG: Bad ref`. Use a named proc instead.
+- `a ** 2` calls `operator*` on a type with both overloads unless power optimization is off.
 - `operator<=>` from 516.1674 is called by `list.Find()` and `list ^ x`, and from 516.1689 those
   treat `0` as a match. `operator~=` and `operator~!` in 516.1674–516.1688 discard their result.
 - `Uncross()` on an area from 516.1683 ignores its result.

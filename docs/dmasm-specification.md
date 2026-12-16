@@ -187,7 +187,7 @@ The second operand of `IterLoad` encodes the broad category of a typed loop vari
 | `0x200` | icon | | |
 
 No `as` input type, alias, or combination emits `0x2000` across supported BYOND builds (`515.1637`
-through `516.1689`). DreamMaker's `as` clause parser masks loop filters with `0x39FFF` (clearing
+through `516.1690`). DreamMaker's `as` clause parser masks loop filters with `0x39FFF` (clearing
 `0x2000` and `0x4000`) and then truncates the `for`-loop filter to 16 bits, so `command_text`
 (`0x10000`) and `color` (`0x20000`) are dropped before `IterLoad` is emitted. In the interpreter,
 `IterLoad` clears `0x80`, clears the whole mask when `0x1000` is set, folds text-like bits

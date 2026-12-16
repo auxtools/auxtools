@@ -46,6 +46,7 @@ pub enum Id {
     ByondAreaUncross,
     ByondListLoopsAcrossTry,
     ByondContinueToDoWhile,
+    ByondLabeledContinueRejected,
     ByondDerefOfReference,
     ByondPointerIndexDropped,
     ByondDerefDropsOperator,

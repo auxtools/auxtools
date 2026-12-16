@@ -973,6 +973,9 @@ impl Snapshot {
         {
             return Err(format!("{}: {}", e.location().line, e.description()));
         }
+        if history.disables_power_optimization(id) != defines.disables_power_optimization(id) {
+            return Err("file power optimization changed".to_owned());
+        }
         if macros_in(history, id) != macros_in(&defines, id) {
             return Err("file macros changed".to_owned());
         }

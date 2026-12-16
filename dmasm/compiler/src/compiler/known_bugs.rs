@@ -37,11 +37,19 @@ fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)
     let byond = compiler.byond;
     let name = source.name;
     let found = match name {
-        "operator<<=" | "operator>>=" => (
+        "operator<<=" | "operator>>=" if byond.discards_shift_assignment() => (
             Id::ByondShiftAssignDiscarded,
             format!(
                 "`{name}`: BYOND discards the result and leaves the variable unchanged, so modify \
              `src` instead"
+            ),
+        ),
+        "operator++" | "operator--" if byond.corrupts_standalone_increment() => (
+            Id::ByondIncrementOperator,
+            format!(
+                "`{name}`: standalone `a{op}` and `{op}a` statements can leave an invalid value in \
+                 `a` from 516.1690 onward. Call a named proc instead",
+                op = &name["operator".len()..]
             ),
         ),
         "operator++" | "operator--" => (
@@ -54,7 +62,13 @@ fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)
         ),
         "operator**" if source.ty.get_proc("operator*").is_some() => (
             Id::ByondPowerCallsMultiply,
-            "`operator**`: `a ** 2` calls `operator*(a)` when both overloads exist".to_owned(),
+            if byond.supports_power_pragma() {
+                "`operator**`: `a ** 2` calls `operator*(a)` when both overloads exist unless \
+                 `#pragma optimize ** off` precedes the expression"
+            } else {
+                "`operator**`: `a ** 2` calls `operator*(a)` when both overloads exist"
+            }
+            .to_owned(),
         ),
         "operator<=>" if byond.find_calls_compare_operator() => (
             Id::ByondCompareOperatorInFind,
@@ -165,7 +179,7 @@ impl Walk<'_, '_> {
     }
 
     fn looped(&mut self, kind: LoopKind, label: Option<String>, block: &Block, line: u32) {
-        if kind == LoopKind::List {
+        if self.compiler.byond.has_loop_stack_bugs() && kind == LoopKind::List {
             let caught_outside = self
                 .loops
                 .iter()
@@ -203,7 +217,20 @@ impl Walk<'_, '_> {
         else {
             return;
         };
-        if self.loops[at].kind == LoopKind::DoWhile
+        if self.compiler.byond.rejects_continue_to_for_or_while()
+            && self.loops[at].kind != LoopKind::DoWhile
+        {
+            self.compiler.warn_at(
+                Id::ByondLabeledContinueRejected,
+                line,
+                &format!(
+                    "`continue {name}`: DreamMaker 516.1690 and later reject a labeled `continue` to a \
+                     `for` or `while` loop. Use a plain `continue` if this is the innermost loop."
+                ),
+            );
+        }
+        if self.compiler.byond.has_loop_stack_bugs()
+            && self.loops[at].kind == LoopKind::DoWhile
             && self.loops[..at].iter().any(|l| l.kind == LoopKind::Counted)
         {
             self.compiler.warn_at(
