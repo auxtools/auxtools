@@ -29,6 +29,7 @@ impl ByondVersion {
             self.mutable_appearance_without_builtin_procs(),
         );
         ctx.set_pre_1685_type_defaults(!self.compiles_parent_defaults_first());
+        ctx.set_sticky_power_optimization_off(self.sticky_power_optimization_off());
     }
 }
 
@@ -207,6 +208,10 @@ impl ByondVersion {
 
     pub(crate) const fn supports_power_pragma(self) -> bool {
         self.at_least(1690)
+    }
+
+    pub(crate) const fn sticky_power_optimization_off(self) -> bool {
+        self.major == 516 && self.build == 1690
     }
 
     pub(crate) const BUILTIN_CONFIG_COUNT: usize = 6;

@@ -11,9 +11,12 @@ Because the prelude undefines `SPACEMAN_DMM`, built-in variable redeclarations w
 redeclaring built-in variables for SpacemanDMM tools that keep that define, so hot reload enforces
 the restriction itself and rejects any newly added redeclaration of a built-in variable.
 
-An incremental parse inherits the power optimization mode at file entry. Adding or removing
-[`#pragma optimize ** off`](../compiler/0017-multiplication-and-powsquare.md) can change code in
-later files, so it requires a full parse.
+An incremental parse inherits the power optimization mode at file entry and compares the mode left
+at file exit. An edit that changes the exit mode, such as adding or removing
+[`#pragma optimize ** off`](../compiler/0017-multiplication-and-powsquare.md) or changing a
+`#pragma optimize ** on` that restores optimization on 516.1691, can change code in later files and
+requires a full parse. An edit that leaves the exit mode unchanged, such as a balanced `off`/`on`
+pair on 516.1691, stays incremental.
 
 ## Line moves and source locations
 
