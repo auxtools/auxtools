@@ -44,20 +44,29 @@ fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)
              `src` instead"
             ),
         ),
+        "operator++" | "operator--" if byond.discards_standalone_increment() => (
+            Id::ByondIncrementOperator,
+            format!(
+                "`{name}`: standalone `a{op}` and `{op}a` statements pass no argument and discard \
+                 the result, whereas in `b = a{op}`, `a{op}` passes 1 and assigns the result to \
+                 `a`",
+                op = &name["operator".len()..]
+            ),
+        ),
         "operator++" | "operator--" if byond.corrupts_standalone_increment() => (
             Id::ByondIncrementOperator,
             format!(
                 "`{name}`: standalone `a{op}` and `{op}a` statements can leave an invalid value in \
-                 `a` from 516.1690 onward. Call a named proc instead",
+                 `a` on 516.1690. Call a named proc instead",
                 op = &name["operator".len()..]
             ),
         ),
         "operator++" | "operator--" => (
             Id::ByondIncrementOperator,
             format!(
-            "`{name}`: standalone `a{op}` and `{op}a` statements pass no argument and discard the \
-             result, whereas in `b = a{op}`, `a{op}` passes 1 and assigns the result to `a`",
-            op = &name["operator".len()..]
+                "`{name}`: a standalone `a{op}` statement passes no argument, whereas in `b = \
+                 a{op}`, `a{op}` passes 1",
+                op = &name["operator".len()..]
             ),
         ),
         "operator**" if source.ty.get_proc("operator*").is_some() => (

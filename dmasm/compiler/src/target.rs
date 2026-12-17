@@ -159,8 +159,12 @@ impl ByondVersion {
         !self.at_least(1690)
     }
 
+    pub(crate) const fn discards_standalone_increment(self) -> bool {
+        !self.at_least(1690)
+    }
+
     pub(crate) const fn corrupts_standalone_increment(self) -> bool {
-        self.at_least(1690)
+        self.major == 516 && self.build == 1690
     }
 
     pub(crate) const fn find_calls_compare_operator(self) -> bool {

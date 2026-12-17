@@ -3674,14 +3674,52 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         warned(types, "/datum/t", name, v(1689), "discards the result");
         quiet(types, "/datum/t", name, v(1690));
     }
-    for name in ["operator++", "operator--"] {
-        warned(types, "/datum/t", name, v(1689), "discard the result");
-        for build in [1690, 1691] {
-            warned(types, "/datum/t", name, v(build), "invalid value");
+    for (name, op) in [("operator++", "++"), ("operator--", "--")] {
+        warned(
+            types,
+            "/datum/t",
+            name,
+            v(1689),
+            &format!(
+                "`{name}`: standalone `a{op}` and `{op}a` statements pass no argument and discard \
+                 the result, whereas in `b = a{op}`, `a{op}` passes 1 and assigns the result to \
+                 `a`"
+            ),
+        );
+        warned(
+            types,
+            "/datum/t",
+            name,
+            v(1690),
+            &format!(
+                "`{name}`: standalone `a{op}` and `{op}a` statements can leave an invalid value in \
+                 `a` on 516.1690. Call a named proc instead"
+            ),
+        );
+        for byond in [v(1691), v(1692), latest] {
+            let w = warnings_of(types, "/datum/t", name, byond);
+            assert_eq!(w.len(), 1, "{name} on {byond}: {w:?}");
+            assert!(
+                w[0].contains(&format!(
+                    "`{name}`: a standalone `a{op}` statement passes no argument, whereas in `b = \
+                     a{op}`, `a{op}` passes 1"
+                )),
+                "{} on {}: {:?}",
+                name,
+                byond,
+                w
+            );
+            assert!(
+                !w[0].contains("discard")
+                    && !w[0].contains("invalid value")
+                    && !w[0].contains(&format!("`{op}a`")),
+                "{} on {}: {:?}",
+                name,
+                byond,
+                w
+            );
         }
     }
-    warned(types, "/datum/t", "operator++", latest, "`a++` and `++a`");
-    warned(types, "/datum/t", "operator--", latest, "`a--` and `--a`");
     warned(
         types,
         "/datum/t",
