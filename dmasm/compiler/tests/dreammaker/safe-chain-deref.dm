@@ -1,4 +1,5 @@
 // Guards: `*` through `?.`: reads, writes, `+=`, `++`, `--`, `||=`, `&&=`, bare statements, and value forms
+// Builds: -516.1690, 516.1692-
 // Known -516.1672: /proc/t06  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them
 // Known -516.1672: /proc/t22  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them
 // Known -516.1672: /proc/t23  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them
@@ -210,7 +211,7 @@ var/list/gl
 /proc/t77(datum/w/a, datum/w/b, list/l, p, i)
 	return *(*a?.sv)
 // Guards: `*` through `?.` on calls, fields of call results, list elements, and `*a?.X++` from 516.1668
-// Builds: 516.1668-
+// Builds: 516.1668-516.1690, 516.1692-
 // Known -516.1672: /proc/t05  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them
 // Known -516.1672: /proc/t16  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them
 // Known -516.1672: /proc/t17  before 516.1673, DreamMaker omits the `null` tests of safe `||=` and `&&=` (and orders the cache restore differently with `*`), whereas dmasm keeps them
@@ -449,7 +450,7 @@ var/list/gl
 /proc/t06(datum/w/a, datum/w/b, list/l, p, i)
 	return (*(*a?.v) = 2)
 // Guards: `*` assigned through `?.` on a `::` static, a call result's field, a list element, or a nested dereference from 516.1673
-// Builds: 516.1673-
+// Builds: 516.1673-516.1690, 516.1692-
 /datum/w
 	var/v
 	var/x

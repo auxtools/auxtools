@@ -225,3 +225,4 @@ note conventions, when to add a note, and how to update the indexes.
 - [BYOND build quirks handled in tests](tests/0055-byond-build-quirks-in-tests.md)
 - [A deleted `src` becomes tag `0x22`](tests/0056-byond-fact-a-deleted-src-becomes-tag-0x22.md)
 - [The observer tests force calls through the detour](tests/0057-observer-tests-force-calls-through-the-detour.md)
+- [DreamMaker 516.1691 hangs on safe-chain increments and dereferences](tests/0058-dreammaker-516-1691-hangs-on-safe-chain-updates-and-derefs.md)

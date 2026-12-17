@@ -22,8 +22,10 @@ var/gx
 	return --(mk()::n)
 /proc/p08(datum/w/a)
 	return ((a.x))++
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/p09(datum/w/a)
 	return (a?.x)++
+#endif
 /proc/p10(list/l)
 	return (l[1])++
 /proc/p11(datum/w/a)

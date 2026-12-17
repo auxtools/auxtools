@@ -976,6 +976,7 @@ file after adding a note or changing an `## Applies to` list.
 - [File naming in `DbgFile` instructions](compiler/0009-debug-file-names.md): `run_case`
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `rounds_radians` and its use in `main`
 - [Normalizing bytecode in the DreamMaker comparison tool](compiler/0031-comparison-tool-normal-form.md): `run_case`
+- [DreamMaker 516.1691 hangs on safe-chain increments and dereferences](tests/0058-dreammaker-516-1691-hangs-on-safe-chain-updates-and-derefs.md): `builds_include`, `split_builds_spec`, `parse_builds`
 
 ### `dmasm/compiler/src/compiler.rs`
 
@@ -1406,6 +1407,10 @@ file after adding a note or changing an `## Applies to` list.
 ### `tests/hot_reload_test_host/resources.dm`
 
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `last_in_file`
+
+### `tests/hot_reload_test_host/statics.dm`
+
+- [DreamMaker 516.1691 hangs on safe-chain increments and dereferences](tests/0058-dreammaker-516-1691-hangs-on-safe-chain-updates-and-derefs.md): `st_scoped_update_built`, `st_scoped_calls_built`
 
 ### `tests/launcher_test/src/inspect.rs`
 

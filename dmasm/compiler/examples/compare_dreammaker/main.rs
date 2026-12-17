@@ -8,7 +8,8 @@ use std::process::{Command, ExitCode};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
-type Builds = (u32, u32);
+type Build = (u32, u32);
+type Builds = Vec<(Build, Build)>;
 
 struct Case {
     name: String,
@@ -72,12 +73,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let on =
-        |builds: Option<Builds>| builds.is_none_or(|(from, to)| (from..=to).contains(&byond.build));
     let (cases, skipped): (Vec<_>, Vec<_>) = cases
         .into_iter()
         .filter(|c| filter.as_ref().is_none_or(|f| c.name.contains(f.as_str())))
-        .partition(|c| on(c.builds));
+        .partition(|c| builds_include(c.builds.as_ref(), byond));
     if cases.is_empty() {
         eprintln!(
             "error: no case of {} to compare on {byond} ({} for other builds).",
@@ -115,7 +114,10 @@ fn main() -> ExitCode {
                 let known = case
                     .known
                     .iter()
-                    .filter(|k| on(k.builds) && (rounds_radians || !k.on_rounding_glibc))
+                    .filter(|k| {
+                        builds_include(k.builds.as_ref(), byond)
+                            && (rounds_radians || !k.on_rounding_glibc)
+                    })
                     .map(|k| {
                         let allowed = if k.on_rounding_glibc {
                             compare::Allowed::RoundedAngles
@@ -210,13 +212,49 @@ fn parse_build(text: &str) -> Option<(u32, u32)> {
     Some((major.parse().ok()?, build.parse().ok()?))
 }
 
+fn builds_include(builds: Option<&Builds>, byond: dmasm_compiler::ByondVersion) -> bool {
+    let version = (byond.major, byond.build);
+    builds.is_none_or(|ranges| {
+        ranges
+            .iter()
+            .any(|(from, to)| (*from..=*to).contains(&version))
+    })
+}
+
+fn split_builds_spec(text: &str) -> &str {
+    let text = text.trim_start();
+    let mut end = 0;
+    let mut after_comma = true;
+    for (i, c) in text.char_indices() {
+        if c.is_whitespace() {
+            if !after_comma {
+                break;
+            }
+        } else {
+            after_comma = c == ',';
+            end = i + c.len_utf8();
+        }
+    }
+    &text[..end]
+}
+
 fn parse_builds(text: &str) -> Option<Builds> {
-    let (from, to) = text.trim().split_once('-')?;
-    let bound = |t: &str, default: u32| match t.trim() {
-        "" => Some(default),
-        t => parse_build(t).map(|(_, build)| build),
-    };
-    bound(from, 0).zip(bound(to, u32::MAX))
+    let ranges: Option<Vec<_>> = text
+        .split(',')
+        .map(|part| {
+            let (from, to) = part.trim().split_once('-')?;
+            if from.trim().is_empty() && to.trim().is_empty() {
+                return None;
+            }
+            let bound = |t: &str, default: Build| match t.trim() {
+                "" => Some(default),
+                t => parse_build(t),
+            };
+            let (from, to) = bound(from, (0, 0)).zip(bound(to, (u32::MAX, u32::MAX)))?;
+            (from <= to).then_some((from, to))
+        })
+        .collect();
+    ranges.filter(|r| !r.is_empty())
 }
 
 fn read_corpus(dir: &Path) -> Result<Vec<Case>, String> {
@@ -254,14 +292,17 @@ fn read_corpus(dir: &Path) -> Result<Vec<Case>, String> {
                 continue;
             };
             if let Some(range) = comment.strip_prefix("Builds:") {
-                let range = range.split_whitespace().next().unwrap_or("");
+                let range = split_builds_spec(range);
                 case.builds = Some(
                     parse_builds(range)
-                        .ok_or_else(|| format!("{file}: `Builds: {range}`, not A-B"))?,
+                        .ok_or_else(|| format!("{file}: `Builds: {range}`, not A-B[, C-D...]"))?,
                 );
             } else if let Some(known) = comment.strip_prefix("Known") {
-                let bad =
-                    || format!("{file}: `{line}`, not `// Known [A-B] [on glibc 2.41]: PATH  WHY`");
+                let bad = || {
+                    format!(
+                        "{file}: `{line}`, not `// Known [A-B[, C-D...]] [on glibc 2.41]: PATH  WHY`"
+                    )
+                };
                 let (builds, rest) = known.split_once(':').ok_or_else(bad)?;
                 let on_rounding_glibc = builds.trim().ends_with("on glibc 2.41");
                 let builds = match builds.trim().trim_end_matches("on glibc 2.41").trim() {
@@ -389,4 +430,74 @@ fn run_case(
         return failed(format!("can't write {}: {e}", dme.display()));
     }
     compare::compare(&dme, &dmb, byond, known, show)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dmasm_compiler::ByondVersion;
+
+    #[test]
+    fn parse_builds_accepts_single_and_disjoint_ranges() {
+        let v = ByondVersion::new;
+
+        let single = parse_builds("516.1668-").unwrap();
+        assert!(!builds_include(Some(&single), v(515, 1691)));
+        assert!(!builds_include(Some(&single), v(516, 1667)));
+        assert!(builds_include(Some(&single), v(516, 1668)));
+        assert!(builds_include(Some(&single), v(516, 1691)));
+
+        let skip_1691 = parse_builds("-516.1690, 516.1692-").unwrap();
+        assert!(builds_include(Some(&skip_1691), v(515, 1637)));
+        assert!(builds_include(Some(&skip_1691), v(515, 1691)));
+        assert!(builds_include(Some(&skip_1691), v(516, 1690)));
+        assert!(!builds_include(Some(&skip_1691), v(516, 1691)));
+        assert!(builds_include(Some(&skip_1691), v(516, 1692)));
+
+        let bounded_skip = parse_builds("516.1668-516.1690, 516.1692-").unwrap();
+        assert!(!builds_include(Some(&bounded_skip), v(516, 1667)));
+        assert!(builds_include(Some(&bounded_skip), v(516, 1668)));
+        assert!(builds_include(Some(&bounded_skip), v(516, 1690)));
+        assert!(!builds_include(Some(&bounded_skip), v(516, 1691)));
+        assert!(builds_include(Some(&bounded_skip), v(516, 1692)));
+
+        assert_eq!(
+            split_builds_spec(" -516.1690, 516.1692- DreamMaker 516.1691 hangs"),
+            "-516.1690, 516.1692-"
+        );
+        assert_eq!(split_builds_spec(" 516.1648- note"), "516.1648-");
+
+        assert!(parse_builds("").is_none());
+        assert!(parse_builds("-").is_none());
+        assert!(parse_builds("516.1691").is_none());
+        assert!(parse_builds("-516.1690,").is_none());
+        assert!(parse_builds("516.1692-516.1690").is_none());
+    }
+
+    #[test]
+    fn corpus_directives_parse() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/dreammaker");
+        let cases = read_corpus(&dir).unwrap();
+        assert!(!cases.is_empty());
+        for name in [
+            "safe-chain-deref-1",
+            "safe-chain-deref-2",
+            "safe-chain-deref-4",
+            "snippets-compile_proc-211",
+        ] {
+            let case = cases.iter().find(|c| c.name == name).unwrap();
+            assert!(builds_include(
+                case.builds.as_ref(),
+                ByondVersion::new(516, 1690)
+            ));
+            assert!(!builds_include(
+                case.builds.as_ref(),
+                ByondVersion::new(516, 1691)
+            ));
+            assert!(builds_include(
+                case.builds.as_ref(),
+                ByondVersion::new(516, 1692)
+            ));
+        }
+    }
 }

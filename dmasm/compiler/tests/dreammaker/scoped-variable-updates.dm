@@ -17,8 +17,10 @@
 	a::v++
 /proc/u02(datum/w/a)
 	a.o::v++
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/u03(datum/w/a)
 	a?.o::v++
+#endif
 /proc/u04(datum/w/a)
 	a::v += 1
 /proc/u05(datum/w/a)
@@ -33,8 +35,10 @@
 	return ++a::y
 /proc/u10(datum/w/a)
 	a?.o::v += 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/u11(datum/w/a)
 	return a?.o::v++
+#endif
 /proc/u12(datum/w/a)
 	a?.o::v ||= 1
 /proc/u13(datum/w/a)
@@ -43,10 +47,12 @@
 	return a::v += a::y
 /proc/u15(datum/w/a)
 	return a.o::y--
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/u16(datum/w/a)
 	a?.o.o::v++
 /proc/u17(datum/w/a)
 	a?.o?.o::v--
+#endif
 /proc/u18(datum/w/a)
 	a::o.v++
 /proc/u19(datum/w/a)
@@ -65,8 +71,10 @@
 	return a::s::v--
 /proc/u26(datum/w/a)
 	a.s::v++
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/u27(datum/w/a)
 	a?.o::s::v++
+#endif
 /proc/u28(datum/w/a)
 	/datum/w::v++
 /proc/u29(datum/w/a)

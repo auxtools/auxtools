@@ -42,8 +42,10 @@ var/list/gl
 	return *a.o::v
 /proc/t13(datum/w/a, datum/w/b, list/l, p, i)
 	return *mk()::v
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t14(datum/w/a, datum/w/b, list/l, p, i)
 	return *a?.o::v
+#endif
 /proc/t15(datum/w/a, datum/w/b, list/l, p, i)
 	return */datum/w::v
 // Guards: `*` assigning `::` statics, non-static `::` variables, and fields of call results before 516.1668
@@ -115,12 +117,14 @@ var/list/gl
 	*a::v += 1
 /proc/t06(datum/w/a, datum/w/b, list/l, p, i)
 	(*a::v)++
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t07(datum/w/a, datum/w/b, list/l, p, i)
 	*a?.o::v += 1
 /proc/t08(datum/w/a, datum/w/b, list/l, p, i)
 	(*a?.o::v)++
 /proc/t09(datum/w/a, datum/w/b, list/l, p, i)
 	*a?.o::v ||= 1
+#endif
 // Guards: `*` assigning `::` statics, non-static `::` variables, and fields reached through a call, list element, or `::` static from 516.1673
 // Builds: 516.1673-
 /datum/w
@@ -156,11 +160,13 @@ var/list/gl
 	*a::v = 1
 /proc/t08(datum/w/a, datum/w/b, list/l, p, i)
 	*a.o::v = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t09(datum/w/a, datum/w/b, list/l, p, i)
 	*a?.o::v = 1
 /proc/t10(datum/w/a, datum/w/b, list/l, p, i)
 	return *a?.o::v = 2
 /proc/t11(datum/w/a, datum/w/b, list/l, p, i)
 	*a?.g().g()?.o::v = 1
+#endif
 /proc/t12(datum/w/a, datum/w/b, list/l, p, i)
 	*/datum/w::v = 1

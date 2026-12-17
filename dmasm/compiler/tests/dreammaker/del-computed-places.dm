@@ -42,12 +42,14 @@ var/list/gl
 	del *p
 /proc/t13(datum/w/a, datum/w/b, list/l, p, i)
 	del *a.o.v
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t14(datum/w/a, datum/w/b, list/l, p, i)
 	del *a?.v
 /proc/t15(datum/w/a, datum/w/b, list/l, p, i)
 	del *a?.o?.v
 /proc/t16(datum/w/a, datum/w/b, list/l, p, i)
 	del *a?.o.v
+#endif
 // Guards: `del` through a pointer on a `::` static, a safe list element, or a call result's field before 516.1668
 // Builds: -516.1667
 /datum/w
@@ -94,7 +96,9 @@ var/gp
 var/list/gl
 /proc/t01(datum/w/a, datum/w/b, list/l, p, i)
 	del *a::sv
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t02(datum/w/a, datum/w/b, list/l, p, i)
 	del *a?.l[1]
+#endif
 /proc/t03(datum/w/a, datum/w/b, list/l, p, i)
 	del *a.g().d

@@ -131,14 +131,18 @@
 	del a.o::c
 /proc/s01(datum/w/a)
 	a?.o::s.x = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s02(datum/w/a)
 	a?.o::s.x++
+#endif
 /proc/s03(datum/w/a)
 	a?.o::s.x += 1
 /proc/s04(datum/w/a)
 	a?.o::n = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s05(datum/w/a)
 	a?.o::n++
+#endif
 /proc/s06(datum/w/a)
 	a?.o::n += 1
 /proc/s07(datum/w/a)
@@ -153,12 +157,16 @@
 	a?.o::sl[1] = 1
 /proc/s12(datum/w/a)
 	a?.o::sl[1] += 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s13(datum/w/a)
 	return a?.o::s.x++
+#endif
 /proc/s14(datum/w/a)
 	a?.o::n ||= 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s15(datum/w/a)
 	return a?.o::n--
+#endif
 /proc/s16(datum/w/a)
 	return (a?.o::n = 1)
 /proc/s17(datum/w/a)
@@ -167,12 +175,16 @@
 	return (a?.o::s.x = 1)
 /proc/s19(datum/w/a)
 	a?.o::v.x = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s20(datum/w/a)
 	a?.o::s::n++
+#endif
 /proc/s21(datum/w/a)
 	a?.o::s::n = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s22(datum/w/a)
 	a?.g()::n++
+#endif
 /proc/s23(datum/w/a)
 	a?.o?.o::s.x = 1
 /proc/s24(datum/w/a)
@@ -181,14 +193,18 @@
 	a?.o:o::s.x = 1
 /proc/s26(datum/w/a)
 	a?.o::s.n = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s27(datum/w/a)
 	a?.o.g()::s.x++
+#endif
 /proc/s28(datum/w/a)
 	return (a?.o::s.x &&= 1)
 /proc/s29(datum/w/a)
 	a::sl?[1] = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s30(datum/w/a)
 	a::sl?[1]++
+#endif
 /proc/s31(datum/w/a)
 	a::sl?[1] += 1
 /proc/s32(datum/w/a)
@@ -205,8 +221,10 @@
 	mk()::sl?[1] = 1
 /proc/s38(datum/w/a)
 	a?.o::sl?[1] = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/s39(datum/w/a)
 	a?.o::sl?[1]++
+#endif
 /proc/s40(datum/w/a, datum/w/b)
 	a?.o::s.x = b.x
 /proc/s41(datum/w/a, datum/w/b)

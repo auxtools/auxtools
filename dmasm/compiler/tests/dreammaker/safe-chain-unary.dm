@@ -24,24 +24,30 @@
 	return ~l?[1]
 /proc/t09(datum/w/a)
 	return !a?:v
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t10(datum/w/a)
 	return a?.v++
 /proc/t11(datum/w/a)
 	return ++a?.v
+#endif
 /proc/t12(datum/w/a)
 	return !(a?.v)
 /proc/t13(datum/w/a)
 	return -(a?.v)
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t14(datum/w/a)
 	return -*a?.v
+#endif
 /proc/t15(datum/w/a)
 	return -a?.g()
 /proc/t16(datum/w/a)
 	return ~a?.g()
 /proc/t17(datum/w/a)
 	return !-a?.v
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t18(datum/w/a)
 	return !*a?.v
+#endif
 /proc/t19(datum/w/a)
 	return -a?.o.v
 /proc/t20(datum/w/a)
@@ -58,6 +64,7 @@
 	return !(a?.g())
 /proc/t26(datum/w/a)
 	return -(a?.g())
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t27(datum/w/a)
 	return -a?.v++
 /proc/t28(datum/w/a)
@@ -72,3 +79,4 @@
 	return -(a?.v++)
 /proc/t33(datum/w/a)
 	return !(a?.v++)
+#endif
