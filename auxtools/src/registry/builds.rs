@@ -36,11 +36,11 @@ pub const LINUX_REMOVE_FROM_LIST_ON_STACK: u32 = 1674;
 /// type, changing the function prologue matched by `register_typepath`.
 pub const TYPEPATH_NONE_CHECK: u32 = 1686;
 
-/// Newest verified BYOND build (`516.1690`).
+/// Newest verified BYOND build (`516.1691`).
 ///
 /// Newer builds still attempt symbol recipes and appearance layout validation,
 /// while the `text2path` cache is left untouched.
-pub const NEWEST_CHECKED: u32 = 1690;
+pub const NEWEST_CHECKED: u32 = 1691;
 
 /// Supported BYOND major versions paired with each series's minimum build
 /// (`515.1637` and `516.1648`), consulted by `registry::accepts`.
