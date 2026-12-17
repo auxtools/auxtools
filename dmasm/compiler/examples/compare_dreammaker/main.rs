@@ -476,8 +476,7 @@ mod tests {
 
     #[test]
     fn corpus_directives_parse() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/dreammaker");
-        let cases = read_corpus(&dir).unwrap();
+        let cases = read_corpus(Path::new("tests/dreammaker")).unwrap();
         assert!(!cases.is_empty());
         for name in [
             "safe-chain-deref-1",
