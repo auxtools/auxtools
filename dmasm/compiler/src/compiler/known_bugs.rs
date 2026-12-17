@@ -7,6 +7,9 @@ use crate::syntax::{walk_expression, walk_statement, Node as SyntaxNode};
 use crate::{Instruction, Node};
 
 pub(super) fn safe_logical_write(compiler: &Compiler, read: &Variable) {
+    if compiler.byond.restores_safe_receivers() {
+        return;
+    }
     let written = match compiler.nodes.last() {
         Some(Node::Instruction(Instruction::SetVar(var) | Instruction::SetVarExpr(var), _)) => var,
         _ => return,

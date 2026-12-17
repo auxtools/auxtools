@@ -381,6 +381,19 @@ fn safe_chain_unary_hangs_warn_only_on_516_1691() {
 }
 
 #[test]
+fn safe_logical_write_warning_stops_from_516_1691() {
+    let has_logical_write = |byond: ByondVersion| {
+        checked(byond)
+            .bugs
+            .iter()
+            .any(|b| b.id == Id::ByondSafeLogicalWrite)
+    };
+    assert!(has_logical_write(ByondVersion::new(516, 1690)));
+    assert!(!has_logical_write(ByondVersion::new(516, 1691)));
+    assert!(!has_logical_write(ByondVersion::new(516, 1692)));
+}
+
+#[test]
 fn build_1690_warnings_are_scoped_to_major_516() {
     let src = "\
 /datum/n/proc/operator++(a)

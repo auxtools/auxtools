@@ -210,6 +210,7 @@ fn emit_assignment(
         }
     }
     if op == AssignOp::AssignInto
+        && !compiler.byond.restores_safe_receivers()
         && peek_is_conditional(&lhs)
         && super::statements::emit_safe_assign_into(compiler, &lhs, &rhs, true)?
     {
@@ -361,8 +362,16 @@ fn emit_value_assignment(
             };
             super::unary::warn_deref_update_receiver(compiler, &var);
             let before = compiler.cache.clone();
+            let explicit_src = compiler.explicit_src;
+            let saves_test_cache = compiler.byond.restores_safe_receivers() && cached;
+            if saves_test_cache {
+                compiler.emit_ins(Instruction::PushCache);
+                compiler.explicit_src = explicit_src;
+            }
             compiler.emit_ins(Instruction::GetVar(var.clone()));
-            if super::unary::is_dereference(&var) {
+            if saves_test_cache {
+                compiler.emit_ins(Instruction::PopCache);
+            } else if super::unary::is_dereference(&var) {
                 compiler.cache = before;
             }
             compiler.emit_ins(if op == AssignOp::OrAssign {

@@ -1,8 +1,8 @@
 // Guards: `++`, `--`, augmented assignments, `:=`, `||=`, and `&&=` on non-static `::` variables, which DreamMaker compiles as updates to the object's own variable, alone, after `.`, a `::` static, or a type path, and through `?.`
 // Known -516.1672: /proc/u12  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/u35  DreamMaker restores the cache before `AssignInto` and writes to the object held at the earliest save not restored before a call (a BYOND bug reported as `ByondSafeAssignIntoTarget`), whereas dmasm emits `AssignInto` before `PopCache` and writes the target in the source
-// Known: /proc/u36  DreamMaker restores the cache before `AssignInto` and writes to the object held at the earliest save not restored before a call (a BYOND bug reported as `ByondSafeAssignIntoTarget`), whereas dmasm emits `AssignInto` before `PopCache` and writes the target in the source
-// Known: /proc/u38  DreamMaker restores the cache before `AssignInto` and writes to the object held at the earliest save not restored before a call (a BYOND bug reported as `ByondSafeAssignIntoTarget`), whereas dmasm emits `AssignInto` before `PopCache` and writes the target in the source
+// Known -516.1690: /proc/u35  DreamMaker restores the cache before `AssignInto` and writes to the object held at the earliest save not restored before a call (a BYOND bug reported as `ByondSafeAssignIntoTarget`), whereas dmasm emits `AssignInto` before `PopCache` and writes the target in the source
+// Known -516.1690: /proc/u36  DreamMaker restores the cache before `AssignInto` and writes to the object held at the earliest save not restored before a call (a BYOND bug reported as `ByondSafeAssignIntoTarget`), whereas dmasm emits `AssignInto` before `PopCache` and writes the target in the source
+// Known -516.1690: /proc/u38  DreamMaker restores the cache before `AssignInto` and writes to the object held at the earliest save not restored before a call (a BYOND bug reported as `ByondSafeAssignIntoTarget`), whereas dmasm emits `AssignInto` before `PopCache` and writes the target in the source
 /datum/w
 	var/v
 	var/y = 5

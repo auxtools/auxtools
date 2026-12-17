@@ -5,9 +5,9 @@
 // Known -516.1672: /proc/s32  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/s44  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/s45  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
-// Known: /proc/s47  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
-// Known: /proc/s48  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
-// Known: /proc/s49  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
+// Known -516.1690: /proc/s47  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
+// Known -516.1690: /proc/s48  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
+// Known -516.1690: /proc/s49  DreamMaker evaluates the code between `?.` and `::` from what the value left in the cache (a BYOND bug that dmasm warns about), whereas dmasm restores the cache and evaluates it from the object `?.` tested
 /datum/w
 	var/static/n = 0
 	var/static/list/sl

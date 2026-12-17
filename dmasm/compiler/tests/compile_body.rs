@@ -92,12 +92,17 @@ fn until_return(code: Vec<String>) -> Vec<String> {
 
 #[track_caller]
 fn same_alone_and_in_a_body(code: &str) -> Vec<String> {
+    same_alone_and_in_a_body_on(code, ByondVersion::LATEST)
+}
+
+#[track_caller]
+fn same_alone_and_in_a_body_on(code: &str, byond: ByondVersion) -> Vec<String> {
     let alone = with_scope(|scope| {
-        dmasm_compiler::compiler::compile_expr_in(code, &PARAMS, Some(scope), ByondVersion::LATEST)
+        dmasm_compiler::compiler::compile_expr_in(code, &PARAMS, Some(scope), byond)
     })
     .unwrap_or_else(|e| panic!("{} alone: {}", code, e));
-    let (in_body, locals) =
-        body(&format!("return {code}")).unwrap_or_else(|e| panic!("{} in a body: {}", code, e));
+    let (in_body, locals) = body_on(&format!("return {code}"), byond)
+        .unwrap_or_else(|e| panic!("{} in a body: {}", code, e));
     assert!(locals.is_empty(), "{}: {:?}", code, locals);
     let alone = until_return(lines(&alone));
     assert_eq!(alone, until_return(in_body), "{code}");
@@ -724,8 +729,10 @@ fn a_pick_with_weights_ends_the_same_alone_as_in_a_body() {
 
 #[test]
 fn a_safe_chain_is_the_same_alone_as_in_a_body() {
+    let b1690 = ByondVersion::new(516, 1690);
+    let b1691 = ByondVersion::new(516, 1691);
     assert_has(
-        &same_alone_and_in_a_body("by?.hp?.len"),
+        &same_alone_and_in_a_body_on("by?.hp?.len", b1690),
         &[
             "GetVar arg(2)",
             "SetCacheJmpIfNull L0",
@@ -735,6 +742,20 @@ fn a_safe_chain_is_the_same_alone_as_in_a_body() {
             "GetVar cache[\"len\"]",
             "L1:",
             "PopCache",
+            "L0:",
+        ],
+    );
+    assert_has(
+        &same_alone_and_in_a_body_on("by?.hp?.len", b1691),
+        &[
+            "GetVar arg(2)",
+            "SetCacheJmpIfNull L0",
+            "PushCache",
+            "PopCache",
+            "GetVar cache[\"hp\"]",
+            "SetCacheJmpIfNull L1",
+            "GetVar cache[\"len\"]",
+            "L1:",
             "L0:",
         ],
     );
@@ -751,6 +772,7 @@ fn a_safe_chain_is_the_same_alone_as_in_a_body() {
         "by?.hp += 1",
         "by?.hp ||= 1",
     ] {
+        same_alone_and_in_a_body_on(code, b1690);
         same_alone_and_in_a_body(code);
     }
 }

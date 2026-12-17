@@ -134,6 +134,10 @@ impl ByondVersion {
         self.at_least(1690)
     }
 
+    pub(crate) const fn restores_safe_receivers(self) -> bool {
+        self.major == 516 && self.build >= 1691
+    }
+
     pub(crate) const fn hangs_on_safe_chain_unary(self) -> bool {
         self.major == 516 && self.build == 1691
     }
