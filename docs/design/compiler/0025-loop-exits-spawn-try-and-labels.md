@@ -7,10 +7,12 @@ label.
   compilation, the spawned code stays inside its enclosing loops, so `break` and `continue` inside
   it compile as jumps into the enclosing loop.
 - Before 516.1690, DreamMaker drops the counted loop's range on a labeled `continue` to an inner
-  `do` loop, and DreamDaemon can reuse an inner list iterator after a catch. Neither bug occurs on
-  516.1690. That build rejects `continue LABEL` for `for` and `while` loops, even from inside
-  the target loop itself. It accepts labeled `do` loops and labeled `break`. We warn and keep
-  the jump to the intended loop so a reload can still run it.
+  `do` loop, and DreamDaemon can reuse an inner list iterator after a catch. Neither bug occurs from
+  516.1690 onward. On 516.1690, DreamMaker rejects `continue LABEL` for `for` and `while` loops,
+  even from inside the target loop itself, while accepting labeled `do` loops and labeled `break`.
+  From 516.1691 onward, `continue LABEL` works for all `for` loops (including `for ()` and
+  `for (;;)`), but DreamMaker still rejects it for `while` loops. dmasm warns on the rejected
+  targets and keeps the jump to the intended loop so a reload can still run it.
 - Deliberate limit: the known-bug walk (`Walk::block`) clears its loop stack inside a `spawn` block
   because the spawned code runs after the surrounding loops have moved on. As a result, it does not
   warn about a `continue` to a labeled loop or nested list loops across `try` when the loop is

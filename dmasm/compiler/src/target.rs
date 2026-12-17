@@ -147,7 +147,11 @@ impl ByondVersion {
         !self.at_least(1690)
     }
 
-    pub(crate) const fn rejects_continue_to_for_or_while(self) -> bool {
+    pub(crate) const fn rejects_continue_to_for(self) -> bool {
+        self.major == 516 && self.build == 1690
+    }
+
+    pub(crate) const fn rejects_continue_to_while(self) -> bool {
         self.at_least(1690)
     }
 

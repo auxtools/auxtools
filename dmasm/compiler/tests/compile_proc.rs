@@ -3584,21 +3584,31 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         v(1689),
     );
 
-    quiet(&labelled(counted, "continue inner"), "", "f", v(1690));
+    for build in [1690, 1691] {
+        quiet(&labelled(counted, "continue inner"), "", "f", v(build));
+    }
     for target in [
         list,
+        "for (var/k, v in list(1))",
         counted,
-        "while (1)",
+        "for (var/j = 1 to 2)",
+        "for ()",
         "for (;;)",
         "for (var/j = 0; j < 2; j++)",
     ] {
         let code = format!(
-            "/proc/f()\n\touter:\n\t\t{target}\n\t\t\tfor (var/k in list(1))\n\t\t\t\tcontinue outer\n"
+            "/proc/f()\n\touter:\n\t\t{target}\n\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n"
         );
-        for build in [1690, 1691] {
-            warned(&code, "", "f", v(build), "line 5: `continue outer`");
+        warned(
+            &code,
+            "",
+            "f",
+            v(1690),
+            "line 5: `continue outer`: DreamMaker 516.1690 rejects a labeled `continue` to a `for` loop",
+        );
+        for build in [1689, 1691, 1692] {
+            quiet(&code, "", "f", v(build));
         }
-        quiet(&code, "", "f", v(1689));
         quiet(
             &code.replace("continue outer", "break outer"),
             "",
@@ -3606,12 +3616,48 @@ fn code_that_byond_gets_wrong_is_warned_about() {
             v(1690),
         );
     }
-    quiet(
-        &nested(list, "if (1)", "for (var/b in list(1))"),
-        "",
-        "f",
-        v(1690),
-    );
+    for target in ["while (1)", "while (x)"] {
+        let code = format!(
+            "/proc/f(x)\n\touter:\n\t\t{target}\n\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n"
+        );
+        for build in [1690, 1691, 1692] {
+            warned(
+                &code,
+                "",
+                "f",
+                v(build),
+                "line 5: `continue outer`: DreamMaker 516.1690 and later reject a labeled `continue` to a `while` loop",
+            );
+        }
+        quiet(&code, "", "f", v(1689));
+        for build in [1690, 1691] {
+            quiet(
+                &code.replace("continue outer", "break outer"),
+                "",
+                "f",
+                v(build),
+            );
+        }
+    }
+    let while_self = "/proc/f(x)\n\touter:\n\t\twhile (x)\n\t\t\tcontinue outer\n";
+    for build in [1690, 1691] {
+        warned(
+            while_self,
+            "",
+            "f",
+            v(build),
+            "line 4: `continue outer`: DreamMaker 516.1690 and later reject a labeled `continue` to a `while` loop",
+        );
+    }
+    quiet(while_self, "", "f", v(1689));
+    for build in [1690, 1691] {
+        quiet(
+            &nested(list, "if (1)", "for (var/b in list(1))"),
+            "",
+            "f",
+            v(build),
+        );
+    }
     let pointer = "/proc/f()\n\tvar/v\n\tvar/list/L = list(&v)\n\treturn *L[1]\n";
     warned(pointer, "", "f", v(1668), "omits the index");
     quiet(pointer, "", "f", v(1667));
