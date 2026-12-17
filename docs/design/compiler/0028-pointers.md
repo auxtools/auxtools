@@ -44,7 +44,7 @@ call, list element, or `::` static (`*a.g().v`, `*mk().v`, `*a.l[1].v`, `*a::s.v
   dereferences through `cache_key` (`GetVar ...; SetVar cache_key; GetVar *cache_key`, and
   `SetVar *cache_key`, `AugAdd *cache_key`, or `Inc *cache_key` for writes). For a non-static `::`
   variable, that read uses `initial()` to get the default value (restoring the cache before
-  dereferencing `cache_key` in `*a?.o::v`), and dmasm emits no warning.
+  dereferencing `cache_key` in `*a?.o::v`), and dmasm emits no `ByondScopedVariableDeref` warning.
 - Before 516.1668, DreamMaker compiles a `::` static by evaluating the expression before `::` into
   the cache first (`GetVar arg(0); SetVar cache; GetVar *global("sv")`), following the rule under
   "Changing statics" in

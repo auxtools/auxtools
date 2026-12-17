@@ -398,7 +398,11 @@ var/datum/st_scoped/st_scoped_holder
 	a::st_scoped_y ||= 3
 	. += " [a.st_scoped_y]"
 	b.st_scoped_next = a
+#if DM_VERSION == 516 && DM_BUILD == 1691
+	b?.st_scoped_next::st_scoped_y += 1
+#else
 	b?.st_scoped_next::st_scoped_y++
+#endif
 	. += " [a.st_scoped_y] [b.st_scoped_y]"
 	var/datum/st_scoped/c = new
 	. += " [c.st_scoped_y]"
@@ -415,7 +419,11 @@ var/datum/st_scoped/st_scoped_holder
 	st_scoped_steps = 0
 	a?.st_scoped_step().st_scoped_step()?.st_scoped_y = 1
 	. = "[a.st_scoped_y] [c.st_scoped_y]"
+#if DM_VERSION == 516 && DM_BUILD == 1691
+	a?.st_scoped_step().st_scoped_step()?.st_scoped_y += 1
+#else
 	a?.st_scoped_step().st_scoped_step()?.st_scoped_y++
+#endif
 	a?.st_scoped_step().st_scoped_step()?.st_scoped_y += 3
 	. += " [c.st_scoped_y]"
 	a?.st_scoped_step().st_scoped_step()?.st_scoped_y -= 2

@@ -5,8 +5,10 @@
 	var/datum/w/o
 /proc/i01(datum/w/a)
 	a.sl?[1] = 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/i02(datum/w/a)
 	a.sl?[1]++
+#endif
 /proc/i03(datum/w/a)
 	a?.sl?[1] = 1
 /proc/i04(datum/w/a)

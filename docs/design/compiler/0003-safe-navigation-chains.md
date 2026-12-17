@@ -12,11 +12,12 @@ dmasm matches:
   omits the code between the `?.` and the `::`, for both reads and writes through the chain. The
   exception is changing the static itself in place, described under "Changing statics" in
   [reading static and const variables from global slots](0004-statics-and-consts-are-read-from-global-slots.md).
-- On an in-place change of a `::` static after `?.` (such as `a?.o::n += b.x`), DreamMaker evaluates
-  the code between `?.` and `::` after the value, from whatever the value left in the cache (`b.o`).
-  dmasm diverges by restoring the cache first so it evaluates `a.o`, and warns
-  `ByondSafeChainReceiver`. When the static is read alone, nothing after the value reads the cache,
-  and neither compiler restores it.
+- Before 516.1691, on an in-place change of a `::` static after `?.` (such as `a?.o::n += b.x`),
+  DreamMaker evaluates the code between `?.` and `::` after the value, from whatever the value left
+  in the cache (`b.o`). dmasm diverges by restoring the cache first so it evaluates `a.o`, and warns
+  `ByondSafeChainReceiver`. From 516.1691 onward, DreamMaker restores the receiver before evaluating
+  `a.o`, matching dmasm with no warning. When the static is read alone, nothing after the value
+  reads the cache, and neither compiler restores it.
 - From BYOND build 516.1685, `a?.L[k] += v` restores the cache after the right-hand side. Earlier
   builds read the list from whatever the right-hand side left in the cache. dmasm follows the
   target build.
@@ -24,11 +25,23 @@ dmasm matches:
   to `null` when the chain stops (yielding `0`, `1`, and `16777215`), including outside `++`, `--`,
   and `*` (`-a?.v++`, `!++a?.v`, `-*a?.v`). Only `++`, `--`, and `*` run inside the `null` skip.
 
-From 516.1690, plain `=` restores the final safe receiver immediately after evaluating the
-right-hand side, before computing the target. This also applies to all the dereferenced stores
-below. Earlier builds can call `f` on `b` in `a?.f().x = b.x`. Even on 516.1690, arguments that
-change the cache (`a?.f(b.x).x = 1`) and compound assignments (`a?.f().x += b.x`) can still
-replace the receiver. dmasm preserves the receiver and warns only for affected forms.
+On 516.1690, plain `=` restores the final safe receiver immediately after evaluating the right-hand
+side, before computing the target, including for the dereferenced stores below (earlier builds can
+call `f` on `b` in `a?.f().x = b.x`). Even on 516.1690, arguments that change the cache
+(`a?.f(b.x).x = 1`), compound assignments (`a?.f().x += b.x`), logical writes, and scoped non-static
+`::` reads (`a?.child::value`) can still replace the receiver.
+
+From 516.1691 onward (`restores_safe_receivers`), DreamMaker restores the saved safe receiver
+earlier across reads, call arguments, compound assignments, logical writes, `:=` writes, and scoped
+non-static `::` reads (while segments skipped directly to a `::` static still defer `PopCache` until
+the end of the segment). dmasm matches this behavior and stops emitting the superseded
+`ByondSafeChainReceiver`, `ByondSafeScopeReceiver`, and `ByondSafeAssignIntoTarget` warnings from
+516.1691 onward.
+
+On 516.1691, DreamMaker hangs during compilation on prefix or postfix `++` and `--` applied to a
+safe chain (`?.`, `?:`, or `?[`) and on `*` applied directly to a safe chain (see
+[DreamMaker 516.1691 hangs on safe-chain increments and dereferences](../tests/0058-dreammaker-516-1691-hangs-on-safe-chain-updates-and-derefs.md)).
+dmasm still compiles those expressions and warns `ByondSafeChainUnaryHang` when targeting 516.1691.
 
 ## Dereferencing a safe chain
 
@@ -103,10 +116,10 @@ order).
 
 ## `:=` through a safe chain
 
-DreamMaker compiles `:=` through a safe chain (`?.`, `?:`, or `?[]`) without `null` tests and
-evaluates the right-hand value before the receiver. For example, `a?.x := 1` emits `PushInt 1;
-GetVar arg(0); SetVar cache; AssignInto cache["x"]`, so a `null` receiver raises a runtime error at
-the `:=`.
+Before 516.1691, DreamMaker compiles `:=` through a safe chain (`?.`, `?:`, or `?[]`) without
+`null` tests and evaluates the right-hand value before the receiver. For example, `a?.x := 1` emits
+`PushInt 1; GetVar arg(0); SetVar cache; AssignInto cache["x"]`, so a `null` receiver raises a
+runtime error at the `:=`.
 
 After storing the receiver in the cache, DreamMaker saves the cache with `PushCache` before each
 later step (another `?.` segment, a call, a list element, or a `::` static). A call step reached
@@ -124,16 +137,24 @@ datum), whereas a chain starting with a call that restored its save writes to a 
 (such as `a?.x`, `a?.o.x`, `a?.g()?.x`, or `l?[1]`), or ending in a `::` static (`a?.o::s := 1`,
 `a?.o?.o::s := 1`), write the intended target.
 
-dmasm matches DreamMaker's no-`null`-test, value-first code wherever DreamMaker writes the intended
-target. Deliberate difference: where DreamMaker restores the cache to an earlier object before
-`AssignInto`, dmasm emits `AssignInto` before the `PopCache` instructions so it writes the target
-in the source, and emits the BYOND bug warning `ByondSafeAssignIntoTarget`. When the target is a
-non-static `::` variable after `?.` (`a?.o::v := 1`, `a?.o::s::v := 1`), DreamMaker also restores
-the cache before `AssignInto` (writing `a.v` in `a?.o::v := 1`), while dmasm emits `AssignInto`
-before `PopCache` (writing `a.o.v`) and warns with both `ByondSafeAssignIntoTarget` and
+Before 516.1691, dmasm matches DreamMaker's no-`null`-test, value-first code wherever DreamMaker
+writes the intended target. Deliberate difference: where DreamMaker restores the cache to an earlier
+object before `AssignInto`, dmasm emits `AssignInto` before the `PopCache` instructions so it writes
+the target in the source, and emits the BYOND bug warning `ByondSafeAssignIntoTarget`. When the
+target is a non-static `::` variable after `?.` (`a?.o::v := 1`, `a?.o::s::v := 1`), DreamMaker also
+restores the cache before `AssignInto` (writing `a.v` in `a?.o::v := 1`), while dmasm emits
+`AssignInto` before `PopCache` (writing `a.o.v`) and warns with both `ByondSafeAssignIntoTarget` and
 `ByondScopedVariableUpdate`. `a::o?.g()::y := 1` matches DreamMaker.
 
-Deliberate limit (refused as unsupported, see
+From 516.1691 onward, DreamMaker emits `null` tests for `:=` through a safe chain and restores saved
+receivers early, writing the target named in the source (including multi-segment chains such as
+`a?.o?.x := 1`, `a?.g().g().x := 1`, `a?.l[1].x := 7`, and call-argument forms). dmasm routes `:=`
+through its `null`-checked safe-write path, emits no `ByondSafeAssignIntoTarget` warning, and
+accepts both `a?.o::o::sv := 1` and `:=` through a dereferenced safe chain (`*a?.o := 1`,
+`*a?.o.x := 1`, `*a?.o?.x := 1`, `*a?.v++ := 1`), emitting `ByondSafeChainUnaryHang` on 516.1691
+for the dereferenced forms.
+
+Deliberate limit before 516.1691 (refused as unsupported, see
 [refusing cursed DM code as unsupported](0037-cursed-code-is-unsupported.md)): dmasm refuses `:=`
 through a dereferenced safe chain (`*a?.o := 1`, `*a?.o.x := 1`, `*a?.o?.x := 1`), where DreamMaker
 emits no `null` test and (for `*a?.o?.x`) writes through `a`. It also refuses `:=` through `?.` into
@@ -146,8 +167,10 @@ DreamMaker compiles the argument of `initial()` and `issaved()` without the `nul
 accesses. The chain splits into segments at each `?.`:
 
 - Each segment before the last enters with `SetVar cache; PushCache` and evaluates as an ordinary
-  chain. Before the final read, the cache is restored once per saved segment back to the object
-  before the first `?.`.
+  chain. Before 516.1691, the cache is restored once per saved segment just before the final read,
+  back to the object before the first `?.`. From 516.1691 onward, segments that do not skip to a
+  `::` static restore the cache immediately (`PushCache; PopCache`), while segments skipped directly
+  to a `::` static still defer `PopCache` until just before the final read.
 - In the last segment, a `::` static followed by more of the chain ends a saved segment
   (`initial(a?.o::s.x)` emits `PushCache; GetVar global("s"); SetVar cache; PopCache; GetVar
   initial(cache["x"])`). A `::` static at the very end, or a `::` on a non-static variable, starts
@@ -159,13 +182,15 @@ accesses. The chain splits into segments at each `?.`:
   `initial()` and stored in the cache (`initial(a?.o::o.x)` emits `GetVar initial(cache["o"]);
   SetVar cache; GetVar initial(cache["x"])`).
 
-Because the cache is restored before the final read, a multi-segment chain ending in a field or a
-non-static `::` variable (such as `initial(a?.o?.x)`, `initial(a?.o::s.x)`, or `initial(a?.o::x)`)
-reads that variable from the object before the first `?.`. dmasm reproduces this behavior and emits
-the BYOND bug warning `ByondSafeInitialReceiver` whenever the argument of `initial()` or `issaved()`
-has more than one segment and ends in a field or a non-static `::` variable. No warning is emitted
-when the argument ends in a `::` static or a static reached with `.`, whose default is the static's
-own.
+Whenever any segment defers its restore until before the final read, a multi-segment chain ending in
+a field or a non-static `::` variable reads that variable from the receiver of the earliest deferred
+segment. Before 516.1691 every segment before the last defers, so every multi-segment chain
+(`initial(a?.o?.x)`, `initial(a?.o::s.x)`, `initial(a?.o::x)`) reads from the object before the
+first `?.`. From 516.1691 onward only segments skipping directly to a `::` static defer, so
+`initial(a?.o::s.x)` reads from `a` while `initial(a?.o?.o::s.x)` reads from `a.o` because the first
+segment restored immediately. dmasm reproduces this behavior and emits `ByondSafeInitialReceiver`
+for the affected cases. No warning is emitted when the argument ends in a `::` static or a static
+reached with `.`, whose default is the static's own.
 
 Limit: dmasm does not yet support `initial(a?.l[1])`, `initial(a?.g().x)`, `initial(a?[1])`, or the
 same forms with `issaved()`. It refuses them even though DreamMaker compiles them.
@@ -177,8 +202,9 @@ same forms with `issaved()`. It refuses them even though DreamMaker compiles the
   `initial()` and `issaved()` arms of `emit_code`
 - `dmasm/compiler/src/compiler/follow.rs`: `emit_safe`, `emit_safe_inner`, `emit_from_cache`
 - `dmasm/compiler/src/compiler/statements.rs`: `safe_chain` (the `deref` and `deref_change` fields
-  of `SafeChain`), `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`,
-  `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`,
-  `emit_safe_deref_statement`, `emit_expr_statement`
+  of `SafeChain`), `emit_safe_write`, `emit_safe_chain_write`, `emit_safe_assign_into`,
+  `SavedReceivers`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments,
+  `emit_safe_clear`, `emit_safe_deref_statement`, `emit_expr_statement`
 - `dmasm/compiler/src/target.rs`: `derefs_safe_chain_before_restoring_cache`,
-  `restores_cache_for_safe_element`
+  `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`,
+  `restores_safe_receivers`

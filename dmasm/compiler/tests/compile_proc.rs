@@ -624,6 +624,8 @@ fn a_safe_colon_field_finds_its_var_as_on_an_untyped_value() {
 
 #[test]
 fn a_call_after_a_safe_index_keeps_the_indexed_item_as_its_receiver() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/item/proc/refresh(a)\n\treturn a\n";
     for (body, call) in [
         (
@@ -639,13 +641,30 @@ fn a_call_after_a_safe_index_keeps_the_indexed_item_as_its_receiver() {
             "PopCache\nCall dynamic_proc(\"refresh\") 1",
         ),
     ] {
-        let code = compile(
-            &format!("{types}/proc/f(list/items, x)\n\t{body}\n"),
-            "",
-            "f",
+        let src = format!("{types}/proc/f(list/items, x)\n\t{body}\n");
+        let old = compile_on(&src, "", "f", b1690);
+        assert_has(&old, &["ListGet", "SetVar cache", "PushCache"]);
+        assert_has(&old, &[call, "PopCache"]);
+        let new = compile_on(&src, "", "f", b1691);
+        assert_has(
+            &new,
+            &[
+                "PushCache",
+                "PopCache",
+                "GetVar cache",
+                "PushInt 1",
+                "ListGet",
+                "SetVar cache",
+                "PushCache",
+            ],
         );
-        assert_has(&code, &["ListGet", "SetVar cache", "PushCache"]);
-        assert_has(&code, &[call, "PopCache"]);
+        assert_has(&new, &[call]);
+        assert!(
+            !new.contains(&format!("{call}\nPopCache")),
+            "516.1691 `{}`:\n{}",
+            body,
+            new
+        );
     }
     let types = "/datum/item\n\tvar/datum/item/owner\n/datum/item/proc/refresh(a)\n\treturn a\n";
     for (body, args) in [
@@ -653,18 +672,30 @@ fn a_call_after_a_safe_index_keeps_the_indexed_item_as_its_receiver() {
         ("return items?[1].owner.refresh()", ""),
         ("items?[1]:owner:refresh(x)", "GetVar arg(1)\n"),
     ] {
-        let code = compile(
-            &format!("{types}/proc/f(list/items, x)\n\t{body}\n"),
-            "",
-            "f",
-        );
+        let src = format!("{types}/proc/f(list/items, x)\n\t{body}\n");
         let count = if args.is_empty() { 0 } else { 1 };
+        let old = compile_on(&src, "", "f", b1690);
         assert_has(
-            &code,
+            &old,
             &[&format!(
                 "ListGet\nSetVar cache\nPushCache\n{args}PopCache\n\
                  Call cache = cache[\"owner\"]; dynamic_proc(\"refresh\") {count}\nPopCache"
             )],
+        );
+        let new = compile_on(&src, "", "f", b1691);
+        assert_has(
+            &new,
+            &[&format!(
+                "PushCache\nPopCache\nGetVar cache\nPushInt 1\nListGet\nSetVar cache\n\
+                 PushCache\n{args}PopCache\n\
+                 Call cache = cache[\"owner\"]; dynamic_proc(\"refresh\") {count}"
+            )],
+        );
+        assert!(
+            !new.contains(&format!("dynamic_proc(\"refresh\") {count}\nPopCache")),
+            "516.1691 `{}`:\n{}",
+            body,
+            new
         );
     }
 }
@@ -1151,15 +1182,34 @@ fn safe_access_assignment() {
 #[test]
 fn or_assign_field_saves_cache_around_value() {
     let src = "/datum/q\n\tvar/x\n\tvar/y\n/proc/f(datum/q/o)\n\to.y ||= o.x\n";
-    let code = compile(src, "", "f");
+    let old = compile_on(src, "", "f", dmasm_compiler::ByondVersion::new(516, 1690));
     assert_has(
-        &code,
+        &old,
         &[
             "Test",
             "Jnz LAB_0000",
             "PushCache",
             "GetVar cache[\"x\"]",
             "PopCache",
+        ],
+    );
+    let new = compile_on(src, "", "f", dmasm_compiler::ByondVersion::new(516, 1691));
+    assert_has(
+        &new,
+        &[
+            "PushCache",
+            "GetVar cache = arg(0); cache[\"y\"]",
+            "PopCache",
+            "Test",
+        ],
+    );
+    assert_has(
+        &new,
+        &[
+            "PushCache",
+            "GetVar cache = arg(0); cache[\"x\"]",
+            "PopCache",
+            "SetVar cache = arg(0); cache[\"y\"]",
         ],
     );
 }
@@ -1375,8 +1425,17 @@ fn compile_error(code: &str) -> String {
     compile_error_in(code, "")
 }
 
+fn compile_error_on(code: &str, byond: dmasm_compiler::ByondVersion) -> String {
+    compile_error_in_on(code, "", byond)
+}
+
 fn compile_error_in(code: &str, ty: &str) -> String {
+    compile_error_in_on(code, ty, dmasm_compiler::ByondVersion::LATEST)
+}
+
+fn compile_error_in_on(code: &str, ty: &str, byond: dmasm_compiler::ByondVersion) -> String {
     let ctx = dreammaker::Context::default();
+    byond.read_as(&ctx);
     let pp = dreammaker::Preprocessor::from_buffer(&ctx, "test.dm".into(), code.to_owned());
     let mut parser = dreammaker::Parser::new(&ctx, pp);
     parser.enable_procs();
@@ -1396,7 +1455,7 @@ fn compile_error_in(code: &str, ty: &str) -> String {
         file: "test.dm",
         debug_info: false,
         index: None,
-        byond: dmasm_compiler::ByondVersion::LATEST,
+        byond,
         file_names: None,
     };
     compile_proc(&source).unwrap_err().to_string()
@@ -1811,10 +1870,25 @@ fn a_chain_through_fields_isnt_reused_after_a_change_as_a_value() {
         &code("return (a.m.x += b) + a.m.x"),
         &["PushEval", &format!("GetVar {whole}"), "Add"],
     );
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
+    let or_assign =
+        "/datum/var/datum/m\n/datum/var/x\n/proc/f(datum/a, b)\n\treturn (a.m.x ||= b)\n";
     assert_has(
-        &code("return (a.m.x ||= b)"),
+        &compile_on(or_assign, "", "f", b1690),
         &[
             &format!("GetVar {whole}"),
+            "JmpOr LAB_0002",
+            "GetVar arg(1)",
+            &format!("SetVarExpr {whole}"),
+        ],
+    );
+    assert_has(
+        &compile_on(or_assign, "", "f", b1691),
+        &[
+            "PushCache",
+            &format!("GetVar {whole}"),
+            "PopCache",
             "JmpOr LAB_0002",
             "GetVar arg(1)",
             &format!("SetVarExpr {whole}"),
@@ -1828,15 +1902,18 @@ fn a_chain_through_fields_isnt_reused_after_a_change_as_a_value() {
 
 #[test]
 fn a_logical_assignment_writes_its_field_as_it_read_it() {
-    let code = |body: &str| {
-        compile(
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
+    let code = |body: &str, byond| {
+        compile_on(
             &format!("/datum/d\n\tvar/x\n\tvar/y\n/datum/d/proc/f(b)\n\t{body}\n"),
             "/datum/d",
             "f",
+            byond,
         )
     };
     assert_has(
-        &code("src.y = 1\n\tsrc.x &&= b"),
+        &code("src.y = 1\n\tsrc.x &&= b", b1690),
         &[
             "GetVar cache[\"x\"]",
             "Test",
@@ -1846,7 +1923,19 @@ fn a_logical_assignment_writes_its_field_as_it_read_it() {
         ],
     );
     assert_has(
-        &code("y = 1\n\tsrc.x &&= b"),
+        &code("src.y = 1\n\tsrc.x &&= b", b1691),
+        &[
+            "PushCache",
+            "GetVar cache[\"x\"]",
+            "PopCache",
+            "Test",
+            "Jz LAB_0001",
+            "GetVar arg(0)",
+            "SetVar cache[\"x\"]",
+        ],
+    );
+    assert_has(
+        &code("y = 1\n\tsrc.x &&= b", b1690),
         &[
             "GetVar cache = src; cache[\"x\"]",
             "Test",
@@ -1856,9 +1945,33 @@ fn a_logical_assignment_writes_its_field_as_it_read_it() {
         ],
     );
     assert_has(
-        &code("src.y = 1\n\tx ||= b"),
+        &code("y = 1\n\tsrc.x &&= b", b1691),
+        &[
+            "PushCache",
+            "GetVar cache = src; cache[\"x\"]",
+            "PopCache",
+            "Test",
+            "Jz LAB_0001",
+            "GetVar arg(0)",
+            "SetVar cache = src; cache[\"x\"]",
+        ],
+    );
+    assert_has(
+        &code("src.y = 1\n\tx ||= b", b1690),
         &[
             "GetVar cache = src; cache[\"x\"]",
+            "Test",
+            "Jnz LAB_0001",
+            "GetVar arg(0)",
+            "SetVar cache = src; cache[\"x\"]",
+        ],
+    );
+    assert_has(
+        &code("src.y = 1\n\tx ||= b", b1691),
+        &[
+            "PushCache",
+            "GetVar cache = src; cache[\"x\"]",
+            "PopCache",
             "Test",
             "Jnz LAB_0001",
             "GetVar arg(0)",
@@ -2186,50 +2299,109 @@ fn a_logical_assignment_through_a_safe_chain_warns_where_dreammaker_writes_anoth
 
 #[test]
 fn a_logical_assignment_through_a_safe_chain_writes_the_var_its_test_read() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/item\n\tvar/datum/item/a\n\tvar/datum/item/b\n\tvar/datum/item/c\n\
                  /datum/item/proc/f()\n\treturn src\n";
-    for (body, write) in [
-        ("i?.a.b ||= x.c", "SetVar cache[\"b\"]"),
-        ("i?.a.b &&= i.f()", "SetVar cache[\"b\"]"),
-        ("i?.a.b.c ||= x.c", "SetVar cache[\"c\"]"),
-        ("items?[1].a.b ||= x.c", "SetVar cache[\"b\"]"),
-        ("i?.f().a.b &&= x.c", "SetVar cache[\"b\"]"),
-        ("return (i?.a.b ||= x.c)", "SetVarExpr cache[\"b\"]"),
+    for (body, old_write, new_write) in [
+        (
+            "i?.a.b ||= x.c",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "i?.a.b &&= i.f()",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "i?.a.b.c ||= x.c",
+            "SetVar cache[\"c\"]",
+            "SetVar cache = cache[\"a\"]; cache = cache[\"b\"]; cache[\"c\"]",
+        ),
+        (
+            "items?[1].a.b ||= x.c",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "i?.f().a.b &&= x.c",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "return (i?.a.b ||= x.c)",
+            "SetVarExpr cache[\"b\"]",
+            "SetVarExpr cache = cache[\"a\"]; cache[\"b\"]",
+        ),
     ] {
-        let code = compile(
-            &format!("{types}/proc/g(datum/item/i, list/items, datum/item/x)\n\t{body}\n"),
-            "",
-            "g",
-        );
-        assert_has(&code, &["PopCache", write]);
+        let src = format!("{types}/proc/g(datum/item/i, list/items, datum/item/x)\n\t{body}\n");
+        assert_has(&compile_on(&src, "", "g", b1690), &["PopCache", old_write]);
+        assert_has(&compile_on(&src, "", "g", b1691), &["PopCache", new_write]);
     }
 }
 
 #[test]
 fn a_logical_assignment_through_a_safe_chain_writes_its_last_var_after_a_branching_value() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/item\n\tvar/datum/item/a\n\tvar/datum/item/b\n\tvar/datum/item/c\n";
-    for (body, write) in [
-        ("i?.a.b ||= (flag ? x : y)", "SetVar cache[\"b\"]"),
-        ("i?.a.b &&= (x || y)", "SetVar cache[\"b\"]"),
-        ("i?.a.b.c ||= (flag ? x : y)", "SetVar cache[\"c\"]"),
-        ("i?.f().a.b ||= (flag ? x : y)", "SetVar cache[\"b\"]"),
-        ("return (i?.a.b &&= (x || y))", "SetVarExpr cache[\"b\"]"),
-        ("i?.a.b ||= (flag ? x.f() : y)", "SetVar cache[\"b\"]"),
-        ("i?.a.b ||= x?.a", "SetVar cache[\"b\"]"),
-        ("i?.a.b ||= (x.a ||= y)", "SetVar cache[\"b\"]"),
+    for (body, old_write, new_write) in [
+        (
+            "i?.a.b ||= (flag ? x : y)",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "i?.a.b &&= (x || y)",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "i?.a.b.c ||= (flag ? x : y)",
+            "SetVar cache[\"c\"]",
+            "SetVar cache = cache[\"a\"]; cache = cache[\"b\"]; cache[\"c\"]",
+        ),
+        (
+            "i?.f().a.b ||= (flag ? x : y)",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "return (i?.a.b &&= (x || y))",
+            "SetVarExpr cache[\"b\"]",
+            "SetVarExpr cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "i?.a.b ||= (flag ? x.f() : y)",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "i?.a.b ||= x?.a",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
+        (
+            "i?.a.b ||= (x.a ||= y)",
+            "SetVar cache[\"b\"]",
+            "SetVar cache = cache[\"a\"]; cache[\"b\"]",
+        ),
     ] {
-        let code = compile(
-            &format!(
-                "{types}/datum/item/proc/f()\n\treturn src\n\
-                 /proc/g(datum/item/i, flag, datum/item/x, y)\n\t{body}\n"
-            ),
-            "",
-            "g",
+        let src = format!(
+            "{types}/datum/item/proc/f()\n\treturn src\n\
+             /proc/g(datum/item/i, flag, datum/item/x, y)\n\t{body}\n"
         );
-        let last = code
+        let old = compile_on(&src, "", "g", b1690);
+        let old_last = old
             .lines()
             .rfind(|l| l.starts_with("SetVar") || l.starts_with("SetVarExpr"));
-        assert_eq!(last, Some(write), "{}\n{}", body, code);
+        assert_eq!(old_last, Some(old_write), "516.1690 {}\n{}", body, old);
+        let new = compile_on(&src, "", "g", b1691);
+        let new_last = new
+            .lines()
+            .rfind(|l| l.starts_with("SetVar") || l.starts_with("SetVarExpr"));
+        assert_eq!(new_last, Some(new_write), "516.1691 {}\n{}", body, new);
     }
 }
 
@@ -2318,6 +2490,8 @@ fn a_safe_write_calls_an_indexed_item_on_the_item() {
 
 #[test]
 fn a_logical_assignment_to_a_safe_element_has_a_value() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/holder\n\tvar/list/items\n\tvar/datum/holder/next\n";
     for (body, jump) in [
         ("return (holder?.items[i] ||= fallback)", "JmpOr"),
@@ -2325,13 +2499,11 @@ fn a_logical_assignment_to_a_safe_element_has_a_value() {
         ("return (holder?.next?.items[i] ||= fallback)", "JmpOr"),
         ("return (items?[i] ||= fallback)", "JmpOr"),
     ] {
-        let code = compile(
-            &format!("{types}/proc/g(datum/holder/holder, list/items, i, fallback)\n\t{body}\n"),
-            "",
-            "g",
-        );
+        let src =
+            format!("{types}/proc/g(datum/holder/holder, list/items, i, fallback)\n\t{body}\n");
+        let old = compile_on(&src, "", "g", b1690);
         assert_has(
-            &code,
+            &old,
             &[
                 "SetVar cache_key",
                 "SetVar cache",
@@ -2339,9 +2511,35 @@ fn a_logical_assignment_to_a_safe_element_has_a_value() {
                 jump,
             ],
         );
-        assert_has(&code, &["GetVar arg(3)", "SetVarExpr cache[cache_key]"]);
-        assert!(code.starts_with("GetVar arg"), "{}\n{}", body, code);
-        assert!(code.contains("SetCacheJmpIfNull"), "{}\n{}", body, code);
+        assert_has(&old, &["GetVar arg(3)", "SetVarExpr cache[cache_key]"]);
+        assert!(old.starts_with("GetVar arg"), "516.1690 {}\n{}", body, old);
+        assert!(
+            old.contains("SetCacheJmpIfNull"),
+            "516.1690 {}\n{}",
+            body,
+            old
+        );
+
+        let new = compile_on(&src, "", "g", b1691);
+        assert_has(
+            &new,
+            &[
+                "SetVar cache_key",
+                "SetVar cache",
+                "PushCache",
+                "GetVar cache[cache_key]",
+                "PopCache",
+                jump,
+            ],
+        );
+        assert_has(&new, &["GetVar arg(3)", "SetVarExpr cache[cache_key]"]);
+        assert!(new.starts_with("GetVar arg"), "516.1691 {}\n{}", body, new);
+        assert!(
+            new.contains("SetCacheJmpIfNull"),
+            "516.1691 {}\n{}",
+            body,
+            new
+        );
     }
 }
 
@@ -2406,6 +2604,8 @@ fn a_safe_write_calls_on_the_receiver_when_the_arguments_move_the_cache() {
 
 #[test]
 fn a_logical_assignment_through_two_safe_accesses_has_a_value() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/h\n\tvar/v\n\tvar/datum/h/c\n/datum/h/proc/m()\n\treturn src\n";
     for (body, jump) in [
         ("return (h?.c?.v ||= x)", "JmpOr"),
@@ -2413,13 +2613,16 @@ fn a_logical_assignment_through_two_safe_accesses_has_a_value() {
         ("return (h?.m()?.v ||= x)", "JmpOr"),
         ("return (h?.c?.v ||= x.v)", "JmpOr"),
     ] {
-        let code = compile(
-            &format!("{types}/proc/g(datum/h/h, datum/h/x)\n\t{body}\n"),
-            "",
-            "g",
+        let src = format!("{types}/proc/g(datum/h/h, datum/h/x)\n\t{body}\n");
+        let old = compile_on(&src, "", "g", b1690);
+        assert_has(&old, &["GetVar cache[\"v\"]", jump]);
+        assert_has(&old, &["SetVarExpr cache[\"v\"]"]);
+        let new = compile_on(&src, "", "g", b1691);
+        assert_has(
+            &new,
+            &["PushCache", "GetVar cache[\"v\"]", "PopCache", jump],
         );
-        assert_has(&code, &["GetVar cache[\"v\"]", jump]);
-        assert_has(&code, &["SetVarExpr cache[\"v\"]"]);
+        assert_has(&new, &["SetVarExpr cache[\"v\"]"]);
     }
 }
 
@@ -2501,10 +2704,12 @@ fn writing_a_static_var_through_safe_access() {
 
 #[test]
 fn logical_assignment_through_safe_access() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let src =
         "/datum/t\n\tvar/v\n\tvar/datum/t/n\n/proc/f(datum/t/a, b)\n\ta?.n?.v ||= b\n\treturn a\n";
     assert_eq!(
-        compile(src, "", "f"),
+        compile_on(src, "", "f", b1690),
         [
             "GetVar arg(0)",
             "SetCachePopJmpIfNull LAB_0001",
@@ -2527,17 +2732,34 @@ fn logical_assignment_through_safe_access() {
         ]
         .join("\n")
     );
-    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/n\n/proc/f(datum/t/a, b)\n\ta?.v &&= a.n\n";
+    let new = compile_on(src, "", "f", b1691);
+    assert_has(&new, &["PushCache", "PopCache", "GetVar cache[\"n\"]"]);
     assert_has(
-        &compile(src, "", "f"),
+        &new,
         &[
-            "Jz LAB_0001",
             "PushCache",
-            "GetVar cache = arg(0); cache[\"n\"]",
             "PopCache",
-            "SetVar cache[\"v\"]",
+            "PushCache",
+            "GetVar cache[\"v\"]",
+            "PopCache",
+            "Test",
         ],
     );
+    assert_has(&new, &["GetVar arg(1)", "SetVar cache[\"v\"]"]);
+    assert!(!new.contains("SetVar cache[\"v\"]\nPopCache"), "{}", new);
+    let src = "/datum/t\n\tvar/v\n\tvar/datum/t/n\n/proc/f(datum/t/a, b)\n\ta?.v &&= a.n\n";
+    for byond in [b1690, b1691] {
+        assert_has(
+            &compile_on(src, "", "f", byond),
+            &[
+                "Jz LAB_0001",
+                "PushCache",
+                "GetVar cache = arg(0); cache[\"n\"]",
+                "PopCache",
+                "SetVar cache[\"v\"]",
+            ],
+        );
+    }
 }
 
 #[test]
@@ -2654,20 +2876,34 @@ fn writing_what_a_call_returns_through_safe_access() {
 
 #[test]
 fn or_assign_saves_the_cache_for_some_values() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types =
         "var/gx = 1\n/datum/t\n\tvar/n = 1\n\tvar/m = 2\n\tvar/static/st = 3\n\tvar/const/k = 4\n";
-    let value = |v: &str| {
-        compile(
+    let value = |v: &str, byond| {
+        compile_on(
             &format!("{types}/proc/f(datum/t/o, list/L)\n\to.n ||= {v}\n"),
             "",
             "f",
+            byond,
         )
     };
     for v in ["o.st", "o.k", "global.gx", "gx"] {
-        assert!(!value(v).contains("PushCache"), "{v}: {}", value(v));
+        let old = value(v, b1690);
+        assert!(!old.contains("PushCache"), "516.1690 {}: {}", v, old);
+        let new = value(v, b1691);
+        assert_eq!(new.matches("PushCache").count(), 1, "516.1691 {v}: {new}");
     }
     for v in ["o.m", "L[1]", "/datum/t::st", "o::st"] {
-        assert!(value(v).contains("PushCache"), "{v}: {}", value(v));
+        let old = value(v, b1690);
+        assert!(old.contains("PushCache"), "516.1690 {}: {}", v, old);
+        let new = value(v, b1691);
+        assert!(
+            new.matches("PushCache").count() >= 2,
+            "516.1691 {}: {}",
+            v,
+            new
+        );
     }
 }
 
@@ -2844,19 +3080,21 @@ fn a_false_else_if_leaves_its_jump() {
 
 #[test]
 fn or_assign_goes_by_the_source_of_a_folded_value() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/t\n\tvar/n = 1\n\tvar/m = 2\n\tvar/static/st = 3\n";
-    let code = compile(
-        &format!("{types}/proc/f(datum/t/o)\n\to.n &&= (0 && o.m)\n"),
-        "",
-        "f",
-    );
-    assert_has(&code, &["PushCache", "PushInt 0", "PopCache"]);
-    let code = compile(
-        &format!("{types}/proc/f(datum/t/o)\n\to.n &&= (0 && o.st)\n"),
-        "",
-        "f",
-    );
-    assert!(!code.contains("PushCache"), "{}", code);
+    let field_rhs = format!("{types}/proc/f(datum/t/o)\n\to.n &&= (0 && o.m)\n");
+    for byond in [b1690, b1691] {
+        assert_has(
+            &compile_on(&field_rhs, "", "f", byond),
+            &["PushCache", "PushInt 0", "PopCache"],
+        );
+    }
+    let static_rhs = format!("{types}/proc/f(datum/t/o)\n\to.n &&= (0 && o.st)\n");
+    let old = compile_on(&static_rhs, "", "f", b1690);
+    assert!(!old.contains("PushCache"), "516.1690: {}", old);
+    let new = compile_on(&static_rhs, "", "f", b1691);
+    assert_eq!(new.matches("PushCache").count(), 1, "516.1691: {}", new);
 }
 
 #[test]
@@ -2916,13 +3154,14 @@ fn initial_of_a_static_or_const_is_its_globals() {
             "Add",
         ],
     );
-    let code = compile(
-        &format!("{types}/proc/f(datum/t/a)\n\treturn initial(a?.o?.n)\n"),
-        "",
-        "f",
-    );
+    let safe_initial = format!("{types}/proc/f(datum/t/a)\n\treturn initial(a?.o?.n)\n");
     assert_has(
-        &code,
+        &compile_on(
+            &safe_initial,
+            "",
+            "f",
+            dmasm_compiler::ByondVersion::new(516, 1690),
+        ),
         &[
             "GetVar arg(0)",
             "SetVar cache",
@@ -2930,6 +3169,23 @@ fn initial_of_a_static_or_const_is_its_globals() {
             "GetVar cache[\"o\"]",
             "SetVar cache",
             "PopCache",
+            "GetVar initial(cache[\"n\"])",
+        ],
+    );
+    assert_has(
+        &compile_on(
+            &safe_initial,
+            "",
+            "f",
+            dmasm_compiler::ByondVersion::new(516, 1691),
+        ),
+        &[
+            "GetVar arg(0)",
+            "SetVar cache",
+            "PushCache",
+            "PopCache",
+            "GetVar cache[\"o\"]",
+            "SetVar cache",
             "GetVar initial(cache[\"n\"])",
         ],
     );
@@ -3584,21 +3840,31 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         v(1689),
     );
 
-    quiet(&labelled(counted, "continue inner"), "", "f", v(1690));
+    for build in [1690, 1691] {
+        quiet(&labelled(counted, "continue inner"), "", "f", v(build));
+    }
     for target in [
         list,
+        "for (var/k, v in list(1))",
         counted,
-        "while (1)",
+        "for (var/j = 1 to 2)",
+        "for ()",
         "for (;;)",
         "for (var/j = 0; j < 2; j++)",
     ] {
         let code = format!(
-            "/proc/f()\n\touter:\n\t\t{target}\n\t\t\tfor (var/k in list(1))\n\t\t\t\tcontinue outer\n"
+            "/proc/f()\n\touter:\n\t\t{target}\n\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n"
         );
-        for build in [1690, 1691] {
-            warned(&code, "", "f", v(build), "line 5: `continue outer`");
+        warned(
+            &code,
+            "",
+            "f",
+            v(1690),
+            "line 5: `continue outer`: DreamMaker 516.1690 rejects a labeled `continue` to a `for` loop",
+        );
+        for build in [1689, 1691, 1692] {
+            quiet(&code, "", "f", v(build));
         }
-        quiet(&code, "", "f", v(1689));
         quiet(
             &code.replace("continue outer", "break outer"),
             "",
@@ -3606,12 +3872,48 @@ fn code_that_byond_gets_wrong_is_warned_about() {
             v(1690),
         );
     }
-    quiet(
-        &nested(list, "if (1)", "for (var/b in list(1))"),
-        "",
-        "f",
-        v(1690),
-    );
+    for target in ["while (1)", "while (x)"] {
+        let code = format!(
+            "/proc/f(x)\n\touter:\n\t\t{target}\n\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n"
+        );
+        for build in [1690, 1691, 1692] {
+            warned(
+                &code,
+                "",
+                "f",
+                v(build),
+                "line 5: `continue outer`: DreamMaker 516.1690 and later reject a labeled `continue` to a `while` loop",
+            );
+        }
+        quiet(&code, "", "f", v(1689));
+        for build in [1690, 1691] {
+            quiet(
+                &code.replace("continue outer", "break outer"),
+                "",
+                "f",
+                v(build),
+            );
+        }
+    }
+    let while_self = "/proc/f(x)\n\touter:\n\t\twhile (x)\n\t\t\tcontinue outer\n";
+    for build in [1690, 1691] {
+        warned(
+            while_self,
+            "",
+            "f",
+            v(build),
+            "line 4: `continue outer`: DreamMaker 516.1690 and later reject a labeled `continue` to a `while` loop",
+        );
+    }
+    quiet(while_self, "", "f", v(1689));
+    for build in [1690, 1691] {
+        quiet(
+            &nested(list, "if (1)", "for (var/b in list(1))"),
+            "",
+            "f",
+            v(build),
+        );
+    }
     let pointer = "/proc/f()\n\tvar/v\n\tvar/list/L = list(&v)\n\treturn *L[1]\n";
     warned(pointer, "", "f", v(1668), "omits the index");
     quiet(pointer, "", "f", v(1667));
@@ -3628,14 +3930,52 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         warned(types, "/datum/t", name, v(1689), "discards the result");
         quiet(types, "/datum/t", name, v(1690));
     }
-    for name in ["operator++", "operator--"] {
-        warned(types, "/datum/t", name, v(1689), "discard the result");
-        for build in [1690, 1691] {
-            warned(types, "/datum/t", name, v(build), "invalid value");
+    for (name, op) in [("operator++", "++"), ("operator--", "--")] {
+        warned(
+            types,
+            "/datum/t",
+            name,
+            v(1689),
+            &format!(
+                "`{name}`: standalone `a{op}` and `{op}a` statements pass no argument and discard \
+                 the result, whereas in `b = a{op}`, `a{op}` passes 1 and assigns the result to \
+                 `a`"
+            ),
+        );
+        warned(
+            types,
+            "/datum/t",
+            name,
+            v(1690),
+            &format!(
+                "`{name}`: standalone `a{op}` and `{op}a` statements can leave an invalid value in \
+                 `a` on 516.1690. Call a named proc instead"
+            ),
+        );
+        for byond in [v(1691), v(1692), latest] {
+            let w = warnings_of(types, "/datum/t", name, byond);
+            assert_eq!(w.len(), 1, "{name} on {byond}: {w:?}");
+            assert!(
+                w[0].contains(&format!(
+                    "`{name}`: a standalone `a{op}` statement passes no argument, whereas in `b = \
+                     a{op}`, `a{op}` passes 1"
+                )),
+                "{} on {}: {:?}",
+                name,
+                byond,
+                w
+            );
+            assert!(
+                !w[0].contains("discard")
+                    && !w[0].contains("invalid value")
+                    && !w[0].contains(&format!("`{op}a`")),
+                "{} on {}: {:?}",
+                name,
+                byond,
+                w
+            );
         }
     }
-    warned(types, "/datum/t", "operator++", latest, "`a++` and `++a`");
-    warned(types, "/datum/t", "operator--", latest, "`a--` and `--a`");
     warned(
         types,
         "/datum/t",
@@ -3717,23 +4057,25 @@ fn deliberate_differences_and_copied_quirks_are_warned_about() {
     warned(default, v(1689), "parses it as a path");
     quiet(default, latest);
     quiet("/proc/f(t = 1/10)\n\treturn t\n", latest);
-    warned(
-        &format!("{types}/proc/f(datum/t/a, datum/t/b)\n\ta?.g(b?.n)?.n = 1\n"),
-        latest,
-        "dmasm uses `a`",
-    );
+    let safe_chain_write = format!("{types}/proc/f(datum/t/a, datum/t/b)\n\ta?.g(b?.n)?.n = 1\n");
+    warned(&safe_chain_write, v(1690), "dmasm uses `a`");
+    quiet(&safe_chain_write, v(1691));
+    quiet(&safe_chain_write, latest);
     for line in ["a?.g().n = b.n", "a?.L[1].n = b.n"] {
         let src = format!("{types}/proc/f(datum/t/a, datum/t/b)\n\t{line}\n");
         warned(&src, v(1689), "dmasm uses `a`");
         quiet(&src, latest);
     }
-    for line in ["a?.g(b.n).n = 1", "return a?.g(b.n).n", "a?.g().n += b.n"] {
-        warned(
-            &format!("{types}/proc/f(datum/t/a, datum/t/b)\n\t{line}\n"),
-            latest,
-            "(`b`), whereas dmasm uses `a`",
-        );
+    for line in ["a?.g(b.n).n = 1", "a?.g().n += b.n"] {
+        let src = format!("{types}/proc/f(datum/t/a, datum/t/b)\n\t{line}\n");
+        warned(&src, v(1690), "(`b`), whereas dmasm uses `a`");
+        quiet(&src, v(1691));
+        quiet(&src, latest);
     }
+    let safe_read = format!("{types}/proc/f(datum/t/a, datum/t/b)\n\treturn a?.g(b.n).n\n");
+    warned(&safe_read, v(1690), "(`b`), whereas dmasm uses `a`");
+    quiet(&safe_read, v(1691));
+    quiet(&safe_read, latest);
     for line in ["a?.g().n = b", "return a?.g(b:n)", "return a?.g(b).n"] {
         quiet(&format!("{types}/proc/f(datum/t/a, b)\n\t{line}\n"), latest);
     }
@@ -4045,19 +4387,26 @@ fn a_scoped_static_after_a_safe_access_is_read_alone() {
                  /datum/holder/proc/f() as /datum/settings\n\treturn b\n\
                  /datum/settings\n\tvar/static/x = 5\n\tvar/plain = 2\n\
                  /datum/settings/proc/f2() as /datum/settings\n\treturn src\n";
-    for body in ["return a?.f()::x", "return a?.b.f2()::x", "return a?.b::x"] {
-        let code = compile(
-            &format!("{types}/proc/s(datum/holder/a)\n\t{body}\n"),
-            "",
-            "s",
-        );
-        assert_has(&code, &["PushCache", "GetVar global(\"x\")", "PopCache"]);
-        assert!(
-            !code.contains("Call"),
-            "{}: calls before the static:\n{}",
-            body,
-            code
-        );
+    for byond in [
+        dmasm_compiler::ByondVersion::new(516, 1690),
+        dmasm_compiler::ByondVersion::new(516, 1691),
+    ] {
+        for body in ["return a?.f()::x", "return a?.b.f2()::x", "return a?.b::x"] {
+            let code = compile_on(
+                &format!("{types}/proc/s(datum/holder/a)\n\t{body}\n"),
+                "",
+                "s",
+                byond,
+            );
+            assert_has(&code, &["PushCache", "GetVar global(\"x\")", "PopCache"]);
+            assert!(
+                !code.contains("Call"),
+                "{} on {}: calls before the static:\n{}",
+                body,
+                byond,
+                code
+            );
+        }
     }
 }
 
@@ -4067,9 +4416,11 @@ fn a_scoped_var_after_a_safe_access_warns_where_dreammaker_reads_the_receivers()
                  /datum/holder/proc/f() as /datum/settings\n\treturn b\n\
                  /datum/holder/proc/g()\n\treturn b\n\
                  /datum/settings\n\tvar/static/x = 5\n\tvar/plain = 2\n";
-    let warns = |body: &str| {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
+    let warns = |body: &str, byond| {
         let src = format!("{types}/proc/s(datum/holder/a)\n\t{body}\n");
-        compiled_of(&src, "", "s", dmasm_compiler::ByondVersion::LATEST)
+        compiled_of(&src, "", "s", byond)
             .byond_bugs
             .iter()
             .any(|bug| bug.id == dmasm_compiler::diagnostic::Id::ByondSafeScopeReceiver)
@@ -4080,10 +4431,12 @@ fn a_scoped_var_after_a_safe_access_warns_where_dreammaker_reads_the_receivers()
         "return a?.b::plain",
         "return a?.g()::x",
     ] {
-        assert!(warns(body), "{}", body);
+        assert!(warns(body, b1690), "516.1690 {}", body);
+        assert!(!warns(body, b1691), "516.1691 {}", body);
     }
     for body in ["return a?.f()::x", "return a?.b::x", "return a.b::plain"] {
-        assert!(!warns(body), "{}", body);
+        assert!(!warns(body, b1690), "516.1690 {}", body);
+        assert!(!warns(body, b1691), "516.1691 {}", body);
     }
 }
 
@@ -4744,6 +5097,8 @@ fn a_local_may_reuse_the_name_of_one_whose_block_has_ended() {
 
 #[test]
 fn changing_a_scoped_static_in_place_first_evaluates_the_expression_before_it() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/t\n\tvar/static/n\n/proc/mk() as /datum/t\n";
     for (body, want) in [
         (
@@ -4765,9 +5120,25 @@ fn changing_a_scoped_static_in_place_first_evaluates_the_expression_before_it() 
         ("\tmk()::n = 2\n", "PushInt 2;SetVar global(\"n\");End"),
         ("\treturn mk()::n\n", "GetVar global(\"n\");Ret;End"),
     ] {
-        let code = compile(&format!("{types}/proc/f()\n{body}"), "", "f");
+        let code = compile_on(&format!("{types}/proc/f()\n{body}"), "", "f", b1690);
         assert_eq!(code.replace('\n', ";"), want, "{body}");
     }
+    assert_has(
+        &compile_on(
+            &format!("{types}/proc/f()\n\tmk()::n ||= 2\n"),
+            "",
+            "f",
+            b1691,
+        ),
+        &[
+            "CallGlob 0 /proc/mk",
+            "SetVar cache",
+            "PushCache",
+            "GetVar global(\"n\")",
+            "PopCache",
+            "Test",
+        ],
+    );
 }
 
 #[test]
@@ -4790,6 +5161,8 @@ fn deleting_a_scoped_static_or_a_chain_through_one_clears_it_first() {
 
 #[test]
 fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/t\n\tvar/static/n\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n";
     for (body, want) in [
         (
@@ -4813,13 +5186,46 @@ fn a_write_through_a_safe_chain_reaches_a_scoped_static() {
             "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;GetVar cache[\"o\"];SetVar cache;Inc global(\"n\");PopCache;LAB_0001:;End",
         ),
     ] {
-        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
-        assert_eq!(code.replace('\n', ";"), want, "{body}");
+        let src = format!("{types}/proc/f(datum/t/a)\n{body}");
+        assert_eq!(compile_on(&src, "", "f", b1690).replace('\n', ";"), want, "{body}");
     }
+    assert_has(
+        &compile_on(
+            &format!("{types}/proc/f(datum/t/a)\n\ta?.o::s.x = 1\n"),
+            "",
+            "f",
+            b1691,
+        ),
+        &[
+            "PushCache",
+            "PushInt 1",
+            "GetVar global(\"s\")",
+            "SetVar cache",
+            "SetVar cache[\"x\"]",
+            "PopCache",
+        ],
+    );
+    assert_has(
+        &compile_on(
+            &format!("{types}/proc/f(datum/t/a)\n\ta?.o::n++\n"),
+            "",
+            "f",
+            b1691,
+        ),
+        &[
+            "PushCache",
+            "PopCache",
+            "GetVar cache[\"o\"]",
+            "SetVar cache",
+            "Inc global(\"n\")",
+        ],
+    );
 }
 
 #[test]
 fn deleting_through_a_safe_chain_clears_the_place_when_the_chain_reaches_it() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let types = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/datum/t/d\n";
     for (body, want) in [
         (
@@ -4831,9 +5237,18 @@ fn deleting_through_a_safe_chain_clears_the_place_when_the_chain_reaches_it() {
             "GetVar arg(0);SetCacheJmpIfNull LAB_0001;PushCache;GetVar global(\"s\");PopCache;LAB_0001:;PushVal null;GetVar arg(0);SetCachePopJmpIfNull LAB_0003;PushCache;PopCache;SetVar global(\"s\");LAB_0003:;Del;End",
         ),
     ] {
-        let code = compile(&format!("{types}/proc/f(datum/t/a)\n{body}"), "", "f");
-        assert_eq!(code.replace('\n', ";"), want, "{body}");
+        let src = format!("{types}/proc/f(datum/t/a)\n{body}");
+        assert_eq!(compile_on(&src, "", "f", b1690).replace('\n', ";"), want, "{body}");
     }
+    assert_has(
+        &compile_on(
+            &format!("{types}/proc/f(datum/t/a)\n\tdel a?.o::s\n"),
+            "",
+            "f",
+            b1691,
+        ),
+        &["PushCache", "SetVar global(\"s\")", "PopCache"],
+    );
 }
 
 #[test]
@@ -4939,6 +5354,8 @@ fn deleting_a_field_after_a_call_clears_it_by_evaluating_the_chain_again() {
 
 #[test]
 fn assigning_into_a_safe_chain_skips_the_null_tests() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\tvar/list/l\n\
                /datum/t/proc/g() as /datum/t\n\treturn src\n\
                /proc/f(datum/t/a)\n\ta?.x := 1\n\
@@ -4946,35 +5363,54 @@ fn assigning_into_a_safe_chain_skips_the_null_tests() {
                /proc/h(datum/t/a)\n\ta?.g()?.x := 1\n\
                /proc/i(datum/t/a)\n\ta?.o::s := 1\n\
                /proc/j(list/l)\n\tl?[1] := 1\n";
-    let code = |name| compile(src, "", name).replace('\n', ";");
+    let code = |name, byond| compile_on(src, "", name, byond).replace('\n', ";");
     assert_eq!(
-        code("f"),
+        code("f", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;AssignInto cache[\"x\"];End"
     );
     assert_eq!(
-        code("g"),
+        code("g", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;AssignInto cache = cache[\"o\"]; cache[\"x\"];PushEval;Ret;End"
     );
     assert_eq!(
-        code("h"),
+        code("h", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;PushCache;PopCache;Call dynamic_proc(\"g\") 0;SetVar cache;AssignInto cache[\"x\"];End"
     );
     assert_eq!(
-        code("i"),
+        code("i", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"o\"];SetVar cache;PopCache;AssignInto global(\"s\");End"
     );
     assert_eq!(
-        code("j"),
+        code("j", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache;PushInt 1;SetVar cache_key;SetVar cache;PopCache;AssignInto cache[cache_key];End"
     );
-    for name in ["f", "g", "h", "i", "j"] {
-        let bugs = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST).byond_bugs;
-        assert!(bugs.is_empty(), "{}", name);
+    for (name, jump) in [
+        ("f", "SetCachePopJmpIfNull"),
+        ("g", "SetCacheJmpIfNull"),
+        ("h", "SetCachePopJmpIfNull"),
+        ("i", "SetCachePopJmpIfNull"),
+        ("j", "SetCachePopJmpIfNull"),
+    ] {
+        let new = compile_on(src, "", name, b1691);
+        assert!(new.contains(jump), "516.1691 {}:\n{}", name, new);
+        assert!(new.contains("AssignInto"), "516.1691 {}:\n{}", name, new);
+        assert!(
+            compiled_of(src, "", name, b1690).byond_bugs.is_empty(),
+            "516.1690 {}",
+            name
+        );
+        assert!(
+            compiled_of(src, "", name, b1691).byond_bugs.is_empty(),
+            "516.1691 {}",
+            name
+        );
     }
 }
 
 #[test]
 fn assigning_into_a_safe_chain_writes_its_own_target_after_another_object() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\tvar/list/l\n\
                /datum/t/proc/m() as /datum/t\n\treturn o\n\
                /proc/f(datum/t/a)\n\ta?.o?.x := 1\n\
@@ -4982,59 +5418,146 @@ fn assigning_into_a_safe_chain_writes_its_own_target_after_another_object() {
                /proc/h(datum/t/a)\n\ta?.l[1] := 1\n\
                /proc/i(datum/t/a)\n\ta?.m().m().x := 1\n\
                /proc/j(datum/t/a)\n\ta?.l[1].m().x := 1\n";
-    let code = |name| compile(src, "", name).replace('\n', ";");
+    let code = |name, byond| compile_on(src, "", name, byond).replace('\n', ";");
     assert_eq!(
-        code("f"),
+        code("f", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"o\"];SetVar cache;AssignInto cache[\"x\"];PopCache;End"
     );
     assert_eq!(
-        code("g"),
+        code("g", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar global(\"s\");SetVar cache;AssignInto cache[\"x\"];PopCache;End"
     );
     assert_eq!(
-        code("h"),
+        code("h", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"l\"];PushInt 1;SetVar cache_key;SetVar cache;AssignInto cache[cache_key];PopCache;End"
     );
     assert_eq!(
-        code("i"),
+        code("i", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;PushCache;Call dynamic_proc(\"m\") 0;SetVar cache;PushCache;PopCache;Call dynamic_proc(\"m\") 0;SetVar cache;AssignInto cache[\"x\"];PopCache;End"
     );
     assert_eq!(
-        code("j"),
+        code("j", b1690),
         "PushInt 1;GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"l\"];PushInt 1;ListGet;SetVar cache;PushCache;PopCache;Call dynamic_proc(\"m\") 0;SetVar cache;AssignInto cache[\"x\"];PopCache;End"
     );
     for name in ["f", "g", "h", "i", "j"] {
-        let bugs: Vec<_> = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST)
+        let old_bugs: Vec<_> = compiled_of(src, "", name, b1690)
             .byond_bugs
             .into_iter()
             .map(|bug| bug.id)
             .collect();
         assert_eq!(
-            bugs,
+            old_bugs,
             [dmasm_compiler::diagnostic::Id::ByondSafeAssignIntoTarget],
-            "{name}"
+            "516.1690 {name}"
+        );
+        let new = compile_on(src, "", name, b1691);
+        assert!(
+            new.contains("SetCachePopJmpIfNull"),
+            "516.1691 {}:\n{}",
+            name,
+            new
+        );
+        assert!(new.contains("AssignInto"), "516.1691 {}:\n{}", name, new);
+        assert!(
+            compiled_of(src, "", name, b1691).byond_bugs.is_empty(),
+            "516.1691 {}",
+            name
         );
     }
 }
 
 #[test]
 fn issaved_and_initial_read_safe_chains_without_null_tests() {
-    let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/datum/t/o\n\tvar/x\n\
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
+    let src = "/datum/t\n\tvar/static/datum/t/s\n\tvar/static/n = 4\n\tvar/datum/t/o\n\tvar/x\n\
                /proc/f(datum/t/a)\n\treturn issaved(a?.x)\n\
-               /proc/g(datum/t/a)\n\treturn initial(a?.o::s.x)\n";
-    assert_eq!(
-        compile(src, "", "f").replace('\n', ";"),
-        "GetVar arg(0);SetVar cache;GetVar issaved(cache[\"x\"]);Ret;End"
+               /proc/g(datum/t/a)\n\treturn initial(a?.o::s.x)\n\
+               /proc/h(datum/t/a)\n\treturn issaved(a?.o::x)\n\
+               /proc/i(datum/t/a)\n\treturn initial(a?.s?.x)\n\
+               /proc/j(datum/t/a)\n\treturn initial(a?.o?.s::n)\n";
+    let bugs = |name, byond| -> Vec<_> {
+        compiled_of(src, "", name, byond)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+    for byond in [b1690, b1691] {
+        assert_has(
+            &compile_on(src, "", "f", byond),
+            &[
+                "GetVar arg(0)",
+                "SetVar cache",
+                "GetVar issaved(cache[\"x\"])",
+            ],
+        );
+        assert_has(
+            &compile_on(src, "", "g", byond),
+            &[
+                "GetVar arg(0)",
+                "SetVar cache",
+                "PushCache",
+                "GetVar global(\"s\")",
+                "SetVar cache",
+                "PopCache",
+                "GetVar initial(cache[\"x\"])",
+            ],
+        );
+        assert_eq!(
+            bugs("g", byond),
+            [dmasm_compiler::diagnostic::Id::ByondSafeInitialReceiver],
+            "{}",
+            byond
+        );
+    }
+    for (name, load, final_read) in [
+        ("h", "GetVar cache[\"o\"]", "GetVar issaved(cache[\"x\"])"),
+        ("i", "GetVar global(\"s\")", "GetVar initial(cache[\"x\"])"),
+    ] {
+        assert_has(
+            &compile_on(src, "", name, b1690),
+            &["PushCache", load, "SetVar cache", "PopCache", final_read],
+        );
+        assert_has(
+            &compile_on(src, "", name, b1691),
+            &["PushCache", "PopCache", load, "SetVar cache", final_read],
+        );
+        assert_eq!(
+            bugs(name, b1690),
+            [dmasm_compiler::diagnostic::Id::ByondSafeInitialReceiver],
+            "{}",
+            name
+        );
+        assert!(bugs(name, b1691).is_empty(), "{}", name);
+    }
+    assert_has(
+        &compile_on(src, "", "j", b1690),
+        &[
+            "PushCache",
+            "GetVar cache[\"o\"]",
+            "SetVar cache",
+            "PushCache",
+            "GetVar global(\"s\")",
+            "SetVar cache",
+            "PopCache",
+            "PopCache",
+            "GetVar initial(global(\"n\"))",
+        ],
     );
-    assert_eq!(compile(src, "", "g").replace('\n', ";"), "GetVar arg(0);SetVar cache;PushCache;GetVar global(\"s\");SetVar cache;PopCache;GetVar initial(cache[\"x\"]);Ret;End");
-    let bugs: Vec<_> = compiled_of(src, "", "g", dmasm_compiler::ByondVersion::LATEST)
-        .byond_bugs
-        .into_iter()
-        .map(|bug| bug.id)
-        .collect();
-    assert_eq!(
-        bugs,
-        [dmasm_compiler::diagnostic::Id::ByondSafeInitialReceiver]
+    assert_has(
+        &compile_on(src, "", "j", b1691),
+        &[
+            "PushCache",
+            "PopCache",
+            "GetVar cache[\"o\"]",
+            "SetVar cache",
+            "PushCache",
+            "PopCache",
+            "GetVar global(\"s\")",
+            "SetVar cache",
+            "GetVar initial(global(\"n\"))",
+        ],
     );
 }
 
@@ -5161,11 +5684,13 @@ fn a_field_no_declaration_allows_is_refused() {
 
 #[test]
 fn assign_into_through_a_safe_segment_with_several_calls_warns() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n/datum/t/proc/n() as /datum/t\n\treturn src\n\
                /proc/f(datum/t/a)\n\ta?.n().n()?.o.v := 1\n\
                /proc/h(datum/t/a)\n\treturn a?.n().n()?.v := 1\n";
     for name in ["f", "h"] {
-        let bugs: Vec<_> = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST)
+        let bugs: Vec<_> = compiled_of(src, "", name, b1690)
             .byond_bugs
             .into_iter()
             .map(|bug| bug.id)
@@ -5173,12 +5698,17 @@ fn assign_into_through_a_safe_segment_with_several_calls_warns() {
         assert_eq!(
             bugs,
             [dmasm_compiler::diagnostic::Id::ByondSafeAssignIntoTarget],
-            "{}",
+            "516.1690 {}",
+            name
+        );
+        assert!(
+            compiled_of(src, "", name, b1691).byond_bugs.is_empty(),
+            "516.1691 {}",
             name
         );
     }
     let src = "/datum/t\n\tvar/v\n/datum/t/proc/n() as /datum/t\n\treturn src\n/proc/g(datum/t/a)\n\t*a?.n().n()?.v := 1\n";
-    assert!(compile_error(src).contains(": unsupported: "));
+    assert!(compile_error_on(src, b1690).contains(": unsupported: "));
 }
 
 #[test]
@@ -5196,11 +5726,13 @@ fn dereferences_of_non_static_scoped_variables_warn_before_516_1668() {
             .collect()
     };
     let old = dmasm_compiler::ByondVersion::new(515, 1637);
-    let deref = [dmasm_compiler::diagnostic::Id::ByondScopedVariableDeref];
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let deref = dmasm_compiler::diagnostic::Id::ByondScopedVariableDeref;
     for name in ["f", "g", "h"] {
-        assert_eq!(bugs(name, old), deref, "{name}");
+        assert_eq!(bugs(name, old), [deref], "{name}");
+        assert!(bugs(name, b1690).is_empty(), "516.1690 {}", name);
         assert!(
-            bugs(name, dmasm_compiler::ByondVersion::LATEST).is_empty(),
+            !bugs(name, dmasm_compiler::ByondVersion::LATEST).contains(&deref),
             "{}",
             name
         );
@@ -5252,28 +5784,41 @@ fn plain_assignments_to_non_static_scoped_variables_are_refused() {
 
 #[test]
 fn assign_into_non_static_scoped_variables_through_safe_chains_warns() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n\tvar/static/datum/t/s\n\
                /proc/f(datum/t/a)\n\ta?.o::v := 1\n\
                /proc/h(datum/t/a)\n\ta?.o::s::v := 1\n\
                /proc/i(datum/t/a)\n\treturn a?.o::v := 1\n";
     for name in ["f", "h", "i"] {
-        let bugs: Vec<_> = compiled_of(src, "", name, dmasm_compiler::ByondVersion::LATEST)
+        let old_bugs: Vec<_> = compiled_of(src, "", name, b1690)
             .byond_bugs
             .into_iter()
             .map(|bug| bug.id)
             .collect();
         assert_eq!(
-            bugs,
+            old_bugs,
             [
                 dmasm_compiler::diagnostic::Id::ByondScopedVariableUpdate,
                 dmasm_compiler::diagnostic::Id::ByondSafeAssignIntoTarget
             ],
-            "{}",
+            "516.1690 {}",
+            name
+        );
+        let new_bugs: Vec<_> = compiled_of(src, "", name, b1691)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect();
+        assert_eq!(
+            new_bugs,
+            [dmasm_compiler::diagnostic::Id::ByondScopedVariableUpdate],
+            "516.1691 {}",
             name
         );
     }
     let src = "/datum/t\n\tvar/v\n\tvar/datum/t/o\n/proc/g(datum/t/a)\n\t*a?.o::v := 1\n";
-    assert!(compile_error(src).contains(": unsupported: "));
+    assert!(compile_error_on(src, b1690).contains(": unsupported: "));
 }
 
 #[test]
@@ -6143,35 +6688,59 @@ const SAFE_TYPES: &str = "/datum/w\n\tvar/v\n\tvar/x\n\tvar/datum/w/o\n\tvar/lis
 
 #[test]
 fn an_assign_into_through_a_dereferenced_safe_chain_is_unsupported() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     for target in ["*a?.o", "*a?.o.x", "*a?.o?.x"] {
-        let error = compile_error(&format!(
-            "{SAFE_TYPES}/proc/g(datum/w/a)\n\t{target} := 1\n"
-        ));
+        let src = format!("{SAFE_TYPES}/proc/g(datum/w/a)\n\t{target} := 1\n");
+        let error = compile_error_on(&src, b1690);
         assert!(error.contains(": unsupported: "), "{}: {}", target, error);
+        let new = compile_on(&src, "", "g", b1691);
+        assert!(
+            new.contains("SetCachePopJmpIfNull"),
+            "516.1691 {}:\n{}",
+            target,
+            new
+        );
+        assert!(new.contains("AssignInto"), "516.1691 {}:\n{}", target, new);
     }
-    compile(
-        &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o.x := 1\n"),
-        "",
-        "f",
-    );
+    for byond in [b1690, b1691] {
+        compile_on(
+            &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o.x := 1\n"),
+            "",
+            "f",
+            byond,
+        );
+    }
 }
 
 #[test]
 fn an_assign_into_a_static_through_a_safe_scoped_chain_is_unsupported() {
-    let error = compile_error(&format!(
-        "{SAFE_TYPES}/proc/g(datum/w/a)\n\ta?.o::o::sv := 1\n"
-    ));
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
+    let src = format!("{SAFE_TYPES}/proc/g(datum/w/a)\n\ta?.o::o::sv := 1\n");
+    let error = compile_error_on(&src, b1690);
     assert!(error.contains(": unsupported: "), "{}", error);
-    compile(
-        &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o::sv := 1\n"),
-        "",
-        "f",
+    let new = compile_on(&src, "", "g", b1691);
+    assert!(new.contains("SetCachePopJmpIfNull"), "516.1691:\n{}", new);
+    assert!(
+        new.contains("AssignInto global(\"sv\")"),
+        "516.1691:\n{}",
+        new
     );
-    compile(
-        &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o.sv := 1\n"),
-        "",
-        "f",
-    );
+    for byond in [b1690, b1691] {
+        compile_on(
+            &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o::sv := 1\n"),
+            "",
+            "f",
+            byond,
+        );
+        compile_on(
+            &format!("{SAFE_TYPES}/proc/f(datum/w/a)\n\ta?.o.sv := 1\n"),
+            "",
+            "f",
+            byond,
+        );
+    }
 }
 
 #[test]
@@ -6656,11 +7225,24 @@ fn writes_through_safe_increment_dereferences_preserve_cache_and_refuse_assign_i
             "LAB_0001:",
         ],
     );
-    let err = compile_error(&format!("{types}/proc/g(datum/w/a)\n\t*a?.v++ := 1\n"));
+    let assign_into_src = format!("{types}/proc/g(datum/w/a)\n\t*a?.v++ := 1\n");
+    let err = compile_error_on(&assign_into_src, new);
     assert!(
         err.contains("unsupported:"),
-        "expected unsupported error for `*a?.v++ := 1`: {}",
+        "expected unsupported error for `*a?.v++ := 1` on 516.1690: {}",
         err
+    );
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
+    assert_has(
+        &compile_on(&assign_into_src, "", "g", b1691),
+        &[
+            "PushCache",
+            "PushInt 1",
+            "PopCache",
+            "PostInc cache[\"v\"]",
+            "SetVar cache_key",
+            "AssignInto *cache_key",
+        ],
     );
 }
 
@@ -6703,14 +7285,15 @@ fn safe_dereferences_handle_scoped_nested_parenthesized_and_loop_forms() {
             code
         );
     }
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
     for (body, op) in [
         ("return *(*(a?.v)++)", "PostInc cache[\"v\"]"),
         ("return *(*++(a?.v))", "PreInc cache[\"v\"]"),
     ] {
         let src = format!("{types}/proc/f(datum/w/a)\n\t{body}\n");
-        let code = compile(&src, "", "f");
         assert_has(
-            &code,
+            &compile_on(&src, "", "f", b1690),
             &[
                 "SetCacheJmpIfNull LAB_0003",
                 "PushCache",
@@ -6722,6 +7305,18 @@ fn safe_dereferences_handle_scoped_nested_parenthesized_and_loop_forms() {
                 "GetVar *cache_key",
                 "LAB_0003:",
                 "Ret",
+            ],
+        );
+        assert_has(
+            &compile_on(&src, "", "f", b1691),
+            &[
+                "PushCache",
+                "PopCache",
+                op,
+                "SetVar cache_key",
+                "GetVar *cache_key",
+                "SetVar cache_key",
+                "GetVar *cache_key",
             ],
         );
     }
@@ -6936,6 +7531,382 @@ fn pre_1668_in_place_deref_field_updates_warn_once_and_later_builds_stay_silent(
                 .contains(&dmasm_compiler::diagnostic::Id::ByondDerefUpdateReceiver),
             "516.1667 `{}` should not warn ByondDerefUpdateReceiver",
             body
+        );
+    }
+}
+
+#[test]
+fn safe_chain_reads_restore_cache_early_from_516_1691() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
+    let types = "/datum/holder\n\tvar/x\n\tvar/datum/holder/o\n\tvar/list/l\n\tvar/static/n = 1\n\
+                 /datum/holder/proc/get(arg) as /datum/holder\n\treturn src\n\
+                 /datum/holder/proc/refresh(arg)\n\treturn arg\n";
+    let bugs = |src: &str, byond| -> Vec<_> {
+        compiled_of(src, "", "f", byond)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+
+    let call = format!("{types}/proc/f(datum/holder/a)\n\treturn a?.get().x\n");
+    assert_has(
+        &compile_on(&call, "", "f", b1690),
+        &[
+            "PushCache",
+            "Call dynamic_proc(\"get\") 0",
+            "SetVar cache",
+            "GetVar cache[\"x\"]",
+            "PopCache",
+        ],
+    );
+    let new_call = compile_on(&call, "", "f", b1691);
+    assert_has(
+        &new_call,
+        &[
+            "PushCache",
+            "PopCache",
+            "Call dynamic_proc(\"get\") 0",
+            "SetVar cache",
+            "GetVar cache[\"x\"]",
+        ],
+    );
+    assert!(
+        !new_call.contains("GetVar cache[\"x\"]\nPopCache"),
+        "{}",
+        new_call
+    );
+
+    let arg_cache =
+        format!("{types}/proc/f(datum/holder/a, datum/holder/b)\n\treturn a?.get(b.x).x\n");
+    assert_eq!(
+        compile_on(&arg_cache, "", "f", b1690),
+        compile_on(&arg_cache, "", "f", b1691)
+    );
+    assert_eq!(
+        bugs(&arg_cache, b1690),
+        [dmasm_compiler::diagnostic::Id::ByondSafeChainReceiver]
+    );
+    assert!(bugs(&arg_cache, b1691).is_empty());
+
+    let chained = format!("{types}/proc/f(datum/holder/a)\n\treturn a?.get().get().n\n");
+    assert_has(
+        &compile_on(&chained, "", "f", b1690),
+        &[
+            "PushCache",
+            "Call dynamic_proc(\"get\") 0",
+            "SetVar cache",
+            "PushCache",
+            "PopCache",
+            "Call dynamic_proc(\"get\") 0",
+            "SetVar cache",
+            "GetVar global(\"n\")",
+            "PopCache",
+        ],
+    );
+    let new_chained = compile_on(&chained, "", "f", b1691);
+    assert_has(
+        &new_chained,
+        &[
+            "PushCache",
+            "PopCache",
+            "Call dynamic_proc(\"get\") 0",
+            "SetVar cache",
+            "PushCache",
+            "PopCache",
+            "Call dynamic_proc(\"get\") 0",
+            "SetVar cache",
+            "GetVar global(\"n\")",
+        ],
+    );
+    assert!(
+        !new_chained.contains("GetVar global(\"n\")\nPopCache"),
+        "{}",
+        new_chained
+    );
+
+    let nested_call = format!("{types}/proc/f(datum/holder/a)\n\treturn a?.get()?.x\n");
+    assert_has(
+        &compile_on(&nested_call, "", "f", b1690),
+        &["PushCache", "Call dynamic_proc(\"get\") 0"],
+    );
+    let new_nested_call = compile_on(&nested_call, "", "f", b1691);
+    assert_has(
+        &new_nested_call,
+        &["PushCache", "PopCache", "Call dynamic_proc(\"get\") 0"],
+    );
+    assert_eq!(
+        new_nested_call.matches("PopCache").count(),
+        1,
+        "{}",
+        new_nested_call
+    );
+
+    let index = format!("{types}/proc/f(list/l)\n\treturn l?[1]\n");
+    assert_has(
+        &compile_on(&index, "", "f", b1690),
+        &[
+            "PushCache",
+            "GetVar cache",
+            "PushInt 1",
+            "ListGet",
+            "PopCache",
+        ],
+    );
+    let new_index = compile_on(&index, "", "f", b1691);
+    assert_has(
+        &new_index,
+        &[
+            "PushCache",
+            "PopCache",
+            "GetVar cache",
+            "PushInt 1",
+            "ListGet",
+        ],
+    );
+    assert!(!new_index.contains("ListGet\nPopCache"), "{}", new_index);
+
+    let index_call = format!("{types}/proc/f(datum/holder/a)\n\treturn a?.l[1].refresh(a.x)\n");
+    assert_has(
+        &compile_on(&index_call, "", "f", b1690),
+        &["Call dynamic_proc(\"refresh\") 1", "PopCache"],
+    );
+    let new_index_call = compile_on(&index_call, "", "f", b1691);
+    assert_has(
+        &new_index_call,
+        &[
+            "PushCache",
+            "PopCache",
+            "GetVar cache[\"l\"]",
+            "PushInt 1",
+            "ListGet",
+        ],
+    );
+    assert!(
+        !new_index_call.contains("Call dynamic_proc(\"refresh\") 1\nPopCache"),
+        "{}",
+        new_index_call
+    );
+
+    let nested_index = format!("{types}/proc/f(datum/holder/a)\n\treturn a?.l?[1]\n");
+    assert_has(
+        &compile_on(&nested_index, "", "f", b1690),
+        &[
+            "PushCache",
+            "GetVar cache",
+            "PushInt 1",
+            "ListGet",
+            "PopCache",
+        ],
+    );
+    let new_nested_index = compile_on(&nested_index, "", "f", b1691);
+    assert_has(
+        &new_nested_index,
+        &[
+            "PushCache",
+            "PopCache",
+            "GetVar cache",
+            "PushInt 1",
+            "ListGet",
+        ],
+    );
+    assert!(
+        !new_nested_index.contains("ListGet\nPopCache"),
+        "{}",
+        new_nested_index
+    );
+}
+
+#[test]
+fn safe_chain_scoped_reads_restore_cache_from_516_1691() {
+    let b1690 = dmasm_compiler::ByondVersion::new(516, 1690);
+    let b1691 = dmasm_compiler::ByondVersion::new(516, 1691);
+    let types = "/datum/settings\n\tvar/value = \"settings\"\n\tvar/static/sv = 1\n\
+                 \tvar/static/datum/settings/s\n\tvar/static/list/sl\n\
+                 /datum/settings/proc/ping()\n\treturn src\n\
+                 /datum/holder\n\tvar/datum/settings/child\n\tvar/list/l\n\
+                 /datum/holder/proc/get_child() as /datum/settings\n\treturn child\n";
+    let bugs = |src: &str, byond| -> Vec<_> {
+        compiled_of(src, "", "f", byond)
+            .byond_bugs
+            .into_iter()
+            .map(|bug| bug.id)
+            .collect()
+    };
+
+    for (expr, step) in [
+        ("a?.child::value", "GetVar cache[\"child\"]"),
+        (
+            "a?.get_child()::value",
+            "Call dynamic_proc(\"get child\") 0",
+        ),
+    ] {
+        let src = format!("{types}/proc/f(datum/holder/a)\n\treturn {expr}\n");
+        assert_has(
+            &compile_on(&src, "", "f", b1690),
+            &[
+                "PushCache",
+                step,
+                "SetVar cache",
+                "GetVar initial(cache[\"value\"])",
+                "PopCache",
+            ],
+        );
+        let new = compile_on(&src, "", "f", b1691);
+        assert_has(
+            &new,
+            &[
+                "PushCache",
+                "PopCache",
+                step,
+                "SetVar cache",
+                "GetVar initial(cache[\"value\"])",
+            ],
+        );
+        assert!(
+            !new.contains("GetVar initial(cache[\"value\"])\nPopCache"),
+            "{}:\n{}",
+            expr,
+            new
+        );
+        assert_eq!(
+            bugs(&src, b1690),
+            [dmasm_compiler::diagnostic::Id::ByondSafeScopeReceiver],
+            "{}",
+            expr
+        );
+        assert!(bugs(&src, b1691).is_empty(), "{}", expr);
+    }
+
+    for (expr, tail) in [
+        (
+            "a?.child::sv",
+            &["PushCache", "GetVar global(\"sv\")", "PopCache"][..],
+        ),
+        (
+            "a?.child::sl[1]",
+            &[
+                "PushCache",
+                "GetVar global(\"sl\")",
+                "PushInt 1",
+                "ListGet",
+                "PopCache",
+            ][..],
+        ),
+        (
+            "a?.child::s.ping()",
+            &[
+                "PushCache",
+                "GetVar global(\"s\")",
+                "SetVar cache",
+                "PushCache",
+                "PopCache",
+                "Call dynamic_proc(\"ping\") 0",
+                "PopCache",
+            ][..],
+        ),
+    ] {
+        let src = format!("{types}/proc/f(datum/holder/a)\n\treturn {expr}\n");
+        let old = compile_on(&src, "", "f", b1690);
+        let new = compile_on(&src, "", "f", b1691);
+        assert_eq!(old, new, "{}", expr);
+        assert_has(&new, tail);
+    }
+}
+
+#[test]
+fn logical_assignment_receiver_warning_on_516_1691() {
+    use dmasm_compiler::diagnostic::Id;
+    use dmasm_compiler::ByondVersion;
+    let code = concat!(
+        "/proc/get_armor_by_type(t)\n\treturn t\n",
+        "/datum/light\n\tvar/icon_state\n",
+        "/datum/box\n",
+        "\tvar/x\n\tvar/y\n\tvar/v\n\tvar/armor\n\tvar/armor_type\n\tvar/icon_state\n",
+        "\tvar/datum/light/path_to_read\n",
+        "/datum/box/proc/get_y()\n\treturn y\n",
+        "/datum/box/proc/w_and_stmt()\n\tx &&= y\n",
+        "/datum/box/proc/w_and_val()\n\treturn (x &&= y)\n",
+        "/datum/box/proc/w_src_both()\n\tsrc.x ||= src.y\n",
+        "/datum/box/proc/w_deref()\n\t*v ||= x\n",
+        "/datum/box/proc/w_armor()\n\treturn (armor ||= get_armor_by_type(armor_type))\n",
+        "/datum/box/proc/ok_mixed_lhs()\n\tsrc.x ||= y\n",
+        "/datum/box/proc/ok_mixed_rhs()\n\tx ||= src.y\n",
+        "/datum/box/proc/ok_held_src()\n\tsrc.y = 1\n\tx ||= y\n",
+        "/datum/box/proc/ok_initial()\n\ticon_state ||= initial(path_to_read.icon_state)\n",
+        "/proc/w_a_stmt(datum/box/a)\n\ta.x ||= a.y\n",
+        "/proc/w_a_val(datum/box/a)\n\treturn (a.x ||= a.y)\n",
+        "/proc/w_a_call(datum/box/a)\n\treturn (a.x ||= a.get_y())\n",
+        "/proc/ok_diff(datum/box/a, datum/box/b)\n\ta.x ||= b.y\n",
+        "/proc/ok_intervening(datum/box/a, datum/box/b)\n\ta.x ||= b.y + a.y\n",
+        "/proc/ok_held(datum/box/a)\n\tvar/t = a.x\n\ta.x ||= a.y\n\treturn t\n",
+        "/proc/ok_after(datum/box/a, v)\n\ta.x ||= v\n\treturn a.y\n",
+    );
+    let b1690 = ByondVersion::new(516, 1690);
+    let b1691 = ByondVersion::new(516, 1691);
+    let b1692 = ByondVersion::new(516, 1692);
+    for (ty, name) in [
+        ("/datum/box", "w_and_stmt"),
+        ("/datum/box", "w_and_val"),
+        ("/datum/box", "w_src_both"),
+        ("/datum/box", "w_deref"),
+        ("/datum/box", "w_armor"),
+        ("", "w_a_stmt"),
+        ("", "w_a_val"),
+        ("", "w_a_call"),
+    ] {
+        let bugs: Vec<_> = compiled_of(code, ty, name, b1691)
+            .byond_bugs
+            .into_iter()
+            .map(|b| b.id)
+            .collect();
+        assert_eq!(
+            bugs,
+            [Id::ByondLogicalAssignmentReceiver],
+            "{}/{}",
+            ty,
+            name
+        );
+        for other in [b1690, b1692] {
+            let c = compiled_of(code, ty, name, other);
+            assert!(
+                c.byond_bugs
+                    .iter()
+                    .all(|b| b.id != Id::ByondLogicalAssignmentReceiver),
+                "{} {}/{}: {:?}",
+                other,
+                ty,
+                name,
+                c.byond_bugs
+            );
+        }
+    }
+    let formatted = dmasm_bytecode::format(&compiled_of(code, "", "w_a_stmt", b1691).nodes);
+    assert!(
+        formatted.contains("GetVar cache = arg(0); cache[\"y\"]"),
+        "{}",
+        formatted
+    );
+    for (ty, name) in [
+        ("/datum/box", "ok_mixed_lhs"),
+        ("/datum/box", "ok_mixed_rhs"),
+        ("/datum/box", "ok_held_src"),
+        ("/datum/box", "ok_initial"),
+        ("", "ok_diff"),
+        ("", "ok_intervening"),
+        ("", "ok_held"),
+        ("", "ok_after"),
+    ] {
+        let c = compiled_of(code, ty, name, b1691);
+        assert!(
+            c.byond_bugs
+                .iter()
+                .all(|b| b.id != Id::ByondLogicalAssignmentReceiver),
+            "{}/{}: {:?}",
+            ty,
+            name,
+            c.byond_bugs
         );
     }
 }

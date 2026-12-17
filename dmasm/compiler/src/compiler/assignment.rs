@@ -210,6 +210,7 @@ fn emit_assignment(
         }
     }
     if op == AssignOp::AssignInto
+        && !compiler.byond.restores_safe_receivers()
         && peek_is_conditional(&lhs)
         && super::statements::emit_safe_assign_into(compiler, &lhs, &rhs, true)?
     {
@@ -360,11 +361,9 @@ fn emit_value_assignment(
                 _ => return Err(CompileError::ExpectedLValue),
             };
             super::unary::warn_deref_update_receiver(compiler, &var);
-            let before = compiler.cache.clone();
-            compiler.emit_ins(Instruction::GetVar(var.clone()));
-            if super::unary::is_dereference(&var) {
-                compiler.cache = before;
-            }
+            let saves_test_cache = compiler.byond.restores_safe_receivers() && cached;
+            let test =
+                super::statements::emit_logical_test_get(compiler, &var, saves_test_cache, false);
             compiler.emit_ins(if op == AssignOp::OrAssign {
                 Instruction::JmpOr(Label::Named(end.clone()))
             } else {
@@ -373,8 +372,11 @@ fn emit_value_assignment(
             compiler.end_assignment_statement();
             let start = compiler.nodes.len();
             let outer_global = std::mem::replace(&mut compiler.global_field, false);
-            let kind = compiler.emit_expr(rhs.clone())?;
-            compiler.emit_move_to_stack(kind)?;
+            super::statements::emit_logical_rhs(compiler, &test, |compiler| {
+                let kind = compiler.emit_expr(rhs.clone())?;
+                compiler.emit_move_to_stack(kind)?;
+                Ok(())
+            })?;
             let read_global = compiler.global_field;
             if cached {
                 let element = var == Variable::CacheIndex;

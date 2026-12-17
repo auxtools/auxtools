@@ -2293,3 +2293,38 @@ fn track_cache_inner(
         false => Some(bases),
     };
 }
+
+pub(super) fn same_runtime_cache(before: Option<&[CacheBase]>, after: &[CacheBase]) -> bool {
+    let Some(before) = before else {
+        return false;
+    };
+    before == after
+        || matches!(
+            (before, after),
+            (
+                [CacheBase::Var(Variable::Src) | CacheBase::ExplicitSrc],
+                [CacheBase::Var(Variable::Src) | CacheBase::ExplicitSrc]
+            )
+        )
+}
+
+pub(super) fn check_stale_cache(
+    stale: &mut Option<Vec<CacheBase>>,
+    ins: &Instruction,
+    explicit_src: bool,
+) -> bool {
+    let Some(prev) = stale.clone() else {
+        return false;
+    };
+    let mut shadow = ins.clone();
+    let mut shadow_explicit_src = explicit_src;
+    track_cache(stale, &mut shadow, &mut shadow_explicit_src);
+    if shadow != *ins {
+        *stale = None;
+        return true;
+    }
+    if *stale != Some(prev) {
+        *stale = None;
+    }
+    false
+}

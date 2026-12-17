@@ -1014,18 +1014,27 @@ fn initial_safe(
     }
     let kind = compiler.emit_expr(base)?;
     compiler.emit_move_to_stack(kind)?;
-    let saved = segments.len();
+    let mut deferred = 0;
     for parts in segments {
         compiler.emit_ins(Instruction::SetVar(Variable::Cache));
         compiler.emit_ins(Instruction::PushCache);
+        if compiler.byond.restores_safe_receivers()
+            && !parts
+                .iter()
+                .any(|p| matches!(p, SafeInitialPart::Static(_)))
+        {
+            compiler.emit_ins(Instruction::PopCache);
+        } else {
+            deferred += 1;
+        }
         let value = safe_initial_place(compiler, &parts, |v| v);
         compiler.emit_ins(Instruction::GetVar(value));
     }
     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
-    for _ in 0..saved {
+    for _ in 0..deferred {
         compiler.emit_ins(Instruction::PopCache);
     }
-    if saved > 0
+    if deferred > 0
         && matches!(
             last.last(),
             Some(SafeInitialPart::Field(Field::Named(_)) | SafeInitialPart::Initial(_))
