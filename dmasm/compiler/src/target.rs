@@ -138,6 +138,10 @@ impl ByondVersion {
         self.major == 516 && self.build >= 1691
     }
 
+    pub(crate) const fn has_stale_logical_test_cache(self) -> bool {
+        self.major == 516 && self.build == 1691
+    }
+
     pub(crate) const fn hangs_on_safe_chain_unary(self) -> bool {
         self.major == 516 && self.build == 1691
     }

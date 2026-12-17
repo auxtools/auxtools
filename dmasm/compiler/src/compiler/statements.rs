@@ -2585,6 +2585,76 @@ fn pop_safe_receiver(compiler: &mut Compiler, start: usize) {
     compiler.cache = None;
 }
 
+pub(super) struct LogicalTest {
+    pub(super) before: Option<Vec<super::procs::CacheBase>>,
+    pub(super) explicit_src: bool,
+    pub(super) stale: Option<Vec<super::procs::CacheBase>>,
+    pub(super) line: Option<u32>,
+}
+
+pub(super) fn emit_logical_test_get(
+    compiler: &mut Compiler,
+    var: &Variable,
+    saves_test_cache: bool,
+    field: bool,
+) -> LogicalTest {
+    let before = compiler.cache.clone();
+    let explicit_src = compiler.explicit_src;
+    if saves_test_cache {
+        compiler.emit_ins(Instruction::PushCache);
+        compiler.explicit_src = explicit_src;
+    }
+    compiler.emit_ins(Instruction::GetVar(var.clone()));
+    let stale = if saves_test_cache && compiler.byond.has_stale_logical_test_cache() {
+        compiler.cache.clone().filter(|after| {
+            after.len() == 1
+                && !matches!(after[0], super::procs::CacheBase::Var(Variable::Field(_)))
+                && !super::procs::same_runtime_cache(before.as_deref(), after)
+        })
+    } else {
+        None
+    };
+    let line = compiler.last_line;
+    if saves_test_cache {
+        compiler.emit_ins(Instruction::PopCache);
+    } else if field && compiler.cache.as_ref().is_some_and(|h| h.len() > 1)
+        || !field && super::unary::is_dereference(var)
+    {
+        compiler.cache = before.clone();
+    }
+    LogicalTest {
+        before,
+        explicit_src,
+        stale,
+        line,
+    }
+}
+
+pub(super) fn emit_logical_rhs<T>(
+    compiler: &mut Compiler,
+    test: &LogicalTest,
+    emit: impl FnOnce(&mut Compiler) -> Result<T, CompileError>,
+) -> Result<T, CompileError> {
+    let Some(base) = test.stale.clone() else {
+        return emit(compiler);
+    };
+    let outer = compiler
+        .stale_logical_cache
+        .replace(super::StaleLogicalCache::new(base));
+    let result = emit(compiler);
+    let inner = std::mem::replace(&mut compiler.stale_logical_cache, outer);
+    let value = result?;
+    if inner.is_some_and(|stale| stale.hit) {
+        compiler.warn_bug_at(
+            Id::ByondLogicalAssignmentReceiver,
+            test.line,
+            LOGICAL_ASSIGNMENT_RECEIVER_BUG,
+            LOGICAL_ASSIGNMENT_RECEIVER_OURS,
+        );
+    }
+    Ok(value)
+}
+
 fn uses_logical_test_cache(var: &Variable) -> bool {
     match var {
         Variable::Cache
@@ -4224,29 +4294,18 @@ fn emit_expr_statement_inner(
             if matches!(kind, EvalKind::ListRef | EvalKind::Field(..)) {
                 let field = matches!(kind, EvalKind::Field(..));
                 let var = lvalue_var(compiler, kind)?;
-                let before = compiler.cache.clone();
-                let explicit_src = compiler.explicit_src;
                 let saves_test_cache =
                     compiler.byond.restores_safe_receivers() && uses_logical_test_cache(&var);
-                if saves_test_cache {
-                    compiler.emit_ins(Instruction::PushCache);
-                    compiler.explicit_src = explicit_src;
-                }
-                compiler.emit_ins(Instruction::GetVar(var.clone()));
-                if saves_test_cache {
-                    compiler.emit_ins(Instruction::PopCache);
-                } else if field && compiler.cache.as_ref().is_some_and(|h| h.len() > 1) {
-                    compiler.cache = before.clone();
-                }
+                let test = emit_logical_test_get(compiler, &var, saves_test_cache, field);
                 compiler.emit_ins(Instruction::Test);
                 compiler.emit_ins(jump(&end));
                 let start = compiler.nodes.len();
                 compiler.global_field = false;
-                emit_value(compiler, rhs)?;
+                emit_logical_rhs(compiler, &test, |compiler| emit_value(compiler, rhs))?;
                 keep_cache_across_value(compiler, start, rhs, !field);
                 if field {
-                    compiler.cache = before;
-                    compiler.explicit_src = explicit_src;
+                    compiler.cache = test.before;
+                    compiler.explicit_src = test.explicit_src;
                 }
                 compiler.emit_ins(Instruction::SetVar(var));
                 compiler.emit_label(end);
@@ -4254,21 +4313,10 @@ fn emit_expr_statement_inner(
             }
             let var = lvalue_var(compiler, kind)?;
             super::unary::warn_deref_update_receiver(compiler, &var);
-            let before = compiler.cache.clone();
-            let explicit_src = compiler.explicit_src;
             let held = super::follow::holds_scoped_static(compiler, lhs)
                 || matches!(var, Variable::SetCache(..)) && super::unary::is_dereference(&var);
             let saves_test_cache = compiler.byond.restores_safe_receivers() && held;
-            if saves_test_cache {
-                compiler.emit_ins(Instruction::PushCache);
-                compiler.explicit_src = explicit_src;
-            }
-            compiler.emit_ins(Instruction::GetVar(var.clone()));
-            if saves_test_cache {
-                compiler.emit_ins(Instruction::PopCache);
-            } else if super::unary::is_dereference(&var) {
-                compiler.cache = before;
-            }
+            let test = emit_logical_test_get(compiler, &var, saves_test_cache, false);
             compiler.emit_ins(Instruction::Test);
             compiler.emit_ins(jump(&end));
             compiler.end_assignment_statement();
@@ -4276,7 +4324,7 @@ fn emit_expr_statement_inner(
                 compiler.global_field = false;
             }
             let start = compiler.nodes.len();
-            emit_value(compiler, rhs)?;
+            emit_logical_rhs(compiler, &test, |compiler| emit_value(compiler, rhs))?;
             if held {
                 keep_cache_across_value(compiler, start, rhs, false);
             }
@@ -4637,6 +4685,9 @@ const SAFE_LOGICAL_BUG: &str =
     "`?.` in `||=` or `&&=`: before 516.1673, DreamMaker omits the `null` checks (causing a \
      runtime error on `null`, or accessing the first object's variable when two `?.` operators are \
      chained)";
+
+const LOGICAL_ASSIGNMENT_RECEIVER_BUG: &str = "`||=` or `&&=` whose right-hand side accesses the same receiver as the left-hand side (such as `a.x ||= a.y` or `x &&= y`): on 516.1691, DreamMaker omits reloading that receiver and can use `null` or an earlier cached object";
+const LOGICAL_ASSIGNMENT_RECEIVER_OURS: &str = ", whereas dmasm reloads the receiver";
 
 const LOCAL_CONST_NOT_CONSTANT: &str = "local `const` variable whose initializer reads a variable on an object (such as `var/const/K = world.view`): DreamMaker refuses it with \"constant initializer required\"";
 

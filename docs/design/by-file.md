@@ -1128,6 +1128,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/target.rs`
 
+- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `restores_safe_receivers`, `has_stale_logical_test_cache`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`, `restores_safe_receivers`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`

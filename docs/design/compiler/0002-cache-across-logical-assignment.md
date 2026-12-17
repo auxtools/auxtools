@@ -21,15 +21,29 @@ the value does not reuse field chains the test loaded. The test and the write re
 same way (including the separate cache rule for `src.x` and bare `x` in
 [tracking the cache register as DreamMaker does](0001-track-the-cache-as-dreammaker-does.md)).
 
+On 516.1691, DreamMaker wraps the test read of `||=` and `&&=` in `PushCache` and `PopCache`,
+restoring whatever object the cache previously held (often `null`) while still treating the
+left-hand receiver as cached. When the right-hand side accesses that same receiver (including in a
+call argument, method call, text embed, or `::` access, as in `x ||= y`, `src.x &&= src.y`,
+`a.x ||= a.y`, or `a.x ||= f(a.y)`), DreamMaker can read `null` or the wrong receiver. Mixed `src.`
+and bare accesses (`src.x ||= y`, `x ||= src.y`) and different receivers (`a.x ||= b.y`) reload the
+right-hand receiver and are unaffected. dmasm deliberately preserves the receiver rather than
+reproducing this corruption, and warns `ByondLogicalAssignmentReceiver` for affected forms when
+targeting 516.1691.
+
 ## Safe chains
 
-On a safe chain such as `a?.b.c ||= v`, DreamMaker saves the cache across the value in the same
-cases as on plain chains, then rewrites the place through the whole chain from the saved cache
-(which holds the object the test read), so `a?.b.c ||= x.c` writes `a.b.b.c` or fails on `null`.
+Before 516.1691, on a safe chain such as `a?.b.c ||= v`, DreamMaker saves the cache across the value
+in the same cases as on plain chains, then rewrites the place through the whole chain from the saved
+cache (which holds the object the test read), so `a?.b.c ||= x.c` writes `a.b.b.c` or fails on
+`null`.
 
-dmasm diverges on purpose: it saves the cache (and the key if the value changes it), writes only
-the last variable from the saved cache (the one the test read), and warns `ByondSafeLogicalWrite`.
-Code that relies on DreamMaker's `a.b.b.c` write behaves differently under dmasm.
+For those builds, dmasm diverges on purpose: it saves the cache (and the key if the value changes
+it), writes only the last variable from the saved cache (the one the test read), and warns
+`ByondSafeLogicalWrite`. Code that relies on DreamMaker's `a.b.b.c` write behaves differently under
+dmasm. From 516.1691 onward, DreamMaker restores the saved safe receiver early and writes the tested
+target (`a.b.c`), matching dmasm (see
+[cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md)).
 
 ## Applies to
 
@@ -38,3 +52,4 @@ Code that relies on DreamMaker's `a.b.b.c` write behaves differently under dmasm
   `emit_expr_statement_inner`
 - `dmasm/compiler/src/compiler.rs`: `global_field` flag on `Compiler`
 - `dmasm/compiler/src/compiler/known_bugs.rs`: `safe_logical_write`
+- `dmasm/compiler/src/target.rs`: `restores_safe_receivers`, `has_stale_logical_test_cache`

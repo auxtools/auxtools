@@ -679,6 +679,7 @@ var/const/RC = 20
 /proc/f(a, b)
 	return (new /datum/t || a)
 // Guards: or_assign_field_saves_cache_around_value (compile_proc.rs)
+// Known 516.1691-516.1691: /proc/f  on 516.1691 DreamMaker reuses the tested receiver in the cache after PopCache for the right-hand side and can read null (a BYOND bug reported as `ByondLogicalAssignmentReceiver`), whereas dmasm reloads the receiver
 /datum/q
 	var/x
 	var/y
@@ -776,6 +777,7 @@ var/gx = 1
 	statpanel(a, b, c)
 	return a
 // Guards: or_assign_saves_the_cache_for_some_values (compile_proc.rs)
+// Known 516.1691-516.1691: /proc/f  on 516.1691 DreamMaker reuses the tested receiver in the cache after PopCache for the right-hand side and can read null (a BYOND bug reported as `ByondLogicalAssignmentReceiver`), whereas dmasm reloads the receiver
 var/gx = 1
 /datum/t
 	var/n = 1

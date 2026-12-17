@@ -108,6 +108,7 @@ var/list/gl
 	return r
 // Guards: Saving the cache around cache-reading right-hand sides in `||=` and `&&=` on dereferenced fields
 // Builds: 516.1668-
+// Known 516.1691-516.1691: /datum/w/proc/m09  on 516.1691 DreamMaker reuses the tested receiver in the cache after PopCache for the right-hand side and can read null (a BYOND bug reported as `ByondLogicalAssignmentReceiver`), whereas dmasm reloads the receiver
 /datum/w
 	var/v
 	var/x

@@ -55,6 +55,7 @@ pub enum Id {
     ByondSafeLogicalAssign,
     ByondSafeListFromCache,
     ByondSafeLogicalWrite,
+    ByondLogicalAssignmentReceiver,
     ByondSafeScopeReceiver,
     ByondSafeInitialReceiver,
     ByondSafeAssignIntoTarget,

@@ -828,6 +828,21 @@ impl fmt::Display for EvalKind {
 }
 
 #[derive(Clone)]
+struct StaleLogicalCache {
+    cache: Option<Vec<procs::CacheBase>>,
+    hit: bool,
+}
+
+impl StaleLogicalCache {
+    fn new(bases: Vec<procs::CacheBase>) -> Self {
+        Self {
+            cache: Some(bases),
+            hit: false,
+        }
+    }
+}
+
+#[derive(Clone)]
 struct Compiler<'a> {
     params: Vec<String>,
     nodes: Vec<Node>,
@@ -866,6 +881,7 @@ struct Compiler<'a> {
     byond_bugs: std::cell::RefCell<Vec<ByondBug>>,
     list_elem_type: Option<dreammaker::objtree::TypeRef<'a>>,
     safe_place: bool,
+    stale_logical_cache: Option<StaleLogicalCache>,
 }
 
 impl<'a> Compiler<'a> {
@@ -909,6 +925,7 @@ impl<'a> Compiler<'a> {
             live_only: false,
             list_elem_type: None,
             safe_place: false,
+            stale_logical_cache: None,
         }
     }
 
@@ -932,6 +949,11 @@ impl<'a> Compiler<'a> {
         }
         if ins == Instruction::SetVar(Variable::Cache) {
             self.cached_values += 1;
+        }
+        if let Some(stale) = &mut self.stale_logical_cache {
+            if procs::check_stale_cache(&mut stale.cache, &ins, self.explicit_src) {
+                stale.hit = true;
+            }
         }
         procs::track_cache(&mut self.cache, &mut ins, &mut self.explicit_src);
         if matches!(
@@ -978,6 +1000,9 @@ impl<'a> Compiler<'a> {
                 _
             ))
         );
+        if let Some(stale) = &mut self.stale_logical_cache {
+            stale.cache = None;
+        }
         let jumped = self.label_states.remove(&label);
         self.cache = match (falls_through, jumped) {
             (false, Some((1, state))) => state,
@@ -987,6 +1012,9 @@ impl<'a> Compiler<'a> {
     }
 
     fn emit_loop_label(&mut self, label: String) {
+        if let Some(stale) = &mut self.stale_logical_cache {
+            stale.cache = None;
+        }
         self.cache = None;
         self.nodes.push(Node::Label(Label::Named(label)));
     }
@@ -1631,6 +1659,7 @@ impl<'a> Compiler<'a> {
 
     fn speculate<T>(&mut self, look: impl FnOnce(&mut Self, usize) -> T) -> T {
         let nodes = std::mem::take(&mut self.nodes);
+        let stale = self.stale_logical_cache.take();
         let saved = self.clone();
         self.nodes = nodes;
         let start = self.nodes.len();
@@ -1638,6 +1667,7 @@ impl<'a> Compiler<'a> {
         let mut nodes = std::mem::replace(self, saved).nodes;
         nodes.truncate(start);
         self.nodes = nodes;
+        self.stale_logical_cache = stale;
         found
     }
 
@@ -1668,9 +1698,13 @@ impl<'a> Compiler<'a> {
     }
 
     fn warn_bug(&self, id: Id, bug: &str, ours: &str) {
+        self.warn_bug_at(id, self.last_line, bug, ours);
+    }
+
+    fn warn_bug_at(&self, id: Id, line: Option<u32>, bug: &str, ours: &str) {
         self.record(
             Diagnostic::warning(id, format!("{bug}{ours}")),
-            self.last_line,
+            line,
             Some(bug),
         );
     }

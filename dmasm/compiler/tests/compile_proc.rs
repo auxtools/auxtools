@@ -7814,3 +7814,99 @@ fn safe_chain_scoped_reads_restore_cache_from_516_1691() {
         assert_has(&new, tail);
     }
 }
+
+#[test]
+fn logical_assignment_receiver_warning_on_516_1691() {
+    use dmasm_compiler::diagnostic::Id;
+    use dmasm_compiler::ByondVersion;
+    let code = concat!(
+        "/proc/get_armor_by_type(t)\n\treturn t\n",
+        "/datum/light\n\tvar/icon_state\n",
+        "/datum/box\n",
+        "\tvar/x\n\tvar/y\n\tvar/v\n\tvar/armor\n\tvar/armor_type\n\tvar/icon_state\n",
+        "\tvar/datum/light/path_to_read\n",
+        "/datum/box/proc/get_y()\n\treturn y\n",
+        "/datum/box/proc/w_and_stmt()\n\tx &&= y\n",
+        "/datum/box/proc/w_and_val()\n\treturn (x &&= y)\n",
+        "/datum/box/proc/w_src_both()\n\tsrc.x ||= src.y\n",
+        "/datum/box/proc/w_deref()\n\t*v ||= x\n",
+        "/datum/box/proc/w_armor()\n\treturn (armor ||= get_armor_by_type(armor_type))\n",
+        "/datum/box/proc/ok_mixed_lhs()\n\tsrc.x ||= y\n",
+        "/datum/box/proc/ok_mixed_rhs()\n\tx ||= src.y\n",
+        "/datum/box/proc/ok_held_src()\n\tsrc.y = 1\n\tx ||= y\n",
+        "/datum/box/proc/ok_initial()\n\ticon_state ||= initial(path_to_read.icon_state)\n",
+        "/proc/w_a_stmt(datum/box/a)\n\ta.x ||= a.y\n",
+        "/proc/w_a_val(datum/box/a)\n\treturn (a.x ||= a.y)\n",
+        "/proc/w_a_call(datum/box/a)\n\treturn (a.x ||= a.get_y())\n",
+        "/proc/ok_diff(datum/box/a, datum/box/b)\n\ta.x ||= b.y\n",
+        "/proc/ok_intervening(datum/box/a, datum/box/b)\n\ta.x ||= b.y + a.y\n",
+        "/proc/ok_held(datum/box/a)\n\tvar/t = a.x\n\ta.x ||= a.y\n\treturn t\n",
+        "/proc/ok_after(datum/box/a, v)\n\ta.x ||= v\n\treturn a.y\n",
+    );
+    let b1690 = ByondVersion::new(516, 1690);
+    let b1691 = ByondVersion::new(516, 1691);
+    let b1692 = ByondVersion::new(516, 1692);
+    for (ty, name) in [
+        ("/datum/box", "w_and_stmt"),
+        ("/datum/box", "w_and_val"),
+        ("/datum/box", "w_src_both"),
+        ("/datum/box", "w_deref"),
+        ("/datum/box", "w_armor"),
+        ("", "w_a_stmt"),
+        ("", "w_a_val"),
+        ("", "w_a_call"),
+    ] {
+        let bugs: Vec<_> = compiled_of(code, ty, name, b1691)
+            .byond_bugs
+            .into_iter()
+            .map(|b| b.id)
+            .collect();
+        assert_eq!(
+            bugs,
+            [Id::ByondLogicalAssignmentReceiver],
+            "{}/{}",
+            ty,
+            name
+        );
+        for other in [b1690, b1692] {
+            let c = compiled_of(code, ty, name, other);
+            assert!(
+                c.byond_bugs
+                    .iter()
+                    .all(|b| b.id != Id::ByondLogicalAssignmentReceiver),
+                "{} {}/{}: {:?}",
+                other,
+                ty,
+                name,
+                c.byond_bugs
+            );
+        }
+    }
+    let formatted = dmasm_bytecode::format(&compiled_of(code, "", "w_a_stmt", b1691).nodes);
+    assert!(
+        formatted.contains("GetVar cache = arg(0); cache[\"y\"]"),
+        "{}",
+        formatted
+    );
+    for (ty, name) in [
+        ("/datum/box", "ok_mixed_lhs"),
+        ("/datum/box", "ok_mixed_rhs"),
+        ("/datum/box", "ok_held_src"),
+        ("/datum/box", "ok_initial"),
+        ("", "ok_diff"),
+        ("", "ok_intervening"),
+        ("", "ok_held"),
+        ("", "ok_after"),
+    ] {
+        let c = compiled_of(code, ty, name, b1691);
+        assert!(
+            c.byond_bugs
+                .iter()
+                .all(|b| b.id != Id::ByondLogicalAssignmentReceiver),
+            "{}/{}: {:?}",
+            ty,
+            name,
+            c.byond_bugs
+        );
+    }
+}
