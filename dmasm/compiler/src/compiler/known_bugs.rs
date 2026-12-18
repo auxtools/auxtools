@@ -115,7 +115,7 @@ enum LoopKind {
     Counted,
     List,
     For,
-    While,
+    While { sole_for_body: bool },
     DoWhile,
 }
 
@@ -123,6 +123,21 @@ impl LoopKind {
     const fn is_for(self) -> bool {
         matches!(self, Self::Counted | Self::List | Self::For)
     }
+}
+
+fn is_sole_for(block: &Block) -> bool {
+    matches!(
+        block.as_ref(),
+        [stmt]
+            if matches!(
+                stmt.elem,
+                Statement::ForRange(_)
+                    | Statement::ForList(_)
+                    | Statement::ForKeyValue(_)
+                    | Statement::ForInfinite { .. }
+                    | Statement::ForLoop { .. }
+            )
+    )
 }
 
 struct Loop {
@@ -153,9 +168,14 @@ impl Walk<'_, '_> {
                 Statement::ForInfinite { block } | Statement::ForLoop { block, .. } => {
                     self.looped(LoopKind::For, label.take(), block, line)
                 }
-                Statement::While { block, .. } => {
-                    self.looped(LoopKind::While, label.take(), block, line)
-                }
+                Statement::While { block, .. } => self.looped(
+                    LoopKind::While {
+                        sole_for_body: is_sole_for(block),
+                    },
+                    label.take(),
+                    block,
+                    line,
+                ),
                 Statement::DoWhile { block, .. } => {
                     self.looped(LoopKind::DoWhile, label.take(), block, line)
                 }
@@ -251,15 +271,19 @@ impl Walk<'_, '_> {
                      `for` loop. Use a plain `continue` if this is the innermost loop."
                 ),
             );
-        } else if target == LoopKind::While && self.compiler.byond.rejects_continue_to_while() {
-            self.compiler.warn_at(
-                Id::ByondLabeledContinueRejected,
-                line,
-                &format!(
-                    "`continue {name}`: DreamMaker 516.1690 and later reject a labeled `continue` \
-                     to a `while` loop. Use a plain `continue` if this is the innermost loop."
-                ),
-            );
+        } else if let LoopKind::While { sole_for_body } = target {
+            if self.compiler.byond.rejects_continue_to_while(sole_for_body) {
+                self.compiler.warn_at(
+                    Id::ByondLabeledContinueRejected,
+                    line,
+                    &format!(
+                        "`continue {name}`: DreamMaker 516.1690 and later reject a labeled \
+                         `continue` to a `while` loop (except when the `while` body is a single \
+                         `for` loop from 516.1692). Use a plain `continue` if this is the \
+                         innermost loop."
+                    ),
+                );
+            }
         }
         if self.compiler.byond.has_loop_stack_bugs()
             && target == LoopKind::DoWhile

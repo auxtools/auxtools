@@ -1059,7 +1059,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/known_bugs.rs`
 
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `safe_logical_write`
-- [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Walk::block`
+- [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `Walk::block`, `Walk::continue_to`, `is_sole_for`
 
 ### `dmasm/compiler/src/compiler/procs.rs`
 
@@ -1138,6 +1138,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `rounds_colours_through_single`, `clamps_hsv_colours`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
 - [Type filters and place variables in `for` loops](compiler/0024-for-list-loops.md): `keeps_loop_variable_deref_chain`, `evaluates_key_value_value_place`
+- [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `rejects_continue_to_for`, `rejects_continue_to_while`
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `derefs_made_pointer`, `drops_pointer_index`, `derefs_computed_place_value`, `keeps_operators_under_deref`, `loads_deref_update_receiver`
 - [How dmasm orders global and static initializers](reload/0005-dmasm-orders-global-initializers-its-own-way.md): `visits_mutable_appearance_at_root`, `runs_scoped_reads_last`, `defers_list_proc_initializers`
 

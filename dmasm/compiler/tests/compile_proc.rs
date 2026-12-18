@@ -3872,41 +3872,75 @@ fn code_that_byond_gets_wrong_is_warned_about() {
             v(1690),
         );
     }
-    for target in ["while (1)", "while (x)"] {
-        let code = format!(
-            "/proc/f(x)\n\touter:\n\t\t{target}\n\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n"
-        );
-        for build in [1690, 1691, 1692] {
-            warned(
-                &code,
-                "",
-                "f",
-                v(build),
-                "line 5: `continue outer`: DreamMaker 516.1690 and later reject a labeled `continue` to a `while` loop",
-            );
-        }
-        quiet(&code, "", "f", v(1689));
+    let while_msg = "DreamMaker 516.1690 and later reject a labeled `continue` to a `while` loop \
+                     (except when the `while` body is a single `for` loop from 516.1692)";
+    for (body, line, supports_515) in [
+        ("\t\t\tfor (var/i in 1 to 2)\n\t\t\t\tcontinue outer\n", 5, true),
+        ("\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n", 5, true),
+        ("\t\t\tfor (var/k, v in list(1))\n\t\t\t\tcontinue outer\n", 5, false),
+        ("\t\t\tfor (var/i = 0; i < 2; i++)\n\t\t\t\tcontinue outer\n", 5, true),
+        ("\t\t\tfor ()\n\t\t\t\tcontinue outer\n", 5, true),
+        ("\t\t\tfor (;;)\n\t\t\t\tcontinue outer\n", 5, true),
+        ("\t\t\tfor (var/i in 1 to 2)\n\t\t\t\tx--\n\t\t\t\tif (x)\n\t\t\t\t\tcontinue outer\n\t\t\t\tx++\n", 7, true),
+    ] {
+        let code = format!("/proc/f(x)\n\touter:\n\t\twhile (x)\n{body}");
+        let expected = format!("line {line}: `continue outer`: {while_msg}");
         for build in [1690, 1691] {
-            quiet(
-                &code.replace("continue outer", "break outer"),
-                "",
-                "f",
-                v(build),
+            warned(&code, "", "f", v(build), &expected);
+        }
+        for byond in [
+            v(1689),
+            v(1692),
+            dmasm_compiler::ByondVersion::new(515, 1691),
+            dmasm_compiler::ByondVersion::new(517, 1691),
+        ] {
+            quiet(&code, "", "f", byond);
+        }
+        if supports_515 {
+            quiet(&code, "", "f", dmasm_compiler::ByondVersion::new(515, 1647));
+        }
+        quiet(&code.replace("continue outer", "break outer"), "", "f", v(1691));
+    }
+    for (body, line) in [
+        ("\t\t\tcontinue outer\n", 4),
+        ("\t\t\tif (1)\n\t\t\t\tcontinue outer\n", 5),
+        ("\t\t\twhile (1)\n\t\t\t\tcontinue outer\n", 5),
+        ("\t\t\tdo\n\t\t\t\tcontinue outer\n\t\t\twhile (x)\n", 5),
+        ("\t\t\tx--\n\t\t\tfor (var/i in 1 to 2)\n\t\t\t\tcontinue outer\n", 6),
+        ("\t\t\tfor (var/i in 1 to 2)\n\t\t\t\tcontinue outer\n\t\t\tx--\n", 5),
+        ("\t\t\tinner:\n\t\t\t\tfor (var/i in 1 to 2)\n\t\t\t\t\tcontinue outer\n", 6),
+        ("\t\t\tx--\n\t\t\tif (x)\n\t\t\t\tfor (var/i in list(1))\n\t\t\t\t\tcontinue outer\n\t\t\tbreak\n", 7),
+    ] {
+        let code = format!("/proc/f(x)\n\touter:\n\t\twhile (x)\n{body}");
+        let expected = format!("line {line}: `continue outer`: {while_msg}");
+        for build in [1690, 1691, 1692] {
+            warned(&code, "", "f", v(build), &expected);
+        }
+        for byond in [
+            dmasm_compiler::ByondVersion::new(515, 1647),
+            dmasm_compiler::ByondVersion::new(515, 1692),
+            v(1689),
+            dmasm_compiler::ByondVersion::new(517, 1692),
+        ] {
+            quiet(&code, "", "f", byond);
+        }
+    }
+    for code in [
+        "/proc/f(x)\n\touter:\n\t\twhile (x)\n\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n",
+        "/proc/f(x)\n\touter:\n\t\twhile (x)\n\t\t\tx--\n\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n",
+    ] {
+        let baseline = dmasm_bytecode::format(&compiled_of(code, "", "f", v(1689)).nodes);
+        assert!(baseline.contains("JmpLoop"), "{}", baseline);
+        for build in [1690, 1691, 1692] {
+            assert_eq!(
+                dmasm_bytecode::format(&compiled_of(code, "", "f", v(build)).nodes),
+                baseline,
+                "516.{}",
+                build
             );
         }
     }
-    let while_self = "/proc/f(x)\n\touter:\n\t\twhile (x)\n\t\t\tcontinue outer\n";
-    for build in [1690, 1691] {
-        warned(
-            while_self,
-            "",
-            "f",
-            v(build),
-            "line 4: `continue outer`: DreamMaker 516.1690 and later reject a labeled `continue` to a `while` loop",
-        );
-    }
-    quiet(while_self, "", "f", v(1689));
-    for build in [1690, 1691] {
+    for build in [1690, 1691, 1692] {
         quiet(
             &nested(list, "if (1)", "for (var/b in list(1))"),
             "",

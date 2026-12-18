@@ -120,7 +120,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Out-of-range constants in `&`, `\|`, `^`, `<<`, `>>` | Converts to 24 bits in ways that vary across builds and cases | Uses the low 24 bits of the nearest 32-bit integer |
 | `pick()` ending in a weight-zero entry, before 516.1689 | Jumps outside the proc if no earlier entry is chosen | Selects the last entry whose weight is not a constant zero |
 | `continue LABEL` to a labeled block containing `do` ... `while`, inside a counted `for` loop before 516.1690 | Pops the `for` loop's range (`PopN`) before jumping, crashing the server | Leaves the range on the stack |
-| `continue LABEL` targeting a `for` loop on 516.1690, or a `while` loop from 516.1690 | Rejects the label even when it names the loop (`do` loops work, and `for` loops work again from 516.1691) | Warns and continues the named loop |
+| `continue LABEL` targeting a `for` loop on 516.1690, or a `while` loop on 516.1690–516.1691 and (unless its body is a single `for` loop) from 516.1692 | Rejects the label even when it names the loop (`do` loops work, `for` loops work again from 516.1691, and `while` loops whose body is a single `for` loop work from 516.1692) | Warns and continues the named loop |
 
 dmasm rejects hexadecimal literals longer than eight digits and octal literals that do not fit in an
 `i32`. DreamMaker converts them in an unusual way that dmasm does not replicate (for example,

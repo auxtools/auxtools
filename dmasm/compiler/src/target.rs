@@ -164,8 +164,14 @@ impl ByondVersion {
         self.major == 516 && self.build == 1690
     }
 
-    pub(crate) const fn rejects_continue_to_while(self) -> bool {
-        self.at_least(1690)
+    pub(crate) const fn rejects_continue_to_while(self, sole_for_body: bool) -> bool {
+        if self.major != 516 || self.build < 1690 {
+            false
+        } else if self.build < 1692 {
+            true
+        } else {
+            !sole_for_body
+        }
     }
 
     pub(crate) const fn discards_shift_assignment(self) -> bool {
