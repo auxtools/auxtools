@@ -2025,6 +2025,8 @@ var/g = 1
 // Known -516.1672: /proc/f2_and_sm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/f2_and_v  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
 // Known -516.1672: /proc/f2_and_vm  before 516.1673 DreamMaker leaves out the null tests of `a?.b ||= v` and `&&=`; dmasm keeps them
+// Known: /proc/f3_add_v  DreamMaker emits `AugAdd` on a cache-advancing field path followed by `PushEval`, which steps through `c` a second time and reads `h.c.c.v` instead of `h.c.v` (a BYOND bug reported as `ByondCachedAssignmentResult`), whereas dmasm returns the updated `h.c.v`
+// Known: /proc/f3_add_vm  DreamMaker emits `AugAdd` on a cache-advancing field path followed by `PushEval`, which steps through `c` a second time and reads `h.c.c.v` instead of `h.c.v` (a BYOND bug reported as `ByondCachedAssignmentResult`), whereas dmasm returns the updated `h.c.v`
 // Known -516.1690: /proc/f3_or_s  DreamMaker writes `a?.b.c ||= v` through the object its test read, a.b.b.c (a BYOND bug, which dmasm warns of); dmasm writes a.b.c
 // Known -516.1690: /proc/f3_or_sm  DreamMaker writes `a?.b.c ||= v` through the object its test read, a.b.b.c (a BYOND bug, which dmasm warns of); dmasm writes a.b.c
 // Known -516.1690: /proc/f3_or_v  DreamMaker writes `a?.b.c ||= v` through the object its test read, a.b.b.c (a BYOND bug, which dmasm warns of); dmasm writes a.b.c

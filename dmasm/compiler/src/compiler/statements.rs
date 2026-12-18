@@ -3479,7 +3479,7 @@ pub(super) fn emit_safe_chain_write<'a>(
         match write {
             SafeWrite::Assign => {}
             SafeWrite::Change(write) => {
-                for ins in write(var) {
+                for ins in prepare_safe_change(compiler, write(var)) {
                     compiler.emit_ins(match ins {
                         Instruction::SetVarExpr(var) => Instruction::SetVar(var),
                         ins => ins,
@@ -3563,7 +3563,7 @@ pub(super) fn emit_safe_chain_write<'a>(
             if !restored && !pop_after {
                 compiler.emit_ins(Instruction::PopCache);
             }
-            for ins in write(place(last_var.clone())) {
+            for ins in prepare_safe_change(compiler, write(place(last_var.clone()))) {
                 match ins {
                     Instruction::SetVarExpr(var) if deref => {
                         compiler.emit_ins(Instruction::PushTop);
@@ -4210,22 +4210,27 @@ pub(super) fn emit_safe_assign_into(
         }
     };
     let restores = std::iter::repeat_n(Instruction::PopCache, receivers.saved);
-    let mut write = vec![Instruction::AssignInto(var.clone())];
-    if value_form {
-        write.push(Instruction::PushEval);
-    }
-    if receivers.moved_after_save && !matches!(var, Variable::Global(_)) {
+    let move_restores_after = receivers.moved_after_save && !matches!(var, Variable::Global(_));
+    if move_restores_after {
         compiler.warn_bug(
             Id::ByondSafeAssignIntoTarget,
             SAFE_ASSIGN_INTO_BUG,
             SAFE_ASSIGN_INTO_OURS,
         );
-        write.extend(restores);
     } else {
-        write.splice(0..0, restores);
+        for ins in restores.clone() {
+            compiler.emit_ins(ins);
+        }
     }
-    for ins in write {
-        compiler.emit_ins(ins);
+    if value_form {
+        emit_aug_with_result(compiler, AssignOp::AssignInto, var);
+    } else {
+        compiler.emit_ins(Instruction::AssignInto(var));
+    }
+    if move_restores_after {
+        for ins in restores {
+            compiler.emit_ins(ins);
+        }
     }
     Ok(true)
 }
@@ -4696,6 +4701,87 @@ pub(super) fn aug_instruction(op: AssignOp, var: Variable) -> Instruction {
     }
 }
 
+pub(super) fn emit_aug_with_result(compiler: &mut Compiler, op: AssignOp, var: Variable) {
+    let var = materialize_cached_assignment_receiver(compiler, var);
+    compiler.emit_ins(aug_instruction(op, var));
+    compiler.emit_ins(Instruction::PushEval);
+}
+
+fn prepare_safe_change(compiler: &mut Compiler, mut ins: Vec<Instruction>) -> Vec<Instruction> {
+    if let [update, Instruction::PushEval] = ins.as_mut_slice() {
+        if let Some(var) = super::procs::var_operand(update) {
+            let taken = std::mem::replace(var, Variable::Null);
+            *var = materialize_cached_assignment_receiver(compiler, taken);
+        }
+    }
+    ins
+}
+
+fn materialize_cached_assignment_receiver(compiler: &mut Compiler, var: Variable) -> Variable {
+    let (prefix, leaf) = match split_relative_cache_prefix(var) {
+        Ok(split) => split,
+        Err(var) => return var,
+    };
+    compiler.warn_bug(
+        Id::ByondCachedAssignmentResult,
+        CACHED_ASSIGNMENT_RESULT_BUG,
+        CACHED_ASSIGNMENT_RESULT_OURS,
+    );
+    compiler.cache = None;
+    compiler.emit_ins(Instruction::GetVar(prefix));
+    compiler.emit_ins(Instruction::SetVar(Variable::Cache));
+    leaf
+}
+
+fn split_relative_cache_prefix(var: Variable) -> Result<(Variable, Variable), Variable> {
+    if !matches!(&var, Variable::SetCache(base, _) if reads_cache(base)) {
+        return Err(var);
+    }
+    Ok(split_set_cache_prefix(var))
+}
+
+fn split_set_cache_prefix(var: Variable) -> (Variable, Variable) {
+    let Variable::SetCache(base, rest) = var else {
+        unreachable!("a SetCache chain")
+    };
+    match *rest {
+        next @ Variable::SetCache(..) => {
+            let (prefix, leaf) = split_set_cache_prefix(next);
+            (Variable::SetCache(base, Box::new(prefix)), leaf)
+        }
+        leaf => (*base, leaf),
+    }
+}
+
+fn reads_cache(var: &Variable) -> bool {
+    match var {
+        Variable::Cache
+        | Variable::CacheIndex
+        | Variable::Field(_)
+        | Variable::DynamicProc(_)
+        | Variable::DynamicVerb(_)
+        | Variable::StaticProc(_)
+        | Variable::StaticVerb(_) => true,
+        Variable::SetCache(base, _) => reads_cache(base),
+        Variable::Initial(inner)
+        | Variable::IsSaved(inner)
+        | Variable::PtrRef(inner)
+        | Variable::PtrDeref(inner) => reads_cache(inner),
+        Variable::Null
+        | Variable::World
+        | Variable::Usr
+        | Variable::Src
+        | Variable::Args
+        | Variable::Dot
+        | Variable::CacheKey
+        | Variable::Caller
+        | Variable::Callee
+        | Variable::Arg(_)
+        | Variable::Local(_)
+        | Variable::Global(_) => false,
+    }
+}
+
 fn keep_tested_place(compiler: &mut Compiler, start: usize, var: &Variable) -> Variable {
     let saves = saves_cache(compiler, start);
     let value = &compiler.nodes[start..];
@@ -4907,6 +4993,14 @@ const LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_BUG: &str = "`||=` or `&&=` on a built
 const LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_OURS: &str =
     ", whereas dmasm saves and restores the receiver";
 
+const CACHED_ASSIGNMENT_RESULT_BUG: &str =
+    "value of a compound assignment or `:=` on a cached receiver followed by a field chain (such \
+     as `a.L[1].b.x += 1`, `a?.b.x := 1`, or `f().b.x += 1`): DreamMaker advances the cache \
+     during the update and walks the chain again for the result, returning a value from a deeper \
+     object instead of the updated variable";
+const CACHED_ASSIGNMENT_RESULT_OURS: &str =
+    ", whereas dmasm loads the final receiver into the cache first and returns the updated value";
+
 const LOCAL_CONST_NOT_CONSTANT: &str = "local `const` variable whose initializer reads a variable on an object (such as `var/const/K = world.view`): DreamMaker refuses it with \"constant initializer required\"";
 
 pub(super) fn warn_type_scope_write(compiler: &Compiler, place: &Expression) {
@@ -4946,6 +5040,75 @@ pub(super) fn warn_pointer_index(compiler: &Compiler, place: &Expression) {
                 Id::ByondPointerIndexDropped,
                 POINTER_INDEX_BUG,
                 POINTER_INDEX_OURS,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::operands::{DMString, GlobalVar};
+
+    fn field(name: &str) -> Variable {
+        Variable::Field(DMString(name.as_bytes().to_vec()))
+    }
+
+    fn set_cache(base: Variable, rest: Variable) -> Variable {
+        Variable::SetCache(Box::new(base), Box::new(rest))
+    }
+
+    #[test]
+    fn splits_relative_cache_prefixes_and_leaves_self_contained_chains() {
+        assert_eq!(
+            split_relative_cache_prefix(set_cache(field("child"), field("x"))),
+            Ok((field("child"), field("x")))
+        );
+        assert_eq!(
+            split_relative_cache_prefix(set_cache(field("c1"), set_cache(field("c2"), field("x")))),
+            Ok((set_cache(field("c1"), field("c2")), field("x")))
+        );
+        assert_eq!(
+            split_relative_cache_prefix(set_cache(Variable::CacheIndex, field("x"))),
+            Ok((Variable::CacheIndex, field("x")))
+        );
+        assert_eq!(
+            split_relative_cache_prefix(set_cache(
+                Variable::CacheIndex,
+                set_cache(field("child"), field("x"))
+            )),
+            Ok((set_cache(Variable::CacheIndex, field("child")), field("x")))
+        );
+        assert_eq!(
+            split_relative_cache_prefix(set_cache(
+                Variable::PtrDeref(Box::new(Variable::CacheIndex)),
+                field("x")
+            )),
+            Ok((
+                Variable::PtrDeref(Box::new(Variable::CacheIndex)),
+                field("x")
+            ))
+        );
+        assert_eq!(
+            split_relative_cache_prefix(set_cache(
+                field("child"),
+                Variable::PtrDeref(Box::new(field("p")))
+            )),
+            Ok((field("child"), Variable::PtrDeref(Box::new(field("p")))))
+        );
+
+        for unchanged in [
+            field("x"),
+            Variable::CacheIndex,
+            Variable::Local(0),
+            set_cache(Variable::Arg(0), field("x")),
+            set_cache(Variable::Arg(0), set_cache(field("child"), field("x"))),
+            set_cache(Variable::Global(GlobalVar::named(b"s", None)), field("x")),
+            set_cache(Variable::PtrDeref(Box::new(Variable::CacheKey)), field("x")),
+        ] {
+            assert_eq!(
+                split_relative_cache_prefix(unchanged.clone()),
+                Err(unchanged)
             );
         }
     }

@@ -1003,6 +1003,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/assignment.rs`
 
+- [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_conditional`, `emit_assignment`, and `emit_value_assignment`
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `emit_value_assignment`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_assignment`, `emit_value_assignment`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `emit_value_assignment`
@@ -1080,7 +1081,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/statements.rs`
 
-- [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, and the `ForList` arm
+- [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, the `ForList` arm, `emit_aug_with_result`, `prepare_safe_change`, `materialize_cached_assignment_receiver`, `split_relative_cache_prefix`, `emit_safe_chain_write`, and `emit_safe_assign_into`
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_logical_rhs_cache`, `is_engine_builtin_field`, `safe_builtin_receiver`, `warn_safe_builtin_logical_write`, `saves_logical_test_cache`, `emit_logical_test_get`, `emit_logical_rhs`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `safe_chain` (the `deref` and `deref_change` fields of `SafeChain`), `emit_safe_write`, `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_safe_deref_statement`, `emit_expr_statement`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`, `check_written_fields`, `scoped_constant`, `clears_place`, `emit_safe_clear`, `ends_at_constant_field`
@@ -1120,6 +1121,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/diagnostic.rs`
 
+- [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `Id::ByondCachedAssignmentResult`
 - [Stable IDs for compiler diagnostics](compiler/0035-diagnostics-have-stable-ids.md): `Id`, `Diagnostic`, `Span`, `Detail`
 - [Refusing cursed DM code as unsupported](compiler/0037-cursed-code-is-unsupported.md): `Id::UnsupportedStatement`, `ScopeOnUntypedVariable`, `WriteThroughTypeScope`, `SafeWriteToConstant`, `LocalConstNotConstant`, `UndefinedDeclaredType`, `CallerOrCalleeBefore516`, `TextEmbedWithoutArgument`, `AssignmentToDereferencedCall`
 

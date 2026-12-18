@@ -506,3 +506,70 @@ fn labeled_while_continue_warnings_follow_516_1692_shape_rules() {
         ["/with_sibling"]
     );
 }
+
+#[test]
+fn cached_assignment_result_warns_only_for_value_chains_across_builds() {
+    let src = "\
+/datum/node
+\tvar/list/datum/node/items
+\tvar/datum/node/child
+\tvar/x = 0
+/proc/warned_add(datum/node/a)
+\treturn (a.items[1].child.x += 7)
+/proc/warned_assign_into(datum/node/a)
+\treturn (a.items[1].child.x := 7)
+/proc/standalone(datum/node/a)
+\ta.items[1].child.x += 7
+/proc/direct_value(datum/node/a)
+\treturn (a.child.x += 7)
+";
+    for byond in [
+        ByondVersion::new(515, 1637),
+        ByondVersion::new(516, 1691),
+        ByondVersion::new(516, 1692),
+    ] {
+        let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
+        let pp = dreammaker::Preprocessor::from_buffer(&ctx, "cached_assign.dm".into(), src);
+        let mut parser = dreammaker::Parser::new(&ctx, pp);
+        parser.enable_procs();
+        let tree = parser.parse_object_tree();
+        assert!(ctx.errors().is_empty(), "{byond}: {:?}", ctx.errors());
+        let mut snapshot = Snapshot::from_tree(ctx, tree);
+        snapshot.set_byond(byond);
+        let found = snapshot.known_bugs();
+        assert!(
+            found.not_checked.is_empty(),
+            "{byond}: {:?}",
+            found.not_checked
+        );
+        assert!(
+            found.bugs.iter().all(|b| !b.text.contains("dmasm")),
+            "{byond}: {:?}",
+            found.bugs
+        );
+        let bugs: Vec<_> = found
+            .bugs
+            .iter()
+            .map(|b| (b.id, b.file.as_str(), b.line, b.proc.to_string()))
+            .collect();
+        assert_eq!(
+            bugs,
+            [
+                (
+                    Id::ByondCachedAssignmentResult,
+                    "cached_assign.dm",
+                    Some(6),
+                    "/warned_add".to_owned(),
+                ),
+                (
+                    Id::ByondCachedAssignmentResult,
+                    "cached_assign.dm",
+                    Some(8),
+                    "/warned_assign_into".to_owned(),
+                ),
+            ],
+            "{byond}"
+        );
+    }
+}
