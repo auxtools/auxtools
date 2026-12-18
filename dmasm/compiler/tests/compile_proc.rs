@@ -7944,3 +7944,348 @@ fn logical_assignment_receiver_warning_on_516_1691() {
         );
     }
 }
+
+#[test]
+fn logical_assignment_builtin_cache_omission_on_516_1692() {
+    use dmasm_compiler::diagnostic::Id;
+    use dmasm_compiler::ByondVersion;
+    let code = concat!(
+        "/proc/make_name(flag)\n\treturn flag\n",
+        "/atom/a\n\tvar/ax\n\tvar/ay\n\tvar/val\n\tvar/atom/a/ao\n",
+        "/atom/a/proc/fresh_name()\n\tname ||= make_name(0)\n",
+        "/atom/a/proc/same_rhs_explicit()\n\tsrc.ax ||= src.icon_state\n",
+        "/atom/a/proc/same_rhs_bare()\n\tax ||= icon_state\n",
+        "/atom/a/proc/mixed_rhs()\n\tsrc.ax ||= icon_state\n",
+        "/atom/a/proc/custom_rhs()\n\tsrc.ax ||= src.ay\n",
+        "/atom/a/proc/diff_rhs(atom/a/b)\n\tsrc.ax ||= b.icon_state\n",
+        "/atom/a/proc/cached_bare_tag(atom/a/b)\n\tax = 1\n\ttag ||= b.val\n",
+        "/atom/a/proc/cached_mixed_tag(atom/a/b)\n\tsrc.ax = 1\n\ttag ||= b.val\n",
+        "/proc/fresh_atom_name(atom/a/p, atom/a/b)\n\tp.name ||= b.val\n",
+        "/proc/cached_atom_name(atom/a/p, atom/a/b)\n\tp.name = \"\"\n\tp.name ||= b.val\n",
+        "/proc/cached_atom_val(atom/a/p, atom/a/b)\n\treturn p.ax + (p.name ||= b.val)\n",
+        "/proc/cached_world_name(atom/a/b)\n\tworld.name = \"\"\n\tworld.name ||= b.val\n",
+        "/proc/cached_deref_name(atom/a/p, atom/a/b)\n\tp.name = \"\"\n\t*p.name ||= b.val\n",
+        "/proc/cached_safe_call(atom/a/p)\n\tp.name = \"\"\n\tp.name ||= make_name(0)\n",
+        "/proc/cached_same_recv(atom/a/p)\n\tp.name = \"\"\n\tp.name ||= p.desc\n",
+        "/proc/cached_list_get(atom/a/p, list/l)\n\tp.name = \"\"\n\tp.name ||= l[1]\n",
+        "/proc/cached_user_var(atom/a/p, atom/a/b)\n\tp.ax = 0\n\tp.ax ||= b.val\n",
+        "/proc/cached_matrix_var(matrix/m, atom/a/b)\n\tm.a = 0\n\tm.a ||= b.val\n",
+        "/proc/cached_chain_builtin(atom/a/p, atom/a/b)\n\tp.ao.name = \"\"\n\tp.ao.name ||= b.val\n",
+        "/proc/safe_builtin_fresh(atom/a/p, atom/a/b)\n\tp?.name ||= b.val\n",
+        "/proc/safe_builtin_held(atom/a/p, atom/a/b)\n\tp.name = \"\"\n\tp?.name ||= b.val\n",
+        "/proc/safe_builtin_val(atom/a/p, atom/a/b)\n\treturn (p?.name ||= b.val)\n",
+    );
+    let b1690 = ByondVersion::new(516, 1690);
+    let b1691 = ByondVersion::new(516, 1691);
+    let b1692 = ByondVersion::new(516, 1692);
+    let b515_1692 = ByondVersion::new(515, 1692);
+    let b517_1692 = ByondVersion::new(517, 1692);
+
+    for (ty, name) in [
+        ("/atom/a", "fresh_name"),
+        ("/atom/a", "same_rhs_explicit"),
+        ("/atom/a", "same_rhs_bare"),
+        ("/atom/a", "cached_mixed_tag"),
+        ("", "fresh_atom_name"),
+        ("", "cached_safe_call"),
+        ("", "cached_same_recv"),
+        ("", "cached_list_get"),
+    ] {
+        let compiled = compiled_of(code, ty, name, b1692);
+        let formatted = dmasm_bytecode::format(&compiled.nodes);
+        assert!(
+            !formatted.contains("PushCache"),
+            "516.1692 {}/{}:\n{}",
+            ty,
+            name,
+            formatted
+        );
+        assert!(
+            compiled.byond_bugs.is_empty(),
+            "516.1692 {}/{}: {:?}",
+            ty,
+            name,
+            compiled.byond_bugs
+        );
+    }
+
+    for (ty, name) in [
+        ("/atom/a", "mixed_rhs"),
+        ("/atom/a", "custom_rhs"),
+        ("/atom/a", "diff_rhs"),
+        ("", "cached_user_var"),
+        ("", "cached_matrix_var"),
+        ("", "cached_chain_builtin"),
+        ("", "safe_builtin_fresh"),
+        ("", "safe_builtin_held"),
+        ("", "safe_builtin_val"),
+    ] {
+        let compiled = compiled_of(code, ty, name, b1692);
+        let formatted = dmasm_bytecode::format(&compiled.nodes);
+        assert!(
+            formatted.contains("PushCache"),
+            "516.1692 {}/{}:\n{}",
+            ty,
+            name,
+            formatted
+        );
+        assert!(
+            compiled.byond_bugs.is_empty(),
+            "516.1692 {}/{}: {:?}",
+            ty,
+            name,
+            compiled.byond_bugs
+        );
+    }
+
+    for (ty, name) in [
+        ("/atom/a", "cached_bare_tag"),
+        ("", "cached_atom_name"),
+        ("", "cached_atom_val"),
+        ("", "cached_world_name"),
+        ("", "cached_deref_name"),
+    ] {
+        let compiled = compiled_of(code, ty, name, b1692);
+        let formatted = dmasm_bytecode::format(&compiled.nodes);
+        assert!(
+            formatted.contains("PushCache"),
+            "516.1692 {}/{}:\n{}",
+            ty,
+            name,
+            formatted
+        );
+        let bugs: Vec<_> = compiled.byond_bugs.iter().map(|b| b.id).collect();
+        assert_eq!(
+            bugs,
+            [Id::ByondLogicalAssignmentReceiver],
+            "516.1692 {}/{}: {:?}",
+            ty,
+            name,
+            compiled.byond_bugs
+        );
+        assert!(
+            compiled.byond_bugs[0].text.contains("built-in variable"),
+            "516.1692 {}/{}: {}",
+            ty,
+            name,
+            compiled.byond_bugs[0].text
+        );
+        for other in [b1690, b1691, b515_1692, b517_1692] {
+            let c = compiled_of(code, ty, name, other);
+            assert!(
+                c.byond_bugs
+                    .iter()
+                    .all(|b| b.id != Id::ByondLogicalAssignmentReceiver),
+                "{} {}/{}: {:?}",
+                other,
+                ty,
+                name,
+                c.byond_bugs
+            );
+        }
+    }
+
+    assert_has(
+        &compile_on(code, "", "safe_builtin_fresh", b1692),
+        &[
+            "SetCachePopJmpIfNull LAB_0001",
+            "PushCache",
+            "PopCache",
+            "PushCache",
+            "GetVar cache[\"name\"]",
+            "PopCache",
+            "Test",
+            "Jnz LAB_0001",
+            "PushCache",
+            "GetVar cache = arg(1); cache[\"val\"]",
+            "PopCache",
+            "SetVar cache[\"name\"]",
+            "LAB_0001:",
+        ],
+    );
+    assert_has(
+        &compile_on(code, "", "safe_builtin_val", b1692),
+        &[
+            "SetCacheJmpIfNull LAB_0003",
+            "PushCache",
+            "PopCache",
+            "PushCache",
+            "GetVar cache[\"name\"]",
+            "PopCache",
+            "JmpOr LAB_0003",
+            "PushCache",
+            "GetVar cache = arg(1); cache[\"val\"]",
+            "PopCache",
+            "SetVarExpr cache[\"name\"]",
+            "LAB_0003:",
+        ],
+    );
+}
+
+#[test]
+fn safe_deref_restore_order_and_receiver_warning_on_516_1692() {
+    use dmasm_compiler::diagnostic::Id;
+    use dmasm_compiler::ByondVersion;
+    let code = concat!(
+        "/datum/w\n\tvar/v\n\tvar/x\n\tvar/datum/w/o\n\tvar/list/l\n\tvar/static/sv\n",
+        "\tproc/g() as /datum/w\n\t\treturn src\n",
+        "/proc/f()\n\treturn 1\n",
+        "/proc/w_set(datum/w/a, datum/w/b)\n\t*a?.v = b.x\n",
+        "/proc/w_val(datum/w/a, datum/w/b)\n\treturn (*a?.v = b.x)\n",
+        "/proc/w_add(datum/w/a, datum/w/b)\n\t*a?.v += b.x\n",
+        "/proc/w_into(datum/w/a, datum/w/b)\n\t*a?.v := b.x\n",
+        "/proc/w_nested_set(datum/w/a, datum/w/b)\n\t*(*a?.v) = b.x\n",
+        "/proc/w_nested_add(datum/w/a, datum/w/b)\n\t*(*a?.v) += b.x\n",
+        "/proc/w_nested_into(datum/w/a, datum/w/b)\n\t*(*a?.v) := b.x\n",
+        "/proc/ok_lit(datum/w/a)\n\t*a?.v = 1\n",
+        "/proc/ok_call(datum/w/a)\n\t*a?.v = f()\n",
+        "/proc/ok_list(datum/w/a, list/l)\n\t*a?.v = l[1]\n",
+        "/proc/ok_static(datum/w/a, datum/w/b)\n\t*a?.sv = b.x\n",
+        "/proc/ok_nested_static(datum/w/a, datum/w/b)\n\t*(*a?.sv) = b.x\n",
+        "/proc/ok_plain_safe(datum/w/a, datum/w/b)\n\ta?.v = b.x\n",
+        "/proc/ok_inc_deref(datum/w/a, datum/w/b)\n\t*a?.v++ = b.x\n",
+        "/proc/ok_elem_deref(datum/w/a, datum/w/b)\n\t*a?.l[1] = b.x\n",
+        "/proc/ok_call_field(datum/w/a, datum/w/b)\n\t*a?.g().v = b.x\n",
+        "/proc/ok_logical(datum/w/a, datum/w/b)\n\t*a?.v ||= b.x\n",
+        "/proc/ok_nested_logical(datum/w/a)\n\treturn (*(*a?.v) ||= 2)\n",
+        "/proc/ok_call_arg(datum/w/a, datum/w/b)\n\ta?.g(b.x).v = b.x\n",
+    );
+    let b1690 = ByondVersion::new(516, 1690);
+    let b1691 = ByondVersion::new(516, 1691);
+    let b1692 = ByondVersion::new(516, 1692);
+    let b515_1692 = ByondVersion::new(515, 1692);
+    let b517_1692 = ByondVersion::new(517, 1692);
+
+    for name in [
+        "w_set",
+        "w_val",
+        "w_add",
+        "w_into",
+        "w_nested_set",
+        "w_nested_add",
+        "w_nested_into",
+    ] {
+        let compiled = compiled_of(code, "", name, b1692);
+        let formatted = dmasm_bytecode::format(&compiled.nodes);
+        let pop_pos = formatted.find("PopCache").expect("PopCache");
+        let write_pos = formatted
+            .find("SetVar *cache")
+            .or_else(|| formatted.find("AugAdd *cache"))
+            .or_else(|| formatted.find("AssignInto *cache"))
+            .or_else(|| formatted.find("GetVar *cache[\"v\"]"))
+            .expect("deref access");
+        assert!(pop_pos < write_pos, "516.1692 {}:\n{}", name, formatted);
+        let bugs: Vec<_> = compiled.byond_bugs.iter().map(|b| b.id).collect();
+        assert_eq!(
+            bugs,
+            [Id::ByondSafeChainReceiver],
+            "516.1692 {}: {:?}",
+            name,
+            compiled.byond_bugs
+        );
+        assert!(
+            compiled.byond_bugs[0]
+                .text
+                .contains("assignment through a dereferenced"),
+            "516.1692 {}: {}",
+            name,
+            compiled.byond_bugs[0].text
+        );
+        assert!(
+            !compiled.byond_bugs[0].text.contains("a?.f(b.x).v = b.y"),
+            "516.1692 {}: {}",
+            name,
+            compiled.byond_bugs[0].text
+        );
+        let c1691 = compiled_of(code, "", name, b1691);
+        assert!(
+            c1691
+                .byond_bugs
+                .iter()
+                .all(|b| b.id != Id::ByondSafeChainReceiver),
+            "516.1691 {}: {:?}",
+            name,
+            c1691.byond_bugs
+        );
+    }
+
+    for name in ["w_set", "w_val", "w_nested_set"] {
+        for other in [b1690, b515_1692, b517_1692] {
+            let c = compiled_of(code, "", name, other);
+            assert!(
+                c.byond_bugs
+                    .iter()
+                    .all(|b| b.id != Id::ByondSafeChainReceiver),
+                "{} {}: {:?}",
+                other,
+                name,
+                c.byond_bugs
+            );
+        }
+    }
+
+    for name in [
+        "ok_lit",
+        "ok_call",
+        "ok_list",
+        "ok_static",
+        "ok_nested_static",
+        "ok_plain_safe",
+        "ok_inc_deref",
+        "ok_elem_deref",
+        "ok_call_field",
+        "ok_logical",
+        "ok_nested_logical",
+        "ok_call_arg",
+    ] {
+        let compiled = compiled_of(code, "", name, b1692);
+        assert!(
+            compiled.byond_bugs.is_empty(),
+            "516.1692 {}: {:?}",
+            name,
+            compiled.byond_bugs
+        );
+    }
+
+    assert_has(
+        &compile_on(code, "", "ok_lit", b1692),
+        &["PushCache", "PushInt 1", "SetVar *cache[\"v\"]", "PopCache"],
+    );
+    assert_has(
+        &compile_on(code, "", "ok_logical", b1692),
+        &[
+            "SetCachePopJmpIfNull LAB_0001",
+            "PushCache",
+            "PushCache",
+            "GetVar *cache[\"v\"]",
+            "PopCache",
+            "Test",
+            "Jnz LAB_0002",
+            "PushCache",
+            "GetVar cache = arg(1); cache[\"x\"]",
+            "PopCache",
+            "SetVar *cache[\"v\"]",
+            "LAB_0002:",
+            "PopCache",
+            "LAB_0001:",
+        ],
+    );
+    assert_has(
+        &compile_on(code, "", "ok_nested_logical", b1692),
+        &[
+            "SetCacheJmpIfNull LAB_0003",
+            "PushCache",
+            "GetVar *cache[\"v\"]",
+            "SetVar cache_key",
+            "PushCache",
+            "GetVar *cache_key",
+            "PopCache",
+            "JmpOr LAB_0004",
+            "PushInt 2",
+            "SetVarExpr *cache_key",
+            "LAB_0004:",
+            "PopCache",
+            "LAB_0003:",
+        ],
+    );
+}

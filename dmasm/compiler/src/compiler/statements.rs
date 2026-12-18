@@ -2589,6 +2589,7 @@ pub(super) struct LogicalTest {
     pub(super) before: Option<Vec<super::procs::CacheBase>>,
     pub(super) explicit_src: bool,
     pub(super) stale: Option<Vec<super::procs::CacheBase>>,
+    pub(super) reused_cache: bool,
     pub(super) line: Option<u32>,
 }
 
@@ -2605,6 +2606,12 @@ pub(super) fn emit_logical_test_get(
         compiler.explicit_src = explicit_src;
     }
     compiler.emit_ins(Instruction::GetVar(var.clone()));
+    let reused_cache = !super::follow::receiver_in_cache(var)
+        && matches!(
+            compiler.nodes.last(),
+            Some(Node::Instruction(Instruction::GetVar(emitted), _))
+                if super::follow::receiver_in_cache(emitted)
+        );
     let stale = if saves_test_cache && compiler.byond.has_stale_logical_test_cache() {
         compiler.cache.clone().filter(|after| {
             after.len() == 1
@@ -2626,6 +2633,7 @@ pub(super) fn emit_logical_test_get(
         before,
         explicit_src,
         stale,
+        reused_cache,
         line,
     }
 }
@@ -2653,6 +2661,124 @@ pub(super) fn emit_logical_rhs<T>(
         );
     }
     Ok(value)
+}
+
+pub(super) fn saves_logical_test_cache(compiler: &Compiler, var: &Variable, cached: bool) -> bool {
+    compiler.byond.restores_safe_receivers()
+        && cached
+        && (compiler.byond.wraps_loaded_logical_test_cache()
+            || super::follow::receiver_in_cache(var))
+}
+
+fn nodes_touch_cache(compiler: &Compiler, start: usize) -> bool {
+    compiler.nodes[start..]
+        .iter()
+        .any(|n| matches!(n, Node::Instruction(i, _) if super::procs::touches_cache(i)))
+}
+
+fn warn_safe_deref_receiver(compiler: &Compiler) {
+    compiler.warn_bug(
+        Id::ByondSafeChainReceiver,
+        SAFE_DEREF_RECEIVER_BUG,
+        SAFE_DEREF_RECEIVER_OURS,
+    );
+}
+
+pub(super) fn keep_logical_rhs_cache(
+    compiler: &mut Compiler,
+    start: usize,
+    lhs: &Expression,
+    rhs: &Expression,
+    test: &LogicalTest,
+    element: bool,
+) {
+    if !element && compiler.byond.omits_builtin_logical_rhs_cache_save() {
+        if is_engine_builtin_field(compiler, lhs) {
+            if test.reused_cache
+                && !compiler.cache.as_deref().is_some_and(|after| {
+                    super::procs::same_runtime_cache(test.before.as_deref(), after)
+                })
+            {
+                compiler.warn_bug_at(
+                    Id::ByondLogicalAssignmentReceiver,
+                    test.line,
+                    LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_BUG,
+                    LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_OURS,
+                );
+                keep_cache_across_value(compiler, start, rhs, false);
+            } else {
+                compiler.global_field = false;
+            }
+            return;
+        }
+        if is_engine_builtin_field(compiler, rhs)
+            && matches!(
+                &compiler.nodes[start..],
+                [Node::Instruction(
+                    Instruction::GetVar(Variable::Field(_)),
+                    _
+                )]
+            )
+        {
+            compiler.global_field = false;
+            return;
+        }
+    }
+    keep_cache_across_value(compiler, start, rhs, element);
+}
+
+fn is_engine_builtin_field(compiler: &Compiler, expr: &Expression) -> bool {
+    let mut expr = strip_parens(expr);
+    let owned;
+    if let Expression::Base { term, follow } = expr {
+        if let [prefix @ .., last] = follow.as_ref() {
+            if matches!(last.elem, Follow::Unary(UnaryOp::Dereference)) {
+                owned = Expression::Base {
+                    term: term.clone(),
+                    follow: prefix.to_vec().into_boxed_slice(),
+                };
+                expr = strip_parens(&owned);
+            }
+        }
+    }
+    let Expression::Base { term, follow } = expr else {
+        return false;
+    };
+    let Term::Ident(base) = &term.elem else {
+        return false;
+    };
+    if base.as_str() == "global" {
+        return false;
+    }
+    let (decl, name) = match follow.as_ref() {
+        [] => (
+            super::procs::member_var(compiler.proc.ty, base.as_str()),
+            base.as_str(),
+        ),
+        [step] => {
+            let Follow::Field(kind @ (PropertyAccessKind::Dot | PropertyAccessKind::Colon), name) =
+                &step.elem
+            else {
+                return false;
+            };
+            let (ty, after) = place_start(compiler, term);
+            (
+                super::procs::field_var(compiler, ty, *kind, name.as_str(), after),
+                name.as_str(),
+            )
+        }
+        _ => return false,
+    };
+    let Some(decl) = decl else {
+        return false;
+    };
+    !super::procs::is_global_member(&decl)
+        && !compiler.proc.order.declared_in_code(
+            compiler.proc.tree,
+            decl.ty().index(),
+            name,
+            decl.get().location,
+        )
 }
 
 fn uses_logical_test_cache(var: &Variable) -> bool {
@@ -2915,6 +3041,8 @@ pub(super) fn emit_safe_chain_write<'a>(
         false => Instruction::SetCachePopJmpIfNull(end),
     };
     let restores_receivers = compiler.byond.restores_safe_receivers();
+    let defers_deref_restore = compiler.byond.defers_safe_deref_restore();
+    let defers_plain_deref = !restores_receivers || defers_deref_restore;
     let (mut ends, pending_end, computed_type) =
         emit_safe_segments(compiler, chain.segments, &chain.untyped, start, jump)?;
     let end = pending_end.unwrap_or_else(|| compiler.new_label());
@@ -2955,9 +3083,7 @@ pub(super) fn emit_safe_chain_write<'a>(
         if value_form && stores {
             compiler.emit_ins(Instruction::PushTop);
         }
-        let value_used_cache = compiler.nodes[value_start..]
-            .iter()
-            .any(|n| matches!(n, Node::Instruction(i, _) if super::procs::touches_cache(i)));
+        let value_used_cache = nodes_touch_cache(compiler, value_start);
         let (mut computed, fields) = computed;
         let static_target = fields.is_empty()
             && chain.index.is_none()
@@ -3001,6 +3127,15 @@ pub(super) fn emit_safe_chain_write<'a>(
                 }
                 if static_target || !fields.is_empty() {
                     compiler.emit_ins(Instruction::SetVar(Variable::Cache));
+                }
+            } else if defers_deref_restore {
+                if deref_change.is_some() || chain.index.is_some() {
+                    compiler.emit_ins(Instruction::PopCache);
+                    holder_saved = false;
+                } else if !restored && value_used_cache && reads_cache {
+                    warn_safe_deref_receiver(compiler);
+                    compiler.emit_ins(Instruction::PopCache);
+                    holder_saved = false;
                 }
             } else if reads_cache {
                 compiler.emit_ins(Instruction::PopCache);
@@ -3168,9 +3303,7 @@ pub(super) fn emit_safe_chain_write<'a>(
     }
     if fields.is_none() {
         let (mut computed, fields) = computed;
-        let value_used_cache = compiler.nodes[value_start..]
-            .iter()
-            .any(|n| matches!(n, Node::Instruction(i, _) if super::procs::touches_cache(i)));
+        let value_used_cache = nodes_touch_cache(compiler, value_start);
         let static_target = fields.is_empty()
             && chain.index.is_none()
             && matches!(computed.last(), Some(Follow::StaticField(_)));
@@ -3369,8 +3502,16 @@ pub(super) fn emit_safe_chain_write<'a>(
     }
     match (write, chain.index) {
         (SafeWrite::Change(write), None) => {
-            let pop_after =
-                !restored && !restores_receivers && (restores_after_deref || deref && assigns);
+            let mut pop_after =
+                !restored && defers_plain_deref && (restores_after_deref || deref && assigns);
+            if pop_after
+                && defers_deref_restore
+                && static_var.is_none()
+                && nodes_touch_cache(compiler, value_start)
+            {
+                warn_safe_deref_receiver(compiler);
+                pop_after = false;
+            }
             if !restored && !pop_after {
                 compiler.emit_ins(Instruction::PopCache);
             }
@@ -3474,11 +3615,11 @@ pub(super) fn emit_safe_chain_write<'a>(
                 );
             }
             let element_deref = restores_after_deref && index.is_some();
-            let pops_after = !restores_receivers && restores_after_deref && !element_deref;
-            let restore_first = restores_receivers
-                || (!pops_after
-                    && !element_deref
-                    && (index.is_none() || compiler.byond.restores_cache_for_safe_element()));
+            let pops_after = defers_plain_deref && restores_after_deref && !element_deref;
+            let restore_first = !pops_after
+                && (restores_receivers
+                    || (!element_deref
+                        && (index.is_none() || compiler.byond.restores_cache_for_safe_element())));
             if !restore_first && !pops_after && !element_deref {
                 warn_list_from_cache(compiler);
             }
@@ -4295,14 +4436,14 @@ fn emit_expr_statement_inner(
                 let field = matches!(kind, EvalKind::Field(..));
                 let var = lvalue_var(compiler, kind)?;
                 let saves_test_cache =
-                    compiler.byond.restores_safe_receivers() && uses_logical_test_cache(&var);
+                    saves_logical_test_cache(compiler, &var, uses_logical_test_cache(&var));
                 let test = emit_logical_test_get(compiler, &var, saves_test_cache, field);
                 compiler.emit_ins(Instruction::Test);
                 compiler.emit_ins(jump(&end));
                 let start = compiler.nodes.len();
                 compiler.global_field = false;
                 emit_logical_rhs(compiler, &test, |compiler| emit_value(compiler, rhs))?;
-                keep_cache_across_value(compiler, start, rhs, !field);
+                keep_logical_rhs_cache(compiler, start, lhs, rhs, &test, !field);
                 if field {
                     compiler.cache = test.before;
                     compiler.explicit_src = test.explicit_src;
@@ -4315,7 +4456,7 @@ fn emit_expr_statement_inner(
             super::unary::warn_deref_update_receiver(compiler, &var);
             let held = super::follow::holds_scoped_static(compiler, lhs)
                 || matches!(var, Variable::SetCache(..)) && super::unary::is_dereference(&var);
-            let saves_test_cache = compiler.byond.restores_safe_receivers() && held;
+            let saves_test_cache = saves_logical_test_cache(compiler, &var, held);
             let test = emit_logical_test_get(compiler, &var, saves_test_cache, false);
             compiler.emit_ins(Instruction::Test);
             compiler.emit_ins(jump(&end));
@@ -4326,7 +4467,7 @@ fn emit_expr_statement_inner(
             let start = compiler.nodes.len();
             emit_logical_rhs(compiler, &test, |compiler| emit_value(compiler, rhs))?;
             if held {
-                keep_cache_across_value(compiler, start, rhs, false);
+                keep_logical_rhs_cache(compiler, start, lhs, rhs, &test, false);
             }
             compiler.emit_ins(Instruction::SetVar(var));
             compiler.emit_label(end);
@@ -4673,6 +4814,12 @@ pub(super) const SAFE_RECEIVER_BUG: &str =
      receiver left by the arguments or assigned value (`b`)";
 pub(super) const SAFE_RECEIVER_OURS: &str = ", whereas dmasm uses `a`";
 
+const SAFE_DEREF_RECEIVER_BUG: &str =
+    "assignment through a dereferenced `?.` field (`*a?.p = b.x`, `*a?.p += b.x`, `*a?.p := b.x`, \
+     or `*(*a?.p) = b.x`): DreamMaker evaluates the right-hand side before restoring the saved \
+     receiver and writes through what the right-hand side left in the cache (`b`)";
+const SAFE_DEREF_RECEIVER_OURS: &str = ", whereas dmasm restores `a` first";
+
 const DEL_COLON_CONSTANT: &str = "`del` of a `:` field whose name is both a built-in constant and a writable variable declared in code (such as `del c:realtime` with `var/realtime` on a datum): DreamMaker does not clear it to `null`";
 const DEL_COMPUTED_POINTER: &str = "`del` through a pointer whose operand has operators, parentheses, or a call (such as `del *(p)`, `del *p++`, `del *(a?.v)`, or `del *(f())`): DreamMaker writes `null` through the pointer before deleting, and clears operator and parenthesized operands differently before and from BYOND 516.1668";
 const SAFE_DEREF_ASSIGN_INTO: &str = "`:=` through a dereferenced safe chain (such as `*a?.o?.x := 1`): DreamMaker omits the `null` check and writes through an earlier object in the chain";
@@ -4688,6 +4835,10 @@ const SAFE_LOGICAL_BUG: &str =
 
 const LOGICAL_ASSIGNMENT_RECEIVER_BUG: &str = "`||=` or `&&=` whose right-hand side accesses the same receiver as the left-hand side (such as `a.x ||= a.y` or `x &&= y`): on 516.1691, DreamMaker omits reloading that receiver and can use `null` or an earlier cached object";
 const LOGICAL_ASSIGNMENT_RECEIVER_OURS: &str = ", whereas dmasm reloads the receiver";
+
+const LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_BUG: &str = "`||=` or `&&=` on a built-in variable whose receiver is already cached while the right-hand side changes the cache (such as `p.name = \"\"; p.name ||= b.val` or `world.name = \"\"; world.name ||= b.val`): from 516.1692, DreamMaker omits saving the cache around the right-hand side and writes to what the right-hand side left in the cache";
+const LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_OURS: &str =
+    ", whereas dmasm saves and restores the receiver";
 
 const LOCAL_CONST_NOT_CONSTANT: &str = "local `const` variable whose initializer reads a variable on an object (such as `var/const/K = world.view`): DreamMaker refuses it with \"constant initializer required\"";
 

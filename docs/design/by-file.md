@@ -1003,6 +1003,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/compiler/assignment.rs`
 
+- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `emit_value_assignment`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `emit_assignment`, `emit_value_assignment`
 - [Statement compilation details matched to DreamMaker](compiler/0026-statement-details-copied-from-dreammaker.md): `emit_value_assignment`
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `emit_assignment`, `emit_value_assignment`
@@ -1064,6 +1065,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/procs.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `track_cache`
+- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `VisitingOrder::declared_in_code`, `same_runtime_cache`, `check_stale_cache`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `VisitingOrder`, `is_global_member`, `last_scoped_static`, `const_lookup`, `is_const_global`, `is_builtin_const_var`, `field_of`, `constant_below`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `proc_path`, `compile_proc_as`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `After`, `field_var`, `call_result`, `start_type`, `colon_var`, `colon_proc_type`, `callee_type`, `scope_var`, `last_declaring`, `scope_head_type`, `VisitingOrder`, `VisitingOrder::for_build`, `BuiltinKinds`, `Created`, `creation`, `child_place`, `lookup_parent`, `resolve_proc_path`, `type_proc_path`, `ENGINE_TYPES`, `STDDEF_TYPES`, `STDDEF_FILTER_VARS`, `is_root_global`, `falls_back_to_another_types_global`, `sets_parent_type`
@@ -1079,7 +1081,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/statements.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, and the `ForList` arm
-- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
+- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_logical_rhs_cache`, `is_engine_builtin_field`, `saves_logical_test_cache`, `emit_logical_test_get`, `emit_logical_rhs`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `safe_chain` (the `deref` and `deref_change` fields of `SafeChain`), `emit_safe_write`, `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_safe_deref_statement`, `emit_expr_statement`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`, `check_written_fields`, `scoped_constant`, `clears_place`, `emit_safe_clear`, `ends_at_constant_field`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
@@ -1128,8 +1130,8 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/target.rs`
 
-- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `restores_safe_receivers`, `has_stale_logical_test_cache`
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`, `restores_safe_receivers`
+- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `restores_safe_receivers`, `has_stale_logical_test_cache`, `wraps_loaded_logical_test_cache`, `omits_builtin_logical_rhs_cache_save`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`, `restores_safe_receivers`, `defers_safe_deref_restore`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `types_safe_logical_assignment`

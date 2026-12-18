@@ -142,6 +142,18 @@ impl ByondVersion {
         self.major == 516 && self.build == 1691
     }
 
+    pub(crate) const fn wraps_loaded_logical_test_cache(self) -> bool {
+        self.major == 516 && self.build == 1691
+    }
+
+    pub(crate) const fn omits_builtin_logical_rhs_cache_save(self) -> bool {
+        self.major == 516 && self.build >= 1692
+    }
+
+    pub(crate) const fn defers_safe_deref_restore(self) -> bool {
+        self.major == 516 && self.build >= 1692
+    }
+
     pub(crate) const fn hangs_on_safe_chain_unary(self) -> bool {
         self.major == 516 && self.build == 1691
     }
