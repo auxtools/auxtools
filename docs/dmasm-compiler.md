@@ -108,6 +108,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Unspaced division in parameter defaults (`a.b/10`, before 516.1690) or global initializers (`var/x = G/10`, through 516.1690) | Parses a path and drops the division (`x/-10` becomes a subtraction in parameter defaults). Parameter defaults divide from 516.1690, and global initializers divide from 516.1691 | Divides |
 | `a?.f(b?.x)?.y = v` before 516.1691, or `*a?.p = b.x` / `*a?.p += b.x` / `*a?.p := b.x` / `*(*a?.p) = b.x` from 516.1692 | Uses the object that evaluating the arguments or right-hand value left in the cache | Restores `a` first |
 | `a?.b \|\|= v` or `&&=` before 516.1673 | Drops the null checks. With multiple `?.` accesses, reads and writes the variable of the first object | Keeps the null checks and the final target |
+| Direct `?.` engine built-in variable `\|\|=` or `&&=` with a cache-changing right-hand side on 516.1673–516.1691 (such as `p?.name \|\|= b.val` or `p?.name &&= b.val`) | Omits saving the cache around the right-hand side and writes to what the right-hand side left in the cache | Preserves the receiver |
 | `:=` through a safe chain before 516.1691 (such as `a?.o?.x := 1`, `a?.l[1] := 1`, or `a?.g()?.o?.x := 1`) | Omits null checks, restores the cache before `AssignInto`, and writes to the object held at the earliest save not restored before a call (`a.x`, `a[1]`, or `a.g().x`) | Writes the target in the source |
 | Same-receiver plain `\|\|=` or `&&=` on 516.1691 (such as `x \|\|= y`, `src.x &&= src.y`, `a.x \|\|= a.y`, or `a.x \|\|= f(a.y)`), or cached built-in variable `\|\|=` / `&&=` with a cache-changing right-hand side from 516.1692 (such as `p.name = ""; p.name \|\|= b.val`) | Restores an earlier cache value after testing on 516.1691, or omits saving the cache around the right-hand side from 516.1692, reading or writing the wrong object | Preserves the receiver |
 | Prefix or postfix `++`/`--` on a safe chain, or `*` directly on a safe chain, on 516.1691 | Hangs during compilation | Compiles the expression and warns |
@@ -149,7 +150,9 @@ details and compatibility-only differences. Each BYOND bug has a `Byond` ID shar
 - The DreamMaker bugs that dmasm avoids under [Known differences](#known-differences): division in
   parameter defaults before 516.1690, safe-call objects before 516.1691 and deferred safe-deref
   writes with a cache-touching right-hand side from 516.1692, logical assignment before
-  516.1673 and multi-field safe logical writes before 516.1691, `:=` through safe chains before
+  516.1673, multi-field safe logical writes before 516.1691, and direct `?.` engine built-in
+  logical writes whose right-hand side changes the receiver on 516.1673–516.1691
+  (`ByondSafeLogicalWrite`), `:=` through safe chains before
   516.1691 where DreamMaker writes to an earlier object, indexed pointers from 516.1668, `*(&x)`
   and related `&` forms before 516.1668, in-place updates of dereferenced fields before 516.1668,
   `pick()` ending in a zero weight before 516.1689, rejected labeled `continue` targets from

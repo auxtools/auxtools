@@ -1081,7 +1081,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/compiler/statements.rs`
 
 - [Tracking the cache register as DreamMaker does](compiler/0001-track-the-cache-as-dreammaker-does.md): `emit_statement`, the folded `if`, and the `ForList` arm
-- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_logical_rhs_cache`, `is_engine_builtin_field`, `saves_logical_test_cache`, `emit_logical_test_get`, `emit_logical_rhs`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
+- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `keep_cache_across_value`, `keep_logical_rhs_cache`, `is_engine_builtin_field`, `safe_builtin_receiver`, `warn_safe_builtin_logical_write`, `saves_logical_test_cache`, `emit_logical_test_get`, `emit_logical_rhs`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of `emit_expr_statement_inner`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `safe_chain` (the `deref` and `deref_change` fields of `SafeChain`), `emit_safe_write`, `emit_safe_chain_write`, `emit_safe_assign_into`, `SavedReceivers`, `emit_safe_logical_assign`, the `untyped` field of the safe write segments, `emit_safe_clear`, `emit_safe_deref_statement`, `emit_expr_statement`
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): the `var` statement, `emit_safe_chain_write`, `check_written_fields`, `scoped_constant`, `clears_place`, `emit_safe_clear`, `ends_at_constant_field`
 - [`DbgLine` placement from source structure](compiler/0008-debug-line-placement.md): proc start, lookahead cases in `emit_statement`, `condition_end`, the `ForKeyValue` arm, the assignment place, `emit_block_inner`, `text_read_ahead`, `after_leading_text`
@@ -1130,7 +1130,7 @@ file after adding a note or changing an `## Applies to` list.
 
 ### `dmasm/compiler/src/target.rs`
 
-- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `restores_safe_receivers`, `has_stale_logical_test_cache`, `wraps_loaded_logical_test_cache`, `omits_builtin_logical_rhs_cache_save`
+- [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `restores_safe_receivers`, `has_stale_logical_test_cache`, `wraps_loaded_logical_test_cache`, `omits_safe_builtin_logical_rhs_cache_save`, `omits_builtin_logical_rhs_cache_save`
 - [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`, `restores_safe_receivers`, `defers_safe_deref_restore`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`

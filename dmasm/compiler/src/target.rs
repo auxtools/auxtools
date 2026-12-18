@@ -146,6 +146,10 @@ impl ByondVersion {
         self.major == 516 && self.build == 1691
     }
 
+    pub(crate) const fn omits_safe_builtin_logical_rhs_cache_save(self) -> bool {
+        self.major == 516 && self.build >= 1673 && self.build <= 1691
+    }
+
     pub(crate) const fn omits_builtin_logical_rhs_cache_save(self) -> bool {
         self.major == 516 && self.build >= 1692
     }

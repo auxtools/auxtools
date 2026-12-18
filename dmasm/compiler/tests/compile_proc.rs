@@ -8289,3 +8289,142 @@ fn safe_deref_restore_order_and_receiver_warning_on_516_1692() {
         ],
     );
 }
+
+#[test]
+fn direct_safe_builtin_logical_write_warns_on_516_1673_through_1691() {
+    use dmasm_compiler::diagnostic::Id;
+    use dmasm_compiler::ByondVersion;
+    let code = concat!(
+        "/proc/rhs_val(obj/box/b)\n\treturn b.val\n",
+        "/obj/box\n\tname = \"p\"\n\tvar/val = \"v\"\n\tvar/obj/box/ao\n\tvar/list/l\n",
+        "/obj/box/proc/g() as /obj/box\n\treturn src\n",
+        "/proc/safe_or_stmt(obj/box/p, obj/box/b)\n\tp?.name ||= b.val\n",
+        "/proc/safe_or_held(obj/box/p, obj/box/b)\n\tp.name = \"\"\n\tp?.name ||= b.val\n",
+        "/proc/safe_and_stmt(obj/box/p, obj/box/b)\n\tp?.name &&= b.val\n",
+        "/proc/safe_or_val(obj/box/p, obj/box/b)\n\treturn (p?.name ||= b.val)\n",
+        "/proc/safe_and_val(obj/box/p, obj/box/b)\n\treturn (p?.name &&= b.val)\n",
+        "/proc/world_safe_or(obj/box/b)\n\tworld?.name ||= b.val\n",
+        "/proc/ctrl_call_or(obj/box/p, obj/box/b)\n\tp?.name ||= rhs_val(b)\n",
+        "/proc/ctrl_call_and(obj/box/p, obj/box/b)\n\tp?.name &&= rhs_val(b)\n",
+        "/proc/ctrl_lit(obj/box/p)\n\tp?.name ||= \"lit\"\n",
+        "/proc/ctrl_list_rhs(obj/box/p, list/l)\n\tp?.name ||= l[1]\n",
+        "/proc/ctrl_same_recv(obj/box/p)\n\tp?.name ||= p.desc\n",
+        "/proc/ctrl_world_same()\n\tworld?.name ||= world.status\n",
+        "/proc/ctrl_custom(obj/box/p, obj/box/b)\n\tp?.val ||= b.val\n",
+        "/proc/ctrl_stddef(matrix/m, obj/box/b)\n\tm?.a ||= b.val\n",
+        "/proc/ctrl_safe_list(list/l, obj/box/b)\n\tl?[1] ||= b.val\n",
+        "/proc/ctrl_safe_field_list(obj/box/p, obj/box/b)\n\tp?.l[1] ||= b.val\n",
+        "/proc/ctrl_deep_safe(obj/box/p, obj/box/b)\n\tp?.ao?.name ||= b.val\n",
+        "/proc/ctrl_deep_dot_before(obj/box/p, obj/box/b)\n\tp.ao?.name ||= b.val\n",
+        "/proc/ctrl_deep_call_before(obj/box/p, obj/box/b)\n\tp.g()?.name ||= b.val\n",
+        "/proc/ctrl_untyped(u, obj/box/b)\n\tu?.name ||= b.val\n",
+        "/proc/ctrl_colon(obj/box/p, obj/box/b)\n\tp?:name ||= b.val\n",
+        "/proc/ctrl_deref(obj/box/p, obj/box/b)\n\t*p?.name ||= b.val\n",
+        "/proc/ctrl_multi_field(obj/box/p, obj/box/b)\n\tp?.ao.name ||= b.val\n",
+    );
+    let b1672 = ByondVersion::new(516, 1672);
+    let b1673 = ByondVersion::new(516, 1673);
+    let b1690 = ByondVersion::new(516, 1690);
+    let b1691 = ByondVersion::new(516, 1691);
+    let b1692 = ByondVersion::new(516, 1692);
+    let wrong_majors = [
+        ByondVersion::new(515, 1673),
+        ByondVersion::new(515, 1691),
+        ByondVersion::new(517, 1673),
+        ByondVersion::new(517, 1691),
+    ];
+
+    for name in [
+        "safe_or_stmt",
+        "safe_or_held",
+        "safe_and_stmt",
+        "safe_or_val",
+        "safe_and_val",
+        "world_safe_or",
+    ] {
+        for byond in [b1673, b1690, b1691] {
+            let compiled = compiled_of(code, "", name, byond);
+            let ids: Vec<_> = compiled.byond_bugs.iter().map(|b| b.id).collect();
+            assert_eq!(ids, [Id::ByondSafeLogicalWrite], "{} {}", byond, name);
+            assert!(
+                compiled.byond_bugs[0].text.contains("516.1673–516.1691")
+                    && !compiled.byond_bugs[0].text.contains("dmasm"),
+                "{} {}: {}",
+                byond,
+                name,
+                compiled.byond_bugs[0].text
+            );
+        }
+        assert!(
+            compiled_of(code, "", name, b1692).byond_bugs.is_empty(),
+            "516.1692 {}",
+            name
+        );
+        for other in std::iter::once(b1672).chain(wrong_majors) {
+            let c = compiled_of(code, "", name, other);
+            assert!(
+                c.byond_bugs
+                    .iter()
+                    .all(|b| b.id != Id::ByondSafeLogicalWrite),
+                "{} {}: {:?}",
+                other,
+                name,
+                c.byond_bugs
+            );
+        }
+    }
+
+    for byond in [b1673, b1691] {
+        for name in [
+            "ctrl_call_or",
+            "ctrl_call_and",
+            "ctrl_lit",
+            "ctrl_list_rhs",
+            "ctrl_same_recv",
+            "ctrl_world_same",
+            "ctrl_custom",
+            "ctrl_stddef",
+            "ctrl_safe_list",
+            "ctrl_safe_field_list",
+            "ctrl_deep_safe",
+            "ctrl_deep_dot_before",
+            "ctrl_deep_call_before",
+            "ctrl_untyped",
+            "ctrl_colon",
+            "ctrl_deref",
+        ] {
+            let c = compiled_of(code, "", name, byond);
+            assert!(
+                c.byond_bugs
+                    .iter()
+                    .all(|b| b.id != Id::ByondSafeLogicalWrite),
+                "{} {}: {:?}",
+                byond,
+                name,
+                c.byond_bugs
+            );
+        }
+        assert_has(
+            &compile_on(code, "", "safe_or_stmt", byond),
+            &[
+                "PushCache",
+                "GetVar cache = arg(1); cache[\"val\"]",
+                "PopCache",
+                "SetVar cache[\"name\"]",
+            ],
+        );
+        assert_has(
+            &compile_on(code, "", "safe_or_val", byond),
+            &[
+                "PushCache",
+                "GetVar cache = arg(1); cache[\"val\"]",
+                "PopCache",
+                "SetVarExpr cache[\"name\"]",
+            ],
+        );
+    }
+    assert!(compiled_of(code, "", "ctrl_multi_field", b1691)
+        .byond_bugs
+        .iter()
+        .all(|b| b.id != Id::ByondSafeLogicalWrite));
+}

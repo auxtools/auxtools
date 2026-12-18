@@ -2343,6 +2343,8 @@ fn strip_parens(expr: &Expression) -> &Expression {
     expr
 }
 
+struct SafeBuiltinReceiver(Option<Vec<super::procs::CacheBase>>);
+
 pub(super) struct SafeChain {
     segments: Vec<Vec<Follow>>,
     last: Vec<Follow>,
@@ -2350,6 +2352,7 @@ pub(super) struct SafeChain {
     untyped: Vec<bool>,
     deref: usize,
     deref_change: Option<UnaryOp>,
+    builtin_recv: Option<SafeBuiltinReceiver>,
 }
 
 pub(super) enum SafeWrite<'w> {
@@ -2436,6 +2439,7 @@ pub(super) fn safe_chain(follow: &[Follow]) -> Option<SafeChain> {
         untyped,
         deref,
         deref_change,
+        builtin_recv: None,
     })
 }
 
@@ -2693,7 +2697,7 @@ pub(super) fn keep_logical_rhs_cache(
     element: bool,
 ) {
     if !element && compiler.byond.omits_builtin_logical_rhs_cache_save() {
-        if is_engine_builtin_field(compiler, lhs) {
+        if is_engine_builtin_field(compiler, lhs, false) {
             if test.reused_cache
                 && !compiler.cache.as_deref().is_some_and(|after| {
                     super::procs::same_runtime_cache(test.before.as_deref(), after)
@@ -2711,7 +2715,7 @@ pub(super) fn keep_logical_rhs_cache(
             }
             return;
         }
-        if is_engine_builtin_field(compiler, rhs)
+        if is_engine_builtin_field(compiler, rhs, false)
             && matches!(
                 &compiler.nodes[start..],
                 [Node::Instruction(
@@ -2727,17 +2731,19 @@ pub(super) fn keep_logical_rhs_cache(
     keep_cache_across_value(compiler, start, rhs, element);
 }
 
-fn is_engine_builtin_field(compiler: &Compiler, expr: &Expression) -> bool {
+fn is_engine_builtin_field(compiler: &Compiler, expr: &Expression, safe: bool) -> bool {
     let mut expr = strip_parens(expr);
     let owned;
-    if let Expression::Base { term, follow } = expr {
-        if let [prefix @ .., last] = follow.as_ref() {
-            if matches!(last.elem, Follow::Unary(UnaryOp::Dereference)) {
-                owned = Expression::Base {
-                    term: term.clone(),
-                    follow: prefix.to_vec().into_boxed_slice(),
-                };
-                expr = strip_parens(&owned);
+    if !safe {
+        if let Expression::Base { term, follow } = expr {
+            if let [prefix @ .., last] = follow.as_ref() {
+                if matches!(last.elem, Follow::Unary(UnaryOp::Dereference)) {
+                    owned = Expression::Base {
+                        term: term.clone(),
+                        follow: prefix.to_vec().into_boxed_slice(),
+                    };
+                    expr = strip_parens(&owned);
+                }
             }
         }
     }
@@ -2751,16 +2757,22 @@ fn is_engine_builtin_field(compiler: &Compiler, expr: &Expression) -> bool {
         return false;
     }
     let (decl, name) = match follow.as_ref() {
-        [] => (
+        [] if !safe => (
             super::procs::member_var(compiler.proc.ty, base.as_str()),
             base.as_str(),
         ),
         [step] => {
-            let Follow::Field(kind @ (PropertyAccessKind::Dot | PropertyAccessKind::Colon), name) =
-                &step.elem
-            else {
+            let Follow::Field(kind, name) = &step.elem else {
                 return false;
             };
+            let allowed = if safe {
+                *kind == PropertyAccessKind::SafeDot
+            } else {
+                matches!(kind, PropertyAccessKind::Dot | PropertyAccessKind::Colon)
+            };
+            if !allowed {
+                return false;
+            }
             let (ty, after) = place_start(compiler, term);
             (
                 super::procs::field_var(compiler, ty, *kind, name.as_str(), after),
@@ -2779,6 +2791,42 @@ fn is_engine_builtin_field(compiler: &Compiler, expr: &Expression) -> bool {
             name,
             decl.get().location,
         )
+}
+
+fn safe_builtin_receiver(compiler: &Compiler, place: &Expression) -> Option<SafeBuiltinReceiver> {
+    if !compiler.byond.omits_safe_builtin_logical_rhs_cache_save()
+        || !is_engine_builtin_field(compiler, place, true)
+    {
+        return None;
+    }
+    let recv = match compiler.nodes.last() {
+        Some(Node::Instruction(Instruction::GetVar(var), _)) if !super::procs::uses_cache(var) => {
+            Some(vec![super::procs::CacheBase::Var(var.clone())])
+        }
+        _ => None,
+    };
+    Some(SafeBuiltinReceiver(recv))
+}
+
+fn warn_safe_builtin_logical_write(
+    compiler: &Compiler,
+    start: usize,
+    recv: &SafeBuiltinReceiver,
+    line: Option<u32>,
+) {
+    if nodes_touch_cache(compiler, start)
+        && !compiler
+            .cache
+            .as_deref()
+            .is_some_and(|after| super::procs::same_runtime_cache(recv.0.as_deref(), after))
+    {
+        compiler.warn_bug_at(
+            Id::ByondSafeLogicalWrite,
+            line,
+            SAFE_BUILTIN_LOGICAL_WRITE_BUG,
+            SAFE_BUILTIN_LOGICAL_WRITE_OURS,
+        );
+    }
 }
 
 fn uses_logical_test_cache(var: &Variable) -> bool {
@@ -3671,8 +3719,12 @@ pub(super) fn emit_safe_chain_write<'a>(
                     });
                 }
             }
+            let line = compiler.last_line;
             let start = compiler.nodes.len();
             emit_value(compiler, value.expect("a value"))?;
+            if let Some(recv) = chain.builtin_recv {
+                warn_safe_builtin_logical_write(compiler, start, &recv, line);
+            }
             let written = match keep_tested_place(compiler, start, &var) {
                 _ if deref => var.clone(),
                 written => written,
@@ -4031,7 +4083,7 @@ pub(super) fn emit_safe_write(
     write: SafeWrite,
     value_form: bool,
 ) -> Result<bool, CompileError> {
-    let Some((base, chain)) = safe_place(place) else {
+    let Some((base, mut chain)) = safe_place(place) else {
         return Ok(false);
     };
     if !chain.writable(&write) {
@@ -4057,6 +4109,9 @@ pub(super) fn emit_safe_write(
         return Err(CompileError::ConstantWrite(name));
     }
     emit_value(compiler, &base)?;
+    if matches!(write, SafeWrite::Logical { .. }) {
+        chain.builtin_recv = safe_builtin_receiver(compiler, place);
+    }
     let start = safe_start(compiler, &base);
     emit_safe_chain_write(compiler, chain, start, static_var, value, write, value_form)?;
     Ok(true)
@@ -4722,6 +4777,7 @@ pub(super) fn emit_safe_logical_assign(
     }
     let static_var = static_place(compiler, place, false);
     emit_value(compiler, &base)?;
+    let builtin_recv = safe_builtin_receiver(compiler, place);
     let var = match static_var {
         Some(var) => var,
         None => {
@@ -4746,8 +4802,12 @@ pub(super) fn emit_safe_logical_assign(
     } else {
         Instruction::JmpAnd(Label::Named(end.clone()))
     });
+    let line = compiler.last_line;
     let start = compiler.nodes.len();
     emit_value(compiler, rhs)?;
+    if let Some(recv) = builtin_recv {
+        warn_safe_builtin_logical_write(compiler, start, &recv, line);
+    }
     let written = keep_tested_place(compiler, start, &var);
     compiler.emit_ins(Instruction::SetVarExpr(written));
     super::known_bugs::safe_logical_write(compiler, &var);
@@ -4832,6 +4892,13 @@ const SAFE_LOGICAL_BUG: &str =
     "`?.` in `||=` or `&&=`: before 516.1673, DreamMaker omits the `null` checks (causing a \
      runtime error on `null`, or accessing the first object's variable when two `?.` operators are \
      chained)";
+
+const SAFE_BUILTIN_LOGICAL_WRITE_BUG: &str =
+    "`||=` or `&&=` on a direct `?.` built-in variable whose right-hand side changes the cache \
+     (such as `p?.name ||= b.val` or `world?.name ||= b.val`): on 516.1673–516.1691, DreamMaker \
+     omits saving the cache around the right-hand side and writes to what the right-hand side \
+     left in the cache";
+const SAFE_BUILTIN_LOGICAL_WRITE_OURS: &str = ", whereas dmasm saves and restores the receiver";
 
 const LOGICAL_ASSIGNMENT_RECEIVER_BUG: &str = "`||=` or `&&=` whose right-hand side accesses the same receiver as the left-hand side (such as `a.x ||= a.y` or `x &&= y`): on 516.1691, DreamMaker omits reloading that receiver and can use `null` or an earlier cached object";
 const LOGICAL_ASSIGNMENT_RECEIVER_OURS: &str = ", whereas dmasm reloads the receiver";

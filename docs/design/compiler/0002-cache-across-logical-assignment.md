@@ -60,16 +60,27 @@ dmasm. From 516.1691 onward, DreamMaker restores the saved safe receiver early a
 target (`a.b.c`), matching dmasm (see
 [cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md)).
 
+On 516.1673–516.1691 (`omits_safe_builtin_logical_rhs_cache_save`), for a direct `?.` logical
+assignment to an engine built-in variable (such as `p?.name ||= b.val`, `p?.name &&= b.val`, or
+`world?.name ||= b.val`, not custom or `stddef.dm` variables), DreamMaker omits `PushCache` and
+`PopCache` around the right-hand side. When the right-hand side changes the cache to another
+receiver, DreamMaker writes to what the right-hand side left in the cache instead of the tested
+receiver. Earlier builds drop the `null` checks instead (reported as `ByondSafeLogicalAssign`), and
+516.1692 onward saves and restores the cache. dmasm preserves the receiver and warns
+`ByondSafeLogicalWrite` on 516.1673–516.1691 when the right-hand side overwrites it.
+
 ## Applies to
 
 - `dmasm/compiler/src/compiler/assignment.rs`: `emit_value_assignment`
 - `dmasm/compiler/src/compiler/statements.rs`: `keep_cache_across_value`, `keep_logical_rhs_cache`,
-  `is_engine_builtin_field`, `saves_logical_test_cache`, `emit_logical_test_get`,
-  `emit_logical_rhs`, `keep_tested_place`, `emit_safe_chain_write`, `emit_safe_logical_assign`, and
-  the `||=` and `&&=` arm of `emit_expr_statement_inner`
+  `is_engine_builtin_field`, `safe_builtin_receiver`, `warn_safe_builtin_logical_write`,
+  `saves_logical_test_cache`, `emit_logical_test_get`, `emit_logical_rhs`, `keep_tested_place`,
+  `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of
+  `emit_expr_statement_inner`
 - `dmasm/compiler/src/compiler/procs.rs`: `VisitingOrder::declared_in_code`, `same_runtime_cache`,
   `check_stale_cache`
 - `dmasm/compiler/src/compiler.rs`: `global_field` flag on `Compiler`
 - `dmasm/compiler/src/compiler/known_bugs.rs`: `safe_logical_write`
 - `dmasm/compiler/src/target.rs`: `restores_safe_receivers`, `has_stale_logical_test_cache`,
-  `wraps_loaded_logical_test_cache`, `omits_builtin_logical_rhs_cache_save`
+  `wraps_loaded_logical_test_cache`, `omits_safe_builtin_logical_rhs_cache_save`,
+  `omits_builtin_logical_rhs_cache_save`
