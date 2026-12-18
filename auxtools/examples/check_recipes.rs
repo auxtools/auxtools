@@ -142,10 +142,10 @@ fn check(module: &Module, platform: Platform, (major, build): (u32, u32), only: 
 		"{label}: {} names needed, {found} found, {unchecked} found by a recipe for other builds, {failed} not found",
 		found + unchecked + failed
 	);
-	if build > registry::builds::NEWEST_CHECKED {
+	if build >= registry::builds::TYPEPATHS && !registry::builds::path_cache_checked(major, build) {
 		println!(
-			"{label}: newer than the newest checked build, {}: the text2path cache refuses it until `registry::builds::NEWEST_CHECKED` says it was \
-			 checked",
+			"{label}: newer than the newest checked build, 516.{}: the text2path cache refuses it until `registry::builds::NEWEST_CHECKED` says it \
+			 was checked",
 			registry::builds::NEWEST_CHECKED
 		);
 	}

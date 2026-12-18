@@ -53,6 +53,12 @@ fn ret(byond: ByondVersion, expr: &str) -> String {
 }
 
 #[test]
+fn latest_target_is_516_1692() {
+    assert_eq!(ByondVersion::LATEST, ByondVersion::new(516, 1692));
+    assert_eq!(ByondVersion::default(), ByondVersion::LATEST);
+}
+
+#[test]
 fn trig_instructions() {
     for (f, old, new) in [
         ("sin", "Sin", "Sin2"),

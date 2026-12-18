@@ -495,7 +495,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `auxtools/src/registry/builds.rs`
 
 - [BYOND calling conventions and single-byte `Value` tag masking](auxtools/0002-calling-conventions-of-byond-functions-and-masked-value-tags.md): `LINUX_FRAMELESS`, `LINUX_REMOVE_FROM_LIST_ON_STACK`
-- [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `TYPEPATHS`, `NEWEST_CHECKED`
+- [Adding and editing types in BYOND's type table](auxtools/0015-how-auxtools-adds-and-edits-types-in-byonds-type-table.md): `TYPEPATHS`, `NEWEST_CHECKED`, `path_cache_checked`
 - [Detouring the Linux `..()` handler](auxtools/0029-detouring-the-linux-parent-call-handler.md): `LINUX_CALLS_REACH_DETOUR`
 
 ### `auxtools/src/registry/linux.rs`
