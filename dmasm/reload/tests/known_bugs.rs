@@ -438,3 +438,71 @@ fn build_1690_warnings_are_scoped_to_major_516() {
         on_515
     );
 }
+
+#[test]
+fn labeled_while_continue_warnings_follow_516_1692_shape_rules() {
+    let src = "\
+/proc/sole_for(x)
+\touter:
+\t\twhile (x > 0)
+\t\t\tfor (var/i in 1 to 2)
+\t\t\t\tx--
+\t\t\t\tif (x)
+\t\t\t\t\tcontinue outer
+/proc/with_sibling(x, flag, list/l)
+\touter:
+\t\twhile (x > 0)
+\t\t\tx--
+\t\t\tif (flag)
+\t\t\t\tfor (var/v in l)
+\t\t\t\t\tcontinue outer
+\t\t\tbreak
+";
+    let rejected_procs = |byond: ByondVersion| -> Vec<String> {
+        let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
+        let pp = dreammaker::Preprocessor::from_buffer(&ctx, "loops.dm".into(), src);
+        let mut parser = dreammaker::Parser::new(&ctx, pp);
+        parser.enable_procs();
+        let tree = parser.parse_object_tree();
+        assert!(ctx.errors().is_empty(), "{:?}", ctx.errors());
+        let mut snapshot = Snapshot::from_tree(ctx, tree);
+        snapshot.set_byond(byond);
+        let found = snapshot.known_bugs();
+        assert!(
+            found.not_checked.is_empty(),
+            "{byond}: {:?}",
+            found.not_checked
+        );
+        assert!(
+            found.bugs.iter().all(|b| !b.text.contains("dmasm")),
+            "{byond}: {:?}",
+            found.bugs
+        );
+        found
+            .bugs
+            .into_iter()
+            .filter(|b| b.id == Id::ByondLabeledContinueRejected)
+            .map(|b| b.proc.to_string())
+            .collect()
+    };
+
+    for byond in [
+        ByondVersion::new(515, 1647),
+        ByondVersion::new(515, 1692),
+        ByondVersion::new(516, 1689),
+        ByondVersion::new(517, 1692),
+    ] {
+        assert!(rejected_procs(byond).is_empty(), "{}", byond);
+    }
+    for build in [1690, 1691] {
+        assert_eq!(
+            rejected_procs(ByondVersion::new(516, build)),
+            ["/sole_for", "/with_sibling"]
+        );
+    }
+    assert_eq!(
+        rejected_procs(ByondVersion::new(516, 1692)),
+        ["/with_sibling"]
+    );
+}

@@ -6,7 +6,7 @@ pub struct ByondVersion {
 }
 
 impl ByondVersion {
-    pub const LATEST: ByondVersion = ByondVersion::new(516, 1691);
+    pub const LATEST: ByondVersion = ByondVersion::new(516, 1692);
 
     pub const fn new(major: u32, build: u32) -> Self {
         ByondVersion { major, build }
@@ -142,6 +142,22 @@ impl ByondVersion {
         self.major == 516 && self.build == 1691
     }
 
+    pub(crate) const fn wraps_loaded_logical_test_cache(self) -> bool {
+        self.major == 516 && self.build == 1691
+    }
+
+    pub(crate) const fn omits_safe_builtin_logical_rhs_cache_save(self) -> bool {
+        self.major == 516 && self.build >= 1673 && self.build <= 1691
+    }
+
+    pub(crate) const fn omits_builtin_logical_rhs_cache_save(self) -> bool {
+        self.major == 516 && self.build >= 1692
+    }
+
+    pub(crate) const fn defers_safe_deref_restore(self) -> bool {
+        self.major == 516 && self.build >= 1692
+    }
+
     pub(crate) const fn hangs_on_safe_chain_unary(self) -> bool {
         self.major == 516 && self.build == 1691
     }
@@ -164,8 +180,14 @@ impl ByondVersion {
         self.major == 516 && self.build == 1690
     }
 
-    pub(crate) const fn rejects_continue_to_while(self) -> bool {
-        self.at_least(1690)
+    pub(crate) const fn rejects_continue_to_while(self, sole_for_body: bool) -> bool {
+        if self.major != 516 || self.build < 1690 {
+            false
+        } else if self.build < 1692 {
+            true
+        } else {
+            !sole_for_body
+        }
     }
 
     pub(crate) const fn discards_shift_assignment(self) -> bool {

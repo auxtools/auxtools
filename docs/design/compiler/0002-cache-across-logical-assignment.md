@@ -21,15 +21,30 @@ the value does not reuse field chains the test loaded. The test and the write re
 same way (including the separate cache rule for `src.x` and bare `x` in
 [tracking the cache register as DreamMaker does](0001-track-the-cache-as-dreammaker-does.md)).
 
-On 516.1691, DreamMaker wraps the test read of `||=` and `&&=` in `PushCache` and `PopCache`,
-restoring whatever object the cache previously held (often `null`) while still treating the
-left-hand receiver as cached. When the right-hand side accesses that same receiver (including in a
-call argument, method call, text embed, or `::` access, as in `x ||= y`, `src.x &&= src.y`,
+On 516.1691, DreamMaker wraps the test read of `||=` and `&&=` in `PushCache` and `PopCache` even
+when the place loads its own receiver into the cache (`wraps_loaded_logical_test_cache`), restoring
+whatever object the cache previously held (often `null`) while still treating the left-hand
+receiver as cached. When the right-hand side accesses that same receiver (including in a call
+argument, method call, text embed, or `::` access, as in `x ||= y`, `src.x &&= src.y`,
 `a.x ||= a.y`, or `a.x ||= f(a.y)`), DreamMaker can read `null` or the wrong receiver. Mixed `src.`
 and bare accesses (`src.x ||= y`, `x ||= src.y`) and different receivers (`a.x ||= b.y`) reload the
 right-hand receiver and are unaffected. dmasm deliberately preserves the receiver rather than
 reproducing this corruption, and warns `ByondLogicalAssignmentReceiver` for affected forms when
 targeting 516.1691.
+
+From 516.1692 onward, DreamMaker wraps the test read in `PushCache` and `PopCache` only when the
+place already reads from the cache (such as `a.g().x`, `a.l[1]`, `l[1]`, `a.o::sv`, or safe
+chains), not when it loads a receiver into the cache (`a.x`, `src.x`, `x`, `*a.v`). On those
+builds, DreamMaker also omits `PushCache` and `PopCache` around the right-hand side when the
+left-hand side is a single-step engine built-in variable (such as `p.name`, `p.tag`, `world.name`,
+`l.len`, or bare `name`, not user-declared or `stddef.dm` variables) or when the right-hand side is
+only a single-step engine built-in read on the same cached receiver (`src.ax ||= src.icon_state`).
+When a built-in left-hand side's receiver was already in the cache before the assignment and the
+right-hand side changes the cache (for example `p.name = ""; p.name ||= b.val` with custom `val`),
+DreamMaker reuses the cache for the write and writes to what the right-hand side left in the cache
+instead. dmasm omits the save only where it is harmless and otherwise saves and restores the cache
+while warning `ByondLogicalAssignmentReceiver`. Safe chains on built-in variables (such as
+`p?.name ||= b.val`) are fixed on 516.1692 and save and restore the cache normally.
 
 ## Safe chains
 
@@ -45,11 +60,27 @@ dmasm. From 516.1691 onward, DreamMaker restores the saved safe receiver early a
 target (`a.b.c`), matching dmasm (see
 [cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md)).
 
+On 516.1673–516.1691 (`omits_safe_builtin_logical_rhs_cache_save`), for a direct `?.` logical
+assignment to an engine built-in variable (such as `p?.name ||= b.val`, `p?.name &&= b.val`, or
+`world?.name ||= b.val`, not custom or `stddef.dm` variables), DreamMaker omits `PushCache` and
+`PopCache` around the right-hand side. When the right-hand side changes the cache to another
+receiver, DreamMaker writes to what the right-hand side left in the cache instead of the tested
+receiver. Earlier builds drop the `null` checks instead (reported as `ByondSafeLogicalAssign`), and
+516.1692 onward saves and restores the cache. dmasm preserves the receiver and warns
+`ByondSafeLogicalWrite` on 516.1673–516.1691 when the right-hand side overwrites it.
+
 ## Applies to
 
-- `dmasm/compiler/src/compiler/statements.rs`: `keep_cache_across_value`, `keep_tested_place`,
+- `dmasm/compiler/src/compiler/assignment.rs`: `emit_value_assignment`
+- `dmasm/compiler/src/compiler/statements.rs`: `keep_cache_across_value`, `keep_logical_rhs_cache`,
+  `is_engine_builtin_field`, `safe_builtin_receiver`, `warn_safe_builtin_logical_write`,
+  `saves_logical_test_cache`, `emit_logical_test_get`, `emit_logical_rhs`, `keep_tested_place`,
   `emit_safe_chain_write`, `emit_safe_logical_assign`, and the `||=` and `&&=` arm of
   `emit_expr_statement_inner`
+- `dmasm/compiler/src/compiler/procs.rs`: `VisitingOrder::declared_in_code`, `same_runtime_cache`,
+  `check_stale_cache`
 - `dmasm/compiler/src/compiler.rs`: `global_field` flag on `Compiler`
 - `dmasm/compiler/src/compiler/known_bugs.rs`: `safe_logical_write`
-- `dmasm/compiler/src/target.rs`: `restores_safe_receivers`, `has_stale_logical_test_cache`
+- `dmasm/compiler/src/target.rs`: `restores_safe_receivers`, `has_stale_logical_test_cache`,
+  `wraps_loaded_logical_test_cache`, `omits_safe_builtin_logical_rhs_cache_save`,
+  `omits_builtin_logical_rhs_cache_save`

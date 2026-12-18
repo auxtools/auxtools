@@ -8,12 +8,12 @@ installation).
 ## Usage
 
 ```sh
-auxtools check world.dme -DCIBUILDING --byond-version 516.1691
+auxtools check world.dme -DCIBUILDING --byond-version 516.1692
 ```
 
 If `DME` is omitted, `auxtools check` uses the sole `.dme` in the current directory. Pass the
 project's build defines with `-D` and the target BYOND build with `--byond-version` (defaults to
-`516.1691`).
+`516.1692`).
 
 ## What it checks
 
@@ -24,10 +24,14 @@ Examples of issues `auxtools check` catches include:
 - `operator**` calling `operator*`
 - Ignored return values from `area/Uncross()` starting in `516.1683`
 - `continue LABEL` and nested-loop `try` crashes before `516.1690`
-- `continue LABEL` rejected for `for` loops on `516.1690` and for `while` loops from `516.1690`
-  onward
-- `||=` and `&&=` receiver bugs on `?.` chains before `516.1691`, and same-receiver cache bugs on
-  `516.1691`
+- `continue LABEL` rejected for `for` loops on `516.1690`, for all `while` loops on
+  `516.1690–516.1691`, and from `516.1692` onward for `while` loops whose body is not a single `for`
+  loop
+- `||=` and `&&=` receiver bugs on multi-field `?.` chains before `516.1691`, direct `?.` engine
+  built-in variables on `516.1673–516.1691`, same-receiver plain chains on `516.1691`, and cached
+  engine built-in variables from `516.1692`
+- Safe-chain receiver bugs on calls before `516.1691` and on direct `*` dereference assignments
+  (`*a?.p = b.x`) from `516.1692`
 - Safe-chain `++`, `--`, and direct `*` dereferences that hang DreamMaker `516.1691` during
   compilation
 - `pick()` ending in a zero weight before `516.1689`

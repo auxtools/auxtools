@@ -70,14 +70,22 @@ Any unary operator outside the dereference (`-*a?.v`, `-*a?.g()`) runs after the
   the cache before the increment and warns `ByondSafeChainReceiver`. Before 516.1668, the inner
   operator is omitted (see [compiling `&` and `*` pointers](0028-pointers.md)).
 
-Cache restoration (`PopCache`) and target encoding change at BYOND build 516.1668, and dmasm matches
-the target build:
+Cache restoration (`PopCache`) and target encoding change at BYOND builds 516.1668, 516.1691, and
+516.1692, and dmasm matches the target build:
 
-- **Plain-field last segment:** From 516.1668, the cache is restored after the dereferencing
-  instruction (`PushCache; GetVar *cache["v"]; PopCache`). Before 516.1668, it is restored before
-  the dereference (`PushCache; PopCache; GetVar *cache["v"]`), except for plain `=`, which restores
-  after the write before 516.1690. A value-used `=` (`var/r = (*a?.v = 2)`) emits `PushTop` then
-  `SetVar *cache["v"]`.
+- **Plain-field last segment:** From 516.1668 (excluding 516.1691, where DreamMaker hangs on direct
+  safe-chain `*` and dmasm restores early), the cache is restored after the dereferencing
+  instruction (`PushCache; GetVar *cache["v"]; PopCache`), including for plain-field `*a?.v ||= v`
+  and nested plain-field dereferences (`*(*a?.v)` and `*(*(*a?.v))`). Before 516.1668, it is
+  restored before the dereference (`PushCache; PopCache; GetVar *cache["v"]`), except for plain `=`,
+  which restores after the write before 516.1690. On 516.1690, plain `=` restores before the write.
+  From 516.1692 onward (`defers_safe_deref_restore`), DreamMaker again restores after plain-field
+  and nested plain-field dereferences (`*a?.v`, `*a?.v = v`, `*a?.v += v`, `*a?.v := v`,
+  `*(*a?.v) = v`), while restoring before `PostInc`/`PreInc` for `*a?.sv++`. When a deferred-restore
+  assignment's right-hand side touches the cache (`*a?.v = b.x`, `*a?.v += b.x`, `*a?.v := b.x`,
+  `*(*a?.v) = b.x`), DreamMaker writes through what the right-hand side left in the cache (`b`).
+  dmasm restores the saved receiver before the write and warns `ByondSafeChainReceiver`. A
+  value-used `=` (`var/r = (*a?.v = 2)`) emits `PushTop` then `SetVar *cache["v"]`.
 - **List element:** Plain `=` restores the cache after the write before 516.1690 (from 516.1668 as
   `GetVar cache["l"]; PushInt 1; ListGet; SetVar cache_key; SetVar *cache_key; PopCache`, and before
   516.1668 as `SetVar cache_key; SetVar cache; SetVar *cache[cache_key]; PopCache`), and a
@@ -207,4 +215,4 @@ same forms with `issaved()`. It refuses them even though DreamMaker compiles the
   `emit_safe_clear`, `emit_safe_deref_statement`, `emit_expr_statement`
 - `dmasm/compiler/src/target.rs`: `derefs_safe_chain_before_restoring_cache`,
   `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`,
-  `restores_safe_receivers`
+  `restores_safe_receivers`, `defers_safe_deref_restore`

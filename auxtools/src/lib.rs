@@ -3,7 +3,7 @@
 //!
 //! Supports 32-bit x86 Linux and Windows on BYOND 515 (build 1637 and later)
 //! and BYOND 516 (build 1648 and later). Other major versions are refused.
-//! There is no upper build limit: build 516.1691 is the newest build checked,
+//! There is no upper build limit: build 516.1692 is the newest build checked,
 //! and newer 516 builds are still attempted.
 //!
 //! # Setup

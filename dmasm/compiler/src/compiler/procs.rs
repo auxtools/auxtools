@@ -933,7 +933,7 @@ impl VisitingOrder {
         found
     }
 
-    fn declared_in_code(
+    pub(super) fn declared_in_code(
         &self,
         tree: &ObjectTree,
         ty: TypeIndex,

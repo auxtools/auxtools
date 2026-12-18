@@ -30,7 +30,7 @@ Each crate provides a `serde` feature that derives serde's traits for its types.
 
 ## Supported builds
 
-dmasm supports BYOND builds 515.1637–516.1691. Select the target build with `ByondVersion`.
+dmasm supports BYOND builds 515.1637–516.1692. Select the target build with `ByondVersion`.
 
 ## License
 

@@ -11,9 +11,9 @@ Pass the running world's build through `ProcSource::byond`, `compile_expr_for`, 
 `dmasm/compiler/src/target.rs` holds a `ByondVersion` check for every build where dmasm's output changes,
 and `dmasm/compiler/src/compiler/versions.rs` holds the arithmetic that varies across builds.
 
-Probes covered builds 515.1637, 515.1647, 516.1659, 516.1685, 516.1688, 516.1689, 516.1690, and
-516.1691, with additional probes pinpointing behavior changes across 515.1637–516.1660 as well as
-516.1664, 516.1668–516.1672, 516.1676, 516.1681, and 516.1684.
+Probes covered builds 515.1637, 515.1647, 516.1659, 516.1685, 516.1688, 516.1689, 516.1690,
+516.1691, and 516.1692, with additional probes pinpointing behavior changes across 515.1637–516.1660
+as well as 516.1664, 516.1668–516.1672, 516.1676, 516.1681, and 516.1684.
 
 - **Built-ins and syntax.** BYOND 515 uses `Sin`, `Cos`, and `Tan` instead of their `*2`
   instructions. Calls to a built-in proc that the target build lacks compile as global proc calls.
@@ -106,10 +106,11 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Source or case | DreamMaker | dmasm |
 | --- | --- | --- |
 | Unspaced division in parameter defaults (`a.b/10`, before 516.1690) or global initializers (`var/x = G/10`, through 516.1690) | Parses a path and drops the division (`x/-10` becomes a subtraction in parameter defaults). Parameter defaults divide from 516.1690, and global initializers divide from 516.1691 | Divides |
-| `a?.f(b?.x)?.y = v` before 516.1691 | Calls `f` on the object that evaluating the argument left in the cache | Calls `f` on its own object |
+| `a?.f(b?.x)?.y = v` before 516.1691, or `*a?.p = b.x` / `*a?.p += b.x` / `*a?.p := b.x` / `*(*a?.p) = b.x` from 516.1692 | Uses the object that evaluating the arguments or right-hand value left in the cache | Restores `a` first |
 | `a?.b \|\|= v` or `&&=` before 516.1673 | Drops the null checks. With multiple `?.` accesses, reads and writes the variable of the first object | Keeps the null checks and the final target |
+| Direct `?.` engine built-in variable `\|\|=` or `&&=` with a cache-changing right-hand side on 516.1673–516.1691 (such as `p?.name \|\|= b.val` or `p?.name &&= b.val`) | Omits saving the cache around the right-hand side and writes to what the right-hand side left in the cache | Preserves the receiver |
 | `:=` through a safe chain before 516.1691 (such as `a?.o?.x := 1`, `a?.l[1] := 1`, or `a?.g()?.o?.x := 1`) | Omits null checks, restores the cache before `AssignInto`, and writes to the object held at the earliest save not restored before a call (`a.x`, `a[1]`, or `a.g().x`) | Writes the target in the source |
-| Same-receiver plain `\|\|=` or `&&=` on 516.1691 (such as `x \|\|= y`, `src.x &&= src.y`, `a.x \|\|= a.y`, or `a.x \|\|= f(a.y)`) | Restores the previous cache value after testing the left-hand side, so a right-hand access to the same receiver can read `null` or another object | Preserves the receiver |
+| Same-receiver plain `\|\|=` or `&&=` on 516.1691 (such as `x \|\|= y`, `src.x &&= src.y`, `a.x \|\|= a.y`, or `a.x \|\|= f(a.y)`), or cached built-in variable `\|\|=` / `&&=` with a cache-changing right-hand side from 516.1692 (such as `p.name = ""; p.name \|\|= b.val`) | Restores an earlier cache value after testing on 516.1691, or omits saving the cache around the right-hand side from 516.1692, reading or writing the wrong object | Preserves the receiver |
 | Prefix or postfix `++`/`--` on a safe chain, or `*` directly on a safe chain, on 516.1691 | Hangs during compilation | Compiles the expression and warns |
 | `/T/name` subtype block where `name` is a proc of `T` | Adds the block to the proc | Parses a subtype |
 | Empty proc at the end of a file | Names the next included file in debug information | Names the proc's own source file |
@@ -120,7 +121,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Out-of-range constants in `&`, `\|`, `^`, `<<`, `>>` | Converts to 24 bits in ways that vary across builds and cases | Uses the low 24 bits of the nearest 32-bit integer |
 | `pick()` ending in a weight-zero entry, before 516.1689 | Jumps outside the proc if no earlier entry is chosen | Selects the last entry whose weight is not a constant zero |
 | `continue LABEL` to a labeled block containing `do` ... `while`, inside a counted `for` loop before 516.1690 | Pops the `for` loop's range (`PopN`) before jumping, crashing the server | Leaves the range on the stack |
-| `continue LABEL` targeting a `for` loop on 516.1690, or a `while` loop from 516.1690 | Rejects the label even when it names the loop (`do` loops work, and `for` loops work again from 516.1691) | Warns and continues the named loop |
+| `continue LABEL` targeting a `for` loop on 516.1690, or a `while` loop on 516.1690–516.1691 and (unless its body is a single `for` loop) from 516.1692 | Rejects the label even when it names the loop (`do` loops work, `for` loops work again from 516.1691, and `while` loops whose body is a single `for` loop work from 516.1692) | Warns and continues the named loop |
 
 dmasm rejects hexadecimal literals longer than eight digits and octal literals that do not fit in an
 `i32`. DreamMaker converts them in an unusual way that dmasm does not replicate (for example,
@@ -147,16 +148,22 @@ details and compatibility-only differences. Each BYOND bug has a `Byond` ID shar
 - The bugs listed under [Copied DreamMaker quirks](#copied-dreammaker-quirks) and
   [Bugs affecting both DreamMaker and reloads](#bugs-affecting-both-dreammaker-and-reloads).
 - The DreamMaker bugs that dmasm avoids under [Known differences](#known-differences): division in
-  parameter defaults before 516.1690, safe-call objects before 516.1691, logical assignment before
-  516.1673 and multi-field safe logical writes before 516.1691, `:=` through safe chains before
+  parameter defaults before 516.1690, safe-call objects before 516.1691 and deferred safe-deref
+  writes with a cache-touching right-hand side from 516.1692, logical assignment before
+  516.1673, multi-field safe logical writes before 516.1691, and direct `?.` engine built-in
+  logical writes whose right-hand side changes the receiver on 516.1673–516.1691
+  (`ByondSafeLogicalWrite`), `:=` through safe chains before
   516.1691 where DreamMaker writes to an earlier object, indexed pointers from 516.1668, `*(&x)`
   and related `&` forms before 516.1668, in-place updates of dereferenced fields before 516.1668,
   `pick()` ending in a zero weight before 516.1689, rejected labeled `continue` targets from
-  516.1690, and two diagnostics emitted when targeting 516.1691:
-  - `ByondLogicalAssignmentReceiver`: same-receiver plain `||=` and `&&=` expressions (such as
-    `x ||= y`, `src.x &&= src.y`, or `a.x ||= a.y`), where DreamMaker 516.1691 restores an earlier
-    cache value after testing the left-hand side instead of reloading the receiver. Rewrite with an
-    explicit `if` check to avoid stale reads in DreamMaker.
+  516.1690, and two diagnostics emitted on recent 516 builds:
+  - `ByondLogicalAssignmentReceiver`: on 516.1691, same-receiver plain `||=` and `&&=` expressions
+    (such as `x ||= y`, `src.x &&= src.y`, or `a.x ||= a.y`), where DreamMaker restores an earlier
+    cache value after testing the left-hand side instead of reloading the receiver; from 516.1692
+    onward, `||=` and `&&=` on an already-cached engine built-in variable whose right-hand side
+    changes the cache (such as `p.name = ""; p.name ||= b.val`), where DreamMaker omits saving the
+    cache and writes to what the right-hand side left in the cache. Rewrite with an explicit `if`
+    check to avoid stale reads or writes in DreamMaker.
   - `ByondSafeChainUnaryHang`: prefix or postfix `++`/`--` on a safe chain (`?.`, `?:`, or `?[`)
     and `*` applied directly to a safe chain, which hang DreamMaker 516.1691 during compilation.
     Check for `null` explicitly and apply the operator without `?.`, `?:`, or `?[`. On numeric

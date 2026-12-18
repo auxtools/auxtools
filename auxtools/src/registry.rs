@@ -1052,12 +1052,15 @@ mod tests {
 			(Platform::Windows, (515, 1636)),
 			(Platform::Linux, (515, 1636)),
 			(Platform::Windows, (516, 1640)),
+			(Platform::Linux, (517, builds::NEWEST_CHECKED)),
+			(Platform::Windows, (517, builds::NEWEST_CHECKED)),
 			(Platform::Linux, (517, 1700))
 		] {
 			let refused = resolve(&module, platform, version, "current_execution_context").unwrap_err();
 			assert_eq!(refused, check_supported(version.0, version.1).unwrap_err());
 		}
 		assert!(check_supported(515, 1637).is_ok() && check_supported(516, 1648).is_ok());
+		assert!(check_supported(516, builds::NEWEST_CHECKED).is_ok());
 		assert!(check_supported(516, builds::NEWEST_CHECKED + 100).is_ok());
 	}
 
