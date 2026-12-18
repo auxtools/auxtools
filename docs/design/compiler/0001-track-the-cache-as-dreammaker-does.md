@@ -42,14 +42,32 @@ in between, while reloading where DreamMaker reuses only makes the bytecode diff
   `PushCache` and `PopCache` across the arguments, because the arguments may change the cache. A
   variable-chain receiver goes into the call operand after the arguments instead.
 
+## Value-used compound assignments on a cached receiver
+
+For a value-used compound assignment or `:=`, BYOND runs the update and `PushEval`, replaying the
+operand to read the result. When DreamMaker leaves a cache-relative `SetCache` chain (such as
+`a.L[1].child.x += b.y`) on the update, the update advances `cache` to the final receiver before
+writing, and `PushEval` walks the relative prefix again from the updated `cache`, reading a deeper
+object or failing on `null` (confirmed on ten public BYOND builds, including 515.1637 and 516.1692).
+
+To preserve the invariant that a cache-relative prefix is evaluated once, dmasm diverges across all
+targets by loading the prefix into `cache` before the update so `PushEval` replays only the terminal
+operand, and warns `ByondCachedAssignmentResult`. Statement forms and plain `=` omit `PushEval`,
+self-contained chains reset `cache` from their own base, and direct single-step cached operands do
+not advance `cache`, so they are unaffected.
+
 ## Applies to
 
 - `dmasm/compiler/src/compiler.rs`: `Compiler::emit_ins`, `emit_label`, `emit_loop_label`,
   `end_assignment_statement`, and the folded-logic check in `Compiler::emit_inner_expr`
+- `dmasm/compiler/src/compiler/assignment.rs`: `emit_conditional`, `emit_assignment`, and
+  `emit_value_assignment`
 - `dmasm/compiler/src/compiler/ternary.rs`: `emit_branches_after_test`
 - `dmasm/compiler/src/compiler/binary_ops.rs`: the `&&` and `||` chain in `emit`
-- `dmasm/compiler/src/compiler/statements.rs`: `emit_statement`, the folded `if`, and the `ForList`
-  arm
+- `dmasm/compiler/src/compiler/statements.rs`: `emit_statement`, the folded `if`, the `ForList`
+  arm, `emit_aug_with_result`, `prepare_safe_change`, `materialize_cached_assignment_receiver`,
+  `split_relative_cache_prefix`, `emit_safe_chain_write`, and `emit_safe_assign_into`
 - `dmasm/compiler/src/compiler/procs.rs`: `track_cache`
 - `dmasm/compiler/src/compiler/follow.rs`: the method call arms of the chain
+- `dmasm/compiler/src/diagnostic.rs`: `Id::ByondCachedAssignmentResult`
 - `dmasm/compiler/examples/compare_dreammaker/compare.rs`: `normalize`, `compare`
