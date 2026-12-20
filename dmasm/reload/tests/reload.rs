@@ -1923,6 +1923,203 @@ fn power_pragma_applies_across_file_reloads() {
 }
 
 #[test]
+fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
+    let pow_ops = |nodes: &[Node]| -> Vec<Instruction> {
+        nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Instruction(
+                    ins @ (Instruction::Pow | Instruction::PowSquare | Instruction::PowNegativeOne),
+                    (),
+                ) => Some(ins.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+
+    for (build, sticky_off) in [(1690, true), (1691, false)] {
+        let world = World::new(
+            &format!("power-pragma-exit-516-{build}"),
+            "/proc/after(x)\n\treturn SQUARE(x)\n",
+        );
+        std::fs::write(
+            world.dir.join("world.dme"),
+            "#include \"macros.dm\"\n#include \"clean.dm\"\n#include \"off.dm\"\n#include \"mid.dm\"\n#include \"on.dm\"\n#include \"code/code.dm\"\n",
+        )
+        .unwrap();
+        let (clean, mid, on, after) = (
+            std::path::Path::new("clean.dm"),
+            std::path::Path::new("mid.dm"),
+            std::path::Path::new("on.dm"),
+            std::path::Path::new("code/code.dm"),
+        );
+        std::fs::write(
+            world.dir.join("macros.dm"),
+            "#define OPT optimize\n#define POW **\n#define MODE(x) x\n#define OFF off\n#define ON on\n#define SQUARE(x) x ** 2\n",
+        )
+        .unwrap();
+        std::fs::write(world.dir.join("off.dm"), "#pragma OPT POW MODE(OFF)\n").unwrap();
+        let reset = || {
+            std::fs::write(
+                world.dir.join(clean),
+                "/proc/clean(x)\n\treturn SQUARE(x)\n",
+            )
+            .unwrap();
+            std::fs::write(world.dir.join(mid), "/proc/mid(x)\n\treturn SQUARE(x)\n").unwrap();
+            std::fs::write(world.dir.join(on), "#pragma OPT POW MODE(ON)\n").unwrap();
+            world.write("/proc/after(x)\n\treturn SQUARE(x)\n");
+        };
+        let parse = || {
+            Snapshot::parse(
+                &world.dir.join("world.dme"),
+                &ParseOptions {
+                    byond: Some((516, build)),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+
+        reset();
+        let mut snap = parse();
+        std::fs::write(
+            world.dir.join(mid),
+            "/proc/mid(x)\n\tvar/a = SQUARE(x)\n#pragma OPT POW MODE(ON)\n\tvar/b = SQUARE(x)\n#pragma OPT POW MODE(OFF)\n\tvar/c = x ** -1\n#pragma OPT POW MODE(ON)\n\tvar/d = x ** -1\n#pragma OPT POW MODE(OFF)\n\treturn list(a, b, c, d, SQUARE(x))\n",
+        )
+        .unwrap();
+        let reload = snap.reload_file(&world.dir, mid).unwrap();
+        assert_eq!(reloaded(&reload.changes), [key("/mid", 0)], "{build}");
+        assert_eq!(
+            pow_ops(&reload.changes.plan.reloads[0].nodes),
+            if sticky_off {
+                vec![Instruction::Pow; 5]
+            } else {
+                vec![
+                    Instruction::Pow,
+                    Instruction::PowSquare,
+                    Instruction::Pow,
+                    Instruction::PowNegativeOne,
+                    Instruction::Pow,
+                ]
+            },
+            "{build}"
+        );
+        assert_eq!(
+            reloaded(&diff(
+                &snap,
+                &parse(),
+                Some(&HashSet::from([mid.to_owned()]))
+            )),
+            [key("/mid", 0)],
+            "{build}"
+        );
+
+        reset();
+        let mut snap = parse();
+        std::fs::write(world.dir.join(on), "").unwrap();
+        let res = snap.reload_file(&world.dir, on);
+        if sticky_off {
+            assert!(res.unwrap().changes.is_empty(), "{}", build);
+        } else {
+            assert!(
+                res.err().unwrap().contains("power optimization"),
+                "{}",
+                build
+            );
+            let full = diff(&snap, &parse(), Some(&HashSet::from([on.to_owned()])));
+            assert_eq!(reloaded(&full), [key("/after", 0)], "{build}");
+            assert_eq!(
+                pow_ops(&full.plan.reloads[0].nodes),
+                [Instruction::Pow],
+                "{build}"
+            );
+        }
+
+        reset();
+        let mut snap = parse();
+        std::fs::write(
+            world.dir.join(clean),
+            "/proc/clean(x)\n#pragma OPT POW MODE(OFF)\n\tvar/a = SQUARE(x)\n#pragma OPT POW MODE(ON)\n\treturn list(a, SQUARE(x))\n",
+        )
+        .unwrap();
+        let res = snap.reload_file(&world.dir, clean);
+        if sticky_off {
+            assert!(
+                res.err().unwrap().contains("power optimization"),
+                "{}",
+                build
+            );
+        } else {
+            let reload = res.unwrap();
+            assert_eq!(reloaded(&reload.changes), [key("/clean", 0)], "{build}");
+            assert_eq!(
+                pow_ops(&reload.changes.plan.reloads[0].nodes),
+                [Instruction::Pow, Instruction::PowSquare],
+                "{build}"
+            );
+            assert_eq!(
+                reloaded(&diff(
+                    &snap,
+                    &parse(),
+                    Some(&HashSet::from([clean.to_owned()]))
+                )),
+                [key("/clean", 0)],
+                "{build}"
+            );
+        }
+
+        reset();
+        let mut snap = parse();
+        world.write("/proc/after(x)\n\treturn x ** -1\n");
+        let reload = snap.reload_file(&world.dir, after).unwrap();
+        assert_eq!(
+            pow_ops(&reload.changes.plan.reloads[0].nodes),
+            [if sticky_off {
+                Instruction::Pow
+            } else {
+                Instruction::PowNegativeOne
+            }],
+            "{build}"
+        );
+    }
+}
+
+#[test]
+fn global_initializer_division_emits_div() {
+    let world = World::new("global-division", "var/G = 20\nvar/result = G/10\n");
+    let snapshot = world.parse();
+    assert!(
+        snapshot.parse_errors().is_empty(),
+        "{:?}",
+        snapshot.parse_errors()
+    );
+    let nodes = snapshot.global_init_proc().unwrap().code.nodes;
+    assert!(
+        nodes.contains(&Node::Instruction(Instruction::Div, ())),
+        "{:?}",
+        nodes
+    );
+    assert!(
+        nodes.iter().any(|node| matches!(
+            node,
+            Node::Instruction(Instruction::GetVar(dmasm_bytecode::Variable::Global(var)), ())
+                if var.name.0 == b"G"
+        )),
+        "{:?}",
+        nodes
+    );
+    assert!(
+        nodes.iter().any(|node| matches!(
+            node,
+            Node::Instruction(Instruction::SetVar(dmasm_bytecode::Variable::Global(var)), ())
+                if var.name.0 == b"result"
+        )),
+        "{:?}",
+        nodes
+    );
+}
+
+#[test]
 fn one_file_parsed_again_on_its_own() {
     let before = "#define TWO 2\n/datum/a\n\tvar/x = 1\n/datum/a/proc/f()\n\treturn TWO\n\n/datum/a/proc/g()\n\treturn 3\n";
     let world = World::new("one-file", before);

@@ -121,6 +121,7 @@ var/list/gl
 	return *-(-p)
 /proc/t50(datum/w/a, datum/w/b, list/l, p, i)
 	return *-*p
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t51(datum/w/a, datum/w/b, list/l, p, i)
 	return *++a?.v
 /proc/t52(datum/w/a, datum/w/b, list/l, p, i)
@@ -129,12 +130,15 @@ var/list/gl
 	return *(a?.o.v--)
 /proc/t54(datum/w/a, datum/w/b, list/l, p, i)
 	return *a?.v++
+#endif
 /proc/t55(datum/w/a, datum/w/b, list/l, p, i)
 	return *-a?.v
 /proc/t56(datum/w/a, datum/w/b, list/l, p, i)
 	return *!a?.o.v
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t57(datum/w/a, datum/w/b, list/l, p, i)
 	return *-++a?.v
+#endif
 // Guards: Dropping both operators in `*(-p)++` before 516.1668
 // Builds: -516.1667
 /datum/w

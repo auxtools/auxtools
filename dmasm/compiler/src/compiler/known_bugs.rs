@@ -1,11 +1,15 @@
-use dreammaker::ast::{Block, Statement};
+use dreammaker::ast::{Block, Expression, Follow, Statement, Term, UnaryOp};
 
 use super::{procs::ProcSource, Compiler};
 use crate::diagnostic::Id;
 use crate::operands::Variable;
+use crate::syntax::{walk_expression, walk_statement, Node as SyntaxNode};
 use crate::{Instruction, Node};
 
 pub(super) fn safe_logical_write(compiler: &Compiler, read: &Variable) {
+    if compiler.byond.restores_safe_receivers() {
+        return;
+    }
     let written = match compiler.nodes.last() {
         Some(Node::Instruction(Instruction::SetVar(var) | Instruction::SetVarExpr(var), _)) => var,
         _ => return,
@@ -31,6 +35,9 @@ pub(super) fn check(compiler: &Compiler, source: &ProcSource, code: &Block) {
         loops: vec![],
     };
     walk.block(code, None);
+    if compiler.byond.hangs_on_safe_chain_unary() {
+        check_safe_chain_unary_hangs(compiler, source, code);
+    }
 }
 
 fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)> {
@@ -44,20 +51,29 @@ fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)
              `src` instead"
             ),
         ),
+        "operator++" | "operator--" if byond.discards_standalone_increment() => (
+            Id::ByondIncrementOperator,
+            format!(
+                "`{name}`: standalone `a{op}` and `{op}a` statements pass no argument and discard \
+                 the result, whereas in `b = a{op}`, `a{op}` passes 1 and assigns the result to \
+                 `a`",
+                op = &name["operator".len()..]
+            ),
+        ),
         "operator++" | "operator--" if byond.corrupts_standalone_increment() => (
             Id::ByondIncrementOperator,
             format!(
                 "`{name}`: standalone `a{op}` and `{op}a` statements can leave an invalid value in \
-                 `a` from 516.1690 onward. Call a named proc instead",
+                 `a` on 516.1690. Call a named proc instead",
                 op = &name["operator".len()..]
             ),
         ),
         "operator++" | "operator--" => (
             Id::ByondIncrementOperator,
             format!(
-            "`{name}`: standalone `a{op}` and `{op}a` statements pass no argument and discard the \
-             result, whereas in `b = a{op}`, `a{op}` passes 1 and assigns the result to `a`",
-            op = &name["operator".len()..]
+                "`{name}`: a standalone `a{op}` statement passes no argument, whereas in `b = \
+                 a{op}`, `a{op}` passes 1",
+                op = &name["operator".len()..]
             ),
         ),
         "operator**" if source.ty.get_proc("operator*").is_some() => (
@@ -98,8 +114,15 @@ fn proc_warning(compiler: &Compiler, source: &ProcSource) -> Option<(Id, String)
 enum LoopKind {
     Counted,
     List,
+    For,
+    While,
     DoWhile,
-    Other,
+}
+
+impl LoopKind {
+    const fn is_for(self) -> bool {
+        matches!(self, Self::Counted | Self::List | Self::For)
+    }
 }
 
 struct Loop {
@@ -127,13 +150,14 @@ impl Walk<'_, '_> {
                 Statement::ForKeyValue(f) => {
                     self.looped(LoopKind::List, label.take(), &f.block, line)
                 }
+                Statement::ForInfinite { block } | Statement::ForLoop { block, .. } => {
+                    self.looped(LoopKind::For, label.take(), block, line)
+                }
+                Statement::While { block, .. } => {
+                    self.looped(LoopKind::While, label.take(), block, line)
+                }
                 Statement::DoWhile { block, .. } => {
                     self.looped(LoopKind::DoWhile, label.take(), block, line)
-                }
-                Statement::While { block, .. }
-                | Statement::ForInfinite { block }
-                | Statement::ForLoop { block, .. } => {
-                    self.looped(LoopKind::Other, label.take(), block, line)
                 }
                 Statement::If { arms, else_arm } => {
                     for (_, block) in arms.iter() {
@@ -217,20 +241,28 @@ impl Walk<'_, '_> {
         else {
             return;
         };
-        if self.compiler.byond.rejects_continue_to_for_or_while()
-            && self.loops[at].kind != LoopKind::DoWhile
-        {
+        let target = self.loops[at].kind;
+        if target.is_for() && self.compiler.byond.rejects_continue_to_for() {
             self.compiler.warn_at(
                 Id::ByondLabeledContinueRejected,
                 line,
                 &format!(
-                    "`continue {name}`: DreamMaker 516.1690 and later reject a labeled `continue` to a \
-                     `for` or `while` loop. Use a plain `continue` if this is the innermost loop."
+                    "`continue {name}`: DreamMaker 516.1690 rejects a labeled `continue` to a \
+                     `for` loop. Use a plain `continue` if this is the innermost loop."
+                ),
+            );
+        } else if target == LoopKind::While && self.compiler.byond.rejects_continue_to_while() {
+            self.compiler.warn_at(
+                Id::ByondLabeledContinueRejected,
+                line,
+                &format!(
+                    "`continue {name}`: DreamMaker 516.1690 and later reject a labeled `continue` \
+                     to a `while` loop. Use a plain `continue` if this is the innermost loop."
                 ),
             );
         }
         if self.compiler.byond.has_loop_stack_bugs()
-            && self.loops[at].kind == LoopKind::DoWhile
+            && target == LoopKind::DoWhile
             && self.loops[..at].iter().any(|l| l.kind == LoopKind::Counted)
         {
             self.compiler.warn_at(
@@ -242,5 +274,134 @@ impl Walk<'_, '_> {
                 ),
             );
         }
+    }
+}
+
+#[derive(Clone, Copy)]
+enum SafeChainUnary {
+    Increment,
+    Decrement,
+    Dereference,
+}
+
+fn check_safe_chain_unary_hangs(compiler: &Compiler, source: &ProcSource, code: &Block) {
+    let proc_line = source.value.location.line;
+    for param in &source.value.parameters {
+        let line = line_or(param.location.line, proc_line);
+        for expr in param.default.iter().chain(param.in_list.iter()) {
+            walk_expression(expr, &mut |node| {
+                if let SyntaxNode::Expression(expr) = node {
+                    check_base_safe_chain_unary(compiler, expr, line);
+                }
+            });
+        }
+    }
+    for stmt in code.iter() {
+        let line = line_or(stmt.location.line, proc_line);
+        walk_statement(&stmt.elem, &mut |node| {
+            if let SyntaxNode::Expression(expr) = node {
+                check_base_safe_chain_unary(compiler, expr, line);
+            }
+        });
+    }
+}
+
+fn check_base_safe_chain_unary(compiler: &Compiler, expr: &Expression, fallback_line: u32) {
+    let Expression::Base { term, follow } = expr else {
+        return;
+    };
+    let base_line = line_or(term.location.line, fallback_line);
+    let mut safe_chain = matches!(follow.first().map(|f| &f.elem), Some(Follow::Unary(_)))
+        && matches!(&term.elem, Term::Expr(inner) if is_bare_safe_chain(inner));
+    for f in follow.iter() {
+        match &f.elem {
+            Follow::Unary(op) => {
+                if safe_chain {
+                    if let Some(kind) = safe_chain_unary_kind(*op) {
+                        warn_safe_chain_unary_hang(
+                            compiler,
+                            line_or(f.location.line, base_line),
+                            kind,
+                        );
+                    }
+                }
+                safe_chain = false;
+            }
+            Follow::ProcReference(_) => {
+                safe_chain = false;
+            }
+            other => {
+                if other.is_safe() {
+                    safe_chain = true;
+                }
+            }
+        }
+    }
+}
+
+fn warn_safe_chain_unary_hang(compiler: &Compiler, line: u32, kind: SafeChainUnary) {
+    let text = match kind {
+        SafeChainUnary::Increment => {
+            "`++` on a safe-navigation chain (such as `a?.x++` or `l?[1]++`): DreamMaker 516.1691 \
+             hangs while compiling it. Check for `null` and increment without `?.`, `?:`, or \
+             `?[`."
+        }
+        SafeChainUnary::Decrement => {
+            "`--` on a safe-navigation chain (such as `a?.x--` or `l?[1]--`): DreamMaker 516.1691 \
+             hangs while compiling it. Check for `null` and decrement without `?.`, `?:`, or \
+             `?[`."
+        }
+        SafeChainUnary::Dereference => {
+            "`*` on a safe-navigation chain (such as `*a?.v` or `*l?[1]`): DreamMaker 516.1691 \
+             hangs while compiling it. Check for `null` and dereference without `?.`, `?:`, or \
+             `?[`."
+        }
+    };
+    compiler.warn_at(Id::ByondSafeChainUnaryHang, line, text);
+}
+
+fn safe_chain_unary_kind(op: UnaryOp) -> Option<SafeChainUnary> {
+    match op {
+        UnaryOp::PreIncr | UnaryOp::PostIncr => Some(SafeChainUnary::Increment),
+        UnaryOp::PreDecr | UnaryOp::PostDecr => Some(SafeChainUnary::Decrement),
+        UnaryOp::Dereference => Some(SafeChainUnary::Dereference),
+        UnaryOp::Neg | UnaryOp::Not | UnaryOp::BitNot | UnaryOp::Reference => None,
+    }
+}
+
+fn strip_parens(mut expr: &Expression) -> &Expression {
+    while let Expression::Base { term, follow } = expr {
+        if follow.is_empty() {
+            if let Term::Expr(inner) = &term.elem {
+                expr = inner;
+                continue;
+            }
+        }
+        break;
+    }
+    expr
+}
+
+fn is_bare_safe_chain(expr: &Expression) -> bool {
+    let Expression::Base { follow, .. } = strip_parens(expr) else {
+        return false;
+    };
+    let mut saw_safe = false;
+    for f in follow.iter() {
+        if matches!(f.elem, Follow::Unary(_) | Follow::ProcReference(_)) {
+            return false;
+        }
+        if f.elem.is_safe() {
+            saw_safe = true;
+        }
+    }
+    saw_safe
+}
+
+fn line_or(candidate: u32, fallback: u32) -> u32 {
+    if candidate != 0 {
+        candidate
+    } else {
+        fallback
     }
 }

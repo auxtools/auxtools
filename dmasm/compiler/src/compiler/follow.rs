@@ -896,12 +896,14 @@ fn emit_safe_inner<'a>(
 
     compiler.emit_ins(Instruction::PushCache);
     let mut popped = false;
+    let mut restore_early = compiler.byond.restores_safe_receivers();
     let mut called = false;
     let mut kind = EvalKind::Var(Variable::Cache);
     let mut field_buffer: Vec<Field> = vec![];
     let mut ty = ty;
     let mut after = after;
     if let Some((at, var, static_ty)) = last_scoped_static_after(compiler, (ty, after), &follows) {
+        restore_early = false;
         ty = static_ty;
         after = After::Typed;
         follows.drain(..=at);
@@ -913,6 +915,10 @@ fn emit_safe_inner<'a>(
         let before = std::mem::replace(&mut after, After::of(&f));
         let receiver_named = std::mem::replace(&mut named, false);
         if is_safe(&f) {
+            if restore_early && !popped {
+                compiler.emit_ins(Instruction::PopCache);
+                popped = true;
+            }
             kind = commit_field_buffer(compiler, kind, &mut field_buffer)?;
             compiler.emit_move_to_stack(kind)?;
             let rest = it.by_ref().chain(std::mem::take(&mut deref)).collect();
@@ -985,15 +991,16 @@ fn emit_safe_inner<'a>(
                 let touched = compiler.nodes[start..].iter().any(|n| {
                     matches!(n, crate::Node::Instruction(i, _) if super::procs::touches_cache(i))
                 });
-                let pop = touched || it.as_slice().is_empty() && deref.is_empty();
-                if touched && !it.as_slice().is_empty() {
+                let pop = restore_early || touched || it.as_slice().is_empty() && deref.is_empty();
+                if !compiler.byond.restores_safe_receivers() && touched && !it.as_slice().is_empty()
+                {
                     compiler.warn_bug(
                         crate::diagnostic::Id::ByondSafeChainReceiver,
                         super::statements::SAFE_RECEIVER_BUG,
                         super::statements::SAFE_RECEIVER_OURS,
                     );
                 }
-                if pop {
+                if pop && !popped {
                     compiler.emit_ins(Instruction::PopCache);
                     popped = true;
                 }
@@ -1022,18 +1029,28 @@ fn emit_safe_inner<'a>(
             }
             Follow::StaticField(ident) => {
                 let decl = super::procs::scope_var(compiler, receiver_ty, ident.as_str());
-                if !decl.is_some_and(|decl| super::procs::is_global_member(&decl)) {
+                if !compiler.byond.restores_safe_receivers()
+                    && !decl.is_some_and(|decl| super::procs::is_global_member(&decl))
+                {
                     compiler.warn_bug(
                         crate::diagnostic::Id::ByondSafeScopeReceiver,
                         "`::` on a variable after `?.` (such as `a?.b::c`): DreamMaker reads the initial value of `a`'s variable instead of `b`'s",
                         ", whereas dmasm reads `b`'s",
                     );
                 }
+                if restore_early && !popped {
+                    compiler.emit_ins(Instruction::PopCache);
+                    popped = true;
+                }
                 kind = commit_field_buffer(compiler, kind, &mut field_buffer)?;
                 let rest = std::iter::once(Follow::StaticField(ident)).chain(it.by_ref());
                 kind = emit_after(compiler, rest.collect(), kind, receiver_ty, before)?;
             }
             other => {
+                if restore_early && !popped {
+                    compiler.emit_ins(Instruction::PopCache);
+                    popped = true;
+                }
                 kind = commit_field_buffer(compiler, kind, &mut field_buffer)?;
                 kind = emit(compiler, vec![other], kind)?;
             }

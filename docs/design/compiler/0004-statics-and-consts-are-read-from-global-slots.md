@@ -45,9 +45,9 @@ like) whether written on a variable, after `.`, through `?.`, after a `::` stati
 loads `global("s")` into the cache first), or after a type path (`/datum/w::v++` loads `/datum/w`
 into the cache first), even though a plain read (`a::v`, `/datum/w::v`) returns its declared default
 value. dmasm reproduces this behavior and warns with `ByondScopedVariableUpdate` for every such
-update. For `:=` through `?.` (`a?.o::v := 1`), DreamMaker also restores the cache to an earlier
-object and writes `a.v`, while dmasm writes the target in the source (`a.o.v`) and additionally
-warns with `ByondSafeAssignIntoTarget` (see
+update. Before 516.1691, for `:=` through `?.` (`a?.o::v := 1`), DreamMaker also restores the cache
+to an earlier object and writes `a.v`, while dmasm writes the target in the source (`a.o.v`) and
+additionally warns with `ByondSafeAssignIntoTarget` (see
 [cache use and typing in `?.` and `?:` chains](0003-safe-navigation-chains.md)). Both DreamMaker and
 dmasm refuse plain `=` (`a::v = 1`, `a?.o::v = 1`) on a non-static `::` variable.
 

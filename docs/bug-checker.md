@@ -8,12 +8,12 @@ installation).
 ## Usage
 
 ```sh
-auxtools check tgstation.dme -DCIBUILDING --byond-version 516.1690
+auxtools check world.dme -DCIBUILDING --byond-version 516.1691
 ```
 
 If `DME` is omitted, `auxtools check` uses the sole `.dme` in the current directory. Pass the
 project's build defines with `-D` and the target BYOND build with `--byond-version` (defaults to
-`516.1690`).
+`516.1691`).
 
 ## What it checks
 
@@ -24,8 +24,12 @@ Examples of issues `auxtools check` catches include:
 - `operator**` calling `operator*`
 - Ignored return values from `area/Uncross()` starting in `516.1683`
 - `continue LABEL` and nested-loop `try` crashes before `516.1690`
-- `continue LABEL` rejected for `for` and `while` loops from `516.1690` onward
-- `||=` and `&&=` bugs on `?.` chains
+- `continue LABEL` rejected for `for` loops on `516.1690` and for `while` loops from `516.1690`
+  onward
+- `||=` and `&&=` receiver bugs on `?.` chains before `516.1691`, and same-receiver cache bugs on
+  `516.1691`
+- Safe-chain `++`, `--`, and direct `*` dereferences that hang DreamMaker `516.1691` during
+  compilation
 - `pick()` ending in a zero weight before `516.1689`
 
 See the [proc compiler reference](dmasm-compiler.md#warnings) for the full list.

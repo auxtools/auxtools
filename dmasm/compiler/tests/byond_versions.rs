@@ -1358,3 +1358,91 @@ fn alternating_builds_do_not_contaminate_builtin_tree_cache() {
         assert_eq!(ma_has_pixloc, byond.declares_516_builtins(), "{}", byond);
     }
 }
+
+#[test]
+fn power_pragma_toggles_by_build() {
+    let code = concat!(
+        "#define OPT optimize\n",
+        "#define POW **\n",
+        "#define MODE(x) x\n",
+        "#define OFF off\n",
+        "#define ON on\n",
+        "#define SQUARE(x) x ** 2\n",
+        "/proc/f(a)\n",
+        "\tvar/v1 = SQUARE(a)\n",
+        "#pragma OPT POW MODE(OFF)\n",
+        "\tvar/v2 = SQUARE(a)\n",
+        "\tvar/v3 = a ** -1\n",
+        "#pragma OPT POW MODE(ON)\n",
+        "\tvar/v4 = SQUARE(a)\n",
+        "\tvar/v5 = a ** -1\n",
+        "#pragma OPT POW MODE(OFF)\n",
+        "\tvar/v6 = SQUARE(a)\n",
+        "#pragma optimize ** on\n",
+        "\treturn list(v1, v2, v3, v4, v5, v6, SQUARE(a), a ** -1)\n",
+    );
+    let pow_ops = |byond: ByondVersion| -> Vec<&'static str> {
+        compile_for(byond, code)
+            .unwrap()
+            .lines()
+            .filter_map(|line| match line {
+                "Pow" => Some("Pow"),
+                "PowSquare" => Some("PowSquare"),
+                "PowNegativeOne" => Some("PowNegativeOne"),
+                _ => None,
+            })
+            .collect()
+    };
+
+    for (byond, sticky) in [
+        (B515_1637, false),
+        (ByondVersion::new(516, 1689), false),
+        (ByondVersion::new(516, 1690), true),
+        (ByondVersion::new(516, 1691), false),
+        (ByondVersion::default(), false),
+    ] {
+        let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
+        assert_eq!(ctx.sticky_power_optimization_off(), sticky, "{}", byond);
+        assert_eq!(parse_errors(byond, code), 0, "{}", byond);
+    }
+
+    for byond in [B515_1637, ByondVersion::new(516, 1689)] {
+        assert_eq!(
+            pow_ops(byond),
+            [
+                "PowSquare",
+                "PowSquare",
+                "PowNegativeOne",
+                "PowSquare",
+                "PowNegativeOne",
+                "PowSquare",
+                "PowSquare",
+                "PowNegativeOne",
+            ],
+            "{}",
+            byond
+        );
+    }
+    assert_eq!(
+        pow_ops(ByondVersion::new(516, 1690)),
+        ["PowSquare", "Pow", "Pow", "Pow", "Pow", "Pow", "Pow", "Pow"]
+    );
+    for byond in [ByondVersion::new(516, 1691), ByondVersion::default()] {
+        assert_eq!(
+            pow_ops(byond),
+            [
+                "PowSquare",
+                "Pow",
+                "Pow",
+                "PowSquare",
+                "PowNegativeOne",
+                "Pow",
+                "PowSquare",
+                "PowNegativeOne",
+            ],
+            "{}",
+            byond
+        );
+    }
+}

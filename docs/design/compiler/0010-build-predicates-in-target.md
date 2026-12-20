@@ -5,9 +5,11 @@ Every build threshold is a named predicate on `ByondVersion` in `target.rs`, wit
 comparison or threshold written anywhere else so one file lists everything that varies by build.
 Supporting a new BYOND build means adding or moving predicates there.
 
-Predicates compare only the build number and never the major version, because BYOND numbers builds
-upward across major versions (515.1647 is followed by 516.1648). This invariant holds only while
-BYOND continues doing so.
+Older predicates compare only the build number (`at_least` or `build == ...`), relying on BYOND
+numbering builds upward across 515 and 516 (515.1647 is followed by 516.1648). Predicates scoped to
+the 516 series (such as `sticky_power_optimization_off`, `restores_safe_receivers`,
+`has_stale_logical_test_cache`, and `hangs_on_safe_chain_unary`) check both `major` and `build`
+explicitly.
 
 ## `isnan()` and `isinf()` on constants
 
@@ -65,6 +67,12 @@ options:
   default that reads a subtype's variable into a cross-reference loop that earlier builds accept.
 - **Icon size (`declares_icon_size`, 516.1690 onward):** `/icon/proc/Size` comes from `stddef.dm`.
   An older compilation keeps its original set of procs even if a newer server runs it.
+- **Sticky `#pragma optimize ** off` (`sticky_power_optimization_off`, 516.1690 only):** On
+  516.1690, `#pragma optimize ** on` is accepted but does not re-enable power optimization after
+  `#pragma optimize ** off`. From 516.1691 onward, `#pragma optimize ** on` re-enables it (see
+  [emitting `PowSquare` for `x ** 2` and `x * x`](0017-multiplication-and-powsquare.md)).
+  `ByondVersion::read_as` enables the 516.1690 behavior through
+  `Context::set_sticky_power_optimization_off`.
 
 The compiler, hot reload, and debug server share a cached tree per combination of built-ins
 through `compiler::builtin_object_tree`.

@@ -69,11 +69,13 @@ on these details, except for the deliberate divergences and deliberate limits no
   `PushCache` and `PopCache` around the arguments (`l[1].g()`). Deliberate difference: dmasm also
   emits `CallStatement` for the call left by a folded `&&` or `||` chain or the chosen branch of a
   constant ternary (also inside parentheses), where DreamMaker emits `Call`, so that opcode differs.
-- **Parameter defaults:** Before 516.1690, DreamMaker reads a parameter default that is a variable, or a `.` field
-  chain of one, divided by a number without spaces (`a/2`, `a.b/10`) as a path, dropping the
-  division. Deliberate divergence: dmasm performs the division and warns
-  `ByondDefaultDivisionDropped` for any default of that shape, because the parsed tree does not
-  record the spacing.
+- **Parameter defaults and global initializers:** Before 516.1690, DreamMaker reads a parameter
+  default that is a variable, or a `.` field chain of one, divided by a number without spaces
+  (`a/2`, `a.b/10`) as a path, dropping the division. Parameter defaults divide from 516.1690
+  onward, while global variable initializers (`var/x = G/10`, `var/x = (G/10)`) still drop the
+  division on 516.1690 and divide from 516.1691 onward. Deliberate divergence: dmasm performs the
+  division and warns `ByondDefaultDivisionDropped` for parameter defaults of that shape before
+  516.1690, because the parsed tree does not record the spacing.
 - **`input()` with two `in` lists:** `input("x") in L in M` parses as `input("x") in (L in M)`,
   while DreamMaker 516.1689 compiles `(input("x") in L) in M`. Deliberate limit: dmasm refuses it as
   unsupported. A parenthesized list (`input("x") in (L in M)`) compiles. (`locate()` already stops

@@ -6,7 +6,7 @@ pub struct ByondVersion {
 }
 
 impl ByondVersion {
-    pub const LATEST: ByondVersion = ByondVersion::new(516, 1690);
+    pub const LATEST: ByondVersion = ByondVersion::new(516, 1691);
 
     pub const fn new(major: u32, build: u32) -> Self {
         ByondVersion { major, build }
@@ -29,6 +29,7 @@ impl ByondVersion {
             self.mutable_appearance_without_builtin_procs(),
         );
         ctx.set_pre_1685_type_defaults(!self.compiles_parent_defaults_first());
+        ctx.set_sticky_power_optimization_off(self.sticky_power_optimization_off());
     }
 }
 
@@ -133,6 +134,18 @@ impl ByondVersion {
         self.at_least(1690)
     }
 
+    pub(crate) const fn restores_safe_receivers(self) -> bool {
+        self.major == 516 && self.build >= 1691
+    }
+
+    pub(crate) const fn has_stale_logical_test_cache(self) -> bool {
+        self.major == 516 && self.build == 1691
+    }
+
+    pub(crate) const fn hangs_on_safe_chain_unary(self) -> bool {
+        self.major == 516 && self.build == 1691
+    }
+
     pub(crate) const fn keeps_zero_pick_weight(self) -> bool {
         self.at_least(1689)
     }
@@ -147,7 +160,11 @@ impl ByondVersion {
         !self.at_least(1690)
     }
 
-    pub(crate) const fn rejects_continue_to_for_or_while(self) -> bool {
+    pub(crate) const fn rejects_continue_to_for(self) -> bool {
+        self.major == 516 && self.build == 1690
+    }
+
+    pub(crate) const fn rejects_continue_to_while(self) -> bool {
         self.at_least(1690)
     }
 
@@ -155,8 +172,12 @@ impl ByondVersion {
         !self.at_least(1690)
     }
 
+    pub(crate) const fn discards_standalone_increment(self) -> bool {
+        !self.at_least(1690)
+    }
+
     pub(crate) const fn corrupts_standalone_increment(self) -> bool {
-        self.at_least(1690)
+        self.major == 516 && self.build == 1690
     }
 
     pub(crate) const fn find_calls_compare_operator(self) -> bool {
@@ -199,6 +220,10 @@ impl ByondVersion {
 
     pub(crate) const fn supports_power_pragma(self) -> bool {
         self.at_least(1690)
+    }
+
+    pub(crate) const fn sticky_power_optimization_off(self) -> bool {
+        self.major == 516 && self.build == 1690
     }
 
     pub(crate) const BUILTIN_CONFIG_COUNT: usize = 6;

@@ -70,9 +70,11 @@
 /proc/t19(datum/w/a, list/l)
 	for (a?.l[1].y in l)
 		world << 1
+#if DM_VERSION != 516 || DM_BUILD != 1691
 /proc/t20(datum/w/a, list/l)
 	for (*a?.y in l)
 		world << 1
+#endif
 /proc/t21(datum/w/a, list/l)
 	for (a?.f().y in l)
 		world << 1

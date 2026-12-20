@@ -272,3 +272,169 @@ fn pre_1668_deref_field_updates_appear_in_known_bugs() {
     assert!(old.iter().all(|b| !b.text.contains("dmasm")));
     assert!(run(ByondVersion::new(516, 1668)).is_empty());
 }
+
+#[test]
+fn safe_chain_unary_hangs_warn_only_on_516_1691() {
+    let src = "\
+/datum/box
+\tvar/v
+\tvar/datum/box/o
+/datum/box/proc/me() as /datum/box
+\treturn src
+/proc/hangs(datum/box/a, list/l)
+\ta?.v++
+\t--a?.v
+\ta?.me().v++
+\tl?[1]++
+\t(a?.v)++
+\tvar/r = a?.v++
+\t*a?.v = 1
+\tr = *a?.v
+\tr = *(a?.v)
+\tdel *a?.v
+\tfor (*a?.v in l)
+\t\tr = 1
+\tfor (var/i = 0; i < 1; a?.v++)
+\t\tr = i
+\tr = *-++a?.v
+\tr = a?:v++
+\treturn r
+/proc/safe(datum/box/a, list/l)
+\ta?.v += 1
+\ta?.v = 1
+\tvar/r = a?.v
+\tr = -a?.v
+\tr = !a?.v
+\tr = *-a?.v
+\tr = *!a?.o.v
+\tdel a?.v
+\tfor (a?.v in l)
+\t\tr = 1
+\ta.v++
+\tr = *a.v
+\tl[a?.v]++
+\t(a?.o).v++
+\treturn r
+";
+    let run = |byond: ByondVersion| {
+        let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
+        let pp = dreammaker::Preprocessor::from_buffer(&ctx, "hangs.dm".into(), src);
+        let mut parser = dreammaker::Parser::new(&ctx, pp);
+        parser.enable_procs();
+        let tree = parser.parse_object_tree();
+        assert!(ctx.errors().is_empty(), "{:?}", ctx.errors());
+        let mut snapshot = Snapshot::from_tree(ctx, tree);
+        snapshot.set_byond(byond);
+        snapshot.known_bugs()
+    };
+    let on_1691 = run(ByondVersion::new(516, 1691));
+    assert!(on_1691.not_checked.is_empty(), "{:?}", on_1691.not_checked);
+    assert!(
+        on_1691.bugs.iter().all(|b| !b.text.contains("dmasm")),
+        "{:?}",
+        on_1691.bugs
+    );
+    let hang_bugs: Vec<_> = on_1691
+        .bugs
+        .iter()
+        .filter(|b| b.id == Id::ByondSafeChainUnaryHang)
+        .map(|b| (b.proc.to_string(), b.line.unwrap()))
+        .collect();
+    assert_eq!(
+        hang_bugs,
+        [
+            ("/hangs".to_owned(), 7),
+            ("/hangs".to_owned(), 8),
+            ("/hangs".to_owned(), 9),
+            ("/hangs".to_owned(), 10),
+            ("/hangs".to_owned(), 11),
+            ("/hangs".to_owned(), 12),
+            ("/hangs".to_owned(), 13),
+            ("/hangs".to_owned(), 14),
+            ("/hangs".to_owned(), 15),
+            ("/hangs".to_owned(), 16),
+            ("/hangs".to_owned(), 17),
+            ("/hangs".to_owned(), 19),
+            ("/hangs".to_owned(), 21),
+            ("/hangs".to_owned(), 22),
+        ]
+    );
+    for byond in [
+        ByondVersion::new(516, 1690),
+        ByondVersion::new(516, 1692),
+        ByondVersion::new(515, 1691),
+    ] {
+        let found = run(byond);
+        assert!(
+            found.not_checked.is_empty(),
+            "{byond}: {:?}",
+            found.not_checked
+        );
+        let hangs: Vec<_> = found
+            .bugs
+            .iter()
+            .filter(|b| b.id == Id::ByondSafeChainUnaryHang)
+            .collect();
+        assert!(hangs.is_empty(), "{byond}: {:?}", hangs);
+    }
+}
+
+#[test]
+fn safe_logical_write_warning_stops_from_516_1691() {
+    let has_logical_write = |byond: ByondVersion| {
+        checked(byond)
+            .bugs
+            .iter()
+            .any(|b| b.id == Id::ByondSafeLogicalWrite)
+    };
+    assert!(has_logical_write(ByondVersion::new(516, 1690)));
+    assert!(!has_logical_write(ByondVersion::new(516, 1691)));
+    assert!(!has_logical_write(ByondVersion::new(516, 1692)));
+}
+
+#[test]
+fn build_1690_warnings_are_scoped_to_major_516() {
+    let src = "\
+/datum/n/proc/operator++(a)
+\treturn src
+/proc/looped(list/l)
+\touter:
+\t\tfor (var/x in l)
+\t\t\tcontinue outer
+";
+    let run = |byond: ByondVersion| {
+        let ctx = dreammaker::Context::default();
+        byond.read_as(&ctx);
+        let pp = dreammaker::Preprocessor::from_buffer(&ctx, "major.dm".into(), src);
+        let mut parser = dreammaker::Parser::new(&ctx, pp);
+        parser.enable_procs();
+        let tree = parser.parse_object_tree();
+        assert!(ctx.errors().is_empty(), "{:?}", ctx.errors());
+        let mut snapshot = Snapshot::from_tree(ctx, tree);
+        snapshot.set_byond(byond);
+        snapshot.known_bugs().bugs
+    };
+    let on_516 = run(ByondVersion::new(516, 1690));
+    assert!(on_516.iter().any(|b| {
+        b.id == Id::ByondLabeledContinueRejected && b.text.contains("to a `for` loop")
+    }));
+    assert!(on_516
+        .iter()
+        .any(|b| b.id == Id::ByondIncrementOperator && b.text.contains("invalid value")));
+    let on_515 = run(ByondVersion::new(515, 1690));
+    assert!(
+        !on_515
+            .iter()
+            .any(|b| b.id == Id::ByondLabeledContinueRejected),
+        "{:?}",
+        on_515
+    );
+    assert!(
+        !on_515
+            .iter()
+            .any(|b| b.id == Id::ByondIncrementOperator && b.text.contains("invalid value")),
+        "{:?}",
+        on_515
+    );
+}
