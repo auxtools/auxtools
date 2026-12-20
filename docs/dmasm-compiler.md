@@ -122,7 +122,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Out-of-range constants in `&`, `\|`, `^`, `<<`, `>>` | Converts to 24 bits in ways that vary across builds and cases | Uses the low 24 bits of the nearest 32-bit integer |
 | `pick()` ending in a weight-zero entry, before 516.1689 | Jumps outside the proc if no earlier entry is chosen | Selects the last entry whose weight is not a constant zero |
 | `continue LABEL` to a labeled block containing `do` ... `while`, inside a counted `for` loop before 516.1690 | Pops the `for` loop's range (`PopN`) before jumping, crashing the server | Leaves the range on the stack |
-| `continue LABEL` targeting a `for` loop on 516.1690, or a `while` loop on 516.1690–516.1691 and (unless its body is a single `for` loop) from 516.1692 | Rejects the label even when it names the loop (`do` loops work, `for` loops work again from 516.1691, and `while` loops whose body is a single `for` loop work from 516.1692) | Warns and continues the named loop |
+| `continue LABEL` targeting a `for` loop on 516.1690, or a `while` loop on 516.1690–516.1691 and (unless its body is a single `for` loop) on 516.1692 | Rejects the label even when it names the loop (`do` loops work, `for` loops work again from 516.1691, sole-`for` `while` loops work on 516.1692, and all `while` loops work again from 516.1693) | Warns and continues the named loop |
 
 dmasm rejects hexadecimal literals longer than eight digits and octal literals that do not fit in an
 `i32`. DreamMaker converts them in an unusual way that dmasm does not replicate (for example,
@@ -156,8 +156,8 @@ details and compatibility-only differences. Each BYOND bug has a `Byond` ID shar
   (`ByondSafeLogicalWrite`), `:=` through safe chains before
   516.1691 where DreamMaker writes to an earlier object, indexed pointers from 516.1668, `*(&x)`
   and related `&` forms before 516.1668, in-place updates of dereferenced fields before 516.1668,
-  `pick()` ending in a zero weight before 516.1689, rejected labeled `continue` targets from
-  516.1690, and these additional diagnostics:
+  `pick()` ending in a zero weight before 516.1689, rejected labeled `continue` targets on
+  516.1690–516.1692, and these additional diagnostics:
   - `ByondCachedAssignmentResult`: nested compound assignment results listed under
     [Known differences](#known-differences) (such as `return (a.items[1].child.x += 7)`). Standalone
     statements and direct field chains (such as `return (a.child.x += 7)`) do not warn. Store the

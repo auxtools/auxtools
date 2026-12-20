@@ -491,6 +491,7 @@ fn labeled_while_continue_warnings_follow_516_1692_shape_rules() {
         ByondVersion::new(515, 1647),
         ByondVersion::new(515, 1692),
         ByondVersion::new(516, 1689),
+        ByondVersion::new(516, 1693),
         ByondVersion::new(517, 1692),
     ] {
         assert!(rejected_procs(byond).is_empty(), "{}", byond);

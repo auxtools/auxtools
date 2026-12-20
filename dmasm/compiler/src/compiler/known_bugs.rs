@@ -277,9 +277,9 @@ impl Walk<'_, '_> {
                     Id::ByondLabeledContinueRejected,
                     line,
                     &format!(
-                        "`continue {name}`: DreamMaker 516.1690 and later reject a labeled \
+                        "`continue {name}`: DreamMaker 516.1690–516.1692 reject a labeled \
                          `continue` to a `while` loop (except when the `while` body is a single \
-                         `for` loop from 516.1692). Use a plain `continue` if this is the \
+                         `for` loop on 516.1692). Use a plain `continue` if this is the \
                          innermost loop."
                     ),
                 );

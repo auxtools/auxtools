@@ -11,11 +11,12 @@ label.
   516.1690 onward. On 516.1690, DreamMaker rejects `continue LABEL` for `for` and `while` loops,
   even from inside the target loop itself, while accepting labeled `do` loops and labeled `break`.
   From 516.1691 onward, `continue LABEL` works for all `for` loops (including `for ()` and
-  `for (;;)`), while 516.1691 still rejects it for all `while` loops. From 516.1692 onward,
-  DreamMaker accepts `continue LABEL` targeting a `while` loop only when the `while` body consists
-  solely of one `for` loop (range, list, key-value, 3-clause, or infinite), and still rejects a
-  direct `continue`, a sole `if`, a nested `while` or `do`, a labeled inner `for`, or any sibling
-  statement (including a `var` declaration) before or after the `for`. dmasm warns on the rejected
+  `for (;;)`), while 516.1691 still rejects it for all `while` loops. On 516.1692, DreamMaker
+  accepts `continue LABEL` targeting a `while` loop only when the `while` body consists solely of
+  one `for` loop (range, list, key-value, 3-clause, or infinite), and still rejects a direct
+  `continue`, a sole `if`, a nested `while` or `do`, a labeled inner `for`, or any sibling
+  statement (including a `var` declaration) before or after the `for`. From 516.1693 onward,
+  DreamMaker accepts `continue LABEL` for all `while` loops again. dmasm warns on the rejected
   targets and keeps the jump to the intended loop so a reload can still run it.
 - Deliberate limit: the known-bug walk (`Walk::block`) clears its loop stack inside a `spawn` block
   because the spawned code runs after the surrounding loops have moved on. As a result, it does not

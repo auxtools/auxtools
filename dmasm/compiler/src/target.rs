@@ -181,12 +181,10 @@ impl ByondVersion {
     }
 
     pub(crate) const fn rejects_continue_to_while(self, sole_for_body: bool) -> bool {
-        if self.major != 516 || self.build < 1690 {
-            false
-        } else if self.build < 1692 {
-            true
-        } else {
-            !sole_for_body
+        match (self.major, self.build) {
+            (516, 1690 | 1691) => true,
+            (516, 1692) => !sole_for_body,
+            _ => false,
         }
     }
 

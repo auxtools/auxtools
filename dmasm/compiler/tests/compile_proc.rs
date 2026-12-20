@@ -3862,7 +3862,7 @@ fn code_that_byond_gets_wrong_is_warned_about() {
             v(1690),
             "line 5: `continue outer`: DreamMaker 516.1690 rejects a labeled `continue` to a `for` loop",
         );
-        for build in [1689, 1691, 1692] {
+        for build in [1689, 1691, 1692, 1693] {
             quiet(&code, "", "f", v(build));
         }
         quiet(
@@ -3872,8 +3872,8 @@ fn code_that_byond_gets_wrong_is_warned_about() {
             v(1690),
         );
     }
-    let while_msg = "DreamMaker 516.1690 and later reject a labeled `continue` to a `while` loop \
-                     (except when the `while` body is a single `for` loop from 516.1692)";
+    let while_msg = "DreamMaker 516.1690–516.1692 reject a labeled `continue` to a `while` loop \
+                     (except when the `while` body is a single `for` loop on 516.1692)";
     for (body, line, supports_515) in [
         ("\t\t\tfor (var/i in 1 to 2)\n\t\t\t\tcontinue outer\n", 5, true),
         ("\t\t\tfor (var/m in list(1))\n\t\t\t\tcontinue outer\n", 5, true),
@@ -3891,6 +3891,7 @@ fn code_that_byond_gets_wrong_is_warned_about() {
         for byond in [
             v(1689),
             v(1692),
+            v(1693),
             dmasm_compiler::ByondVersion::new(515, 1691),
             dmasm_compiler::ByondVersion::new(517, 1691),
         ] {
@@ -3920,6 +3921,7 @@ fn code_that_byond_gets_wrong_is_warned_about() {
             dmasm_compiler::ByondVersion::new(515, 1647),
             dmasm_compiler::ByondVersion::new(515, 1692),
             v(1689),
+            v(1693),
             dmasm_compiler::ByondVersion::new(517, 1692),
         ] {
             quiet(&code, "", "f", byond);
@@ -3931,7 +3933,7 @@ fn code_that_byond_gets_wrong_is_warned_about() {
     ] {
         let baseline = dmasm_bytecode::format(&compiled_of(code, "", "f", v(1689)).nodes);
         assert!(baseline.contains("JmpLoop"), "{}", baseline);
-        for build in [1690, 1691, 1692] {
+        for build in [1690, 1691, 1692, 1693] {
             assert_eq!(
                 dmasm_bytecode::format(&compiled_of(code, "", "f", v(build)).nodes),
                 baseline,
@@ -3940,7 +3942,7 @@ fn code_that_byond_gets_wrong_is_warned_about() {
             );
         }
     }
-    for build in [1690, 1691, 1692] {
+    for build in [1690, 1691, 1692, 1693] {
         quiet(
             &nested(list, "if (1)", "for (var/b in list(1))"),
             "",

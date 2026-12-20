@@ -25,8 +25,7 @@ Examples of issues `auxtools check` catches include:
 - Ignored return values from `area/Uncross()` starting in `516.1683`
 - `continue LABEL` and nested-loop `try` crashes before `516.1690`
 - `continue LABEL` rejected for `for` loops on `516.1690`, for all `while` loops on
-  `516.1690–516.1691`, and from `516.1692` onward for `while` loops whose body is not a single `for`
-  loop
+  `516.1690–516.1691`, and on `516.1692` for `while` loops whose body is not a single `for` loop
 - `||=` and `&&=` receiver bugs on multi-field `?.` chains before `516.1691`, direct `?.` engine
   built-in variables on `516.1673–516.1691`, same-receiver plain chains on `516.1691`, and cached
   engine built-in variables from `516.1692`
