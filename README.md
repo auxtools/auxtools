@@ -112,7 +112,7 @@ lifecycle and thread-safety rules.
 
 ## Supported BYOND builds
 
-auxtools supports BYOND `515.1637–515.1647` and `516.1648–516.1691` on Windows and Linux, and
+auxtools supports BYOND `515.1637–515.1647` and `516.1648–516.1692` on Windows and Linux, and
 attempts newer builds. See [ci/supported-builds.txt](ci/supported-builds.txt) for the exact list of
 tested builds and [ci/known-broken-builds.txt](ci/known-broken-builds.txt) for builds known to be
 broken.

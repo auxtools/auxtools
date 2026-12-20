@@ -53,6 +53,12 @@ fn ret(byond: ByondVersion, expr: &str) -> String {
 }
 
 #[test]
+fn latest_target_is_516_1692() {
+    assert_eq!(ByondVersion::LATEST, ByondVersion::new(516, 1692));
+    assert_eq!(ByondVersion::default(), ByondVersion::LATEST);
+}
+
+#[test]
 fn trig_instructions() {
     for (f, old, new) in [
         ("sin", "Sin", "Sin2"),
@@ -1441,6 +1447,79 @@ fn power_pragma_toggles_by_build() {
                 "PowSquare",
                 "PowNegativeOne",
             ],
+            "{}",
+            byond
+        );
+    }
+}
+
+#[test]
+fn byond_516_1692_logical_test_and_safe_deref_boundaries() {
+    let types =
+        "/datum/w\n\tvar/v\n\tvar/x\n\tvar/static/sv\n\tproc/g() as /datum/w\n\t\treturn src\n";
+    let plain_or = format!("{types}/proc/f(datum/w/a)\n\ta.x ||= 1\n");
+    let cached_or = format!("{types}/proc/f(datum/w/a)\n\ta.g().x ||= 1\n");
+    let safe_deref = format!("{types}/proc/f(datum/w/a)\n\treturn *a?.v\n");
+    let safe_static_inc = format!("{types}/proc/f(datum/w/a)\n\treturn *a?.sv++\n");
+    let b1690 = ByondVersion::new(516, 1690);
+    let b1691 = ByondVersion::new(516, 1691);
+    let b1692 = ByondVersion::new(516, 1692);
+    let b515_1692 = ByondVersion::new(515, 1692);
+    let b517_1692 = ByondVersion::new(517, 1692);
+
+    assert!(compile_for(b1691, &plain_or)
+        .unwrap()
+        .starts_with("PushCache\n"));
+    for byond in [b1690, b1692, b515_1692, b517_1692] {
+        assert!(
+            compile_for(byond, &plain_or)
+                .unwrap()
+                .starts_with("GetVar cache = arg(0); cache[\"x\"]\n"),
+            "{}",
+            byond
+        );
+    }
+
+    for byond in [b1691, b1692] {
+        assert!(
+            compile_for(byond, &cached_or)
+                .unwrap()
+                .contains("SetVar cache\nPushCache\nGetVar cache[\"x\"]\nPopCache\n"),
+            "{}",
+            byond
+        );
+    }
+    for byond in [b1690, b515_1692, b517_1692] {
+        assert!(
+            compile_for(byond, &cached_or)
+                .unwrap()
+                .contains("SetVar cache\nGetVar cache[\"x\"]\nTest\n"),
+            "{}",
+            byond
+        );
+    }
+
+    assert!(compile_for(b1691, &safe_deref)
+        .unwrap()
+        .contains("PushCache\nPopCache\nGetVar *cache[\"v\"]\n"));
+    for byond in [b1690, b1692, b515_1692, b517_1692] {
+        assert!(
+            compile_for(byond, &safe_deref)
+                .unwrap()
+                .contains("PushCache\nGetVar *cache[\"v\"]\nPopCache\n"),
+            "{}",
+            byond
+        );
+    }
+
+    assert!(compile_for(b1692, &safe_static_inc).unwrap().contains(
+        "PushCache\nPopCache\nPostInc global(\"sv\")\nSetVar cache_key\nGetVar *cache_key\n"
+    ));
+    for byond in [b1690, b1691, b515_1692, b517_1692] {
+        assert!(
+            compile_for(byond, &safe_static_inc)
+                .unwrap()
+                .contains("PushCache\nPostInc global(\"sv\")\n"),
             "{}",
             byond
         );

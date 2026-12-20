@@ -145,8 +145,8 @@ pub mod type_fields {
 
 const PROC_VALUE: u32 = 0x26;
 
-unsafe fn path_cache(build: u32, register: Option<usize>) -> Option<*const *mut u8> {
-	if !(builds::TYPEPATHS..=builds::NEWEST_CHECKED).contains(&build) {
+unsafe fn path_cache(major: u32, build: u32, register: Option<usize>) -> Option<*const *mut u8> {
+	if !builds::path_cache_checked(major, build) {
 		return None;
 	}
 	let code = std::slice::from_raw_parts(register? as *const u8, 0x100);
@@ -161,7 +161,7 @@ unsafe fn path_cache(build: u32, register: Option<usize>) -> Option<*const *mut 
 /// BYOND does not refresh cached misses when new procs or types are added.
 /// [`add_proc`] and [`add_type`] call this automatically. Does nothing if no
 /// miss is cached for `path`, if the cache cannot be located, or on builds
-/// outside `1641`–`1691`.
+/// outside `515.1641`–`515.1647` and `516.1648`–`516.1692`.
 pub unsafe fn recache_path(path: u32, value: [u32; 2]) {
 	const TEXT: u8 = 0x06;
 	const VALUE: usize = 0x08;
@@ -329,7 +329,7 @@ unsafe fn misc_intern(build: u32) -> Result<MiscIntern, String> {
 }
 
 fn resolve() -> Result<Functions, String> {
-	let build = crate::registry::byond_build()?;
+	let (_, (major, build)) = crate::registry::current_module_and_version()?;
 	let type_count = find!("obj_type_count")?;
 	#[cfg(windows)]
 	let type_table = type_count - 4;
@@ -351,7 +351,7 @@ fn resolve() -> Result<Functions, String> {
 			alloc_shared: std::mem::transmute(find!("AllocShared")?),
 			free_shared: std::mem::transmute(find!("FreeShared")?),
 			copy_shared: std::mem::transmute(find!("CopyShared")?),
-			path_cache: path_cache(build, register_typepath.clone().ok().flatten()),
+			path_cache: path_cache(major, build, register_typepath.clone().ok().flatten()),
 			register_typepath: register_typepath.map(|address| address.map(|address| std::mem::transmute::<usize, extern "C" fn(u32)>(address))),
 			type_stride: type_stride(build),
 			crt_realloc: crt_realloc()?,
@@ -1448,7 +1448,8 @@ pub unsafe fn copy_type_matrix(type_id: u32, from: u32, offset: usize) -> Result
 
 #[cfg(test)]
 mod tests {
-	use super::LeakedCache;
+	use super::{path_cache, LeakedCache};
+	use crate::registry::builds;
 
 	#[test]
 	fn a_forgotten_cache_value_stays_readable_and_the_next_one_is_made_again() {
@@ -1460,5 +1461,35 @@ mod tests {
 		let second = CACHE.get_or_leak(|| "second".to_owned());
 		assert_eq!(first, "first");
 		assert_eq!(second, "second");
+	}
+
+	#[test]
+	fn path_cache_checks_major_and_build_ceiling() {
+		assert_eq!(builds::NEWEST_CHECKED, 1692);
+		let mut code = [0x90u8; 0x100];
+		let expected_addr: u32 = 0x1234_5678;
+		code[0] = 0x68;
+		code[1..5].copy_from_slice(&expected_addr.to_le_bytes());
+		code[5] = 0xE8;
+		let register = Some(code.as_ptr() as usize);
+
+		for (major, build) in [(515, 1641), (515, 1647), (516, 1648), (516, 1691), (516, 1692)] {
+			assert!(builds::path_cache_checked(major, build), "{major}.{build} should be checked");
+			let found = unsafe { path_cache(major, build, register) };
+			assert_eq!(found, Some(expected_addr as usize as *const *mut u8), "{major}.{build}");
+		}
+		for (major, build) in [
+			(514, 1645),
+			(515, 1640),
+			(515, 1648),
+			(515, 1692),
+			(516, 1647),
+			(516, 1693),
+			(517, 1648),
+			(517, 1692)
+		] {
+			assert!(!builds::path_cache_checked(major, build), "{major}.{build} should not be checked");
+			assert_eq!(unsafe { path_cache(major, build, register) }, None, "{major}.{build}");
+		}
 	}
 }

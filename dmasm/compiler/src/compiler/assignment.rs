@@ -361,7 +361,8 @@ fn emit_value_assignment(
                 _ => return Err(CompileError::ExpectedLValue),
             };
             super::unary::warn_deref_update_receiver(compiler, &var);
-            let saves_test_cache = compiler.byond.restores_safe_receivers() && cached;
+            let saves_test_cache =
+                super::statements::saves_logical_test_cache(compiler, &var, cached);
             let test =
                 super::statements::emit_logical_test_get(compiler, &var, saves_test_cache, false);
             compiler.emit_ins(if op == AssignOp::OrAssign {
@@ -380,7 +381,9 @@ fn emit_value_assignment(
             let read_global = compiler.global_field;
             if cached {
                 let element = var == Variable::CacheIndex;
-                super::statements::keep_cache_across_value(compiler, start, rhs, element);
+                super::statements::keep_logical_rhs_cache(
+                    compiler, start, lhs, rhs, &test, element,
+                );
             }
             compiler.global_field = outer_global || read_global;
             compiler.emit_ins(Instruction::SetVarExpr(var));

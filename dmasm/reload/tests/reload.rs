@@ -1937,9 +1937,13 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
             .collect()
     };
 
-    for (build, sticky_off) in [(1690, true), (1691, false)] {
+    for ((major, build), sticky_off) in [
+        ((516, 1690), true),
+        ((516, 1691), false),
+        ((516, 1692), false),
+    ] {
         let world = World::new(
-            &format!("power-pragma-exit-516-{build}"),
+            &format!("power-pragma-exit-{major}-{build}"),
             "/proc/after(x)\n\treturn SQUARE(x)\n",
         );
         std::fs::write(
@@ -1973,7 +1977,7 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
             Snapshot::parse(
                 &world.dir.join("world.dme"),
                 &ParseOptions {
-                    byond: Some((516, build)),
+                    byond: Some((major, build)),
                     ..Default::default()
                 },
             )
@@ -1988,7 +1992,11 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
         )
         .unwrap();
         let reload = snap.reload_file(&world.dir, mid).unwrap();
-        assert_eq!(reloaded(&reload.changes), [key("/mid", 0)], "{build}");
+        assert_eq!(
+            reloaded(&reload.changes),
+            [key("/mid", 0)],
+            "{major}.{build}"
+        );
         assert_eq!(
             pow_ops(&reload.changes.plan.reloads[0].nodes),
             if sticky_off {
@@ -2002,7 +2010,7 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
                     Instruction::Pow,
                 ]
             },
-            "{build}"
+            "{major}.{build}"
         );
         assert_eq!(
             reloaded(&diff(
@@ -2011,7 +2019,7 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
                 Some(&HashSet::from([mid.to_owned()]))
             )),
             [key("/mid", 0)],
-            "{build}"
+            "{major}.{build}"
         );
 
         reset();
@@ -2019,19 +2027,20 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
         std::fs::write(world.dir.join(on), "").unwrap();
         let res = snap.reload_file(&world.dir, on);
         if sticky_off {
-            assert!(res.unwrap().changes.is_empty(), "{}", build);
+            assert!(res.unwrap().changes.is_empty(), "{}.{}", major, build);
         } else {
             assert!(
                 res.err().unwrap().contains("power optimization"),
-                "{}",
+                "{}.{}",
+                major,
                 build
             );
             let full = diff(&snap, &parse(), Some(&HashSet::from([on.to_owned()])));
-            assert_eq!(reloaded(&full), [key("/after", 0)], "{build}");
+            assert_eq!(reloaded(&full), [key("/after", 0)], "{major}.{build}");
             assert_eq!(
                 pow_ops(&full.plan.reloads[0].nodes),
                 [Instruction::Pow],
-                "{build}"
+                "{major}.{build}"
             );
         }
 
@@ -2046,16 +2055,21 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
         if sticky_off {
             assert!(
                 res.err().unwrap().contains("power optimization"),
-                "{}",
+                "{}.{}",
+                major,
                 build
             );
         } else {
             let reload = res.unwrap();
-            assert_eq!(reloaded(&reload.changes), [key("/clean", 0)], "{build}");
+            assert_eq!(
+                reloaded(&reload.changes),
+                [key("/clean", 0)],
+                "{major}.{build}"
+            );
             assert_eq!(
                 pow_ops(&reload.changes.plan.reloads[0].nodes),
                 [Instruction::Pow, Instruction::PowSquare],
-                "{build}"
+                "{major}.{build}"
             );
             assert_eq!(
                 reloaded(&diff(
@@ -2064,7 +2078,7 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
                     Some(&HashSet::from([clean.to_owned()]))
                 )),
                 [key("/clean", 0)],
-                "{build}"
+                "{major}.{build}"
             );
         }
 
@@ -2079,7 +2093,7 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
             } else {
                 Instruction::PowNegativeOne
             }],
-            "{build}"
+            "{major}.{build}"
         );
     }
 }
