@@ -36,6 +36,8 @@ pub const LINUX_REMOVE_FROM_LIST_ON_STACK: u32 = 1674;
 /// type, changing the function prologue matched by `register_typepath`.
 pub const TYPEPATH_NONE_CHECK: u32 = 1686;
 
+pub(super) const LINUX_PARENT_HANDLER_FRAME_POINTER: u32 = 1693;
+
 /// Newest verified BYOND build (`516.1693`).
 ///
 /// Newer builds still attempt symbol recipes and appearance layout validation,

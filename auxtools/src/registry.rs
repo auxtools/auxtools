@@ -1034,6 +1034,10 @@ mod tests {
 		);
 		assert_eq!(range("appearance_send", 1643), (1637, 1643));
 		assert_eq!(range("appearance_send", 1645), (1644, u32::MAX));
+		assert_eq!(range("call_parent_handler", 1664), (1664, 1692));
+		assert_eq!(range("call_parent_handler", 1692), (1664, 1692));
+		assert_eq!(range("call_parent_handler", 1693), (1693, u32::MAX));
+		assert_eq!(range("call_parent_handler", 5000), (1693, u32::MAX));
 		assert_eq!(
 			range("misc_intern", 1700),
 			(1637, 1643),
