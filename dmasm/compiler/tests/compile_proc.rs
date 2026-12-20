@@ -8198,6 +8198,7 @@ fn safe_deref_restore_order_and_receiver_warning_on_516_1692() {
     let b1690 = ByondVersion::new(516, 1690);
     let b1691 = ByondVersion::new(516, 1691);
     let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
     let b515_1692 = ByondVersion::new(515, 1692);
     let b517_1692 = ByondVersion::new(517, 1692);
 
@@ -8231,7 +8232,8 @@ fn safe_deref_restore_order_and_receiver_warning_on_516_1692() {
         assert!(
             compiled.byond_bugs[0]
                 .text
-                .contains("assignment through a dereferenced"),
+                .contains("assignment through a dereferenced")
+                && compiled.byond_bugs[0].text.contains("on 516.1692"),
             "516.1692 {}: {}",
             name,
             compiled.byond_bugs[0].text
@@ -8251,6 +8253,27 @@ fn safe_deref_restore_order_and_receiver_warning_on_516_1692() {
             "516.1691 {}: {:?}",
             name,
             c1691.byond_bugs
+        );
+        let c1693 = compiled_of(code, "", name, b1693);
+        let formatted_1693 = dmasm_bytecode::format(&c1693.nodes);
+        let pop_1693 = formatted_1693.find("PopCache").expect("PopCache");
+        let write_1693 = formatted_1693
+            .find("SetVar *cache")
+            .or_else(|| formatted_1693.find("AugAdd *cache"))
+            .or_else(|| formatted_1693.find("AssignInto *cache"))
+            .or_else(|| formatted_1693.find("GetVar *cache[\"v\"]"))
+            .expect("deref access");
+        assert!(
+            pop_1693 < write_1693,
+            "516.1693 {}:\n{}",
+            name,
+            formatted_1693
+        );
+        assert!(
+            c1693.byond_bugs.is_empty(),
+            "516.1693 {}: {:?}",
+            name,
+            c1693.byond_bugs
         );
     }
 
@@ -8283,18 +8306,35 @@ fn safe_deref_restore_order_and_receiver_warning_on_516_1692() {
         "ok_nested_logical",
         "ok_call_arg",
     ] {
-        let compiled = compiled_of(code, "", name, b1692);
-        assert!(
-            compiled.byond_bugs.is_empty(),
-            "516.1692 {}: {:?}",
-            name,
-            compiled.byond_bugs
-        );
+        for byond in [b1692, b1693] {
+            let compiled = compiled_of(code, "", name, byond);
+            assert!(
+                compiled.byond_bugs.is_empty(),
+                "{} {}: {:?}",
+                byond,
+                name,
+                compiled.byond_bugs
+            );
+        }
     }
 
     assert_has(
         &compile_on(code, "", "ok_lit", b1692),
         &["PushCache", "PushInt 1", "SetVar *cache[\"v\"]", "PopCache"],
+    );
+    assert_has(
+        &compile_on(code, "", "ok_lit", b1693),
+        &["PushCache", "PushInt 1", "PopCache", "SetVar *cache[\"v\"]"],
+    );
+    assert_has(
+        &compile_on(code, "", "w_val", b1693),
+        &[
+            "PushCache",
+            "GetVar cache = arg(1); cache[\"x\"]",
+            "PushTop",
+            "PopCache",
+            "SetVar *cache[\"v\"]",
+        ],
     );
     assert_has(
         &compile_on(code, "", "ok_logical", b1692),
@@ -8316,6 +8356,24 @@ fn safe_deref_restore_order_and_receiver_warning_on_516_1692() {
         ],
     );
     assert_has(
+        &compile_on(code, "", "ok_logical", b1693),
+        &[
+            "SetCachePopJmpIfNull LAB_0001",
+            "PushCache",
+            "PopCache",
+            "PushCache",
+            "GetVar *cache[\"v\"]",
+            "PopCache",
+            "Test",
+            "Jnz LAB_0001",
+            "PushCache",
+            "GetVar cache = arg(1); cache[\"x\"]",
+            "PopCache",
+            "SetVar *cache[\"v\"]",
+            "LAB_0001:",
+        ],
+    );
+    assert_has(
         &compile_on(code, "", "ok_nested_logical", b1692),
         &[
             "SetCacheJmpIfNull LAB_0003",
@@ -8330,6 +8388,23 @@ fn safe_deref_restore_order_and_receiver_warning_on_516_1692() {
             "SetVarExpr *cache_key",
             "LAB_0004:",
             "PopCache",
+            "LAB_0003:",
+        ],
+    );
+    assert_has(
+        &compile_on(code, "", "ok_nested_logical", b1693),
+        &[
+            "SetCacheJmpIfNull LAB_0003",
+            "PushCache",
+            "PopCache",
+            "GetVar *cache[\"v\"]",
+            "SetVar cache_key",
+            "PushCache",
+            "GetVar *cache_key",
+            "PopCache",
+            "JmpOr LAB_0003",
+            "PushInt 2",
+            "SetVarExpr *cache_key",
             "LAB_0003:",
         ],
     );
@@ -8523,6 +8598,7 @@ fn cached_relative_assignment_results_materialize_final_receiver_and_warn() {
     let b1637 = ByondVersion::new(515, 1637);
     let b1690 = ByondVersion::new(516, 1690);
     let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
 
     let all_ops = [
         ("list_add", "AugAdd"),
@@ -8538,7 +8614,7 @@ fn cached_relative_assignment_results_materialize_final_receiver_and_warn() {
         ("list_shr", "AugRShift"),
         ("list_into", "AssignInto"),
     ];
-    for byond in [b1637, b1690, b1692] {
+    for byond in [b1637, b1690, b1692, b1693] {
         for (name, op) in all_ops {
             let compiled = compiled_of(code, "", name, byond);
             let ids: Vec<_> = compiled.byond_bugs.iter().map(|b| b.id).collect();
@@ -8621,6 +8697,10 @@ fn cached_relative_assignment_results_materialize_final_receiver_and_warn() {
         "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;PushInt 1;GetVar cache[\"child\"];SetVar cache;AugAdd *cache[\"p\"];PushEval;PopCache;LAB_0003:;Ret;End"
     );
     assert_eq!(
+        compile_on(code, "", "safe_deref_add", b1693).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;PushInt 1;PopCache;GetVar cache[\"child\"];SetVar cache;AugAdd *cache[\"p\"];PushEval;LAB_0003:;Ret;End"
+    );
+    assert_eq!(
         compile_on(code, "", "safe_deref_add", b1637).replace('\n', ";"),
         "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;PushInt 1;PopCache;GetVar cache[\"child\"];SetVar cache;AugAdd *cache[\"p\"];PushEval;LAB_0003:;Ret;End"
     );
@@ -8682,7 +8762,7 @@ fn cached_relative_assignment_results_materialize_final_receiver_and_warn() {
         "safe_multi_seg_add",
         "list_mid_static",
     ] {
-        for byond in [b1637, b1692] {
+        for byond in [b1637, b1692, b1693] {
             let bugs = compiled_of(code, "", name, byond).byond_bugs;
             assert!(
                 bugs.iter().any(|b| b.id == Id::ByondCachedAssignmentResult),
@@ -8730,6 +8810,7 @@ fn unaffected_assignments_and_statements_do_not_split_or_warn_cached_result() {
     );
     let b1637 = ByondVersion::new(515, 1637);
     let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
 
     for name in [
         "direct_add",
@@ -8753,7 +8834,7 @@ fn unaffected_assignments_and_statements_do_not_split_or_warn_cached_result() {
         "post_inc_val",
         "pre_inc_val",
     ] {
-        for byond in [b1637, b1692] {
+        for byond in [b1637, b1692, b1693] {
             let compiled = compiled_of(code, "", name, byond);
             assert!(
                 compiled

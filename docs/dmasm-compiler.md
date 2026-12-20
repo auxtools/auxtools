@@ -12,8 +12,8 @@ Pass the running world's build through `ProcSource::byond`, `compile_expr_for`, 
 and `dmasm/compiler/src/compiler/versions.rs` holds the arithmetic that varies across builds.
 
 Probes covered builds 515.1637, 515.1647, 516.1659, 516.1685, 516.1688, 516.1689, 516.1690,
-516.1691, and 516.1692, with additional probes pinpointing behavior changes across 515.1637–516.1660
-as well as 516.1664, 516.1668–516.1672, 516.1676, 516.1681, and 516.1684.
+516.1691, 516.1692, and 516.1693, with additional probes pinpointing behavior changes across
+515.1637–516.1660 as well as 516.1664, 516.1668–516.1672, 516.1676, 516.1681, and 516.1684.
 
 - **Built-ins and syntax.** BYOND 515 uses `Sin`, `Cos`, and `Tan` instead of their `*2`
   instructions. Calls to a built-in proc that the target build lacks compile as global proc calls.
@@ -106,7 +106,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Source or case | DreamMaker | dmasm |
 | --- | --- | --- |
 | Unspaced division in parameter defaults (`a.b/10`, before 516.1690) or global initializers (`var/x = G/10`, through 516.1690) | Parses a path and drops the division (`x/-10` becomes a subtraction in parameter defaults). Parameter defaults divide from 516.1690, and global initializers divide from 516.1691 | Divides |
-| `a?.f(b?.x)?.y = v` before 516.1691, or `*a?.p = b.x` / `*a?.p += b.x` / `*a?.p := b.x` / `*(*a?.p) = b.x` from 516.1692 | Uses the object that evaluating the arguments or right-hand value left in the cache | Restores `a` first |
+| `a?.f(b?.x)?.y = v` before 516.1691, or `*a?.p = b.x` / `*a?.p += b.x` / `*a?.p := b.x` / `*(*a?.p) = b.x` on 516.1692 | Uses the object that evaluating the arguments or right-hand value left in the cache | Restores `a` first |
 | `a?.b \|\|= v` or `&&=` before 516.1673 | Drops the null checks. With multiple `?.` accesses, reads and writes the variable of the first object | Keeps the null checks and the final target |
 | Direct `?.` engine built-in variable `\|\|=` or `&&=` with a cache-changing right-hand side on 516.1673–516.1691 (such as `p?.name \|\|= b.val` or `p?.name &&= b.val`) | Omits saving the cache around the right-hand side and writes to what the right-hand side left in the cache | Preserves the receiver |
 | `:=` through a safe chain before 516.1691 (such as `a?.o?.x := 1`, `a?.l[1] := 1`, or `a?.g()?.o?.x := 1`) | Omits null checks, restores the cache before `AssignInto`, and writes to the object held at the earliest save not restored before a call (`a.x`, `a[1]`, or `a.g().x`) | Writes the target in the source |
@@ -150,7 +150,7 @@ details and compatibility-only differences. Each BYOND bug has a `Byond` ID shar
   [Bugs affecting both DreamMaker and reloads](#bugs-affecting-both-dreammaker-and-reloads).
 - The DreamMaker bugs that dmasm avoids under [Known differences](#known-differences): division in
   parameter defaults before 516.1690, safe-call objects before 516.1691 and deferred safe-deref
-  writes with a cache-touching right-hand side from 516.1692, logical assignment before
+  writes with a cache-touching right-hand side on 516.1692, logical assignment before
   516.1673, multi-field safe logical writes before 516.1691, and direct `?.` engine built-in
   logical writes whose right-hand side changes the receiver on 516.1673–516.1691
   (`ByondSafeLogicalWrite`), `:=` through safe chains before

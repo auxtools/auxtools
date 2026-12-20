@@ -155,6 +155,10 @@ impl ByondVersion {
     }
 
     pub(crate) const fn defers_safe_deref_restore(self) -> bool {
+        self.major == 516 && self.build == 1692
+    }
+
+    pub(crate) const fn restores_safe_static_deref(self) -> bool {
         self.major == 516 && self.build >= 1692
     }
 

@@ -48,7 +48,7 @@ For a value-used compound assignment or `:=`, BYOND runs the update and `PushEva
 operand to read the result. When DreamMaker leaves a cache-relative `SetCache` chain (such as
 `a.L[1].child.x += b.y`) on the update, the update advances `cache` to the final receiver before
 writing, and `PushEval` walks the relative prefix again from the updated `cache`, reading a deeper
-object or failing on `null` (confirmed on ten public BYOND builds, including 515.1637 and 516.1692).
+object or failing on `null` (confirmed on public BYOND builds from 515.1637 through 516.1693).
 
 To preserve the invariant that a cache-relative prefix is evaluated once, dmasm diverges across all
 targets by loading the prefix into `cache` before the update so `PushEval` replays only the terminal

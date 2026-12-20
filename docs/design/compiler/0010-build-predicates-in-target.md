@@ -9,8 +9,9 @@ Older predicates compare only the build number (`at_least` or `build == ...`), r
 numbering builds upward across 515 and 516 (515.1647 is followed by 516.1648). Predicates scoped to
 the 516 series (such as `sticky_power_optimization_off`, `restores_safe_receivers`,
 `has_stale_logical_test_cache`, `wraps_loaded_logical_test_cache`,
-`omits_builtin_logical_rhs_cache_save`, `defers_safe_deref_restore`, and
-`hangs_on_safe_chain_unary`) check both `major` and `build` explicitly.
+`omits_builtin_logical_rhs_cache_save`, `defers_safe_deref_restore`,
+`restores_safe_static_deref`, and `hangs_on_safe_chain_unary`) check both `major` and `build`
+explicitly.
 
 ## `isnan()` and `isinf()` on constants
 

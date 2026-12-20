@@ -3185,7 +3185,9 @@ pub(super) fn emit_safe_chain_write<'a>(
                     compiler.emit_ins(Instruction::PopCache);
                     holder_saved = false;
                 }
-            } else if reads_cache {
+            } else if reads_cache
+                || (!skips_computed && compiler.byond.restores_safe_static_deref())
+            {
                 compiler.emit_ins(Instruction::PopCache);
                 holder_saved = false;
             }
@@ -3560,13 +3562,18 @@ pub(super) fn emit_safe_chain_write<'a>(
                 warn_safe_deref_receiver(compiler);
                 pop_after = false;
             }
+            if deref && assigns && value_form && restores_receivers {
+                compiler.emit_ins(Instruction::PushTop);
+            }
             if !restored && !pop_after {
                 compiler.emit_ins(Instruction::PopCache);
             }
             for ins in prepare_safe_change(compiler, write(place(last_var.clone()))) {
                 match ins {
                     Instruction::SetVarExpr(var) if deref => {
-                        compiler.emit_ins(Instruction::PushTop);
+                        if !restores_receivers {
+                            compiler.emit_ins(Instruction::PushTop);
+                        }
                         compiler.emit_ins(Instruction::SetVar(var));
                     }
                     ins => compiler.emit_ins(ins),
@@ -4962,8 +4969,8 @@ pub(super) const SAFE_RECEIVER_OURS: &str = ", whereas dmasm uses `a`";
 
 const SAFE_DEREF_RECEIVER_BUG: &str =
     "assignment through a dereferenced `?.` field (`*a?.p = b.x`, `*a?.p += b.x`, `*a?.p := b.x`, \
-     or `*(*a?.p) = b.x`): DreamMaker evaluates the right-hand side before restoring the saved \
-     receiver and writes through what the right-hand side left in the cache (`b`)";
+     or `*(*a?.p) = b.x`): on 516.1692, DreamMaker evaluates the right-hand side before restoring \
+     the saved receiver and writes through what the right-hand side left in the cache (`b`)";
 const SAFE_DEREF_RECEIVER_OURS: &str = ", whereas dmasm restores `a` first";
 
 const DEL_COLON_CONSTANT: &str = "`del` of a `:` field whose name is both a built-in constant and a writable variable declared in code (such as `del c:realtime` with `var/realtime` on a datum): DreamMaker does not clear it to `null`";

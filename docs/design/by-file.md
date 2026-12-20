@@ -1133,7 +1133,7 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/target.rs`
 
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `restores_safe_receivers`, `has_stale_logical_test_cache`, `wraps_loaded_logical_test_cache`, `omits_safe_builtin_logical_rhs_cache_save`, `omits_builtin_logical_rhs_cache_save`
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`, `restores_safe_receivers`, `defers_safe_deref_restore`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`, `restores_safe_receivers`, `defers_safe_deref_restore`, `restores_safe_static_deref`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `types_safe_logical_assignment`

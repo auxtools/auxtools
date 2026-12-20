@@ -30,7 +30,7 @@ Examples of issues `auxtools check` catches include:
   built-in variables on `516.1673–516.1691`, same-receiver plain chains on `516.1691`, and cached
   engine built-in variables on `516.1692`
 - Safe-chain receiver bugs on calls before `516.1691` and on direct `*` dereference assignments
-  (`*a?.p = b.x`) from `516.1692`
+  (`*a?.p = b.x`) on `516.1692`
 - Safe-chain `++`, `--`, and direct `*` dereferences that hang DreamMaker `516.1691` during
   compilation
 - Wrong results or runtime errors when using the result of `+=`, `:=`, or other arithmetic/bitwise

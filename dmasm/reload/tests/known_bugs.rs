@@ -363,6 +363,7 @@ fn safe_chain_unary_hangs_warn_only_on_516_1691() {
     for byond in [
         ByondVersion::new(516, 1690),
         ByondVersion::new(516, 1692),
+        ByondVersion::new(516, 1693),
         ByondVersion::new(515, 1691),
     ] {
         let found = run(byond);
@@ -582,6 +583,48 @@ fn builtin_logical_assignment_receiver_warns_only_on_516_1692() {
 }
 
 #[test]
+fn safe_deref_receiver_warns_only_on_516_1692() {
+    let src = "\
+/datum/box
+\tvar/p
+\tvar/x
+/proc/deref_set(datum/box/a, datum/box/b)
+\t*a?.p = b.x
+/proc/deref_add(datum/box/a, datum/box/b)
+\t*a?.p += b.x
+/proc/deref_into(datum/box/a, datum/box/b)
+\t*a?.p := b.x
+/proc/deref_nested(datum/box/a, datum/box/b)
+\t*(*a?.p) = b.x
+/proc/deref_lit(datum/box/a)
+\t*a?.p = 1
+";
+    let run = |byond: ByondVersion| {
+        check_source_bugs("safe_deref.dm", src, byond)
+            .into_iter()
+            .filter(|b| b.id == Id::ByondSafeChainReceiver)
+            .collect::<Vec<_>>()
+    };
+
+    let on_1692 = run(ByondVersion::new(516, 1692));
+    let warned_procs: Vec<_> = on_1692.iter().map(|b| b.proc.to_string()).collect();
+    assert_eq!(
+        warned_procs,
+        ["/deref_set", "/deref_add", "/deref_into", "/deref_nested"]
+    );
+    assert!(
+        on_1692.iter().all(|b| b.text.contains("on 516.1692")),
+        "{:?}",
+        on_1692
+    );
+
+    for byond in [ByondVersion::new(516, 1691), ByondVersion::new(516, 1693)] {
+        let bugs = run(byond);
+        assert!(bugs.is_empty(), "{byond}: {:?}", bugs);
+    }
+}
+
+#[test]
 fn cached_assignment_result_warns_only_for_value_chains_across_builds() {
     let src = "\
 /datum/node
@@ -601,6 +644,7 @@ fn cached_assignment_result_warns_only_for_value_chains_across_builds() {
         ByondVersion::new(515, 1637),
         ByondVersion::new(516, 1691),
         ByondVersion::new(516, 1692),
+        ByondVersion::new(516, 1693),
     ] {
         let ctx = dreammaker::Context::default();
         byond.read_as(&ctx);
