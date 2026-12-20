@@ -736,6 +736,73 @@ fn procs(built: Built) {
 	);
 	println!("ok: initial() and issaved() through ?. and :: statics match DreamMaker, including the receiver quirk and null error");
 
+	let changes = source.edit(
+		"reload.dm",
+		"/proc/cached_assignment_result()\n\treturn 0",
+		&[
+			"/proc/cached_assignment_result()",
+			"var/datum/del_holder/a = new",
+			"var/datum/del_holder/none",
+			"var/datum/init_box/ax = new",
+			"var/datum/init_box/ch = new",
+			"var/datum/init_box/can = new",
+			"var/datum/init_box/b = new",
+			"var/list/idx_counts = list(0, 0)",
+			"var/list/rhs_counts = list(0, 0)",
+			"ax.x = 62",
+			"ax.o = ch",
+			"ch.x = 20",
+			"ch.o = can",
+			"can.x = 901",
+			"b.x = 7",
+			"a.l = list(ax)",
+			"var/list/items = list(ax)",
+			"var/r_add = (a.l[1].o.x += b.x)",
+			"var/s_add = \"[r_add]:[ch.x]:[can.x]:[ax.x]\"",
+			"var/r_ai = (items[1].o.x := 90)",
+			"var/s_ai = \"[r_ai]:[ch.x]:[can.x]:[ax.x]\"",
+			"var/r_eff_add = (a.g().l[deref_rhs_eval(idx_counts, 1)].o.x += deref_rhs_eval(rhs_counts, 5))",
+			"var/r_eff_ai = (a.g().l[deref_rhs_eval(idx_counts, 1)].o.x := deref_rhs_eval(rhs_counts, 40))",
+			"var/s_eff = \"[r_eff_add]:[r_eff_ai]:[ch.x]:[can.x]:[a.calls]:[idx_counts[2]]:[rhs_counts[2]]\"",
+			"b.x = 9",
+			"var/r_safe_add = (a?.l[1].o.x += b.x)",
+			"var/d_safe_add = ch.x",
+			"b.x = 32",
+			"var/r_safe_ai = (a?.l[1].o.x := b.x)",
+			"var/d_safe_ai = ch.x",
+			"b.x = 3",
+			"var/r_mid_add = (a.l[1]?.o.x += b.x)",
+			"var/r_safe_null = (none?.l[deref_rhs_eval(idx_counts, 1)].o.x += deref_rhs_eval(rhs_counts, 11))",
+			"var/s_safe = \
+			 \"[r_safe_add]:[d_safe_add]:[r_safe_ai]:[d_safe_ai]:[r_mid_add]:[ch.x]:[can.x]:[isnull(r_safe_null)]:[idx_counts[2]]:[rhs_counts[2]]\"",
+			"ch.o = null",
+			"b.x = 6",
+			"var/r_null_add = (a.l[1].o.x += b.x)",
+			"var/d_null_add = ch.x",
+			"var/r_null_ai = (items[1].o.x := 18)",
+			"var/d_null_ai = ch.x",
+			"var/r_null_safe_add = (a?.l[1].o.x += b.x)",
+			"var/d_null_safe_add = ch.x",
+			"var/r_null_safe_ai = (a?.l[1].o.x := 25)",
+			"var/d_null_safe_ai = ch.x",
+			"var/r_null_mid_add = (a.l[1]?.o.x += b.x)",
+			"var/s_null = \
+			 \"[r_null_add]:[d_null_add]:[r_null_ai]:[d_null_ai]:[r_null_safe_add]:[d_null_safe_add]:[r_null_safe_ai]:[d_null_safe_ai]:\
+			 [r_null_mid_add]:[ch.x]\"",
+			"return \"[s_add] [s_ai] [s_eff] [s_safe] [s_null]\""
+		]
+		.join("\n\t")
+	);
+	assert_eq!(changes.plan.reloads.len(), 1);
+	reload(&mut watcher, &changes);
+	assert_eq!(
+		eval(&mut client, "cached_assignment_result()"),
+		"\"27:27:901:62 90:90:901:62 95:40:40:901:2:2:2 49:49:32:32:35:35:901:1:2:2 41:41:18:18:24:24:25:25:31:31\"",
+		"value-used nested cached field assignments keep the written result, destination, too-deep canary, side-effect counts, safe navigation, and \
+		 deeper null"
+	);
+	println!("ok: value-used nested cached field assignments return the written value without stepping too deep");
+
 	eval(&mut client, "sleeper_release = FALSE");
 	eval(&mut client, "start_sleeper()");
 	wait_for(&mut client, "sleeper_state", "\"sleeping\"");

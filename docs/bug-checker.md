@@ -34,6 +34,9 @@ Examples of issues `auxtools check` catches include:
   (`*a?.p = b.x`) from `516.1692`
 - Safe-chain `++`, `--`, and direct `*` dereferences that hang DreamMaker `516.1691` during
   compilation
+- Wrong results or runtime errors when using the result of `+=`, `:=`, or other arithmetic/bitwise
+  compound assignments on nested fields reached through a list element, call result, or `?.` chain
+  (such as `return (a.items[1].child.x += 7)`, while standalone statements are unaffected)
 - `pick()` ending in a zero weight before `516.1689`
 
 See the [proc compiler reference](dmasm-compiler.md#warnings) for the full list.

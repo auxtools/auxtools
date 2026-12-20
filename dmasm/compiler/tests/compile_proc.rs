@@ -5404,7 +5404,7 @@ fn assigning_into_a_safe_chain_skips_the_null_tests() {
     );
     assert_eq!(
         code("g", b1690),
-        "PushInt 1;GetVar arg(0);SetVar cache;AssignInto cache = cache[\"o\"]; cache[\"x\"];PushEval;Ret;End"
+        "PushInt 1;GetVar arg(0);SetVar cache;GetVar cache[\"o\"];SetVar cache;AssignInto cache[\"x\"];PushEval;Ret;End"
     );
     assert_eq!(
         code("h", b1690),
@@ -5428,16 +5428,23 @@ fn assigning_into_a_safe_chain_skips_the_null_tests() {
         let new = compile_on(src, "", name, b1691);
         assert!(new.contains(jump), "516.1691 {}:\n{}", name, new);
         assert!(new.contains("AssignInto"), "516.1691 {}:\n{}", name, new);
-        assert!(
-            compiled_of(src, "", name, b1690).byond_bugs.is_empty(),
-            "516.1690 {}",
-            name
-        );
-        assert!(
-            compiled_of(src, "", name, b1691).byond_bugs.is_empty(),
-            "516.1691 {}",
-            name
-        );
+        let expected_bugs: &[dmasm_compiler::diagnostic::Id] = if name == "g" {
+            &[dmasm_compiler::diagnostic::Id::ByondCachedAssignmentResult]
+        } else {
+            &[]
+        };
+        let bugs_1690: Vec<_> = compiled_of(src, "", name, b1690)
+            .byond_bugs
+            .into_iter()
+            .map(|b| b.id)
+            .collect();
+        let bugs_1691: Vec<_> = compiled_of(src, "", name, b1691)
+            .byond_bugs
+            .into_iter()
+            .map(|b| b.id)
+            .collect();
+        assert_eq!(bugs_1690, expected_bugs, "516.1690 {}", name);
+        assert_eq!(bugs_1691, expected_bugs, "516.1691 {}", name);
     }
 }
 
@@ -8427,4 +8434,320 @@ fn direct_safe_builtin_logical_write_warns_on_516_1673_through_1691() {
         .byond_bugs
         .iter()
         .all(|b| b.id != Id::ByondSafeLogicalWrite));
+}
+
+#[test]
+fn cached_relative_assignment_results_materialize_final_receiver_and_warn() {
+    use dmasm_compiler::diagnostic::Id;
+    use dmasm_compiler::ByondVersion;
+    let code = concat!(
+        "/datum/node\n\
+         \tvar/static/datum/node/s\n\
+         \tvar/datum/node/child\n\
+         \tvar/list/l\n\
+         \tvar/x = 0\n\
+         \tvar/y = 0\n\
+         \tvar/p\n",
+        "/datum/node/proc/g() as /datum/node\n\treturn child\n",
+        "/proc/mk() as /datum/node\n\treturn null\n",
+        "/proc/list_add(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x += b.y)\n",
+        "/proc/list_sub(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x -= b.y)\n",
+        "/proc/list_mul(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x *= b.y)\n",
+        "/proc/list_div(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x /= b.y)\n",
+        "/proc/list_mod(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x %= b.y)\n",
+        "/proc/list_fmod(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x %%= b.y)\n",
+        "/proc/list_band(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x &= b.y)\n",
+        "/proc/list_bor(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x |= b.y)\n",
+        "/proc/list_bxor(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x ^= b.y)\n",
+        "/proc/list_shl(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x <<= b.y)\n",
+        "/proc/list_shr(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x >>= b.y)\n",
+        "/proc/list_into(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x := b.y)\n",
+        "/proc/list_deep3(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.child.x += b.y)\n",
+        "/proc/list_deep4(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.child.child.x := b.y)\n",
+        "/proc/call_add(datum/node/a, datum/node/b)\n\treturn (a.g().child.x += b.y)\n",
+        "/proc/glob_call_into(datum/node/b)\n\treturn (mk().child.x := b.y)\n",
+        "/proc/safe_list_add(datum/node/a, datum/node/b)\n\treturn (a?.l[1].child.x += b.y)\n",
+        "/proc/safe_list_into(datum/node/a, datum/node/b)\n\treturn (a?.l[1].child.x := b.y)\n",
+        "/proc/safe_fields_add(datum/node/a, datum/node/b)\n\treturn (a?.child.x += b.y)\n",
+        "/proc/safe_fields_deep(datum/node/a, datum/node/b)\n\treturn (a?.child.child.x += b.y)\n",
+        "/proc/safe_deref_add(datum/node/a)\n\treturn (*a?.child.p += 1)\n",
+        "/proc/list_deref_add(datum/node/a)\n\treturn (*a.l[1].child.p += 1)\n",
+        "/proc/deref_index_deep_into(list/l)\n\treturn ((*l[1]).child.x := 1)\n",
+        "/proc/scoped_nonstatic_add(datum/node/a)\n\treturn (a::child.child.x += 1)\n",
+        "/proc/safe_multi_seg_add(datum/node/a, datum/node/b)\n\treturn (a?.child?.child.x += b.y)\n",
+        "/proc/list_mid_static(datum/node/a)\n\treturn (a.l[1].child.s.x += 1)\n",
+        "/proc/after_cache_reload(datum/node/a, datum/node/b)\n\tvar/t = a.y\n\tvar/r = (a.l[1].child.x += b.y)\n\treturn t + r + a.y\n",
+    );
+    let b1637 = ByondVersion::new(515, 1637);
+    let b1690 = ByondVersion::new(516, 1690);
+    let b1692 = ByondVersion::new(516, 1692);
+
+    let all_ops = [
+        ("list_add", "AugAdd"),
+        ("list_sub", "AugSub"),
+        ("list_mul", "AugMul"),
+        ("list_div", "AugDiv"),
+        ("list_mod", "AugMod"),
+        ("list_fmod", "AugFloatMod"),
+        ("list_band", "AugBand"),
+        ("list_bor", "AugBor"),
+        ("list_bxor", "AugXor"),
+        ("list_shl", "AugLShift"),
+        ("list_shr", "AugRShift"),
+        ("list_into", "AssignInto"),
+    ];
+    for byond in [b1637, b1690, b1692] {
+        for (name, op) in all_ops {
+            let compiled = compiled_of(code, "", name, byond);
+            let ids: Vec<_> = compiled.byond_bugs.iter().map(|b| b.id).collect();
+            assert_eq!(ids, [Id::ByondCachedAssignmentResult], "{} {}", byond, name);
+            assert!(
+                !compiled.byond_bugs[0].text.contains("dmasm"),
+                "{} {}: {}",
+                byond,
+                name,
+                compiled.byond_bugs[0].text
+            );
+            let out = compile_on(code, "", name, byond).replace('\n', ";");
+            assert_eq!(
+                out,
+                format!(
+                    "GetVar cache = arg(1); cache[\"y\"];GetVar cache = arg(0); cache[\"l\"];PushInt 1;ListGet;SetVar cache;GetVar cache[\"child\"];SetVar cache;{op} cache[\"x\"];PushEval;Ret;End"
+                ),
+                "{} {}",
+                byond,
+                name
+            );
+        }
+    }
+
+    assert_eq!(
+        compile_on(code, "", "list_deep3", b1692).replace('\n', ";"),
+        "GetVar cache = arg(1); cache[\"y\"];GetVar cache = arg(0); cache[\"l\"];PushInt 1;ListGet;SetVar cache;GetVar cache = cache[\"child\"]; cache[\"child\"];SetVar cache;AugAdd cache[\"x\"];PushEval;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "list_deep4", b1692).replace('\n', ";"),
+        "GetVar cache = arg(1); cache[\"y\"];GetVar cache = arg(0); cache[\"l\"];PushInt 1;ListGet;SetVar cache;GetVar cache = cache[\"child\"]; cache = cache[\"child\"]; cache[\"child\"];SetVar cache;AssignInto cache[\"x\"];PushEval;Ret;End"
+    );
+    assert_has(
+        &compile_on(code, "", "call_add", b1692),
+        &[
+            "GetVar cache = arg(1); cache[\"y\"]",
+            "Call cache = arg(0); dynamic_proc(\"g\") 0",
+            "SetVar cache",
+            "GetVar cache[\"child\"]",
+            "SetVar cache",
+            "AugAdd cache[\"x\"]",
+            "PushEval",
+        ],
+    );
+    assert_has(
+        &compile_on(code, "", "glob_call_into", b1692),
+        &[
+            "GetVar cache = arg(0); cache[\"y\"]",
+            "CallGlob 0 /proc/mk",
+            "SetVar cache",
+            "GetVar cache[\"child\"]",
+            "SetVar cache",
+            "AssignInto cache[\"x\"]",
+            "PushEval",
+        ],
+    );
+
+    assert_eq!(
+        compile_on(code, "", "safe_list_add", b1692).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;GetVar cache = arg(1); cache[\"y\"];PopCache;GetVar cache[\"l\"];PushInt 1;ListGet;SetVar cache;GetVar cache[\"child\"];SetVar cache;AugAdd cache[\"x\"];PushEval;LAB_0003:;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "safe_list_into", b1692).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;GetVar cache = arg(1); cache[\"y\"];PopCache;GetVar cache[\"l\"];PushInt 1;ListGet;SetVar cache;GetVar cache[\"child\"];SetVar cache;AssignInto cache[\"x\"];PushEval;LAB_0003:;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "safe_list_into", b1637).replace('\n', ";"),
+        "GetVar cache = arg(1); cache[\"y\"];GetVar arg(0);SetVar cache;PushCache;GetVar cache[\"l\"];PushInt 1;ListGet;SetVar cache;GetVar cache[\"child\"];SetVar cache;AssignInto cache[\"x\"];PushEval;PopCache;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "safe_fields_add", b1692).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;GetVar cache = arg(1); cache[\"y\"];PopCache;GetVar cache[\"child\"];SetVar cache;AugAdd cache[\"x\"];PushEval;LAB_0003:;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "safe_fields_deep", b1692).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;GetVar cache = arg(1); cache[\"y\"];PopCache;GetVar cache = cache[\"child\"]; cache[\"child\"];SetVar cache;AugAdd cache[\"x\"];PushEval;LAB_0003:;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "safe_deref_add", b1692).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;PushInt 1;GetVar cache[\"child\"];SetVar cache;AugAdd *cache[\"p\"];PushEval;PopCache;LAB_0003:;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "safe_deref_add", b1637).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;PushInt 1;PopCache;GetVar cache[\"child\"];SetVar cache;AugAdd *cache[\"p\"];PushEval;LAB_0003:;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "list_deref_add", b1637).replace('\n', ";"),
+        "PushInt 1;GetVar cache = arg(0); cache[\"l\"];PushInt 1;ListGet;SetVar cache;GetVar cache[\"child\"];SetVar cache;AugAdd *cache[\"p\"];PushEval;Ret;End"
+    );
+    assert!(compiled_of(code, "", "list_deref_add", b1637)
+        .byond_bugs
+        .iter()
+        .any(|b| b.id == Id::ByondCachedAssignmentResult));
+    assert!(compiled_of(code, "", "list_deref_add", b1692)
+        .byond_bugs
+        .iter()
+        .all(|b| b.id != Id::ByondCachedAssignmentResult));
+    assert_eq!(
+        compile_on(code, "", "deref_index_deep_into", b1637).replace('\n', ";"),
+        "PushInt 1;GetVar arg(0);PushInt 1;SetVar cache_key;SetVar cache;GetVar *cache[cache_key];SetVar cache;GetVar cache[\"child\"];SetVar cache;AssignInto cache[\"x\"];PushEval;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "scoped_nonstatic_add", b1692).replace('\n', ";"),
+        "PushInt 1;GetVar arg(0);SetVar cache;GetVar initial(cache[\"child\"]);SetVar cache;GetVar cache[\"child\"];SetVar cache;AugAdd cache[\"x\"];PushEval;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "safe_multi_seg_add", b1692).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;PopCache;GetVar cache[\"child\"];SetCacheJmpIfNull LAB_0003;PushCache;GetVar cache = arg(1); cache[\"y\"];PopCache;GetVar cache[\"child\"];SetVar cache;AugAdd cache[\"x\"];PushEval;LAB_0003:;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "list_mid_static", b1692).replace('\n', ";"),
+        "PushInt 1;GetVar cache = arg(0); cache[\"l\"];PushInt 1;ListGet;SetVar cache;GetVar cache = cache[\"child\"]; global(\"s\");SetVar cache;AugAdd cache[\"x\"];PushEval;Ret;End"
+    );
+    assert_has(
+        &compile_on(code, "", "after_cache_reload", b1692),
+        &[
+            "GetVar cache[\"child\"]",
+            "SetVar cache",
+            "AugAdd cache[\"x\"]",
+            "PushEval",
+            "SetVar local(1)",
+            "GetVar local(0)",
+            "GetVar local(1)",
+            "Add",
+            "GetVar cache = arg(0); cache[\"y\"]",
+        ],
+    );
+
+    for name in [
+        "list_deep3",
+        "list_deep4",
+        "call_add",
+        "glob_call_into",
+        "safe_list_add",
+        "safe_list_into",
+        "safe_fields_add",
+        "safe_fields_deep",
+        "safe_deref_add",
+        "deref_index_deep_into",
+        "scoped_nonstatic_add",
+        "safe_multi_seg_add",
+        "list_mid_static",
+    ] {
+        for byond in [b1637, b1692] {
+            let bugs = compiled_of(code, "", name, byond).byond_bugs;
+            assert!(
+                bugs.iter().any(|b| b.id == Id::ByondCachedAssignmentResult),
+                "{} {}: {:?}",
+                byond,
+                name,
+                bugs
+            );
+        }
+    }
+}
+
+#[test]
+fn unaffected_assignments_and_statements_do_not_split_or_warn_cached_result() {
+    use dmasm_compiler::diagnostic::Id;
+    use dmasm_compiler::ByondVersion;
+    let code = concat!(
+        "/datum/node\n\
+         \tvar/static/datum/node/s\n\
+         \tvar/datum/node/child\n\
+         \tvar/list/l\n\
+         \tvar/x = 0\n\
+         \tvar/y = 0\n\
+         \tvar/p\n",
+        "/proc/direct_add(datum/node/a, datum/node/b)\n\treturn (a.child.child.x += b.y)\n",
+        "/proc/direct_into(datum/node/a, datum/node/b)\n\treturn (a.child.child.x := b.y)\n",
+        "/proc/list_single_field(datum/node/a, datum/node/b)\n\treturn (a.l[1].x += b.y)\n",
+        "/proc/safe_single_field(datum/node/a, datum/node/b)\n\treturn (a?.x += b.y)\n",
+        "/proc/safe_list_single_field(datum/node/a, datum/node/b)\n\treturn (a?.l[1].x += b.y)\n",
+        "/proc/bare_index_add(datum/node/a, datum/node/b)\n\treturn (a.l[1] += b.y)\n",
+        "/proc/bare_safe_index_add(datum/node/a, datum/node/b)\n\treturn (a?.l[1] += b.y)\n",
+        "/proc/deref_index_single_field(list/l)\n\treturn ((*l[1]).x += 1)\n",
+        "/proc/static_after_list(datum/node/a)\n\treturn (a.l[1].s.x += 1)\n",
+        "/proc/static_after_safe(datum/node/a)\n\treturn (a?.s.x += 1)\n",
+        "/proc/stmt_list_add(datum/node/a, datum/node/b)\n\ta.l[1].child.x += b.y\n",
+        "/proc/stmt_list_into(datum/node/a, datum/node/b)\n\ta.l[1].child.x := b.y\n",
+        "/proc/stmt_safe_add(datum/node/a, datum/node/b)\n\ta?.l[1].child.x += b.y\n",
+        "/proc/stmt_safe_fields_into(datum/node/a, datum/node/b)\n\ta?.child.x := b.y\n",
+        "/proc/stmt_deref_index_add(list/l)\n\t(*l[1]).x += 1\n",
+        "/proc/plain_assign_val(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x = b.y)\n",
+        "/proc/logical_or_val(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x ||= b.y)\n",
+        "/proc/logical_and_val(datum/node/a, datum/node/b)\n\treturn (a.l[1].child.x &&= b.y)\n",
+        "/proc/post_inc_val(datum/node/a)\n\treturn a.l[1].child.x++\n",
+        "/proc/pre_inc_val(datum/node/a)\n\treturn ++a.l[1].child.x\n",
+    );
+    let b1637 = ByondVersion::new(515, 1637);
+    let b1692 = ByondVersion::new(516, 1692);
+
+    for name in [
+        "direct_add",
+        "direct_into",
+        "list_single_field",
+        "safe_single_field",
+        "safe_list_single_field",
+        "bare_index_add",
+        "bare_safe_index_add",
+        "deref_index_single_field",
+        "static_after_list",
+        "static_after_safe",
+        "stmt_list_add",
+        "stmt_list_into",
+        "stmt_safe_add",
+        "stmt_safe_fields_into",
+        "stmt_deref_index_add",
+        "plain_assign_val",
+        "logical_or_val",
+        "logical_and_val",
+        "post_inc_val",
+        "pre_inc_val",
+    ] {
+        for byond in [b1637, b1692] {
+            let compiled = compiled_of(code, "", name, byond);
+            assert!(
+                compiled
+                    .byond_bugs
+                    .iter()
+                    .all(|b| b.id != Id::ByondCachedAssignmentResult),
+                "{} {}: {:?}",
+                byond,
+                name,
+                compiled.byond_bugs
+            );
+        }
+    }
+
+    assert_eq!(
+        compile_on(code, "", "direct_add", b1692).replace('\n', ";"),
+        "GetVar cache = arg(1); cache[\"y\"];AugAdd cache = arg(0); cache = cache[\"child\"]; cache = cache[\"child\"]; cache[\"x\"];PushEval;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "bare_index_add", b1692).replace('\n', ";"),
+        "GetVar cache = arg(1); cache[\"y\"];GetVar cache = arg(0); cache[\"l\"];PushInt 1;SetVar cache_key;SetVar cache;AugAdd cache[cache_key];PushEval;Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "stmt_list_add", b1692).replace('\n', ";"),
+        "GetVar cache = arg(1); cache[\"y\"];GetVar cache = arg(0); cache[\"l\"];PushInt 1;ListGet;SetVar cache;AugAdd cache = cache[\"child\"]; cache[\"x\"];End"
+    );
+    assert_eq!(
+        compile_on(code, "", "stmt_safe_add", b1692).replace('\n', ";"),
+        "GetVar arg(0);SetCachePopJmpIfNull LAB_0001;PushCache;GetVar cache = arg(1); cache[\"y\"];PopCache;GetVar cache[\"l\"];PushInt 1;ListGet;SetVar cache;AugAdd cache = cache[\"child\"]; cache[\"x\"];LAB_0001:;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "post_inc_val", b1692).replace('\n', ";"),
+        "GetVar cache = arg(0); cache[\"l\"];PushInt 1;ListGet;SetVar cache;PostInc cache = cache[\"child\"]; cache[\"x\"];Ret;End"
+    );
+    assert_eq!(
+        compile_on(code, "", "static_after_safe", b1692).replace('\n', ";"),
+        "GetVar arg(0);SetCacheJmpIfNull LAB_0003;PushCache;PushInt 1;PopCache;AugAdd cache = global(\"s\"); cache[\"x\"];PushEval;LAB_0003:;Ret;End"
+    );
 }

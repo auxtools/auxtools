@@ -111,6 +111,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | Direct `?.` engine built-in variable `\|\|=` or `&&=` with a cache-changing right-hand side on 516.1673–516.1691 (such as `p?.name \|\|= b.val` or `p?.name &&= b.val`) | Omits saving the cache around the right-hand side and writes to what the right-hand side left in the cache | Preserves the receiver |
 | `:=` through a safe chain before 516.1691 (such as `a?.o?.x := 1`, `a?.l[1] := 1`, or `a?.g()?.o?.x := 1`) | Omits null checks, restores the cache before `AssignInto`, and writes to the object held at the earliest save not restored before a call (`a.x`, `a[1]`, or `a.g().x`) | Writes the target in the source |
 | Same-receiver plain `\|\|=` or `&&=` on 516.1691 (such as `x \|\|= y`, `src.x &&= src.y`, `a.x \|\|= a.y`, or `a.x \|\|= f(a.y)`), or cached built-in variable `\|\|=` / `&&=` with a cache-changing right-hand side from 516.1692 (such as `p.name = ""; p.name \|\|= b.val`) | Restores an earlier cache value after testing on 516.1691, or omits saving the cache around the right-hand side from 516.1692, reading or writing the wrong object | Preserves the receiver |
+| Using the result of `+=`, `:=`, or other arithmetic/bitwise compound assignments on nested fields through a list element, call result, or `?.` chain (such as `return (a.items[1].child.x += 7)`). Standalone statements are unaffected | Writes `child.x`, then reads the result from the updated cache (`child.child.x`, or a runtime error when `child.child` is `null` or missing) | Keeps `child` in the cache so both the write and result use `child.x`, and warns |
 | Prefix or postfix `++`/`--` on a safe chain, or `*` directly on a safe chain, on 516.1691 | Hangs during compilation | Compiles the expression and warns |
 | `/T/name` subtype block where `name` is a proc of `T` | Adds the block to the proc | Parses a subtype |
 | Empty proc at the end of a file | Names the next included file in debug information | Names the proc's own source file |
@@ -156,7 +157,11 @@ details and compatibility-only differences. Each BYOND bug has a `Byond` ID shar
   516.1691 where DreamMaker writes to an earlier object, indexed pointers from 516.1668, `*(&x)`
   and related `&` forms before 516.1668, in-place updates of dereferenced fields before 516.1668,
   `pick()` ending in a zero weight before 516.1689, rejected labeled `continue` targets from
-  516.1690, and two diagnostics emitted on recent 516 builds:
+  516.1690, and these additional diagnostics:
+  - `ByondCachedAssignmentResult`: nested compound assignment results listed under
+    [Known differences](#known-differences) (such as `return (a.items[1].child.x += 7)`). Standalone
+    statements and direct field chains (such as `return (a.child.x += 7)`) do not warn. Store the
+    target object in a local variable first to avoid the bug in DreamMaker.
   - `ByondLogicalAssignmentReceiver`: on 516.1691, same-receiver plain `||=` and `&&=` expressions
     (such as `x ||= y`, `src.x &&= src.y`, or `a.x ||= a.y`), where DreamMaker restores an earlier
     cache value after testing the left-hand side instead of reloading the receiver; from 516.1692

@@ -99,58 +99,11 @@ fn emit_conditional(
             compiler.emit_ins(Instruction::PopCacheKey);
             compiler.emit_ins(Instruction::PopCache);
 
-            match op {
-                AssignOp::Assign => compiler.emit_ins(Instruction::SetVarExpr(var)),
-                AssignOp::AddAssign => {
-                    compiler.emit_ins(Instruction::AugAdd(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::SubAssign => {
-                    compiler.emit_ins(Instruction::AugSub(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::MulAssign => {
-                    compiler.emit_ins(Instruction::AugMul(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::DivAssign => {
-                    compiler.emit_ins(Instruction::AugDiv(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::ModAssign => {
-                    compiler.emit_ins(Instruction::AugMod(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::AssignInto => {
-                    compiler.emit_ins(Instruction::AssignInto(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::BitAndAssign => {
-                    compiler.emit_ins(Instruction::AugBand(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::BitOrAssign => {
-                    compiler.emit_ins(Instruction::AugBor(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::BitXorAssign => {
-                    compiler.emit_ins(Instruction::AugXor(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::LShiftAssign => {
-                    compiler.emit_ins(Instruction::AugLShift(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::RShiftAssign => {
-                    compiler.emit_ins(Instruction::AugRShift(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                AssignOp::FloatModAssign => {
-                    compiler.emit_ins(Instruction::AugFloatMod(var));
-                    compiler.emit_ins(Instruction::PushEval);
-                }
-                _ => unreachable!(),
-            };
+            if op == AssignOp::Assign {
+                compiler.emit_ins(Instruction::SetVarExpr(var));
+            } else {
+                super::statements::emit_aug_with_result(compiler, op, var);
+            }
         }
 
         AssignOp::AndAssign | AssignOp::OrAssign => {
@@ -285,8 +238,7 @@ fn emit_assignment(
         _ => return Err(CompileError::ExpectedLValue),
     };
     super::unary::warn_deref_update_receiver(compiler, &var);
-    compiler.emit_ins(Instruction::AssignInto(var));
-    compiler.emit_ins(Instruction::PushEval);
+    super::statements::emit_aug_with_result(compiler, AssignOp::AssignInto, var);
     Ok(EvalKind::Stack)
 }
 
@@ -413,8 +365,7 @@ fn emit_value_assignment(
                 _ => return Err(CompileError::ExpectedLValue),
             };
             super::unary::warn_deref_update_receiver(compiler, &var);
-            compiler.emit_ins(super::statements::aug_instruction(op, var));
-            compiler.emit_ins(Instruction::PushEval);
+            super::statements::emit_aug_with_result(compiler, op, var);
         }
         AssignOp::AssignInto => return Ok(None),
     }

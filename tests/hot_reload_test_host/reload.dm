@@ -141,6 +141,9 @@ var/del_seen = ""
 /proc/initial_chains()
 	return 0
 
+/proc/cached_assignment_result()
+	return 0
+
 /proc/arm_runtime()
 	runtime_armed = TRUE
 
