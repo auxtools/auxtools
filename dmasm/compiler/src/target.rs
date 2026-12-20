@@ -6,7 +6,7 @@ pub struct ByondVersion {
 }
 
 impl ByondVersion {
-    pub const LATEST: ByondVersion = ByondVersion::new(516, 1692);
+    pub const LATEST: ByondVersion = ByondVersion::new(516, 1693);
 
     pub const fn new(major: u32, build: u32) -> Self {
         ByondVersion { major, build }

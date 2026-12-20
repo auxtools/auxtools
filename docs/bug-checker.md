@@ -8,12 +8,12 @@ installation).
 ## Usage
 
 ```sh
-auxtools check world.dme -DCIBUILDING --byond-version 516.1692
+auxtools check world.dme -DCIBUILDING --byond-version 516.1693
 ```
 
 If `DME` is omitted, `auxtools check` uses the sole `.dme` in the current directory. Pass the
 project's build defines with `-D` and the target BYOND build with `--byond-version` (defaults to
-`516.1692`).
+`516.1693`).
 
 ## What it checks
 

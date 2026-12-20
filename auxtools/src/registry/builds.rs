@@ -36,14 +36,14 @@ pub const LINUX_REMOVE_FROM_LIST_ON_STACK: u32 = 1674;
 /// type, changing the function prologue matched by `register_typepath`.
 pub const TYPEPATH_NONE_CHECK: u32 = 1686;
 
-/// Newest verified BYOND build (`516.1692`).
+/// Newest verified BYOND build (`516.1693`).
 ///
 /// Newer builds still attempt symbol recipes and appearance layout validation,
 /// while the `text2path` cache is left untouched.
-pub const NEWEST_CHECKED: u32 = 1692;
+pub const NEWEST_CHECKED: u32 = 1693;
 
 /// Returns `true` if `text2path` miss-cache updates are verified for BYOND
-/// `(major, build)`: `515.1641`–`515.1647` and `516.1648`–`516.1692`.
+/// `(major, build)`: `515.1641`–`515.1647` and `516.1648`–`516.1693`.
 pub fn path_cache_checked(major: u32, build: u32) -> bool {
 	match major {
 		515 => (TYPEPATHS..FIRST_516).contains(&build),

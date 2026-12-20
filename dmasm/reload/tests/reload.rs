@@ -1941,6 +1941,7 @@ fn power_pragma_incremental_reparse_tracks_exit_mode_by_build() {
         ((516, 1690), true),
         ((516, 1691), false),
         ((516, 1692), false),
+        ((516, 1693), false),
     ] {
         let world = World::new(
             &format!("power-pragma-exit-{major}-{build}"),
