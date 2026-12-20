@@ -1023,7 +1023,7 @@ file after adding a note or changing an `## Applies to` list.
 - [Reading static and const variables from global slots](compiler/0004-statics-and-consts-are-read-from-global-slots.md): `initial_static_field` and the `initial()` and `issaved()` arms of `emit_code`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `emit_code` (`istype` and `astype` arms)
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `emit_tests` (for the `isnan()` and `isinf()` cases)
-- [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `rgb2num_space`, `rgb2num_const`
+- [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `rgb_constant`, `rgb2num_space`, `rgb2num_const`
 - [Compiling built-in proc calls to match DreamMaker's arguments](compiler/0021-builtin-proc-calls.md): `browse`, `gradient`, and `animate` arms of `emit_code`
 - [Copying BYOND's shared scratch list after `range()` and `orange()`](compiler/0022-shared-scratch-list.md): `range` and `orange` case in `emit`
 - [Compiling `&` and `*` pointers](compiler/0028-pointers.md): `initial()` and `issaved()` dereference refusal
@@ -1133,13 +1133,13 @@ file after adding a note or changing an `## Applies to` list.
 ### `dmasm/compiler/src/target.rs`
 
 - [Saving the cache across `||=` and `&&=` values](compiler/0002-cache-across-logical-assignment.md): `restores_safe_receivers`, `has_stale_logical_test_cache`, `wraps_loaded_logical_test_cache`, `omits_safe_builtin_logical_rhs_cache_save`, `omits_builtin_logical_rhs_cache_save`
-- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`, `restores_safe_receivers`, `defers_safe_deref_restore`
+- [Cache use and typing in `?.` and `?:` chains](compiler/0003-safe-navigation-chains.md): `derefs_safe_chain_before_restoring_cache`, `restores_cache_for_safe_element`, `restores_safe_assignment_receiver`, `restores_safe_receivers`, `defers_safe_deref_restore`, `restores_safe_static_deref`
 - [Identifying proc statics by `__PROC__` path and index](compiler/0005-proc-statics-and-proc-path.md): `has_proc_macro`
 - [Chain lookup of variables and procs](compiler/0006-chain-lookup-of-vars-and-procs.md): `visits_mutable_appearance_at_root`
 - [Implicit types for `new`, `locate()`, and `astype()`](compiler/0007-implicit-type-of-new-locate-astype.md): `types_safe_logical_assignment`
 - [BYOND build predicates in `target.rs`](compiler/0010-build-predicates-in-target.md): `ByondVersion` and its predicates (including `folds_nan_tests_cleanly`, `folds_within_nan_tests`, `legacy_movable_image_builtins`, `image_derived_mutable_appearance`, `mutable_appearance_without_builtin_procs`, `ternary_waits_in_parentheses`, `declares_516_builtins`, `declares_icon_size`, `omits_empty_parens`, and `compiles_parent_defaults_first`), `ByondVersion::read_as`, `BUILTIN_CONFIG_COUNT`, `builtin_config_index`
 - [Inverse trigonometry folding and glibc rounding differences](compiler/0013-inverse-trig-depends-on-glibc.md): `has_single_inverse_trig`
-- [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `rounds_colours_through_single`, `clamps_hsv_colours`
+- [Color folding in `rgb()` and `rgb2num()`](compiler/0014-colour-folding.md): `rounds_colours_through_single`, `clamps_hsv_colours`, `omits_null_rgb_alpha`
 - [Compiling weighted `pick()` into `PickSwitch` thresholds](compiler/0018-weighted-pick.md): `keeps_zero_pick_weight`
 - [Type filters and place variables in `for` loops](compiler/0024-for-list-loops.md): `keeps_loop_variable_deref_chain`, `evaluates_key_value_value_place`
 - [Loop exits across `spawn`, `try`, and labels](compiler/0025-loop-exits-spawn-try-and-labels.md): `rejects_continue_to_for`, `rejects_continue_to_while`

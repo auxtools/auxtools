@@ -53,8 +53,8 @@ fn ret(byond: ByondVersion, expr: &str) -> String {
 }
 
 #[test]
-fn latest_target_is_516_1692() {
-    assert_eq!(ByondVersion::LATEST, ByondVersion::new(516, 1692));
+fn latest_target_is_516_1693() {
+    assert_eq!(ByondVersion::LATEST, ByondVersion::new(516, 1693));
     assert_eq!(ByondVersion::default(), ByondVersion::LATEST);
 }
 
@@ -178,13 +178,31 @@ fn a_colour_left_to_run_keeps_a_null_alpha_as_0() {
             "PushVal \"#996e6600\""
         );
     }
-    for byond in [ByondVersion::new(515, 1644), B515_1647, B516_1688] {
+    for byond in [
+        ByondVersion::new(515, 1644),
+        B515_1647,
+        B516_1688,
+        ByondVersion::new(516, 1692),
+    ] {
         assert_eq!(
             ret(byond, "rgb(10, 20, 50, null, COLORSPACE_HSL)"),
             "PushVal \"#996f6600\""
         );
     }
-    for byond in [B515_1637, ByondVersion::new(515, 1644), B516_1688] {
+    assert_eq!(
+        ret(
+            ByondVersion::new(516, 1693),
+            "rgb(10, 20, 50, null, COLORSPACE_HSL)"
+        ),
+        "PushVal \"#996f66\""
+    );
+    for byond in [
+        B515_1637,
+        ByondVersion::new(515, 1644),
+        B516_1688,
+        ByondVersion::new(516, 1692),
+        ByondVersion::new(516, 1693),
+    ] {
         let code = ret(byond, "rgb(10, 20, 50, null, 4)");
         assert!(code.ends_with("PushInt 0\nPushInt 4\nRgbEx"), "{}", code);
         let code = ret(byond, "rgb(10, 20, 50, \"x\", 1.5)");
@@ -202,6 +220,69 @@ fn a_colour_left_to_run_keeps_a_null_alpha_as_0() {
             code.ends_with("GetVar null\nGetVar arg(0)\nRgbEx"),
             "{}",
             code
+        );
+    }
+}
+
+#[test]
+fn rgb_null_alpha_omitted_from_516_1693() {
+    let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
+    for (expr, old, new) in [
+        ("rgb(10, 20, 50, null)", "#0a143200", "#0a1432"),
+        ("rgb(1, 2, 3, null) + \"x\"", "#01020300x", "#010203x"),
+        (
+            "rgb(10, 20, 50, null, COLORSPACE_HSL)",
+            "#996f6600",
+            "#996f66",
+        ),
+        ("rgb(10, 20, 50, alpha = null)", "#0a143200", "#0a1432"),
+        (
+            "rgb(h = 10, s = 20, l = 50, a = null)",
+            "#996f6600",
+            "#996f66",
+        ),
+    ] {
+        assert_eq!(
+            ret(b1692, expr),
+            format!("PushVal \"{old}\""),
+            "516.1692: {expr}"
+        );
+        assert_eq!(
+            ret(b1693, expr),
+            format!("PushVal \"{new}\""),
+            "516.1693: {expr}"
+        );
+    }
+    for byond in [B515_1647, B516_1688] {
+        assert_eq!(
+            ret(byond, "rgb(10, 20, 50, null)"),
+            "PushVal \"#0a143200\"",
+            "{byond}"
+        );
+    }
+    for byond in [B515_1647, B516_1688, b1692, b1693] {
+        for (expr, expected) in [
+            ("rgb(10, 20, 50, 0)", "#0a143200"),
+            ("rgb(10, 20, 50, \"x\", COLORSPACE_HSL)", "#996f6600"),
+            ("rgb(10, 20, 50, , COLORSPACE_HSL)", "#996f66"),
+            ("rgb(10, 20, 50, space = COLORSPACE_HSL)", "#996f66"),
+        ] {
+            assert_eq!(
+                ret(byond, expr),
+                format!("PushVal \"{expected}\""),
+                "{byond}: {expr}"
+            );
+        }
+        assert_eq!(
+            ret(byond, "rgb(a, 20, 50, null)"),
+            "GetVar arg(0)\nPushInt 20\nPushInt 50\nGetVar null\nRgba",
+            "{byond}"
+        );
+        assert_eq!(
+            ret(byond, "rgb(a, 20, 50, alpha = null)"),
+            "GetVar arg(0)\nPushInt 20\nPushInt 50\nGetVar null\nRgba",
+            "{byond}"
         );
     }
 }
@@ -1456,21 +1537,26 @@ fn power_pragma_toggles_by_build() {
 #[test]
 fn byond_516_1692_logical_test_and_safe_deref_boundaries() {
     let types =
-        "/datum/w\n\tvar/v\n\tvar/x\n\tvar/static/sv\n\tproc/g() as /datum/w\n\t\treturn src\n";
+        "/datum/w\n\tvar/v\n\tvar/x\n\tvar/datum/w/o\n\tvar/static/sv\n\tproc/g() as /datum/w\n\t\treturn src\n";
     let plain_or = format!("{types}/proc/f(datum/w/a)\n\ta.x ||= 1\n");
     let cached_or = format!("{types}/proc/f(datum/w/a)\n\ta.g().x ||= 1\n");
     let safe_deref = format!("{types}/proc/f(datum/w/a)\n\treturn *a?.v\n");
+    let safe_deref_val_assign =
+        format!("{types}/proc/f(datum/w/a)\n\tvar/r = (*a?.v = 2)\n\treturn r\n");
     let safe_static_inc = format!("{types}/proc/f(datum/w/a)\n\treturn *a?.sv++\n");
+    let safe_nested_static = format!("{types}/proc/f(datum/w/a)\n\treturn *(*a?.sv)\n");
+    let safe_scoped_static = format!("{types}/proc/f(datum/w/a)\n\treturn *(*a?.o::sv)\n");
     let b1690 = ByondVersion::new(516, 1690);
     let b1691 = ByondVersion::new(516, 1691);
     let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
     let b515_1692 = ByondVersion::new(515, 1692);
     let b517_1692 = ByondVersion::new(517, 1692);
 
     assert!(compile_for(b1691, &plain_or)
         .unwrap()
         .starts_with("PushCache\n"));
-    for byond in [b1690, b1692, b515_1692, b517_1692] {
+    for byond in [b1690, b1692, b1693, b515_1692, b517_1692] {
         assert!(
             compile_for(byond, &plain_or)
                 .unwrap()
@@ -1480,7 +1566,7 @@ fn byond_516_1692_logical_test_and_safe_deref_boundaries() {
         );
     }
 
-    for byond in [b1691, b1692] {
+    for byond in [b1691, b1692, b1693] {
         assert!(
             compile_for(byond, &cached_or)
                 .unwrap()
@@ -1499,9 +1585,15 @@ fn byond_516_1692_logical_test_and_safe_deref_boundaries() {
         );
     }
 
-    assert!(compile_for(b1691, &safe_deref)
-        .unwrap()
-        .contains("PushCache\nPopCache\nGetVar *cache[\"v\"]\n"));
+    for byond in [b1691, b1693] {
+        assert!(
+            compile_for(byond, &safe_deref)
+                .unwrap()
+                .contains("PushCache\nPopCache\nGetVar *cache[\"v\"]\n"),
+            "{}",
+            byond
+        );
+    }
     for byond in [b1690, b1692, b515_1692, b517_1692] {
         assert!(
             compile_for(byond, &safe_deref)
@@ -1512,14 +1604,55 @@ fn byond_516_1692_logical_test_and_safe_deref_boundaries() {
         );
     }
 
-    assert!(compile_for(b1692, &safe_static_inc).unwrap().contains(
-        "PushCache\nPopCache\nPostInc global(\"sv\")\nSetVar cache_key\nGetVar *cache_key\n"
-    ));
+    assert!(compile_for(b1693, &safe_deref_val_assign)
+        .unwrap()
+        .contains("PushCache\nPushInt 2\nPushTop\nPopCache\nSetVar *cache[\"v\"]\n"));
+    assert!(compile_for(b1692, &safe_deref_val_assign)
+        .unwrap()
+        .contains("PushCache\nPushInt 2\nPushTop\nSetVar *cache[\"v\"]\nPopCache\n"));
+    assert!(compile_for(b1690, &safe_deref_val_assign)
+        .unwrap()
+        .contains("PushCache\nPushInt 2\nPopCache\nPushTop\nSetVar *cache[\"v\"]\n"));
+
+    for byond in [b1692, b1693] {
+        assert!(
+            compile_for(byond, &safe_static_inc).unwrap().contains(
+                "PushCache\nPopCache\nPostInc global(\"sv\")\nSetVar cache_key\nGetVar *cache_key\n"
+            ),
+            "{}",
+            byond
+        );
+    }
     for byond in [b1690, b1691, b515_1692, b517_1692] {
         assert!(
             compile_for(byond, &safe_static_inc)
                 .unwrap()
                 .contains("PushCache\nPostInc global(\"sv\")\n"),
+            "{}",
+            byond
+        );
+    }
+
+    assert!(compile_for(b1693, &safe_nested_static).unwrap().contains(
+        "PushCache\nPopCache\nGetVar *global(\"sv\")\nSetVar cache_key\nGetVar *cache_key\n"
+    ));
+    for byond in [b1691, b1692] {
+        assert!(
+            compile_for(byond, &safe_nested_static).unwrap().contains(
+                "PushCache\nGetVar *global(\"sv\")\nSetVar cache_key\nGetVar *cache_key\nPopCache\n"
+            ),
+            "{}",
+            byond
+        );
+    }
+    assert!(compile_for(b1690, &safe_nested_static).unwrap().contains(
+        "PushCache\nGetVar *global(\"sv\")\nPopCache\nSetVar cache_key\nGetVar *cache_key\n"
+    ));
+    for byond in [b1691, b1692, b1693] {
+        assert!(
+            compile_for(byond, &safe_scoped_static).unwrap().contains(
+                "PushCache\nGetVar global(\"sv\")\nSetVar cache_key\nGetVar *cache_key\nSetVar cache_key\nGetVar *cache_key\nPopCache\n"
+            ),
             "{}",
             byond
         );

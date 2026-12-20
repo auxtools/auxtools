@@ -33,6 +33,14 @@ builds and platforms.
 - In HCY, chroma is scaled to the hue's maximum at the given luminance. BYOND's weights are `f32`
   values red `0.299`, green `0.557`, and blue `0.114` (the green weight is not the usual `0.587`),
   and both scaling denominators add `1e-20` (`f32`). Chroma and luminance are not clamped.
+- Omitted alpha (such as `rgb(10, 20, 50, , COLORSPACE_HSL)` or `space = ...` with no alpha)
+  produces a 6-digit hex color on every build. Before 516.1693, constant folding coerces an
+  explicit `null` alpha to `0` (`00`), matching 4-argument runtime `Rgba` and diverging from
+  5-argument runtime `RgbEx` (which omits non-numeric alpha). From 516.1693 onward
+  (`omits_null_rgb_alpha`), constant folding omits an explicit `null` alpha for both positional and
+  named calls, including 4-argument `rgb(r, g, b, null)` and `rgb(r, g, b, alpha = null)` (runtime
+  `Rgba` still emits `00`). Numeric `0` and text alpha literals (such as `"x"`, `""`, and `"128"`)
+  still fold to `00` on every build.
 
 ## `rgb2num()`
 
@@ -44,7 +52,8 @@ builds and platforms.
 
 ## Applies to
 
-- `dmasm/compiler/src/target.rs`: `rounds_colours_through_single`, `clamps_hsv_colours`
+- `dmasm/compiler/src/target.rs`: `rounds_colours_through_single`, `clamps_hsv_colours`,
+  `omits_null_rgb_alpha`
 - `dmasm/compiler/src/compiler/fold.rs`: `share`, `channel`, `hue_rgb`, `hsv_text`, `hsl_text`,
   `hcy_text`, `rgb_text`
-- `dmasm/compiler/src/compiler/builtin_procs.rs`: `rgb2num_space`, `rgb2num_const`
+- `dmasm/compiler/src/compiler/builtin_procs.rs`: `rgb_constant`, `rgb2num_space`, `rgb2num_const`

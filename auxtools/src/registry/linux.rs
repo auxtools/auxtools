@@ -5,7 +5,10 @@ use byond_scan::{
 
 use super::{
 	branch_target,
-	builds::{since, until, FIRST_515, FIRST_516, LINUX_CALLS_REACH_DETOUR, LINUX_FRAMELESS, TYPEPATHS, TYPEPATH_NONE_CHECK},
+	builds::{
+		since, until, FIRST_515, FIRST_516, LINUX_CALLS_REACH_DETOUR, LINUX_FRAMELESS, LINUX_PARENT_HANDLER_FRAME_POINTER, TYPEPATHS,
+		TYPEPATH_NONE_CHECK
+	},
 	module_slice, read_u32
 };
 
@@ -231,7 +234,17 @@ pub(super) const RECIPES: &[Recipe] = &[
 	},
 	Recipe {
 		name: "call_parent_handler",
-		versions: CALLS_REACH_DETOUR,
+		versions: since(LINUX_PARENT_HANDLER_FRAME_POINTER),
+		anchor: Anchor::Signature(
+			SignatureTreatment::NoOffset,
+			"55 89 E5 57 89 C7 56 89 D6 53 89 CB 81 EC ?? ?? 00 00 FF 32 C6 85 ?? ?? FF FF 00 E8"
+		),
+		hops: &[],
+		extract: Extract::Entry
+	},
+	Recipe {
+		name: "call_parent_handler",
+		versions: until(LINUX_CALLS_REACH_DETOUR, LINUX_PARENT_HANDLER_FRAME_POINTER),
 		anchor: Anchor::Signature(
 			SignatureTreatment::NoOffset,
 			"55 57 89 C7 56 89 D6 53 89 CB 81 EC ?? ?? 00 00 C6 44 24 ?? 00 FF 32 E8"

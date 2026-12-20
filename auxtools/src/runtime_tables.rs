@@ -161,7 +161,7 @@ unsafe fn path_cache(major: u32, build: u32, register: Option<usize>) -> Option<
 /// BYOND does not refresh cached misses when new procs or types are added.
 /// [`add_proc`] and [`add_type`] call this automatically. Does nothing if no
 /// miss is cached for `path`, if the cache cannot be located, or on builds
-/// outside `515.1641`–`515.1647` and `516.1648`–`516.1692`.
+/// outside `515.1641`–`515.1647` and `516.1648`–`516.1693`.
 pub unsafe fn recache_path(path: u32, value: [u32; 2]) {
 	const TEXT: u8 = 0x06;
 	const VALUE: usize = 0x08;
@@ -1465,7 +1465,7 @@ mod tests {
 
 	#[test]
 	fn path_cache_checks_major_and_build_ceiling() {
-		assert_eq!(builds::NEWEST_CHECKED, 1692);
+		assert_eq!(builds::NEWEST_CHECKED, 1693);
 		let mut code = [0x90u8; 0x100];
 		let expected_addr: u32 = 0x1234_5678;
 		code[0] = 0x68;
@@ -1473,7 +1473,7 @@ mod tests {
 		code[5] = 0xE8;
 		let register = Some(code.as_ptr() as usize);
 
-		for (major, build) in [(515, 1641), (515, 1647), (516, 1648), (516, 1691), (516, 1692)] {
+		for (major, build) in [(515, 1641), (515, 1647), (516, 1648), (516, 1692), (516, 1693)] {
 			assert!(builds::path_cache_checked(major, build), "{major}.{build} should be checked");
 			let found = unsafe { path_cache(major, build, register) };
 			assert_eq!(found, Some(expected_addr as usize as *const *mut u8), "{major}.{build}");
@@ -1484,7 +1484,7 @@ mod tests {
 			(515, 1648),
 			(515, 1692),
 			(516, 1647),
-			(516, 1693),
+			(516, builds::NEWEST_CHECKED + 1),
 			(517, 1648),
 			(517, 1692)
 		] {

@@ -6,7 +6,7 @@ pub struct ByondVersion {
 }
 
 impl ByondVersion {
-    pub const LATEST: ByondVersion = ByondVersion::new(516, 1692);
+    pub const LATEST: ByondVersion = ByondVersion::new(516, 1693);
 
     pub const fn new(major: u32, build: u32) -> Self {
         ByondVersion { major, build }
@@ -74,6 +74,10 @@ impl ByondVersion {
 
     pub(crate) const fn clamps_hsv_colours(self) -> bool {
         self.at_least(1657)
+    }
+
+    pub(crate) const fn omits_null_rgb_alpha(self) -> bool {
+        self.major == 516 && self.build >= 1693
     }
 
     pub(crate) const fn folds_nan_tests_cleanly(self) -> bool {
@@ -151,10 +155,14 @@ impl ByondVersion {
     }
 
     pub(crate) const fn omits_builtin_logical_rhs_cache_save(self) -> bool {
-        self.major == 516 && self.build >= 1692
+        self.major == 516 && self.build == 1692
     }
 
     pub(crate) const fn defers_safe_deref_restore(self) -> bool {
+        self.major == 516 && self.build == 1692
+    }
+
+    pub(crate) const fn restores_safe_static_deref(self) -> bool {
         self.major == 516 && self.build >= 1692
     }
 
@@ -181,12 +189,10 @@ impl ByondVersion {
     }
 
     pub(crate) const fn rejects_continue_to_while(self, sole_for_body: bool) -> bool {
-        if self.major != 516 || self.build < 1690 {
-            false
-        } else if self.build < 1692 {
-            true
-        } else {
-            !sole_for_body
+        match (self.major, self.build) {
+            (516, 1690 | 1691) => true,
+            (516, 1692) => !sole_for_body,
+            _ => false,
         }
     }
 

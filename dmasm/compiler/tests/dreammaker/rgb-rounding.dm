@@ -1,4 +1,4 @@
-// Guards: rgb() constant folding matches Linux DreamMaker across the 515.1644 rounding threshold and 516.1657 HSV clamping threshold
+// Guards: rgb() constant folding matches Linux DreamMaker across the 515.1644 rounding threshold, 516.1657 HSV clamping threshold, and 516.1693 null-alpha threshold
 /proc/hsv_boundary()
 	return rgb(0, 0, 70, space = COLORSPACE_HSV)
 
@@ -104,8 +104,42 @@
 		rgb(-1e18, 100, 50, space = COLORSPACE_HCY),
 	)
 
+/proc/null_alpha_folding()
+	return list(
+		rgb(10, 20, 50, null),
+		rgb(10, 20, 50, 0),
+		rgb(10, 20, 50, "x"),
+		rgb(10, 20, 50, ""),
+		rgb(10, 20, 50, "128"),
+		rgb(10, 20, 50, null, COLORSPACE_RGB),
+		rgb(120, 100, 60, null, COLORSPACE_HSV),
+		rgb(120, 100, 50, null, COLORSPACE_HCY),
+		rgb(10, 20, 50, 0, COLORSPACE_HSL),
+		rgb(10, 20, 50, 0, COLORSPACE_RGB),
+		rgb(10, 20, 50, , COLORSPACE_HSL),
+		rgb(10, 20, 50, , COLORSPACE_RGB),
+		rgb(10, 20, 50, alpha = null),
+		rgb(10, 20, 50, alpha = 0),
+		rgb(10, 20, 50, alpha = "x"),
+		rgb(10, 20, 50, alpha = null, space = COLORSPACE_HSL),
+		rgb(10, 20, 50, a = null, space = COLORSPACE_HSL),
+		rgb(10, 20, 50, alpha = 0, space = COLORSPACE_HSL),
+		rgb(10, 20, 50, alpha = "x", space = COLORSPACE_HSL),
+		rgb(10, 20, 50, alpha = null, space = COLORSPACE_RGB),
+		rgb(h = 10, s = 20, l = 50, alpha = null),
+		rgb(h = 10, s = 20, l = 50, a = null),
+		rgb(h = 10, s = 20, l = 50, alpha = 0),
+		rgb(h = 10, s = 20, l = 50, alpha = "x"),
+		rgb(10, 20, 50, "x", COLORSPACE_HSL),
+		rgb(10, 20, 50, "x", COLORSPACE_RGB),
+		rgb(10, 20, 50, "", COLORSPACE_HSL),
+		rgb(10, 20, 50, "128", COLORSPACE_HSL),
+	)
+
 /proc/dynamic_alpha_and_space(a)
 	return list(
+		rgb(a, 20, 50, null),
+		rgb(a, 20, 50, alpha = null),
 		rgb(a, 20, 50, null, COLORSPACE_HSL),
 		rgb(a, 20, 50, "x", COLORSPACE_HSL),
 		rgb(10, 20, 50, null, a),

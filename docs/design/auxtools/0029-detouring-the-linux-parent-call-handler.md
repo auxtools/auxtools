@@ -21,8 +21,10 @@ as any other proc call, including the fast path when nothing is hooked (see
 Argument references pass on as BYOND's handler passes them (see
 [reference ownership across auxtools and BYOND calls](0006-who-holds-the-references-when-auxtools-and-byond-call-each-other.md)).
 
-The `call_parent_handler` recipe matches its own start, and `resolve_proc_by_name` is the first call
-in `call_datum_proc_by_name` (both checked on every Linux build from `516.1664` to `516.1689`).
+The `call_parent_handler` recipes match the function's start, splitting at `516.1693`, where GCC
+began emitting a frame pointer (`mov ebp, esp`) while keeping the same `regparm(3)` calling
+convention, frame layout, and inlined `call_proc_by_id` path. `resolve_proc_by_name` is the first
+call in `call_datum_proc_by_name` (both recipes checked through `516.1693`).
 
 ## Applies to
 

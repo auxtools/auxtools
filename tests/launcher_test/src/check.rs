@@ -37,7 +37,7 @@ pub fn checks() {
 		(code, out.as_str(), err.as_str()),
 		(
 			0,
-			"no issues found in 2 procs for BYOND 516.1692, 1 proc not checked\n",
+			"no issues found in 2 procs for BYOND 516.1693, 1 proc not checked\n",
 			"not checked: world.dme: /refused: line 12: expected an assignable expression\n"
 		)
 	);
