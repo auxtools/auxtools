@@ -76,6 +76,10 @@ impl ByondVersion {
         self.at_least(1657)
     }
 
+    pub(crate) const fn omits_null_rgb_alpha(self) -> bool {
+        self.major == 516 && self.build >= 1693
+    }
+
     pub(crate) const fn folds_nan_tests_cleanly(self) -> bool {
         self.build == 1670 || self.at_least(1672)
     }

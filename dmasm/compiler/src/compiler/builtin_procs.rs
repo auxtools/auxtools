@@ -194,11 +194,17 @@ pub(super) fn rgb_constant(compiler: &Compiler<'_>, args: &[Expression]) -> Opti
     let channels = [number(&r)?, number(&g)?, number(&b)?];
     let alpha = match &a {
         None => None,
-        Some(a) => Some(match super::fold::value(compiler, a)? {
-            super::fold::Constant::Number(n) => n,
-            super::fold::Constant::Null | super::fold::Constant::Text(_) => 0.0,
+        Some(Expression::Base { term, follow })
+            if follow.is_empty() && matches!(term.elem, Term::Omitted) =>
+        {
+            None
+        }
+        Some(a) => match super::fold::value(compiler, a)? {
+            super::fold::Constant::Number(n) => Some(n),
+            super::fold::Constant::Null if compiler.byond.omits_null_rgb_alpha() => None,
+            super::fold::Constant::Null | super::fold::Constant::Text(_) => Some(0.0),
             _ => return None,
-        }),
+        },
     };
     let (text, boundary) = super::fold::rgb_text(compiler.byond, space as u32, channels, alpha)?;
     if boundary {

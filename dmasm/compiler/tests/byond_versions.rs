@@ -178,13 +178,31 @@ fn a_colour_left_to_run_keeps_a_null_alpha_as_0() {
             "PushVal \"#996e6600\""
         );
     }
-    for byond in [ByondVersion::new(515, 1644), B515_1647, B516_1688] {
+    for byond in [
+        ByondVersion::new(515, 1644),
+        B515_1647,
+        B516_1688,
+        ByondVersion::new(516, 1692),
+    ] {
         assert_eq!(
             ret(byond, "rgb(10, 20, 50, null, COLORSPACE_HSL)"),
             "PushVal \"#996f6600\""
         );
     }
-    for byond in [B515_1637, ByondVersion::new(515, 1644), B516_1688] {
+    assert_eq!(
+        ret(
+            ByondVersion::new(516, 1693),
+            "rgb(10, 20, 50, null, COLORSPACE_HSL)"
+        ),
+        "PushVal \"#996f66\""
+    );
+    for byond in [
+        B515_1637,
+        ByondVersion::new(515, 1644),
+        B516_1688,
+        ByondVersion::new(516, 1692),
+        ByondVersion::new(516, 1693),
+    ] {
         let code = ret(byond, "rgb(10, 20, 50, null, 4)");
         assert!(code.ends_with("PushInt 0\nPushInt 4\nRgbEx"), "{}", code);
         let code = ret(byond, "rgb(10, 20, 50, \"x\", 1.5)");
@@ -202,6 +220,69 @@ fn a_colour_left_to_run_keeps_a_null_alpha_as_0() {
             code.ends_with("GetVar null\nGetVar arg(0)\nRgbEx"),
             "{}",
             code
+        );
+    }
+}
+
+#[test]
+fn rgb_null_alpha_omitted_from_516_1693() {
+    let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
+    for (expr, old, new) in [
+        ("rgb(10, 20, 50, null)", "#0a143200", "#0a1432"),
+        ("rgb(1, 2, 3, null) + \"x\"", "#01020300x", "#010203x"),
+        (
+            "rgb(10, 20, 50, null, COLORSPACE_HSL)",
+            "#996f6600",
+            "#996f66",
+        ),
+        ("rgb(10, 20, 50, alpha = null)", "#0a143200", "#0a1432"),
+        (
+            "rgb(h = 10, s = 20, l = 50, a = null)",
+            "#996f6600",
+            "#996f66",
+        ),
+    ] {
+        assert_eq!(
+            ret(b1692, expr),
+            format!("PushVal \"{old}\""),
+            "516.1692: {expr}"
+        );
+        assert_eq!(
+            ret(b1693, expr),
+            format!("PushVal \"{new}\""),
+            "516.1693: {expr}"
+        );
+    }
+    for byond in [B515_1647, B516_1688] {
+        assert_eq!(
+            ret(byond, "rgb(10, 20, 50, null)"),
+            "PushVal \"#0a143200\"",
+            "{byond}"
+        );
+    }
+    for byond in [B515_1647, B516_1688, b1692, b1693] {
+        for (expr, expected) in [
+            ("rgb(10, 20, 50, 0)", "#0a143200"),
+            ("rgb(10, 20, 50, \"x\", COLORSPACE_HSL)", "#996f6600"),
+            ("rgb(10, 20, 50, , COLORSPACE_HSL)", "#996f66"),
+            ("rgb(10, 20, 50, space = COLORSPACE_HSL)", "#996f66"),
+        ] {
+            assert_eq!(
+                ret(byond, expr),
+                format!("PushVal \"{expected}\""),
+                "{byond}: {expr}"
+            );
+        }
+        assert_eq!(
+            ret(byond, "rgb(a, 20, 50, null)"),
+            "GetVar arg(0)\nPushInt 20\nPushInt 50\nGetVar null\nRgba",
+            "{byond}"
+        );
+        assert_eq!(
+            ret(byond, "rgb(a, 20, 50, alpha = null)"),
+            "GetVar arg(0)\nPushInt 20\nPushInt 50\nGetVar null\nRgba",
+            "{byond}"
         );
     }
 }
