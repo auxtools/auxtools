@@ -7889,6 +7889,7 @@ fn logical_assignment_receiver_warning_on_516_1691() {
     let b1690 = ByondVersion::new(516, 1690);
     let b1691 = ByondVersion::new(516, 1691);
     let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
     for (ty, name) in [
         ("/datum/box", "w_and_stmt"),
         ("/datum/box", "w_and_val"),
@@ -7911,7 +7912,7 @@ fn logical_assignment_receiver_warning_on_516_1691() {
             ty,
             name
         );
-        for other in [b1690, b1692] {
+        for other in [b1690, b1692, b1693] {
             let c = compiled_of(code, ty, name, other);
             assert!(
                 c.byond_bugs
@@ -7987,6 +7988,7 @@ fn logical_assignment_builtin_cache_omission_on_516_1692() {
     let b1690 = ByondVersion::new(516, 1690);
     let b1691 = ByondVersion::new(516, 1691);
     let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
     let b515_1692 = ByondVersion::new(515, 1692);
     let b517_1692 = ByondVersion::new(517, 1692);
 
@@ -8016,6 +8018,26 @@ fn logical_assignment_builtin_cache_omission_on_516_1692() {
             name,
             compiled.byond_bugs
         );
+        for other in [b1690, b1693, b515_1692, b517_1692] {
+            let c = compiled_of(code, ty, name, other);
+            let out = dmasm_bytecode::format(&c.nodes);
+            assert!(
+                out.contains("PushCache"),
+                "{} {}/{}:\n{}",
+                other,
+                ty,
+                name,
+                out
+            );
+            assert!(
+                c.byond_bugs.is_empty(),
+                "{} {}/{}: {:?}",
+                other,
+                ty,
+                name,
+                c.byond_bugs
+            );
+        }
     }
 
     for (ty, name) in [
@@ -8029,22 +8051,26 @@ fn logical_assignment_builtin_cache_omission_on_516_1692() {
         ("", "safe_builtin_held"),
         ("", "safe_builtin_val"),
     ] {
-        let compiled = compiled_of(code, ty, name, b1692);
-        let formatted = dmasm_bytecode::format(&compiled.nodes);
-        assert!(
-            formatted.contains("PushCache"),
-            "516.1692 {}/{}:\n{}",
-            ty,
-            name,
-            formatted
-        );
-        assert!(
-            compiled.byond_bugs.is_empty(),
-            "516.1692 {}/{}: {:?}",
-            ty,
-            name,
-            compiled.byond_bugs
-        );
+        for byond in [b1692, b1693] {
+            let compiled = compiled_of(code, ty, name, byond);
+            let formatted = dmasm_bytecode::format(&compiled.nodes);
+            assert!(
+                formatted.contains("PushCache"),
+                "{} {}/{}:\n{}",
+                byond,
+                ty,
+                name,
+                formatted
+            );
+            assert!(
+                compiled.byond_bugs.is_empty(),
+                "{} {}/{}: {:?}",
+                byond,
+                ty,
+                name,
+                compiled.byond_bugs
+            );
+        }
     }
 
     for (ty, name) in [
@@ -8073,14 +8099,22 @@ fn logical_assignment_builtin_cache_omission_on_516_1692() {
             compiled.byond_bugs
         );
         assert!(
-            compiled.byond_bugs[0].text.contains("built-in variable"),
+            compiled.byond_bugs[0].text.contains("built-in variable")
+                && compiled.byond_bugs[0].text.contains("on 516.1692"),
             "516.1692 {}/{}: {}",
             ty,
             name,
             compiled.byond_bugs[0].text
         );
-        for other in [b1690, b1691, b515_1692, b517_1692] {
+        for other in [b1690, b1691, b1693, b515_1692, b517_1692] {
             let c = compiled_of(code, ty, name, other);
+            assert!(
+                dmasm_bytecode::format(&c.nodes).contains("PushCache"),
+                "{} {}/{}",
+                other,
+                ty,
+                name
+            );
             assert!(
                 c.byond_bugs
                     .iter()
@@ -8094,41 +8128,43 @@ fn logical_assignment_builtin_cache_omission_on_516_1692() {
         }
     }
 
-    assert_has(
-        &compile_on(code, "", "safe_builtin_fresh", b1692),
-        &[
-            "SetCachePopJmpIfNull LAB_0001",
-            "PushCache",
-            "PopCache",
-            "PushCache",
-            "GetVar cache[\"name\"]",
-            "PopCache",
-            "Test",
-            "Jnz LAB_0001",
-            "PushCache",
-            "GetVar cache = arg(1); cache[\"val\"]",
-            "PopCache",
-            "SetVar cache[\"name\"]",
-            "LAB_0001:",
-        ],
-    );
-    assert_has(
-        &compile_on(code, "", "safe_builtin_val", b1692),
-        &[
-            "SetCacheJmpIfNull LAB_0003",
-            "PushCache",
-            "PopCache",
-            "PushCache",
-            "GetVar cache[\"name\"]",
-            "PopCache",
-            "JmpOr LAB_0003",
-            "PushCache",
-            "GetVar cache = arg(1); cache[\"val\"]",
-            "PopCache",
-            "SetVarExpr cache[\"name\"]",
-            "LAB_0003:",
-        ],
-    );
+    for byond in [b1692, b1693] {
+        assert_has(
+            &compile_on(code, "", "safe_builtin_fresh", byond),
+            &[
+                "SetCachePopJmpIfNull LAB_0001",
+                "PushCache",
+                "PopCache",
+                "PushCache",
+                "GetVar cache[\"name\"]",
+                "PopCache",
+                "Test",
+                "Jnz LAB_0001",
+                "PushCache",
+                "GetVar cache = arg(1); cache[\"val\"]",
+                "PopCache",
+                "SetVar cache[\"name\"]",
+                "LAB_0001:",
+            ],
+        );
+        assert_has(
+            &compile_on(code, "", "safe_builtin_val", byond),
+            &[
+                "SetCacheJmpIfNull LAB_0003",
+                "PushCache",
+                "PopCache",
+                "PushCache",
+                "GetVar cache[\"name\"]",
+                "PopCache",
+                "JmpOr LAB_0003",
+                "PushCache",
+                "GetVar cache = arg(1); cache[\"val\"]",
+                "PopCache",
+                "SetVarExpr cache[\"name\"]",
+                "LAB_0003:",
+            ],
+        );
+    }
 }
 
 #[test]
@@ -8336,6 +8372,7 @@ fn direct_safe_builtin_logical_write_warns_on_516_1673_through_1691() {
     let b1690 = ByondVersion::new(516, 1690);
     let b1691 = ByondVersion::new(516, 1691);
     let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
     let wrong_majors = [
         ByondVersion::new(515, 1673),
         ByondVersion::new(515, 1691),
@@ -8364,11 +8401,14 @@ fn direct_safe_builtin_logical_write_warns_on_516_1673_through_1691() {
                 compiled.byond_bugs[0].text
             );
         }
-        assert!(
-            compiled_of(code, "", name, b1692).byond_bugs.is_empty(),
-            "516.1692 {}",
-            name
-        );
+        for fixed in [b1692, b1693] {
+            assert!(
+                compiled_of(code, "", name, fixed).byond_bugs.is_empty(),
+                "{} {}",
+                fixed,
+                name
+            );
+        }
         for other in std::iter::once(b1672).chain(wrong_majors) {
             let c = compiled_of(code, "", name, other);
             assert!(

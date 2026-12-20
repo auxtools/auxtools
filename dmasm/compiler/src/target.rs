@@ -151,7 +151,7 @@ impl ByondVersion {
     }
 
     pub(crate) const fn omits_builtin_logical_rhs_cache_save(self) -> bool {
-        self.major == 516 && self.build >= 1692
+        self.major == 516 && self.build == 1692
     }
 
     pub(crate) const fn defers_safe_deref_restore(self) -> bool {

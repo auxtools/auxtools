@@ -28,7 +28,7 @@ Examples of issues `auxtools check` catches include:
   `516.1690–516.1691`, and on `516.1692` for `while` loops whose body is not a single `for` loop
 - `||=` and `&&=` receiver bugs on multi-field `?.` chains before `516.1691`, direct `?.` engine
   built-in variables on `516.1673–516.1691`, same-receiver plain chains on `516.1691`, and cached
-  engine built-in variables from `516.1692`
+  engine built-in variables on `516.1692`
 - Safe-chain receiver bugs on calls before `516.1691` and on direct `*` dereference assignments
   (`*a?.p = b.x`) from `516.1692`
 - Safe-chain `++`, `--`, and direct `*` dereferences that hang DreamMaker `516.1691` during

@@ -110,7 +110,7 @@ Cache reuse through fields is not normalized because it changes runtime behavior
 | `a?.b \|\|= v` or `&&=` before 516.1673 | Drops the null checks. With multiple `?.` accesses, reads and writes the variable of the first object | Keeps the null checks and the final target |
 | Direct `?.` engine built-in variable `\|\|=` or `&&=` with a cache-changing right-hand side on 516.1673–516.1691 (such as `p?.name \|\|= b.val` or `p?.name &&= b.val`) | Omits saving the cache around the right-hand side and writes to what the right-hand side left in the cache | Preserves the receiver |
 | `:=` through a safe chain before 516.1691 (such as `a?.o?.x := 1`, `a?.l[1] := 1`, or `a?.g()?.o?.x := 1`) | Omits null checks, restores the cache before `AssignInto`, and writes to the object held at the earliest save not restored before a call (`a.x`, `a[1]`, or `a.g().x`) | Writes the target in the source |
-| Same-receiver plain `\|\|=` or `&&=` on 516.1691 (such as `x \|\|= y`, `src.x &&= src.y`, `a.x \|\|= a.y`, or `a.x \|\|= f(a.y)`), or cached built-in variable `\|\|=` / `&&=` with a cache-changing right-hand side from 516.1692 (such as `p.name = ""; p.name \|\|= b.val`) | Restores an earlier cache value after testing on 516.1691, or omits saving the cache around the right-hand side from 516.1692, reading or writing the wrong object | Preserves the receiver |
+| Same-receiver plain `\|\|=` or `&&=` on 516.1691 (such as `x \|\|= y`, `src.x &&= src.y`, `a.x \|\|= a.y`, or `a.x \|\|= f(a.y)`), or cached built-in variable `\|\|=` / `&&=` with a cache-changing right-hand side on 516.1692 (such as `p.name = ""; p.name \|\|= b.val`) | Restores an earlier cache value after testing on 516.1691, or omits saving the cache around the right-hand side on 516.1692, reading or writing the wrong object | Preserves the receiver |
 | Using the result of `+=`, `:=`, or other arithmetic/bitwise compound assignments on nested fields through a list element, call result, or `?.` chain (such as `return (a.items[1].child.x += 7)`). Standalone statements are unaffected | Writes `child.x`, then reads the result from the updated cache (`child.child.x`, or a runtime error when `child.child` is `null` or missing) | Keeps `child` in the cache so both the write and result use `child.x`, and warns |
 | Prefix or postfix `++`/`--` on a safe chain, or `*` directly on a safe chain, on 516.1691 | Hangs during compilation | Compiles the expression and warns |
 | `/T/name` subtype block where `name` is a proc of `T` | Adds the block to the proc | Parses a subtype |
@@ -164,11 +164,11 @@ details and compatibility-only differences. Each BYOND bug has a `Byond` ID shar
     target object in a local variable first to avoid the bug in DreamMaker.
   - `ByondLogicalAssignmentReceiver`: on 516.1691, same-receiver plain `||=` and `&&=` expressions
     (such as `x ||= y`, `src.x &&= src.y`, or `a.x ||= a.y`), where DreamMaker restores an earlier
-    cache value after testing the left-hand side instead of reloading the receiver; from 516.1692
-    onward, `||=` and `&&=` on an already-cached engine built-in variable whose right-hand side
-    changes the cache (such as `p.name = ""; p.name ||= b.val`), where DreamMaker omits saving the
-    cache and writes to what the right-hand side left in the cache. Rewrite with an explicit `if`
-    check to avoid stale reads or writes in DreamMaker.
+    cache value after testing the left-hand side instead of reloading the receiver. On 516.1692,
+    `||=` and `&&=` on an already-cached engine built-in variable whose right-hand side changes the
+    cache (such as `p.name = ""; p.name ||= b.val`), where DreamMaker omits saving the cache and
+    writes to what the right-hand side left in the cache. Rewrite with an explicit `if` check to
+    avoid stale reads or writes in DreamMaker.
   - `ByondSafeChainUnaryHang`: prefix or postfix `++`/`--` on a safe chain (`?.`, `?:`, or `?[`)
     and `*` applied directly to a safe chain, which hang DreamMaker 516.1691 during compilation.
     Check for `null` explicitly and apply the operator without `?.`, `?:`, or `?[`. On numeric

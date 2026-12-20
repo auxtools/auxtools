@@ -1464,13 +1464,14 @@ fn byond_516_1692_logical_test_and_safe_deref_boundaries() {
     let b1690 = ByondVersion::new(516, 1690);
     let b1691 = ByondVersion::new(516, 1691);
     let b1692 = ByondVersion::new(516, 1692);
+    let b1693 = ByondVersion::new(516, 1693);
     let b515_1692 = ByondVersion::new(515, 1692);
     let b517_1692 = ByondVersion::new(517, 1692);
 
     assert!(compile_for(b1691, &plain_or)
         .unwrap()
         .starts_with("PushCache\n"));
-    for byond in [b1690, b1692, b515_1692, b517_1692] {
+    for byond in [b1690, b1692, b1693, b515_1692, b517_1692] {
         assert!(
             compile_for(byond, &plain_or)
                 .unwrap()
@@ -1480,7 +1481,7 @@ fn byond_516_1692_logical_test_and_safe_deref_boundaries() {
         );
     }
 
-    for byond in [b1691, b1692] {
+    for byond in [b1691, b1692, b1693] {
         assert!(
             compile_for(byond, &cached_or)
                 .unwrap()

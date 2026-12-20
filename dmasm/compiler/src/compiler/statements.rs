@@ -4989,7 +4989,7 @@ const SAFE_BUILTIN_LOGICAL_WRITE_OURS: &str = ", whereas dmasm saves and restore
 const LOGICAL_ASSIGNMENT_RECEIVER_BUG: &str = "`||=` or `&&=` whose right-hand side accesses the same receiver as the left-hand side (such as `a.x ||= a.y` or `x &&= y`): on 516.1691, DreamMaker omits reloading that receiver and can use `null` or an earlier cached object";
 const LOGICAL_ASSIGNMENT_RECEIVER_OURS: &str = ", whereas dmasm reloads the receiver";
 
-const LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_BUG: &str = "`||=` or `&&=` on a built-in variable whose receiver is already cached while the right-hand side changes the cache (such as `p.name = \"\"; p.name ||= b.val` or `world.name = \"\"; world.name ||= b.val`): from 516.1692, DreamMaker omits saving the cache around the right-hand side and writes to what the right-hand side left in the cache";
+const LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_BUG: &str = "`||=` or `&&=` on a built-in variable whose receiver is already cached while the right-hand side changes the cache (such as `p.name = \"\"; p.name ||= b.val` or `world.name = \"\"; world.name ||= b.val`): on 516.1692, DreamMaker omits saving the cache around the right-hand side and writes to what the right-hand side left in the cache";
 const LOGICAL_ASSIGNMENT_BUILTIN_RECEIVER_OURS: &str =
     ", whereas dmasm saves and restores the receiver";
 

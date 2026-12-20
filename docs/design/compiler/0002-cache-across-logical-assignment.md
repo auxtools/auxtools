@@ -34,17 +34,20 @@ targeting 516.1691.
 
 From 516.1692 onward, DreamMaker wraps the test read in `PushCache` and `PopCache` only when the
 place already reads from the cache (such as `a.g().x`, `a.l[1]`, `l[1]`, `a.o::sv`, or safe
-chains), not when it loads a receiver into the cache (`a.x`, `src.x`, `x`, `*a.v`). On those
-builds, DreamMaker also omits `PushCache` and `PopCache` around the right-hand side when the
-left-hand side is a single-step engine built-in variable (such as `p.name`, `p.tag`, `world.name`,
-`l.len`, or bare `name`, not user-declared or `stddef.dm` variables) or when the right-hand side is
-only a single-step engine built-in read on the same cached receiver (`src.ax ||= src.icon_state`).
-When a built-in left-hand side's receiver was already in the cache before the assignment and the
-right-hand side changes the cache (for example `p.name = ""; p.name ||= b.val` with custom `val`),
-DreamMaker reuses the cache for the write and writes to what the right-hand side left in the cache
-instead. dmasm omits the save only where it is harmless and otherwise saves and restores the cache
-while warning `ByondLogicalAssignmentReceiver`. Safe chains on built-in variables (such as
-`p?.name ||= b.val`) are fixed on 516.1692 and save and restore the cache normally.
+chains), not when it loads a receiver into the cache (`a.x`, `src.x`, `x`, `*a.v`). On 516.1692
+only (`omits_builtin_logical_rhs_cache_save`), DreamMaker also omits `PushCache` and `PopCache`
+around the right-hand side when the left-hand side is a single-step engine built-in variable (such
+as `p.name`, `p.tag`, `world.name`, `l.len`, or bare `name`, not user-declared or `stddef.dm`
+variables) or when the right-hand side is only a single-step engine built-in read on the same
+cached receiver (`src.ax ||= src.icon_state`). When a built-in left-hand side's receiver was
+already in the cache before the assignment and the right-hand side changes the cache (for example
+`p.name = ""; p.name ||= b.val` with custom `val`), DreamMaker 516.1692 reuses the cache for the
+write and writes to what the right-hand side left in the cache instead. dmasm omits the save on
+516.1692 only where it is harmless and otherwise saves and restores the cache while warning
+`ByondLogicalAssignmentReceiver`. From 516.1693 onward, DreamMaker preserves the receiver on
+cached built-in logical assignments, so dmasm saves and restores the cache without warning. Safe
+chains on built-in variables (such as `p?.name ||= b.val`) are fixed from 516.1692 onward and save
+and restore the cache normally.
 
 ## Safe chains
 

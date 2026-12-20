@@ -1,6 +1,6 @@
 use dmasm_compiler::diagnostic::Id;
 use dmasm_compiler::ByondVersion;
-use dmasm_reload::reload::{KnownBugs, Snapshot};
+use dmasm_reload::reload::{KnownBug, KnownBugs, Snapshot};
 
 const CODE: &str = "\
 /datum/num/proc/operator<<=(b)
@@ -391,6 +391,7 @@ fn safe_logical_write_warning_stops_from_516_1691() {
     assert!(has_logical_write(ByondVersion::new(516, 1690)));
     assert!(!has_logical_write(ByondVersion::new(516, 1691)));
     assert!(!has_logical_write(ByondVersion::new(516, 1692)));
+    assert!(!has_logical_write(ByondVersion::new(516, 1693)));
 }
 
 #[test]
@@ -506,6 +507,78 @@ fn labeled_while_continue_warnings_follow_516_1692_shape_rules() {
         rejected_procs(ByondVersion::new(516, 1692)),
         ["/with_sibling"]
     );
+}
+
+#[track_caller]
+fn check_source_bugs(file: &str, src: &str, byond: ByondVersion) -> Vec<KnownBug> {
+    let ctx = dreammaker::Context::default();
+    byond.read_as(&ctx);
+    let pp = dreammaker::Preprocessor::from_buffer(&ctx, file.into(), src);
+    let mut parser = dreammaker::Parser::new(&ctx, pp);
+    parser.enable_procs();
+    let tree = parser.parse_object_tree();
+    assert!(ctx.errors().is_empty(), "{byond}: {:?}", ctx.errors());
+    let mut snapshot = Snapshot::from_tree(ctx, tree);
+    snapshot.set_byond(byond);
+    let found = snapshot.known_bugs();
+    assert!(
+        found.not_checked.is_empty(),
+        "{byond}: {:?}",
+        found.not_checked
+    );
+    assert!(
+        found.bugs.iter().all(|b| !b.text.contains("dmasm")),
+        "{byond}: {:?}",
+        found.bugs
+    );
+    found.bugs
+}
+
+#[test]
+fn builtin_logical_assignment_receiver_warns_only_on_516_1692() {
+    let src = "\
+/atom/box
+\tvar/val
+/proc/cached_atom(atom/box/p, atom/box/b)
+\tp.name = \"\"
+\tp.name ||= b.val
+/proc/cached_world(atom/box/b)
+\tworld.name = \"\"
+\tworld.name &&= b.val
+/proc/fresh_atom(atom/box/p, atom/box/b)
+\tp.name ||= b.val
+";
+
+    let on_1692 = check_source_bugs("builtin_logical.dm", src, ByondVersion::new(516, 1692));
+    let warned_procs: Vec<_> = on_1692.iter().map(|b| (b.id, b.proc.to_string())).collect();
+    assert_eq!(
+        warned_procs,
+        [
+            (
+                Id::ByondLogicalAssignmentReceiver,
+                "/cached_atom".to_owned()
+            ),
+            (
+                Id::ByondLogicalAssignmentReceiver,
+                "/cached_world".to_owned()
+            ),
+        ]
+    );
+    assert!(
+        on_1692.iter().all(|b| b.text.contains("on 516.1692")),
+        "{:?}",
+        on_1692
+    );
+
+    for byond in [
+        ByondVersion::new(515, 1647),
+        ByondVersion::new(516, 1690),
+        ByondVersion::new(516, 1691),
+        ByondVersion::new(516, 1693),
+    ] {
+        let bugs = check_source_bugs("builtin_logical.dm", src, byond);
+        assert!(bugs.is_empty(), "{byond}: {:?}", bugs);
+    }
 }
 
 #[test]
