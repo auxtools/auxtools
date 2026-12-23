@@ -631,7 +631,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Reading and preserving `DbgFile` and `DbgLine` instructions](debug-server/0006-how-dbgfile-and-dbgline-are-read-and-kept.md): `Code::place`
 - [Keying and invalidating the code index](debug-server/0007-the-code-index-is-keyed-by-code-address.md): `of`, `running`, `proc_changed`, `by_file`, `world_ended`, `world_loaded`, `Code::read`
-- [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `index`
+- [Inspecting a native crash](debug-server/0019-inspecting-a-native-crash.md): `index`
 - [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Code::lines_with_code`
 - [Resolving duplicate local variables from validated source scopes](debug-server/0055-resolving-duplicate-local-variables.md): `LocalOp`, `Code::read`, `Code::is_complete`, `Code::instruction_places`, `Code::scope_offset`, `select_running_code`, `exact_running`
 - [Interleaved `.dme` locations in the last proc's line records](tests/0030-dreammaker-fact-a-dme-location-in-the-last-procs-line-records.md): `Code::offset_of`
@@ -644,9 +644,13 @@ file after adding a note or changing an `## Applies to` list.
 
 - [Recording and reporting line and branch coverage](debug-server/0049-recording-line-coverage.md): `Recording`, `HeardOpcodes`, `PendingBranch`, `BRANCH_OPCODES`, `discover_branches`, `enter`, `runtime_error`, `with_heard`, `start`, `stop`, `discard`, `current_procs`, `Recording::build_report`, `MOST_LINES`, `coverage_shutdown`
 
+### `debug_server/src/crash_handler_linux.rs`
+
+- [Inspecting a native crash](debug-server/0019-inspecting-a-native-crash.md): `install_handlers`, `fault`, `ReportStack`, `report`, `uninstall`
+
 ### `debug_server/src/crash_handler_windows.rs`
 
-- [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `exception_filter`, `report`
+- [Inspecting a native crash](debug-server/0019-inspecting-a-native-crash.md): `exception_filter`, `report`
 - [Holding and lending the debug server](debug-server/0053-holding-and-lending-the-debug-server.md): `exception_filter`
 
 ### `debug_server/src/guest_key.rs`
@@ -811,7 +815,7 @@ file after adding a note or changing an `## Applies to` list.
 
 - [One-way requests and in-order server responses](cli/0006-requests-without-a-response.md): `journal`
 - [Keeping a numbered journal across world reboots](cli/0012-the-journal.md): `handle_journal`, `journal`
-- [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md): `journal_stack`
+- [Inspecting a native crash](debug-server/0019-inspecting-a-native-crash.md): `journal_stack`
 - [Unnamed initializer procs and global init](debug-server/0043-unnamed-initializer-procs-and-global-init.md): `journal_stack`
 
 ### `debug_server/src/server/pause.rs`

@@ -91,6 +91,8 @@ const GROUPS: &[&str] = &[
 	"trace",
 	"journal",
 	"edited",
+	#[cfg(target_os = "linux")]
+	"native_exception",
 	"foreground",
 	"detached",
 	"reboots",
@@ -152,6 +154,8 @@ fn main() {
 				journal::reboot(world.pid, &world.dir);
 			}
 			("edited", _) => edited_after_build(&server),
+			#[cfg(target_os = "linux")]
+			("native_exception", _) => native_exception(&server, &library),
 			("foreground", _) => {
 				foreground(&server);
 				whole_run_coverage(&server);
@@ -1864,6 +1868,52 @@ fn dmb_elsewhere(server: &str) {
 	assert_eq!(run(&["stop"]).trim(), format!("pid {}: stopped", pid));
 	drop(started);
 	println!("ok: a rebuilt .dmb that isn't beside its .dme");
+}
+
+#[cfg(target_os = "linux")]
+fn native_exception(server: &str, library: &Path) {
+	for (entry, signal, inspect) in [("auxtools_test_segv", "SIGSEGV", true), ("auxtools_test_ill", "SIGILL", false)] {
+		let source = format!(
+			r#"var/armed = wait_for_fault()
+
+/proc/wait_for_fault()
+	set waitfor = FALSE
+	var/before_fault = 42
+	while (!fexists("fault"))
+		sleep(1)
+	call_ext("{}", "{entry}")()
+"#,
+			library.display()
+		);
+		let (dir, dme) = attach_host_copy_with("native", &[("fault.dm", &source)], &["fault.dm"]);
+		let mut started = Started::default();
+		let output = launch_here(&dme.with_extension("dmb"), server, &mut started);
+		let read = || output.lock().unwrap().clone();
+		wait_for_text("launch", "attach test: 1", read);
+		let pid = started_pid(&read());
+		started.pids.push(pid);
+		if inspect {
+			let mut waiting = Background::start(pid, &["wait", "pause", "--runtime-filter", "native exception", "--timeout", "10"]);
+			waiting.error_with("catching runtime errors");
+			std::fs::write(dir.join("fault"), "yes").unwrap();
+			let (exit, printed) = waiting.finish();
+			assert_eq!(exit, 0, "{}\n{}", printed, read());
+			assert!(printed.contains("paused on a runtime error: native exception"), "{}", printed);
+			let cli = Cli::new(pid);
+			wait_for_text("native exception", "fault address 0x0", read);
+			let stack = cli.run(&["stack"], 0);
+			assert!(stack.contains("/wait_for_fault"), "{}", stack);
+			let vars = cli.run(&["vars"], 0);
+			assert!(vars.contains("before_fault = 42"), "{}", vars);
+			cli.run(&["continue"], 0);
+		} else {
+			std::fs::write(dir.join("fault"), "yes").unwrap();
+		}
+		assert_eq!(launcher_exit(&mut started, &output), 4, "{}", read());
+		wait_for_text("native exception", &format!("auxtools: native exception {signal} at "), read);
+		wait_for_text("native exception", "auxtools: running /wait_for_fault at line", read);
+		println!("ok: {signal} in a DM proc (inspect = {inspect})");
+	}
 }
 
 fn foreground(server: &str) {

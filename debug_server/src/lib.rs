@@ -20,6 +20,9 @@ mod unnamed;
 mod waker;
 mod world_resources;
 
+#[cfg(all(target_os = "linux", target_arch = "x86"))]
+mod crash_handler_linux;
+
 #[cfg(windows)]
 mod crash_handler_windows;
 

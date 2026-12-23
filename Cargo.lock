@@ -288,6 +288,7 @@ dependencies = [
  "dreammaker",
  "instruction_hooking",
  "interprocess",
+ "libc",
  "region",
  "winapi",
 ]

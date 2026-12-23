@@ -42,6 +42,24 @@ auxtools stop
 `auxtools list` shows local worlds with the debug library loaded. When only one world is running,
 commands target it automatically. Otherwise, pass `--pid PID`.
 
+## Catch a native crash
+
+Launch the world and start waiting before you reproduce the crash.
+
+```sh
+auxtools launch game.dmb --detach --log crash.log
+auxtools wait pause --runtime-filter "native exception"
+```
+
+Once the CLI prints `catching runtime errors`, reproduce the crash. If the debugger pauses,
+run `auxtools stack` and `auxtools vars` to inspect the DM code. Save what you need before
+running `auxtools continue`. The world exits when you continue.
+
+On Linux the debugger catches hardware faults (`SIGSEGV`, `SIGBUS`, `SIGILL`, `SIGFPE`) and
+`SIGABRT` on BYOND's thread. On Windows it catches unhandled native exceptions. A damaged or
+missing DM frame can prevent a pause. Check `crash.log` for the native fault and the last
+available DM location even if the world exited before you could inspect it.
+
 ## Scripting and timeouts
 
 Commands write results to `stdout` and diagnostics to `stderr`. Pass `--json` for machine-readable

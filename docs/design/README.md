@@ -60,7 +60,7 @@ note conventions, when to add a note, and how to update the indexes.
 - [Showing values without a `vars` list](debug-server/0015-values-without-a-vars-list.md)
 - [Stopping panics and world shutdowns at `guard`](debug-server/0016-panics-and-world-ends-stop-at-guard.md)
 - [Debug server client connections and writer threads](debug-server/0017-client-connections.md)
-- [The Windows crash handler must not wait or panic](debug-server/0019-the-windows-crash-handler-must-not-wait.md)
+- [Inspecting a native crash](debug-server/0019-inspecting-a-native-crash.md)
 - [Keeping a sleeping world awake with an idle TCP connection](debug-server/0020-the-idle-world-waker.md)
 - [Attaching to a launched DreamDaemon](debug-server/0021-attaching-to-a-launched-dreamdaemon.md)
 - [The launcher's helper procs](debug-server/0022-the-launchers-helper-procs.md)
